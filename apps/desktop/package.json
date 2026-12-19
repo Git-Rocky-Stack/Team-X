@@ -82,7 +82,7 @@
     "autoprefixer": "^10.4.27",
     "axe-core": "^4.14.0",
     "drizzle-kit": "^0.31.11",
-    "electron": "^44.7.0",
+    "electron": "^44.9.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^4.0.1",
     "jsdom": "^25.0.1",
