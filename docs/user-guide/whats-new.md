@@ -39,7 +39,7 @@ In v3.4.0, **Settings → Privacy** drew an "allowed" badge next to each provide
 - **Memory survives a restart.** Long-term memory and the knowledge graph are now saved. Each Copilot exchange adds to what Team-X remembers about your company.
 - **Every Enhanced AI switch works:**
   - **Query Expansion** now changes what retrieval finds.
-  - **Semantic Chunking** now shapes the search index the app actually uses. Use Settings → Retrieval → Rebuild to re-chunk existing content.
+  - **Semantic Chunking** now shapes the search index the app actually uses. Use Settings → Providers → Search index → Rebuild to re-chunk existing content.
   - **Long-Term Memory** and **Knowledge Graph** decide whether facts and related entities are included in Copilot answers.
   - **Tracing** now honours its sample rate.
   - Streaming Responses, Multi-Turn Planning, Max Tokens and Temperature are removed, because nothing could apply them.
@@ -87,7 +87,7 @@ The local GGUF engine was finished and given a home:
 
 ### Preview features are labelled
 
-Linking a workspace to a hosted service, operator invites and cloud identity are previews: today they only reserve identifiers on your computer. They now carry a **Preview · local only** label. A reserved link no longer shows a green "Linked" lamp or a made-up last-sync time, and no text claims that invites are sent.
+Linking a workspace to a hosted service, operator invites and cloud identity are previews: today they only reserve identifiers on your computer. They now carry a **Preview, local only** label. A reserved link no longer shows a green "Linked" lamp or a made-up last-sync time, and no text claims that invites are sent.
 
 ### Linux AppImage
 
@@ -100,7 +100,7 @@ Linking a workspace to a hosted service, operator invites and cloud identity are
 ### Upgrade notes
 
 - **If you set Privacy to Local Only or Open-Source Cloud** while employees used cloud providers, those employees will now stop with a clear refusal instead of quietly using the cloud. Move them to an allowed provider or raise the tier. The Privacy panel lists who is affected.
-- **Semantic Chunking now applies to the search index.** New content is chunked by structure. Run Settings → Retrieval → Rebuild once to re-chunk what is already indexed.
+- **Semantic Chunking now applies to the search index.** New content is chunked by structure. Run Settings → Providers → Search index → Rebuild once to re-chunk what is already indexed.
 - **A first company without its starter employees.** If your first launch of an earlier version failed and the second worked, that company was created without its Chief Executive Officer and Senior Fullstack Engineer. Add them from the Hire dialog.
 - **Database migration.** Migration `0037` adds storage for long-term memory and the knowledge graph. It runs automatically on first launch.
 

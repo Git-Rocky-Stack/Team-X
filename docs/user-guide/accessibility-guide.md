@@ -31,15 +31,15 @@ Team-X is committed to accessibility. This guide covers the accessibility featur
 | Feature | Description | How to Enable |
 |---------|-------------|---------------|
 | **Keyboard Navigation** | Full keyboard control | Default (always on) |
-| **Screen Reader Support** | NVDA, JAWS, VoiceOver | Default (always on) |
-| **Dual-shift themes** | Night Ops (dark) / Day Shift (silver), both WCAG AA | Top-bar shift toggle |
+| **Screen Reader Support** | Named controls, landmarks, and announced errors | Default (always on) |
+| **Two finishes** | Dark (default) and light; displays stay dark in both | **Light** key in the top bar |
 | **UI Zoom** | Scale the whole interface | View menu: `Ctrl/Cmd + =`, `Ctrl/Cmd + -`, `Ctrl/Cmd + 0` reset |
 | **Focus Indicators** | Visible focus on controls | Default (always on) |
-| **Word-lamp status** | Status is a stencil word, never color alone | Default (always on) |
+| **Skip link** | **Skip to content** jumps past the top bar | First `Tab` in the window |
+| **Status in words** | Every status lamp has a word next to it, never color alone | Default (always on) |
 | **ARIA Labels** | Contextual labels | Default (always on) |
 | **Error Announcements** | Screen reader error alerts | Default (always on) |
-| **Color Blind Safe** | WCAG AA compliant colors | Default (always on) |
-| **Reduced Motion** | All animation collapses to 0ms | Honors the OS `prefers-reduced-motion` setting |
+| **Reduced Motion** | Animation is switched off | Honors the OS `prefers-reduced-motion` setting |
 
 ### Platform-Specific
 
@@ -60,13 +60,13 @@ Team-X keeps its global keyboard surface deliberately small. Two shortcuts work 
 | Action | Shortcut |
 |--------|----------|
 | Open the Command Palette | `Ctrl+K` / `Cmd+K` |
-| Open the Copilot sidebar | `Ctrl+Shift+K` / `Cmd+Shift+K` |
+| Open the Copilot drawer | `Ctrl+Shift+K` / `Cmd+Shift+K` |
 | Move focus forward / back | `Tab` / `Shift+Tab` |
 | Navigate a list or menu | `↑` / `↓` |
 | Activate the focused control | `Enter` / `Space` |
 | Dismiss a palette, menu, or dialog | `Esc` |
 
-Inside the Command Palette, `↑` / `↓` browse your command history, `Tab` accepts the current suggestion, and `Esc` closes it. Anything you can do with the mouse is reachable by tabbing to the control and pressing `Enter`. For the complete, authoritative list, see [keyboard-shortcuts.md](./keyboard-shortcuts.md).
+Inside the Command Palette, `↑` / `↓` browse your command history and `Esc` closes it. Where a view uses drag and drop, a menu does the same job: change a ticket's **Status** in the open ticket, and a person's **Reports to** in the org chart. For the complete, authoritative list, see [keyboard-shortcuts.md](./keyboard-shortcuts.md).
 
 ### Tab Order
 
@@ -74,21 +74,17 @@ The tab order follows the visual layout (left-to-right, top-to-bottom):
 
 ```
 Typical tab sequence:
-1. Main navigation (sidebar)
-2. Primary panel content
-3. Action buttons
-4. Form fields
-5. Secondary controls
+1. Skip to content
+2. Top bar
+3. Left rail (views)
+4. The open view
+5. Team rail
+6. System lamps
 ```
 
 **Focus Indicators:**
 
-All interactive elements show visible focus:
-
-- **Buttons:** Blue outline (2px)
-- **Links:** Underline + outline
-- **Inputs:** Blue outline + background highlight
-- **Panels:** Subtle background highlight
+The control with keyboard focus shows a 2-pixel outline. Text fields show a cyan ring.
 
 ### Keyboard Shortcuts Reference
 
@@ -100,78 +96,17 @@ See [keyboard-shortcuts.md](./keyboard-shortcuts.md) for the complete, authorita
 
 ### Supported Screen Readers
 
-| Screen Reader | Version Tested | Status |
-|---------------|----------------|--------|
-| **NVDA** | 2024.1+ | ✅ Fully supported |
-| **JAWS** | 2024+ | ✅ Fully supported |
-| **VoiceOver** | macOS 14+ | ✅ Fully supported |
-| **Orca** | GNOME 44+ | ✅ Supported (Linux) |
-| **Narrator** | Windows 11+ | ⚠️ Partial support |
+Team-X uses standard web roles and labels, so it works with the screen reader on your system: NVDA, JAWS or Narrator on Windows, VoiceOver on macOS, Orca on Linux. We do not publish test results for each one. If something reads badly, please [report it](#report-accessibility-issues).
 
 ### Screen Reader Announcements
 
-**Navigation:**
+- **Regions:** the left rail is named "Views", the right rail "Team", and the bottom strip "System status"
+- **Status:** every lamp is read as its word, such as "Blocked" or "Done"
+- **Warnings:** the number of system warnings nobody has acknowledged yet
+- **Counts:** changes to the queue count and to how many employees are working
+- **Errors:** failed saves and failed runs are announced as alerts
 
-```
-Announcement examples:
-
-Navigating to Mission Control:
-"Mission Control dashboard, main region"
-
-Navigating to Tickets panel:
-"Tickets panel, list of 12 items"
-
-Navigating to ticket:
-"Ticket #42: Fix login bug, In Progress, Assigned to Alex"
-```
-
-**Interactive Elements:**
-
-```
-Button focus:
-"Create ticket, button"
-
-Checkbox focus:
-"Show completed tickets, checkbox, not checked"
-
-Link focus:
-"View documentation, link"
-```
-
-**Dynamic Updates:**
-
-```
-Agent run started:
-"Agent run started, ticket #42"
-
-Agent run completed:
-"Agent run completed, ticket #42, duration 2 minutes 34 seconds"
-
-New insight:
-"New Copilot insight, cost warning"
-```
-
-### Screen Reader Settings
-
-**Announcement verbosity:**
-
-```
-Settings → Accessibility → Announcements
-
-Options:
-- Verbose (detailed announcements)
-- Standard (balanced)
-- Minimal (essential info only)
-```
-
-**Announce rate:**
-
-```
-Controls frequency of updates during agent runs:
-- Live (every message)
-- Summarized (every 10 seconds)
-- On completion only
-```
+There are no settings for how much is announced. Use your screen reader's own verbosity settings.
 
 ---
 
@@ -179,33 +114,18 @@ Controls frequency of updates during agent runs:
 
 ### Contrast and themes
 
-There is no separate high-contrast toggle; the design system is built to WCAG
-AA contrast in **both** of its themes, switchable from the top bar:
+There is no separate high-contrast mode. The **Light** key in the top bar switches between two finishes:
 
-- **Night Ops** (default): platinum text on carbon black; status lamps carry
-  their meaning as stencil words with LED tones.
-- **Day Shift**: engraved dark text on silver-anodized chassis; displays (LCD
-  readouts, meters, lamp caps) stay dark in both themes so phosphor values keep
-  identical contrast everywhere.
-
-Critical text targets WCAG AAA (7:1); body text meets AA (4.5:1) minimum in
-both shifts.
+- **Dark** (default): light text on dark metal.
+- **Light**: dark text on light metal. Displays stay dark, so numbers and lamps look the same in both.
 
 ### Color Blindness
 
-**Color combinations tested for:**
+Color is never the only signal:
 
-- **Protanopia** (red-blind)
-- **Deuteranopia** (green-blind)
-- **Tritanopia** (blue-blind)
-- **Achromatopsia** (monochromacy)
-
-**Design principles:**
-
-- Never rely on color alone to convey meaning
-- Status is always a stencil word in a lamp tile (GO / HOLD / NO-GO / STBY / EXEC), never a bare color dot
-- Provide tooltips with text descriptions
-- Test with color blindness simulators
+- Every status lamp has a word next to it, such as Working, Blocked or Done
+- Buttons are words, not icons
+- An unacknowledged warning blinks as well as changing color
 
 ### Text Scaling
 
@@ -217,15 +137,13 @@ The whole interface scales through the standard **View** menu zoom:
 | `Ctrl/Cmd + -` | Zoom out |
 | `Ctrl/Cmd + 0` | Reset to 100% |
 
-Zoom applies uniformly to text, lamps, and readouts, so layouts and contrast
-relationships are preserved at every scale.
+Zoom applies to the whole interface: text, lamps, and readouts.
 
 ### Reduced Motion
 
 Team-X honors the operating-system **reduce motion** preference
-(`prefers-reduced-motion`). When it is enabled, every console animation
-(LED ignition ramps, VU meter ballistics, warning blinks, view transitions)
-collapses to 0ms, and all states remain fully legible by color and form alone.
+(`prefers-reduced-motion`). When it is on, nothing animates. A warning that would
+blink shows the word **New** instead.
 There is no separate in-app setting to manage; set it once at the OS level:
 
 - **Windows:** Settings → Accessibility → Visual effects → Animation effects (off)
@@ -263,19 +181,25 @@ delegation of operational responsibilities to AI agents"
 **Navigation structure:**
 
 ```
-Sidebar (always present):
-├── Mission Control
-├── Tickets
-├── Employees
+Left rail (always present):
+├── Dashboard
 ├── Autonomy
-├── Files
+├── Org
+├── Projects
+├── Tickets
+├── Meetings
 ├── Chat
-└── Settings
+├── Files
+├── Telemetry
+├── Audit
+├── Models
+├── Settings
+└── User Guide
 
-Each panel has consistent layout:
+Each view has the same layout:
 - Header with title and actions
 - Main content area
-- Footer with status
+- Details open in a drawer on the right
 ```
 
 ### Predictable Interactions
@@ -286,8 +210,9 @@ Each panel has consistent layout:
 |--------|--------|-------------------|
 | Click button | Action executes | All panels |
 | `Esc` | Close/back | All modals |
-| `Enter` | Select/submit | All forms |
+| `Ctrl/Cmd+Enter` | Send | Chat, tickets, meetings, Ask the Copilot |
 | `Tab` | Next field | All forms |
+| Delete, archive, fire | Asks for a second step first | Everywhere |
 
 ---
 
@@ -297,7 +222,7 @@ Each panel has consistent layout:
 
 **Mouse alternatives:**
 
-- **Keyboard only:** Fully functional without mouse
+- **Keyboard only:** Tab to a control and press `Enter` or `Space`
 - **Voice control:** Dictate commands (Windows Speech Recognition, Dragon)
 - **Eye tracking:** Calibrate for dwell clicking
 
@@ -310,33 +235,11 @@ dictating the command itself: "create a ticket for the login bug",
 
 ### Click Targets
 
-**Minimum sizes:**
-
-- **Buttons:** 44×44px minimum (WCAG AAA)
-- **Links:** Inline text, but 44px hit area
-- **Checkboxes:** 24×24px visible, 44×44px hit area
-- **Menu items:** Full width, 32px minimum height
-
-**Spacing:**
-
-- 8px minimum between adjacent controls
-- 16px preferred for frequently used controls
-- Group related controls with visual separators
+Most buttons are 32 to 40 pixels high. To make every target larger, zoom the interface from the **View** menu (`Ctrl/Cmd + =`).
 
 ### Physical Accessibility
 
-**For users with limited mobility:**
-
-```
-Settings → Accessibility
-
-Options:
-- Increase click target size (up to 60px)
-- Extend timeout durations (for forms, sessions)
-- Enable sticky modifiers (Shift, Ctrl, Alt stay on)
-- Adjust scroll speed
-- Disable drag-and-drop (use alternatives)
-```
+Team-X has no accessibility settings page of its own. It works with the sticky keys, pointer and scroll settings of your operating system.
 
 ---
 
@@ -410,7 +313,7 @@ Attendees: Alex, Jamie, Sam
 - Attend design review at 2pm
 
 **Blockers**
-- None, ✅ Unblocked
+- None
 
 **Announcements**
 - Team lunch tomorrow at noon
@@ -442,7 +345,7 @@ Visual:
 □ Interactive elements ≥ 3:1
 □ Color not only indicator
 □ Text scalable to 200%
-□ High contrast works
+□ Both finishes readable
 
 Cognitive:
 □ Language clear and simple
@@ -454,25 +357,7 @@ Cognitive:
 
 ### Automated Testing
 
-**Tools:**
-
-| Tool | What It Tests | Platform |
-|------|---------------|----------|
-| **axe DevTools** | WCAG compliance | Chrome/Firefox |
-| **WAVE** | Accessibility issues | Web |
-| **Lighthouse** | Accessibility score | Chrome |
-| **NVDA Accessible Output** | Screen reader | Firefox |
-
-**Running axe DevTools:**
-
-```
-1. Install axe DevTools extension
-2. Open Team-X in browser
-3. Open DevTools (F12)
-4. Click "axe DevTools" tab
-5. Click "Scan ALL of page"
-6. Review results
-```
+Team-X is a desktop app, so browser extensions such as axe DevTools and WAVE cannot scan it. Use a screen reader, or the developer tools in the **View** menu.
 
 ### User Testing
 
@@ -499,32 +384,7 @@ Testing:
 
 ## Accessibility Standards
 
-### WCAG 2.1 Compliance
-
-**Team-X targets WCAG 2.1 Level AA:**
-
-| Principle | Guidelines | Status |
-|-----------|------------|--------|
-| **Perceivable** | Text alternatives, captions, adaptable | ✅ AA compliant |
-| **Operable** | Keyboard accessible, enough time, seizures | ✅ AA compliant |
-| **Understandable** | Readable, predictable, input assistance | ✅ AA compliant |
-| **Robust** | Compatible with assistive technologies | ✅ AA compliant |
-
-**Level AAA (where possible):**
-
-- Enhanced contrast (7:1 for text)
-- Error prevention and correction
-- Context-sensitive help
-
-### Section 508
-
-**Team-X meets Section 508 requirements:**
-
-- **502.2:** Text alternatives for images
-- **502.3:** Synchronized captions for video
-- **504.2:** Keyboard access
-- **504.3:** Focus indication
-- **508.1:** Accessibility testing
+We have no published audit of Team-X against WCAG or Section 508, so we do not claim conformance with either. This guide describes what the app does.
 
 ---
 

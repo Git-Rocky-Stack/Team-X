@@ -8,14 +8,14 @@
 
 This scenario demonstrates coordinating across multiple company workspaces within Team-X. Multi-workspace operations enable separation of concerns (clients, projects, environments) while sharing resources and best practices.
 
-**Scenario Context:** An agency runs 3 workspaces for different clients. They need to share standard operating procedures while maintaining data isolation and resource allocation.
+**Scenario Context:** An agency runs 3 workspaces for different clients. They need common operating procedures while keeping each client's data separate.
 
-**Multi-Workspace Outcome:** Shared policies and procedures implemented across 3 workspaces in 4 hours, with 60% reuse of configuration and documentation.
+**Multi-Workspace Outcome:** The same policies and procedures in use in 3 workspaces.
 
 **Learning Objectives:**
 - Creating and managing multiple workspaces
 - Sharing policies across workspaces
-- Coordinating resources and employees
+- Staffing and equipping each workspace
 - Maintaining data isolation
 - Managing workspace lifecycle (create, archive, delete)
 
@@ -54,13 +54,13 @@ This scenario demonstrates coordinating across multiple company workspaces withi
 **Operator Workflow:**
 
 ```
-Top Navigation: [Workspace Switcher ▼]
+Top bar: workspace switcher
 
 Workspace List:
 - Strategia-X (current)
 - Client A (Ecommerce)
 - Client B (Fintech)
-- [+ Create Workspace]
+- Create workspace
 
 Switching context changes:
 - Company name/logo updates
@@ -78,13 +78,11 @@ Switching context changes:
 
 **Challenge:** Agency wants standard operating procedures across all client workspaces.
 
-**Approach:** Create policy template, apply to all workspaces.
+**Approach:** Team-X has no policy feature that spans workspaces. Write the policy once as a document, then upload it to each workspace.
 
 **Step 1: Define Master Policy**
 
-**Operator creates master policy in primary workspace (Strategia-X):**
-
-**Navigate to:** Settings → Policies → Create Master Policy
+**Operator writes the policy as a file, for example `agency-sop-v1.md`:**
 
 ```
 Master Policy: Agency SOP v1.0
@@ -115,55 +113,13 @@ Documentation Policy:
 
 ### Step 2: Apply to Client Workspaces
 
-**Operator Action:** Apply master policy to Client A and Client B workspaces.
+**Operator Action:** In each workspace, open **Files**, click **Upload**, and choose the policy file. Then set up the parts Team-X can enforce:
 
-**Navigate to:** Settings → Policies → Apply to Workspace
+- **Budget:** Autonomy → Budgets → **Create Budget**
+- **Extensions:** Settings → Extensions → Extension permissions
+- **Privacy:** Settings → Privacy. The tier is one setting for the whole app, so set it once
 
-```
-Applying Master Policy: Agency SOP v1.0
-
-Target Workspaces:
-- ✅ Client A (Ecommerce)
-- ✅ Client B (Fintech)
-
-Policy Sections to Apply:
-- ✅ Budget Policy
-- ✅ Security Policy
-- ✅ Employee Policy
-- ✅ Documentation Policy
-
-Result: Policies applied. Existing workspaces updated to comply.
-```
-
----
-
-### Policy Compliance Check
-
-**Copilot Insight (post-application):**
-
-```
-✅ INFO  •  WORKFLOW
-
-Master policy applied to 2 workspaces.
-
-Compliance Status:
-- Client A: Compliant ✅ (1 action item: add client requirements doc)
-- Client B: Compliant ✅ (0 action items)
-
-Action Required for Client A:
-- Missing: Client requirements document
-- Template available in Strategia-X vault
-- Due: 1 week
-
-[View Template]              [Assign to Elena]
-```
-
-**Operator assigns action to Elena:**
-```
-Ctrl+K → "Assign template task for Client A requirements doc to Elena"
-
-Ticket created: #82 (Create Client A requirements document)
-```
+Repeat this when the policy changes. Each workspace keeps its own copy.
 
 ---
 
@@ -171,37 +127,9 @@ Ticket created: #82 (Create Client A requirements document)
 
 ### Cross-Workspace Employees
 
-**Challenge:** Tech lead (Elena) works across all 3 workspaces. Managing her allocation and capacity.
+**Challenge:** Tech lead (Elena) is needed in all 3 workspaces.
 
-**Operator Action:** Configure Elena as multi-workspace employee.
-
-**Navigate to:** Settings → Employees → Elena → Edit
-
-```
-Employee: Elena (Tech Lead)
-
-Workspace Access:
-- Strategia-X: Full access (default)
-- Client A: Full access
-- Client B: Full access
-
-Allocation Strategy:
-- Strategia-X: 50% FTE (Monday-Thursday)
-- Client A: 30% FTE (Tuesday, Wednesday)
-- Client B: 20% FTE (Friday)
-
-Capacity Tracking:
-- Total capacity: 1.0 FTE across 3 workspaces
-- Current utilization: 85%
-- Availability: Can take on additional work
-
-Cost Allocation:
-- Strategia-X: 85% of token spend (computed from tickets tagged to this workspace)
-- Client A: 10% of token spend
-- Client B: 5% of token spend
-
-Note: Team-X charges nothing; these percentages are how the operator allocates the *LLM provider's* monthly bill across the workspaces the same employee worked in. Telemetry per workspace makes the split straightforward.
-```
+An employee belongs to one workspace. Hire an employee with the same role in each workspace that needs one. Telemetry is per workspace, so each client's spend stays separate.
 
 ---
 
@@ -209,67 +137,7 @@ Note: Team-X charges nothing; these percentages are how the operator allocates t
 
 **Challenge:** Some resources (templates, code libraries) should be shared across workspaces for efficiency.
 
-**Approach:** Create shared resource library accessible to all workspaces.
-
-**Operator Action:** Create shared vault
-
-**Navigate to:** Files → Create Shared Vault
-
-```
-Shared Vault: Agency Resources
-
-Contents:
-├── Templates/
-│   ├── weekly-status-report-template.md
-│   ├── change-request-form.md
-│   └── client-requirements-template.md
-├── Code Libraries/
-│   ├── react-component-library (shared across frontend projects)
-│   └── python-utils (shared across backend projects)
-└── Documentation/
-    ├── agency-sops-v1.pdf (agency procedures)
-    ├── onboarding-guide.pdf (for new employees)
-    └── client-handbook.pdf (client management)
-
-Access Control:
-- All employees: Read-only access
-- Operator: Read/write access
-- Workspaces: Can link resources to their tickets
-
-Benefits:
-- Reuse reduces duplication
-- Consistency across clients
-- Centralized updates propagate to all workspaces
-```
-
----
-
-### Employee Sharing Rules
-
-**Policy Template Applied Across Workspaces:**
-
-```
-Employee Sharing Policy:
-
-1. Approval Required:
-   - Adding employee to multiple workspaces
-   - Changing allocation percentages
-   - Removing employee from workspace
-
-2. Timesheet Logging:
-   - Employees with multi-workspace access must log time per workspace
-   - Automatic via routine (daily at 6pm)
-   - Format: "Worked 2h on Strategia-X, 1h on Client A"
-
-3. Budget Charging:
-   - Employee costs charged to workspaces based on allocation
-   - Updates automatically via routine
-   - Visible in Telemetry per workspace
-
-4. Conflict Resolution:
-   - If workspace demand exceeds employee allocation, operator is notified
-   - Operator can rebalance or increase allocation
-```
+**Approach:** Every workspace has its own files. Keep the shared templates in a folder on your computer and upload them to each workspace that needs them.
 
 ---
 
@@ -277,66 +145,19 @@ Employee Sharing Policy:
 
 ### Data Separation
 
-**Database Isolation:**
-
-```
-Workspace 1: Strategia-X
-├── employees_strategia_x
-├── tickets_strategia_x
-├── projects_strategia_x
-├── events_strategia_x
-└── telemetry_strategia_x
-
-Workspace 2: Client A (Ecommerce)
-├── employees_client_a
-├── tickets_client_a
-├── projects_client_a
-├── events_client_a
-└── telemetry_client_a
-
-Workspace 3: Client B (Fintech)
-├── employees_client_b
-├── tickets_client_b
-├── projects_client_b
-├── events_client_b
-└── telemetry_client_b
-```
+All workspaces live in one local database. Every employee, ticket, project, and event belongs to exactly one workspace, and the app shows one workspace at a time.
 
 **Isolation Benefits:**
 - Client A cannot see Client B tickets
 - Budgets are workspace-scoped (Client A overspend doesn't affect Client B)
-- Employees see only their assigned workspaces
-- Data export requires workspace-specific authorization
+- Employees see only their own workspace
+- An export holds one workspace
 
 ---
 
-### Cross-Workspace Queries (Rare)
+### Spend Across Workspaces
 
-**Use Case:** Agency-level reporting across all client workspaces.
-
-**Operator-only capability:** Operator can query across workspaces for aggregate metrics.
-
-**Command Palette:**
-```
-Ctrl+K → "Show total spend across all workspaces for this month"
-```
-
-**Response:**
-```
-Total spend across all workspaces (last 30 days):
-
-Workspace          | Spend   | % of Total
----------------------|---------|------------
-Strategia-X        | $280    | 63%
-Client A            | $95     | 22%
-Client B            | $67     | 15%
----------------------|---------|------------
-TOTAL               | $442    | 100%
-
-Trend: +12% vs. previous month
-```
-
-**Note:** This is operator-only. Employees cannot access cross-workspace data.
+The command palette and Telemetry cover the open workspace. For a total across clients, switch to each workspace, note its spend in Telemetry, and add the numbers up.
 
 ---
 
@@ -348,30 +169,16 @@ Trend: +12% vs. previous month
 
 **Operator Action:** Create new workspace
 
-**Navigate to:** Workspace Switcher → + Create Workspace
+**Navigate to:** Workspace switcher → **Create workspace**
 
 ```
-Creating Workspace: Client C (Healthcare)
-
-Configuration:
-- Name: Client C (Healthcare Analytics)
-- Purpose: Healthcare data pipeline and analytics dashboard
-- Owner: Rocky
-- Budget: $120/month
-- Employee quota: 6 employees
-- Template: Apply Agency SOP v1.0
-
-Initializing...
-✅ Workspace created
-✅ Policies applied (Agency SOP v1.0)
-✅ Shared vault linked
-✅ Budget configured ($120/month limit)
-✅ Employee quota assigned (6 employees)
+Start with: Blank workspace, or a template
+Workspace name: Client C (Healthcare Analytics)
 
 Next steps:
 1. Hire employees for Client C workspace
 2. Create project for client work
-3. Import templates from shared vault
+3. Upload the policy and templates in Files, and create a budget
 4. Schedule kickoff meeting
 ```
 
@@ -379,40 +186,15 @@ Next steps:
 
 ### Archiving a Workspace
 
-**Scenario:** Client A project ends. Workspace should be archived for 90 days then deleted.
+**Scenario:** Client A project ends. The workspace is no longer needed in the list.
 
 **Operator Action:** Archive workspace
 
-**Navigate to:** Workspace Switcher → Client A → Archive
+1. Export first if you may need the work again: **Settings → Data → Export workspace**
+2. Open **Workspace settings** from the workspace switcher
+3. Click **Archive**, then **Archive workspace**
 
-```
-Archiving Workspace: Client A (Ecommerce)
-
-Archive settings:
-- Retention period: 90 days
-- Data export: Full (tickets, events, telemetry)
-- Employee access: Read-only during archive
-- Budget: Suspended (no new spend)
-
-What happens:
-1. Workspace marked as "archived"
-2. Employees cannot create new work
-3. Existing tickets remain accessible (read-only)
-4. Data exported to archival storage
-5. Automated deletion in 90 days
-
-Employees affected:
-- Elena (Tech Lead): Access changed to read-only
-- Priya (Frontend): Access changed to read-only
-- Mike (Backend): Access changed to read-only
-
-Reassignment:
-- Employees reassigned to Strategia-X and Client B workspaces
-- No duplicate work created
-
-Archive date: 2026-05-03
-Auto-delete date: 2026-08-01
-```
+The workspace leaves the list. Its data stays on this computer, but the app has no way to restore an archived workspace. To remove the data for good, use **Delete** instead and type the workspace name.
 
 ---
 
@@ -420,32 +202,32 @@ Auto-delete date: 2026-08-01
 
 ### 1. Workspaces Enable Separation of Concerns
 
-Multiple workspaces allow the agency to isolate client data, budgets, and teams while sharing best practices via master policies.
+Multiple workspaces allow the agency to isolate client data, budgets, and teams while sharing best practices through common documents.
 
-### 2. Master Policies Scale Operations
+### 2. Written Policies Scale Operations
 
-Creating policies once and applying to all workspaces ensures consistency and reduces configuration overhead. The policy compliance check (via Copilot) ensures adherence.
+Writing a policy once and uploading it to every workspace keeps them consistent.
 
-### 3. Employee Sharing Requires Care
+### 3. Hire Per Workspace
 
-Multi-workspace employees need clear allocation strategies, timesheet logging, and cost allocation. Without these, tracking and billing become chaotic.
+Employees do not move between workspaces. Hire the roles each client needs, and spend is tracked per client.
 
 ### 4. Data Isolation Is Non-Negotiable
 
-Client A must never see Client B data. Database isolation (separate tables per workspace) and access control (workspace-scoped queries) ensure this.
+Client A must never see Client B data. Every record belongs to one workspace, and queries are limited to the open one.
 
 ### 5. Workspace Lifecycle Matches Client Lifecycle
 
-Creating workspaces for new clients, archiving when projects end, and deleting after retention periods keeps the workspace ecosystem healthy and costs predictable.
+Creating workspaces for new clients, and archiving or deleting them when projects end, keeps the list short.
 
 ---
 
 ## Related Documentation
 
 - [Workspaces & Companies](../comprehensive-user-guide.md#3-workspaces--companies): Workspace management
-- [Settings & Configuration](../comprehensive-user-guide.md#15-settings--configuration): Policy management
-- [Autonomy → Access](../comprehensive-user-guide.md#13-autonomy-control-plane): Multi-workspace access
-- [Files & Deliverables](../comprehensive-user-guide.md#11-files--deliverables): Shared vault
+- [Settings & Configuration](../comprehensive-user-guide.md#15-settings--configuration): Privacy, extensions, and export
+- [Autonomy → Access](../comprehensive-user-guide.md#13-autonomy-control-plane): Operators and invites
+- [Files & Deliverables](../comprehensive-user-guide.md#11-files--deliverables): Files in each workspace
 
 ---
 

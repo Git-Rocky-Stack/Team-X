@@ -7,14 +7,13 @@
 ## Table of Contents
 
 1. [Installation Issues](#installation-issues)
-2. [Login & Account Issues](#login--account-issues)
-3. [Runtime & Agent Issues](#runtime--agent-issues)
-4. [Provider Connection Issues](#provider-connection-issues)
-5. [Employee & Ticket Issues](#employee--ticket-issues)
-6. [Budget & Billing Issues](#budget--billing-issues)
-7. [Performance Issues](#performance-issues)
-8. [File & Workspace Issues](#file--workspace-issues)
-9. [Advanced Diagnostics](#advanced-diagnostics)
+2. [Runtime & Agent Issues](#runtime--agent-issues)
+3. [Provider Connection Issues](#provider-connection-issues)
+4. [Employee & Ticket Issues](#employee--ticket-issues)
+5. [Budget & Billing Issues](#budget--billing-issues)
+6. [Performance Issues](#performance-issues)
+7. [File & Workspace Issues](#file--workspace-issues)
+8. [Advanced Diagnostics](#advanced-diagnostics)
 
 ---
 
@@ -58,17 +57,12 @@
 
 **Symptoms:**
 - Installation succeeds
-- Clicking Team-X icon does nothing
+- Opening Team-X does nothing
 - App crashes immediately on launch
 
 **Solutions:**
 
-1. **Check crash logs:**
-   - **Windows:** `%APPDATA%/Team-X/logs/crash.log`
-   - **macOS:** `~/Library/Logs/Team-X/crash.log`
-   - **Linux:** `~/.config/Team-X/logs/crash.log`
-
-2. **Clear corrupted cache:**
+1. **Clear corrupted cache:**
    ```
    Delete cache directory:
    - Windows: %APPDATA%/Team-X/Cache
@@ -76,102 +70,15 @@
    - Linux: ~/.cache/Team-X
    ```
 
-3. **Update graphics drivers:**
+2. **Update graphics drivers:**
    - Team-X uses GPU acceleration
    - Update drivers from GPU manufacturer
    - NVIDIA: nvidia.com/drivers
    - AMD: amd.com/support
    - Intel: intel.com/support
 
-4. **Disable GPU acceleration:**
+3. **Disable GPU acceleration:**
    - Launch with flag: `Team-X.exe --disable-gpu`
-   - Or set environment variable: `TEAM_X_DISABLE_GPU=1`
-
----
-
-## Login & Account Issues
-
-### "Invalid email or password" error
-
-**Symptoms:**
-- Cannot sign in with known credentials
-- Error persists after password reset
-
-**Solutions:**
-
-1. **Verify email:**
-   - Check for typos
-   - Ensure using correct email (not username)
-
-2. **Reset password:**
-   - Click "Forgot Password?" on login screen
-   - Check email for reset link (may be in spam)
-   - Create new password
-
-3. **Clear stored credentials:**
-   ```
-   Delete credentials file:
-   - Windows: %APPDATA%/Team-X/credentials.json
-   - macOS: ~/Library/Application Support/Team-X/credentials.json
-   - Linux: ~/.config/Team-X/credentials.json
-   ```
-
-4. **Check account status:**
-   - Verify account is not suspended
-   - Contact support if account locked
-
----
-
-### "Account already exists" error
-
-**Symptoms:**
-- Trying to sign up with email returns "already exists"
-- Don't remember creating account
-
-**Solutions:**
-
-1. **Reset password:**
-   - Use "Forgot Password?" to regain access
-   - Email may have been used previously
-
-2. **Check for social login:**
-   - Account may be linked to Google/GitHub
-   - Try "Sign in with Google" or "Sign in with GitHub"
-
-3. **Contact support:**
-   - Verify email ownership
-   - Support can merge or close duplicate accounts
-
----
-
-### Two-factor authentication (2FA) issues
-
-**Symptoms:**
-- Cannot receive 2FA code
-- Authenticator app not working
-- Lost 2FA device
-
-**Solutions:**
-
-1. **Check email/SMS:**
-   - 2FA codes sent to registered email or phone
-   - Wait up to 5 minutes for delivery
-   - Check spam folder
-
-2. **Time-sync authenticator app:**
-   - Authenticator apps require accurate time
-   - Enable automatic time sync on device
-   - Manually sync time if needed
-
-3. **Use backup codes:**
-   - Backup codes provided during 2FA setup
-   - Enter backup code instead of 2FA code
-   - Each code can only be used once
-
-4. **Disable 2FA (if locked out):**
-   - Contact support with identity verification
-   - Provide: Email, account creation date, recent activity
-   - Support will disable 2FA after verification
 
 ---
 
@@ -186,8 +93,8 @@
 
 **Solutions:**
 
-1. **Check Agent Runs Panel:**
-   - Look for error messages in stream
+1. **Check the run:**
+   - Open the ticket or the chat and look for an error message
    - Check provider status (may be down)
 
 2. **Wait longer for complex tasks:**
@@ -196,19 +103,16 @@
    - Architecture planning: 15-40 minutes
 
 3. **Cancel the run:**
-   - Agent Runs Panel → [Cancel]
-   - Choose cancellation scope:
-     - "Stop after current tool" (safer)
-     - "Stop immediately" (may leave incomplete state)
+   - A command palette run: click **Stop** in the palette
+   - An employee's reply: click **Stop** in the chat with that employee
 
 4. **Review run logs:**
    - Agent run log shows where agent got stuck
    - Look for: timeouts, API errors, provider failures
 
 5. **Prevent future stuck runs:**
-   - Set timeout policies: Autonomy → Runtimes → Timeout
-   - Enable auto-cancellation after X minutes
-   - Configure provider failover
+   - Set **Seconds per run** in Settings → Agents → Run limits
+   - Keep a second provider set up, so you can switch an employee over
 
 ---
 
@@ -224,28 +128,27 @@
 **Error: "budget_exhausted"**
 - **Cause:** Per-ticket or monthly budget exceeded
 - **Solution:**
-  1. Approve budget override: Autonomy → Approvals
-  2. Increase ticket budget
-  3. Resume agent run
+  1. Look for a waiting request: Autonomy → Approvals
+  2. Raise the cap: Autonomy → Budgets
+  3. If a command palette run stopped early, raise **Steps per run** or **Tokens per run** in Settings → Agents → Run limits
 
 **Error: "provider_timeout"**
 - **Cause:** Provider API not responding
 - **Solution:**
   1. Check provider status page
   2. Retry with backup provider
-  3. Configure failover for future
 
 **Error: "runtime_disconnected"**
 - **Cause:** External runtime (bash, node) disconnected
 - **Solution:**
-  1. Restart runtime: Autonomy → Runtimes → Restart
+  1. Check the session: Autonomy → Runtimes → Running now
   2. Check runtime process (may have crashed)
   3. Verify runtime configuration
 
 **Error: "mcp_server_timeout"**
 - **Cause:** MCP server not responding
 - **Solution:**
-  1. Restart MCP server: Autonomy → MCP → Restart
+  1. Switch the server off and on: Settings → Extensions → MCP servers
   2. Check MCP server logs for errors
   3. Verify MCP server configuration
 
@@ -305,7 +208,7 @@
 **Solutions:**
 
 1. **Verify API key:**
-   - Settings → Providers → [Provider] → API Key
+   - Settings → Providers → **Configure** → API key, then **Save key**
    - Regenerate key from provider dashboard
    - Copy and paste key (no extra spaces)
 
@@ -359,8 +262,8 @@
    - OpenAI: [status.openai.com](https://status.openai.com)
 
 2. **Switch to backup provider:**
-   - Configure failover: Settings → Providers → Failover
-   - Agent automatically switches to backup
+   - Set up and switch on a second provider in Settings → Providers
+   - Team-X does not switch providers during a run; retry the work after the change
 
 3. **Wait for provider recovery:**
    - Most outages resolved within 1 hour
@@ -374,51 +277,22 @@
 
 ## Employee & Ticket Issues
 
-### Can't hire employee (quota exceeded)
-
-**Symptoms:**
-- "Employee quota exceeded" message
-- Cannot create new employee
-
-**Solutions:**
-
-1. **Check current employee count:**
-   - Mission Control → Employees
-   - Count active employees
-
-2. **Fire unused employees:**
-   - Remove employees not contributing
-   - Settings → Employees → [Employee] → Fire
-
-3. **Upgrade plan:**
-   - Higher tiers have increased employee quotas
-   - Settings → Billing → Upgrade
-
----
-
 ### Ticket stuck in "Blocked" status
 
 **Symptoms:**
 - Ticket shows "Blocked" indefinitely
-- Dependencies not completing
 
 **Solutions:**
 
-1. **Check dependency tickets:**
-   - Ticket detail view → "Blocked by" section
-   - Verify blocking tickets are actually done
+1. **Find out why:**
+   - Open the ticket and read the **Discussion**
+   - Answer the question or fix the cause in a comment
 
-2. **Resolve dependency tickets:**
-   - Complete blocking tickets first
-   - Or remove invalid dependencies
+2. **Unblock it:**
+   - Change **Status** to **Open** or **In progress**, or drag the card to another column
 
-3. **Manually unblock:**
-   - Ticket detail → Edit → Dependencies
-   - Remove blocking dependency
-
-4. **Check for circular dependencies:**
-   - A depends on B, B depends on A (invalid)
-   - Break the cycle
+3. **Hand it over:**
+   - Change **Assignee** if someone else should take the work
 
 ---
 
@@ -434,9 +308,8 @@
    - Only employees can be participants
    - Hire employee first if needed
 
-2. **Check employee workspace access:**
-   - Employee must have access to workspace
-   - Settings → Employees → [Employee] → Workspace Access
+2. **Check the workspace:**
+   - An employee can only join tickets in their own workspace
 
 3. **Re-add participant:**
    - Remove and re-add participant
@@ -455,24 +328,24 @@
 **Solutions:**
 
 1. **Review spend breakdown:**
-   - Autonomy → Budgets → Spend Analysis
-   - Identify highest-cost tickets
+   - Autonomy → Budgets → Charges
+   - Telemetry → Employees shows who spent the most
 
 2. **Check for runaway agents:**
-   - Agent Runs Panel → Look for long-running agents
-   - Cancel if stuck
+   - Dashboard → Mission Control → Agent runs: look for long runs
+   - Stop them if stuck
 
 3. **Review routine costs:**
-   - Autonomy → Routines → Check routine spend
-   - Pause or reduce frequency of expensive routines
+   - Autonomy → Routines: see what runs, and how often
+   - Switch off **Run on schedule**, or edit the routine to run less often
 
 4. **Approve budget override:**
    - Autonomy → Approvals → Review override request
    - Approve if legitimate spend
 
 5. **Adjust budgets:**
-   - Increase monthly budget if needed
-   - Set lower per-ticket limits for risky work
+   - Raise the monthly cap if needed
+   - Give an employee, runtime or routine its own lower cap
 
 ---
 
@@ -485,11 +358,10 @@
 **Solutions:**
 
 1. **Review Copilot cost insights:**
-   - Copilot → Cost Insights
-   - Shows breakdown by employee, ticket, provider
+   - Open the Copilot drawer and set **Category** to Cost
 
 2. **Check provider costs:**
-   - Autonomy → Budgets → Provider Costs
+   - Telemetry → Cost
    - Compare token usage vs. expected
 
 3. **Review agent run logs:**
@@ -501,7 +373,7 @@
    - Reserve expensive models for complex work
 
 5. **Set aggressive budgets:**
-   - Lower per-ticket limits catch overspend early
+   - A lower **Warn at, percent** tells you about overspend early
    - Monthly cap prevents runaway spend
 
 ---
@@ -522,21 +394,12 @@
    - Team-X should use < 500MB RAM normally
    - Restart if using > 2GB RAM (memory leak)
 
-2. **Close unused panels:**
-   - Each open panel consumes resources
-   - Close panels not actively used
+2. **Turn off animation:**
+   - Switch on "reduce motion" in your operating system; Team-X follows it
 
-3. **Clear cache:**
-   - Settings → Advanced → Clear Application Cache
-   - Restart Team-X
-
-4. **Disable animations:**
-   - Settings → Appearance → Disable Animations
-   - Reduces GPU usage
-
-5. **Reduce concurrent agent runs:**
+3. **Reduce concurrent agent runs:**
    - Each active run consumes resources
-   - Limit to 3-5 concurrent runs
+   - Settings → App → Performance: set **Work at once** to **Lean**
 
 ---
 
@@ -556,13 +419,9 @@
    - Each run holds conversation context in memory
    - Limit concurrent runs
 
-3. **Clear old ticket data:**
-   - Archive old tickets (removes from memory)
-   - Settings → Data → Archive Old Tickets
-
-4. **Disable unnecessary features:**
-   - Disable Copilot if not needed (Settings → Copilot)
-   - Disable routine auto-execution
+3. **Disable unnecessary features:**
+   - Switch off Copilot if not needed (Settings → Agents → Copilot)
+   - Switch off routines you do not need (Autonomy → Routines)
 
 ---
 
@@ -591,7 +450,7 @@
    - Check directory is not locked by another process
 
 4. **Review Audit Trail:**
-   - Audit Trail → Filter by "write" operations
+   - Open **Audit** and filter by event type
    - Check if file operation failed
    - Look for error messages
 
@@ -612,19 +471,17 @@
 **Solutions:**
 
 1. **Restore from backup:**
-   - Team-X creates automatic backups hourly
-   - Settings → Data → Restore from Backup
-   - Select backup point before corruption
+   - Open **Settings**, **Data**
+   - Press **Restore** next to a backup made before the problem, then **Replace and restart**
+   - Team-X does not make backups on its own, so this needs one that you made
 
 2. **Export and reimport:**
-   - Settings → Data → Export Workspace
-   - Create new workspace
-   - Import exported data
+   - Settings → Data → **Export workspace**
+   - Import the file under **Import** on the same tab
 
-3. **Contact support:**
-   - Provide workspace ID and corruption symptoms
-   - Support may be able to repair database
-   - Backup your data before attempting repairs
+3. **Open a GitHub issue:**
+   - Describe the symptoms; see [Open a GitHub issue](#open-a-github-issue)
+   - Back up your data before attempting repairs
 
 ---
 
@@ -634,7 +491,7 @@
 
 **Doctor** provides comprehensive system health check:
 
-**Navigate to:** Autonomy → Doctor → Run Doctor
+**Navigate to:** Autonomy → Doctor. The checks run when the tab opens.
 
 **Doctor report includes:**
 - Database integrity
@@ -645,37 +502,7 @@
 - MCP health
 - Budget blockers
 
-**Doctor actions:**
-- **Run Doctor:** Full health check
-- **Export Report:** Save report for support
-- **Auto-Fix:** Attempt to fix issues automatically
-
----
-
-### Enable debug logging
-
-**For complex issues, enable debug logging:**
-
-1. **Enable debug mode:**
-   - Settings → Advanced → Enable Debug Logging
-   - Restart Team-X
-
-2. **Reproduce issue:**
-   - Perform actions that cause problem
-   - Debug logs capture detailed information
-
-3. **Collect logs:**
-   - **Windows:** `%APPDATA%/Team-X/logs/debug.log`
-   - **macOS:** `~/Library/Logs/Team-X/debug.log`
-   - **Linux:** `~/.config/Team-X/logs/debug.log`
-
-4. **Disable debug mode:**
-   - Settings → Advanced → Disable Debug Logging
-   - Debug logs are large and slow down app
-
-5. **Share with support:**
-   - Attach debug log to support ticket
-   - Include steps to reproduce issue
+Problems are listed under **Findings** and the rest under **Passed**. Click **Check Again** after a fix.
 
 ---
 
@@ -703,7 +530,7 @@
    - Install and create new workspace
 
 4. **Restore from backup (if available):**
-   - Settings → Data → Restore from Backup
+   - Copy the backup folder into the new installation, then restore it from **Settings**, **Data**. See [Backup and Restore](./backup-and-restore.md#move-to-another-machine)
 
 ---
 
@@ -717,10 +544,10 @@ Team-X is open-source and community-supported; there is no support email or host
 
 **Include with your report:**
 - Operating system and version
-- Team-X version (Help → About)
+- Team-X version (shown at the bottom of the window)
 - Detailed description of issue
 - Steps to reproduce (if applicable)
-- Relevant logs (debug.log, crash.log)
+- The error text you saw
 - Screenshots (if visual issue)
 
 ### Community Support

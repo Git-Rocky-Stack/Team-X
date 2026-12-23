@@ -12,37 +12,36 @@ shortcut isn't listed here, it doesn't exist.
 | Shortcut | Action |
 |----------|--------|
 | `Cmd/Ctrl + K` | Open the **command palette**: natural-language commands, slash commands, navigation |
-| `Cmd/Ctrl + Shift + K` | Toggle the **Copilot sidebar**: proactive insights and Ask Copilot |
+| `Cmd/Ctrl + Shift + K` | Toggle the **Copilot** drawer: proactive insights and Ask the Copilot |
 
 ## Inside the command palette
 
 | Shortcut | Action |
 |----------|--------|
-| `Enter` | Run the parsed command |
+| `Enter` | Run the command the palette shows |
+| `Enter`, then `Enter` again | For a command that needs confirming: move to **Confirm**, then run it |
 | `Arrow Up` (empty input) | Browse recent command history (last 20) |
 | `Arrow Up / Down` (clarification list) | Choose between candidate entities |
-| `Tab` | Accept an inline suggestion |
+| `Tab` | Move to the next control |
 | `Esc` | Close the palette |
 
-Navigation is a palette feature, not a chord: type `/show dashboard`,
-`/show tickets`, `/show projects`, `/show meetings`, `/show telemetry`,
-`/show files`, `/show audit`, `/show schedule`, or `/show settings` for
-deterministic view switching, or just say where you want to go in plain
-language.
+Navigation is a palette feature, not a chord: type `/show` and the name of a
+view (`dashboard`, `autonomy`, `org`, `projects`, `tickets`, `meetings`,
+`chat`, `files`, `telemetry`, `audit`, `models`, `settings` or `user-guide`),
+or just say where you want to go in plain language.
 
 ## Composers
 
 | Where | Shortcut | Action |
 |-------|----------|--------|
-| Chat composer | `Cmd/Ctrl + Enter` | Send the message |
-| Ticket discussion | `Enter` | Send the comment |
-| Ticket discussion | `Shift + Enter` | Insert a newline |
+| Chat, ticket discussion, live meeting, Ask the Copilot | `Cmd/Ctrl + Enter` | Send |
+| The same places | `Enter` | Insert a newline |
 
-## Dialogs and sheets
+## Dialogs and drawers
 
 | Shortcut | Action |
 |----------|--------|
-| `Esc` | Close the open dialog, sheet, or palette |
+| `Esc` | Close the open dialog, drawer, or palette |
 
 ## Application menu (standard Electron accelerators)
 

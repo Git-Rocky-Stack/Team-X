@@ -4,7 +4,7 @@ Team-X ships with 57 curated F10-quality roles: 55 user-hireable roles across 6 
 
 ## The Role Catalog
 
-Open the **Hire Dialog** by clicking the "Hire" button in the Dashboard or sidenav. The dialog shows a searchable, filterable catalog:
+Open the **Hire employee** dialog with the **Hire** button at the top of the Team rail on the right. The dialog lists every role, grouped by seniority, with a search box:
 
 ### Hierarchy Levels
 
@@ -17,21 +17,20 @@ Open the **Hire Dialog** by clicking the "Hire" button in the Dashboard or siden
 | Lead | 5 | Tech Lead, Design Lead, Data Lead |
 | IC | 25 | Senior Fullstack Engineer, Frontend Developer, Data Scientist, UX Researcher |
 
-### Filtering
+### Searching
 
-- **Search**: type a role name or keyword to filter
-- **Level chips**: click a level chip to show only roles at that level
-- Filters combine: searching "engineer" with the "IC" chip active shows only IC-level engineering roles
+Type part of a role name in **Search roles** to narrow the list.
 
 ## Hiring an Employee
 
-1. Open the Hire Dialog
+1. Open the dialog
 2. Browse or search the role catalog
-3. Click on a role to select it
-4. **Set a manager**: choose who this employee reports to in the "Reports to" dropdown
-5. Click **Hire**
+3. Click a role to select it
+4. Enter an **Employee name**
+5. Optionally choose a manager under **Reports to**
+6. Click **Confirm Hire**
 
-The new employee appears on the Dashboard, in the org chart, and is immediately available for chat and ticket assignment.
+The new employee appears in the Team rail, in the org chart, and is immediately available for chat and ticket assignment.
 
 ### What Happens on Hire
 
@@ -42,38 +41,38 @@ The new employee appears on the Dashboard, in the org chart, and is immediately 
 
 ## The Org Chart
 
-Navigate to the top-level **Org** tab in the top bar to see the full hierarchy.
+Open **Org** in the left rail to see the full hierarchy.
 
 ### Reading the Chart
 
-- Employees are displayed in an indented tree, grouped by reporting line
-- **Color-coded levels** make it easy to identify the hierarchy at a glance
+- Employees are displayed as a tree, grouped by reporting line
+- Each person shows a name, a title, and a status lamp when they are not idle
 - The tree starts from the top (Officers) and flows down through management to ICs
 
 ### Rearranging
 
-- **Drag an employee** to a new position in the tree to change their reporting line
+- **Drag an employee** onto a new manager to change their reporting line, or click the employee and use **Reports to**
 - The org chart prevents cycles: you cannot make someone report to their own subordinate
 
 ## Managing Employees
 
 ### Promoting
 
-1. Right-click an employee or use the employee detail panel
-2. Select **Promote**
+1. Click an employee in the org chart
+2. Click **Promote**
 3. Choose the new role from the catalog
 4. The employee's role specification, level, and system prompt are updated
 
 ### Changing Managers
 
-1. Select an employee
-2. Use **Set Manager** to pick a new reporting line
+1. Click an employee in the org chart
+2. Pick a new manager under **Reports to**
 3. The org chart updates immediately
 
 ### Firing
 
-1. Select an employee
-2. Click **Fire**
+1. Click an employee in the org chart
+2. Click **Fire**, then type the name to confirm
 3. The employee is soft-deleted (archived); their data remains in the database for audit purposes
 4. Active tickets assigned to them can be reassigned
 

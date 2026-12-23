@@ -39,57 +39,33 @@ This scenario demonstrates knowledge transfer between operators during shift cha
 
 **Operator (Rocky) runs pre-handoff validation:**
 
-```
-Ctrl+K → "Run Doctor and create handoff validation report"
-```
+**Open:** Autonomy → Doctor, Autonomy → Routines, Autonomy → Budgets, the Copilot drawer, and Tickets.
 
-**Doctor Report:**
+**What they check:**
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Handoff Validation Report: Pre-Departure Check                          │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ System Health              PASS                                │
-│    All workspaces operational                                   │
-│                                                                     │
-│ ✅ Backup Operator Ready        PASS                                │
-│    Backup operator (Backup_Op) has access configured            │
-│                                                                     │
-│ ✅ Routines Stable              PASS                                │
-│    5 active routines, no failures in past 7 days                │
-│                                                                     │
-│ ✅ Budgets On Track              PASS                                │
-│    All workspaces within budget                                │
-│                                                                     │
-│ ✅ No Critical Issues            PASS                                │
-│    Copilot shows 0 critical insights                            │
-│                                                                     │
-│ ⚠️  Action Items Pending          WARNING                             │
-│    3 tickets in progress require attention during absence:          │
-│    • #87 (Client C urgent fix): assign to Backup_Op                │
-│    • #88 (Routine optimization): pause until return               │
-│    • #89 (Documentation update): optional, can defer             │
-│                                                                     │
-│─────────────────────────────────────────────────────────────────────│
-│                                                                     │
-│ STATUS: Cleared for handoff with 3 action items                      │
-│                                                                     │
-│ [View Full Report]           [Schedule Handoff]    [Cancel]        │
-└─────────────────────────────────────────────────────────────────────┘
+Doctor: no findings
+Routines: 5 on schedule, no failures in past 7 days
+Budgets: every workspace within its cap
+Copilot: 0 critical insights
+
+Tickets that need attention during the absence:
+- #87 (Client C urgent fix): Backup_Op follows this one
+- #88 (Routine optimization): pause until return
+- #89 (Documentation update): optional, can defer
+
+Cleared for handoff with 3 action items
 ```
 
 ---
 
 ### Assigning Action Items
 
-**Rocky assigns action items to Backup_Op:**
+Tickets are assigned to employees, not to operators. **Rocky adds a comment to ticket #87** that says Backup_Op now follows it:
 
 ```
-Ctrl+K → "Assign ticket #87 urgent fix to Backup_Op"
+Backup_Op is watching this ticket while I am away. Post updates here.
 ```
-
-**Result:** Backup_Op now owns the urgent fix and will handle it during Rocky's absence.
 
 ---
 
@@ -97,9 +73,9 @@ Ctrl+K → "Assign ticket #87 urgent fix to Backup_Op"
 
 ### Comprehensive Handoff Document
 
-**Rocky creates handoff document in shared vault:**
+**Rocky writes the handoff document as a file and adds it to the vault:**
 
-**Navigate to:** Files → Create Document
+**Navigate to:** Files → **Upload**
 
 **Handoff Document Contents:**
 
@@ -133,11 +109,11 @@ Ctrl+K → "Assign ticket #87 urgent fix to Backup_Op"
 
 | Routine | Schedule | Last Execution | Status | Notes |
 |---------|----------|----------------|--------|-------|
-| Daily code review | MWF 9am | Today 9:05am | ✅ Active | Normal |
-| Nightly data sync | Daily 2am | Today 2:03am | ✅ Active | Normal |
-| Weekly summary | Mon 9am | Last Monday | ✅ Active | Normal |
-| Security scan | Daily 3am | Today 3:02am | ✅ Active | Normal |
-| Cost anomaly scan | Every 6h | 2 hours ago | ✅ Active | Normal |
+| Daily code review | MWF 9am | Today 9:05am | Active | Normal |
+| Nightly data sync | Daily 2am | Today 2:03am | Active | Normal |
+| Weekly summary | Mon 9am | Last Monday | Active | Normal |
+| Security scan | Daily 3am | Today 3:02am | Active | Normal |
+| Cost anomaly scan | Every 6h | 2 hours ago | Active | Normal |
 
 ---
 
@@ -147,7 +123,7 @@ Ctrl+K → "Assign ticket #87 urgent fix to Backup_Op"
 
 **Ticket #87: Client C Urgent Fix**
 - **Workspace:** Client C
-- **Assigned to:** Backup_Op (you)
+- **Assigned to:** Mike (Backend Engineer), followed by Backup_Op (you)
 - **Priority:** Critical
 - **Description:** Data pipeline failing, client impacting
 - **Status:** In progress
@@ -182,9 +158,9 @@ Ctrl+K → "Assign ticket #87 urgent fix to Backup_Op"
 
 | Workspace | Budget | Spent | Remaining | Projection |
 |-----------|--------|-------|----------|-----------|
-| Strategia-X | $300 | $187 | $113 | On track ✅ |
-| Client A | $100 | $82 | $18 | On track ✅ |
-| Client B | $80 | $65 | $15 | On track ✅ |
+| Strategia-X | $300 | $187 | $113 | On track |
+| Client A | $100 | $82 | $18 | On track |
+| Client B | $80 | $65 | $15 | On track |
 | **TOTAL** | **$480** | **$334** | **$146** | **On track** |
 
 ### Budget Approvals
@@ -211,14 +187,14 @@ Warning Insights: 1
 Info Insights: 3
 
 Warning Details:
-- ⚠️  WORKFLOW: Routine optimization ticket paused for 2 weeks
+- Workflow: Routine optimization ticket paused for 2 weeks
   Impact: Minor (routine continues running with old settings)
   Action: Monitor for stall
 
 Info Details:
-- ℹ️  COST: Monthly spend trending down 5% (good!)
-- ℹ️  INFO: Client B expressed satisfaction with deliverables
-- ℹ️  INFO: New employee (Sarah) onboarding smoothly
+- Cost: Monthly spend trending down 5% (good!)
+- Org: Client B expressed satisfaction with deliverables
+- Org: New employee (Sarah) onboarding smoothly
 ```
 
 **Action:** No immediate actions required. Continue monitoring.
@@ -297,25 +273,25 @@ Info Details:
 
 ```
 # Check system health
-Ctrl+K → "Run Doctor"
+Autonomy → Doctor
 
-# View all active issues
-Ctrl+K → "Show me all critical and warning insights"
+# View active issues
+Ctrl+Shift+K, then set Severity to Critical or Warning
 
-# Check budget status
-Ctrl+K → "What's our current spend vs budget across all workspaces?"
+# Check budget status (per workspace)
+Autonomy → Budgets
 
-# Monitor stuck loops
-Ctrl+K → "Show agentic loops running > 30 minutes"
+# Look for stuck runs
+Dashboard → Mission Control → Agent runs
 
 # View routine status
-Ctrl+K → "Are all routines running normally?"
+Autonomy → Routines
 ```
 
 ### Emergency Procedures
 
 **If multiple systems failing:**
-1. Run Doctor immediately
+1. Open Doctor immediately
 2. Check Copilot for critical insights
 3. Review recent ticket threads for patterns
 4. Escalate to Rocky if unresolved
@@ -328,7 +304,7 @@ Ctrl+K → "Are all routines running normally?"
 
 **If employee complaint:**
 1. Review ticket thread for context
-2. Check employee status (Mission Control)
+2. Check employee status (Team rail)
 3. Escalate to workspace lead or Rocky
 
 ---
@@ -409,26 +385,25 @@ I have reviewed this handoff document, understand my responsibilities, and confi
 "I'll walk you through a typical operator workflow:
 
 1. MORNING CHECK (5 min)
-   Ctrl+K → "Run Doctor"
-   Review report, note any issues
+   Open Autonomy → Doctor
+   Review the findings, note any issues
    Check Copilot for insights
 
 2. ACTIVE ISSUES (10 min)
-   Navigate to Tickets tab
-   Filter by In Progress
+   Open Tickets
+   Look at the In progress column
    Review #87 (your urgent fix)
    Note #88 (paused - don't complete)
    Note #89 (optional - defer if busy)
 
 3. BUDGET CHECK (5 min)
-   Ctrl+K → "Show budget status for all workspaces"
-   Review spend vs budget
-   Note projections
+   Open Autonomy → Budgets in each workspace
+   Review spend against the cap
 
 4. ROUTINE CHECK (5 min)
    Autonomy → Routines
-   Verify all 5 routines show "Active"
-   Note last execution times
+   Verify all 5 routines are on
+   Open one to see its last and next run
 
 5. EMERGENCY CONTACT (5 min)
    Show emergency contact info
@@ -442,22 +417,21 @@ Now you try...
 **Backup_Op performs guided practice:**
 
 ```
-[Backup_Op runs Doctor]
-✅ Success: All systems healthy
+[Backup_Op opens Doctor]
+No findings
 
 [Backup_Op checks Copilot]
-ℹ️  1 warning noted (routine optimization paused)
-✅ No critical issues
+1 warning noted (routine optimization paused)
+No critical issues
 
 [Backup_Op checks Tickets]
-3 tickets in progress, 2 assigned to Backup_Op
-✅ Confirms ownership of #87
-✅ Notes #88 paused status
-✅ Notes #89 can be deferred
+Follows #87
+Notes #88 paused status
+Notes #89 can be deferred
 
 [Backup_Op checks Budgets]
 All workspaces on track
-✅ No action needed
+No action needed
 
 [Backup_Op asks:]
 "I noticed ticket #88 is paused. What if a routine optimization becomes 
@@ -513,7 +487,7 @@ See you in 2 weeks!
 
 - **9am:** Check email for urgent requests
 - **5pm:** Check email for urgent requests
-- **As needed:** Review Copilot insights (email summary sent daily)
+- **As needed:** Read Backup_Op's end-of-day summary
 
 **Availability:**
 - **Email response:** < 24 hours
@@ -527,7 +501,7 @@ See you in 2 weeks!
 **Each morning (9am):**
 
 ```
-1. Run Doctor: Ctrl+K → "Run Doctor"
+1. Open Autonomy → Doctor
 2. Check Copilot for critical insights
 3. Review #87 status (urgent fix)
 4. Monitor budgets (ensure no overspend)
@@ -621,14 +595,14 @@ Proceed with workaround. Great job!
 ## Lessons Learned: May 2026 Handoff
 
 What Went Well:
-- ✅ Pre-handoff validation caught all critical items
-- ✅ Backup_Op quickly operational with guided practice
-- ✅ Escalation threshold appropriate: Backup_Op escalated correctly
+- Pre-handoff validation caught all critical items
+- Backup_Op quickly operational with guided practice
+- Escalation threshold appropriate: Backup_Op escalated correctly
 
 What Could Improve:
-- ⚠️ Add more context to #88 pause (why it's paused, what changed)
-- ⚠️ Include more screenshots in handoff doc for visual reference
-- ⚠️ Schedule mid-absence check-in (backup operator felt isolated)
+- Add more context to #88 pause (why it's paused, what changed)
+- Include more screenshots in handoff doc for visual reference
+- Schedule mid-absence check-in (backup operator felt isolated)
 
 Action Items for Next Handoff:
 - [ ] Add mid-absence check-in call (Day 7)

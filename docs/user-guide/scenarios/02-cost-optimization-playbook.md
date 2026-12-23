@@ -43,7 +43,7 @@ This scenario demonstrates how to identify and reduce Team-X spend while maintai
 **Copilot surfaces cost insight:**
 
 ```
-🔴 CRITICAL  •  COST
+Critical, Cost
 
 Monthly budget exhaustion projected in 8 days.
 
@@ -59,7 +59,6 @@ Top cost contributors:
 Recommendation: Review workload distribution, consider 
 shifting appropriate work to local models.
 
-[View Cost Breakdown]              [Dismiss]
 ```
 
 **Operator Action:** Open Copilot (`Ctrl+Shift+K`) and review cost trends.
@@ -121,35 +120,24 @@ cheaper models.
 
 ---
 
-### Mission Control Cost View
+### Telemetry Cost View
 
-**Operator navigates to:** Telemetry tab → Cost view
+**Operator navigates to:** Telemetry → Cost, then Telemetry → Employees
 
 **Observations:**
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Cost Analysis: Last 30 Days                                       │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ Provider Breakdown:                                                 │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ ████████████████████ Anthropic: $306 (68%)                    │ │
-│ │ ██████████ OpenAI: $99 (22%)                                    │ │
-│ │ ███ Ollama: $45 (10%)                                            │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ Employee Spend Top 5:                                               │
-│ 1. Elena (Tech Lead):         $87 (19%)                             │
-│ 2. Priya (Frontend Engineer):  $73 (16%)                            │
-│ 3. Mike (Backend Engineer):    $64 (14%)                            │
-│ 4. Alex (Product Manager):     $58 (13%)                            │
-│ 5. Sarah (QA Engineer):        $51 (11%)                            │
-│                                                                     │
-│ Trend: ↑ 23% vs. previous month                                     │
-│                                                                     │
-│ [View by Employee]  [View by Workload]  [Export Data]              │
-└─────────────────────────────────────────────────────────────────────┘
+Spend by provider:
+- Anthropic: $306 (68%)
+- OpenAI: $99 (22%)
+- Ollama: $45 (10%)
+
+Spend by employee:
+- Elena (Tech Lead): $87
+- Priya (Frontend Engineer): $73
+- Mike (Backend Engineer): $64
+- Alex (Product Manager): $58
+- Sarah (QA Engineer): $51
 ```
 
 **Problem Identified:**
@@ -528,7 +516,7 @@ Updated routine deployed.
 **Two weeks after optimizations, Copilot reports:**
 
 ```
-ℹ️  INFO  •  COST
+Info, Cost
 
 Monthly spend rate stabilized at $280/month (38% reduction).
 
@@ -609,37 +597,19 @@ thresholds.
 **Navigate to:** Autonomy → Budgets
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Budget Configuration                                                  │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ COMPANY BUDGET                                                       │
-│ Limit: $300.00/month                                               │
-│ Warning threshold: 80% ($240.00)                                   │
-│ Hard stop: Enabled                                                  │
-│ Approval required: Enabled (when hard stop hit)                    │
-│                                                                     │
-│ Status: ✅ Healthy (currently at $280/month, 93% of limit)        │
-│                                                                     │
-│ EMPLOYEE BUDGETS (optional, for granular control)                  │
-│ [+ Add Employee Budget]                                             │
-│                                                                     │
-│ RUNTIME BUDGETS (optional, for expensive runtimes)                  │
-│ [+ Add Runtime Budget]                                              │
-│                                                                     │
-│ ROUTINE BUDGETS (optional, for recurring automation)                 │
-│ [+ Add Routine Budget]                                              │
-│                                                                     │
-│ [Save Configuration]                     [View Ledger]               │
-└─────────────────────────────────────────────────────────────────────┘
+Create Budget
+- Applies to: Company
+- Monthly cap, USD: 300
+- Warn at, percent: 80
+- Ask me above, USD: optional; past this amount, work waits for approval
 ```
 
 **Operator saves budget configuration.**
 
 **Result:** 
 - Warning alert at $240 spend
-- Hard stop at $300 spend
-- Approval required to exceed limit
+- Work stops at $300 spend
+- An employee, runtime or routine can have its own budget
 
 ---
 
@@ -647,17 +617,14 @@ thresholds.
 
 **Copilot settings for ongoing cost awareness:**
 
-**Navigate to:** Settings → Runtime → Copilot
+**Navigate to:** Settings → Agents → Copilot and Copilot topics
 
 ```
-Category Weights:
-- Operational: 7 (default)
-- Cost: 9 (increased from 7: more cost insights)
-- Org: 5 (default)
-- Workflow: 5 (default)
-- Anomaly: 8 (default)
+Copilot topics:
+- Cost: 1.5x (raised from 1.0x: more cost insights)
+- Operational, Org, Workflow, Anomaly: 1.0x (default)
 
-Interval: 10 minutes (increased from 5: less frequent, still fresh)
+Minutes between checks: 10 (raised from 5: less frequent, still fresh)
 
 Reasoning: Increased Cost weight ensures cost anomalies surface 
 quickly. Longer interval reduces Copilot's own token cost.

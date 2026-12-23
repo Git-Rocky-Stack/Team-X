@@ -69,7 +69,7 @@ docs/
 │   ├── keyboard-shortcuts.md                 # Power user shortcuts
 │   ├── accessibility-guide.md                # WCAG compliance
 │   ├── migration-guide.md                   # Platform migration
-│   └── cli-reference.md                      # CLI and Command Palette
+│   └── cli-reference.md                      # Command reference (no CLI)
 ├── developer-guide/
 │   └── api-reference.md                     # Architecture, MCP, role packs, internal IPC
 └── README.md                                 # Project overview

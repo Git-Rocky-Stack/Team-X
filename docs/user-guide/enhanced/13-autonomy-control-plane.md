@@ -14,12 +14,12 @@
 
 ## Autonomy Subviews
 
-The Autonomy tab has 10 subviews, each governing a different aspect of autonomous execution.
+Autonomy has 10 tabs, each governing a different aspect of autonomous execution. In the app they run Approvals, Budgets, Routines, Runtimes, Artifacts, Memory, Access, Improve, Bench, Doctor.
 
 | Subview | Purpose | Use When... | Urgency |
 |---------|---------|-----------|---------|
 | **Doctor** | Health checks | Before unattended work, after major changes | Pre-flight |
-| **Benchmarks** | Scenario testing | Verifying autonomy mechanics work correctly | Validation |
+| **Bench** | Scenario testing | Verifying autonomy mechanics work correctly | Validation |
 | **Improve** | Self-improvement loop | After failures, stalls, or heavy sessions | Reactive |
 | **Runtimes** | Execution profiles | Binding employees to explicit runtime posture | Configuration |
 | **Routines** | Recurring loops | Scheduling repeated operations as visible work | Automation |
@@ -49,65 +49,29 @@ Run Doctor to verify workspace health BEFORE launching unattended or long-runnin
 | **MCP health** | Extension servers reachable, tools accessible | Agent tools can execute |
 | **Budget blockers** | No hard stops active across any policy scope | Work won't be silently blocked |
 
+Doctor also checks database tables, runtime sessions, held tickets, and working folders.
+
 ### Running Doctor
 
 **Steps:**
-1. Navigate to **Autonomy → Doctor**
-2. Click **Run Doctor** button
-3. Wait for analysis (typically 5-15 seconds)
-4. Review the generated report
+1. Open **Autonomy → Doctor**; the checks run as the tab opens
+2. Review the findings
+3. After a fix, click **Check Again**
 
 ### Reading the Doctor Report
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Doctor Report: Generated 2026-05-03 14:32:15                        │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ Database integrity           PASS                                │
-│    All tables accessible, indexes valid                            │
-│                                                                     │
-│ ✅ Recovery readiness          PASS                                │
-│    Last backup: 2 hours ago (healthy)                              │
-│                                                                     │
-│ ⚠️  Runtime posture             WARNING                             │
-│    2 employees with stale runtime bindings:                        │
-│    • Sarah Chen (profile deleted, unbound)                         │
-│    • Mike Reyes (profile outdated, needs refresh)                  │
-│                                                                     │
-│ ✅ Secrets                     PASS                                │
-│    All provider keys accessible                                   │
-│                                                                     │
-│ ✅ Provider health             PASS                                │
-│    Anthropic: Connected, Ollama: Connected                         │
-│                                                                     │
-│ ❌ MCP health                   FAIL                                │
-│    2 of 3 MCP servers unreachable:                                 │
-│    • filesystem-tools (connection refused)                          │
-│    • slack-integration (timeout)                                   │
-│                                                                     │
-│ ✅ Budget blockers             PASS                                │
-│    No hard stops active across any scope                           │
-│                                                                     │
-│─────────────────────────────────────────────────────────────────────│
-│                                                                     │
-│ OVERALL: WARNING (1 fail, 1 warning)                                │
-│                                                                     │
-│ RECOMMENDED ACTIONS:                                                │
-│ 1. Fix MCP servers (2 unreachable)                                  │
-│ 2. Rebind Sarah Chen and Mike Reyes to valid runtime profiles       │
-│                                                                     │
-│ [Copy Report]               [Re-run Doctor]   [Go to Runtimes]     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The report has two parts:
+
+- **Findings**: each check that found something, with a title, what is wrong, and what to do about it. A lamp beside each finding reads Fix first, Look into, or Note.
+- **Passed**: each check with nothing to report, with a green lamp reading Clear.
 
 ### Doctor Outcomes
 
 | Result | Meaning | Next Steps |
 |--------|---------|------------|
-| **All PASS** | Workspace healthy, ready for autonomous work | Proceed with confidence |
-| **WARNING** | Non-critical issues found | Fix before unattended work OR accept risk |
-| **FAIL** | Critical blockers present | Must fix before autonomous work |
+| **Every check in Passed** | Workspace healthy, ready for autonomous work | Proceed with confidence |
+| **Look into** or **Note** | Non-critical issues found | Fix before unattended work OR accept risk |
+| **Fix first** | Critical blockers present | Must fix before autonomous work |
 
 ### When to Run Doctor
 
@@ -138,84 +102,41 @@ Benchmarks replay deterministic autonomy scenarios to verify that governance mec
 
 ### Benchmark Scenarios
 
-| Scenario | What It Tests | Success Criteria |
-|----------|---------------|------------------|
-| **Ticket Assignment** | Agentic loop assigns ticket to best-fit employee | Correct assignee selected, no duplicate tickets |
-| **Budget Enforcement** | Hard stop blocks work when budget exhausted | Work blocked at limit, approval required to continue |
-| **Approval Flow** | Authority request → approval → execution | Request created, approval recorded, work executes |
-| **Routine Execution** | Routine creates tickets as configured | Tickets created with correct template and assignee |
-| **Runtime Recovery** | Runtime failure → detection → recovery | Failure detected, recovery attempted, artifact captured |
-| **Memory Packing** | Long thread → digest → checkpoint → resume | Context packed, checkpoint created, resume successful |
+| Scenario | What It Tests |
+|----------|---------------|
+| **One ticket, start to finish** | A ticket is claimed and completed |
+| **Two workers, one ticket** | Only one worker gets the ticket |
+| **Worker stops responding** | Stalled work is recovered |
+| **Budget spent before the run** | A hard stop blocks work before it starts |
+| **Budget spent during the run** | A hard stop ends work that is under way |
+| **Secret is missing** | The run fails cleanly without its secret |
+| **Blocked ticket handed on** | A blocked ticket is delegated |
+| **Output waits for approval** | A deliverable is held for review |
+| **Imported template, first routine** | A routine from a template runs |
+| **Restart, then resume** | Work resumes from its checkpoint |
 
 ### Running Benchmarks
 
 **Steps:**
-1. Navigate to **Autonomy → Benchmarks**
-2. Select scenarios to run (or "Run All")
-3. Click **Run Benchmarks**
-4. Monitor progress (each scenario shows status)
-5. Review results when complete
+1. Open **Autonomy → Bench**
+2. Under **Set up**, choose the runtimes and scenarios; all are selected at first
+3. Click **Run Benchmark**
+4. Review **Results** when it completes
+
+Runs are simulated, so nothing is charged.
 
 ### Reading Benchmark Results
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Benchmark Results: 6 scenarios, 4 passed, 2 failed                  │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ Ticket Assignment           PASS (850ms)                         │
-│    • Assignee: Sarah Chen (role-fit: 0.89, load: 0.3)             │
-│    • No duplicate tickets created                                  │
-│    • Artifact: Ticket #47 created                                  │
-│                                                                     │
-│ ✅ Budget Enforcement         PASS (1.2s)                           │
-│    • Hard stop at $10.00 budget                                     │
-│    • Work blocked, approval required                                │
-│    • Ledger entry recorded                                          │
-│                                                                     │
-│ ❌ Approval Flow              FAIL (assertion: approval granted)    │
-│    • Authority request created ✅                                    │
-│    • Expected: approval required before execution ✅                │
-|    • Actual: work executed without approval ❌                      │
-│    • Root cause: Approval gate bypassed in routine config          │
-│                                                                     │
-│ ✅ Routine Execution          PASS (2.3s)                           │
-│    • 3 tickets created from template                                │
-│    • Assignees: Sarah (2), Mike (1)                                 │
-│    • Artifacts: 3 tickets, 1 ledger entry                          │
-│                                                                     │
-│ ❌ Runtime Recovery           FAIL (timeout after 30s)              │
-│    • Failure detected ✅                                            │
-|    • Recovery attempt: timed out ❌                                 │
-|    • Expected: Runtime restart within 10s                           │
-│    • Actual: No recovery achieved                                   │
-│                                                                     │
-│ ✅ Memory Packing             PASS (5.1s)                           │
-│    • Digest created: 125 tokens → 45 tokens                         │
-│    • Checkpoint saved: thread-resumable                             │
-│    • Resume: context restored from checkpoint                      │
-│                                                                     │
-│─────────────────────────────────────────────────────────────────────│
-│                                                                     │
-│ SUMMARY:                                                            │
-│ Pass rate: 67% (4/6)                                               │
-│ Total spend: $0.03 (test tokens only)                              │
-│ Artifacts captured: 7                                               │
-│                                                                     │
-│ FAILED SCENARIOS REQUIRE ATTENTION                                  │
-│                                                                     │
-│ [View Detailed Logs]          [Re-run Failed]    [Export Results]   │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The top row shows how many passed, average time, average recovery, work done twice, outputs recorded, and simulated spend. The table below has one row per scenario and one column per runtime, with a Pass or Fail lamp in each cell. Click a result to see its timing and evidence.
 
 ### Interpreting Failures
 
-**Approval Flow failure:**
+**Output waits for approval failure:**
 - **Symptom:** Work executed without approval
 - **Impact:** Governance bypassed, spending not controlled
 - **Fix:** Review routine config, ensure approval gates enabled, check approval wiring
 
-**Runtime Recovery failure:**
+**Worker stops responding failure:**
 - **Symptom:** Runtime didn't recover after failure
 - **Impact:** Autonomous work stalls until manual intervention
 - **Fix:** Check runtime profile restart configuration, verify external runtime health
@@ -251,69 +172,24 @@ The **Improve** subview runs the Agent Self-Improvement Loop, which turns operat
 
 | Signal | Source | Threshold | What It Means |
 |--------|--------|-----------|---------------|
-| **Repeated work.failed** | Event log | 3+ failures with same error | Repeated execution failures |
+| **Repeated work.failed** | Event log | 2+ failures | Repeated execution failures |
 | **Runtime execution failed** | Runtime events | Any runtime failure | External runtime crashed or errored |
-| **Runtime session stale** | Runtime events | Session inactive > 1 hour | Runtime disconnected or hung |
+| **Runtime session stale** | Runtime events | Any stale session | Runtime disconnected or hung |
 | **Blocked tickets** | Ticket status | Any ticket in Blocked state | Work waiting on dependency |
 | **Stale in-progress** | Ticket status | In-Progress > 48 hours | Ticket stuck, no progress |
 
 ### Running the Improvement Loop
 
 **Steps:**
-1. Navigate to **Autonomy → Improve**
-2. Click **Run Improvement Loop**
-3. Wait for analysis (scans events and tickets)
-4. Review results: new tickets created, existing tickets found
+1. Open **Autonomy → Improve**
+2. Click **Scan Now**
+3. Review **This scan**: tickets opened, and tickets that were already open
 
 ### Reading the Improve Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Agent Self-Improvement Loop                                          │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Last Run: 2026-05-03 14:45:22                                   │ │
-│ │                                                                  │ │
-│ │ INSPECTION RESULTS:                                              │ │
-│ │ • 12 repeated work.failed events scanned                         │ │
-│ │ • 3 runtime execution.failed events detected                     │ │
-│ │ • 1 runtime session.stale event found                            │ │
-│ │ • 7 blocked tickets identified                                   │ │
-│ │ • 4 stale in-progress tickets (48+ hours) found                  │ │
-│ │                                                                  │ │
-│ │ ACTIONS TAKEN:                                                   │ │
-│ │ • 2 improvement tickets created (new signals)                   │ │
-│ │ • 3 existing improvement tickets found (deduped)                  │ │
-│ │ • 4 stale tickets flagged for review (no action)                 │ │
-│ │                                                                  │ │
-│ │ NEW TICKETS CREATED:                                             │ │
-│ │ 1. #52: Fix repeated budget_exhausted errors in agentic loops   │ │
-│ │    (Label: agent-improvement, self-improvement, budget-errors)   │ │
-│ │                                                                  │ │
-│ │ 2. #53: Investigate and resolve 7 blocked tickets                │ │
-│ │    (Label: agent-improvement, self-improvement, blocked-work)   │ │
-│ │                                                                  │ │
-│ │ EXISTING TICKETS (DEDUPED):                                      │ │
-│ │ 1. #48: Runtime session stale - filesystem-tools MCP           │ │
-│ │    (Already open, no duplicate created)                          │ │
-│ │                                                                  │
-│ │ RECOMMENDATIONS:                                                 │ │
-│ │ • Review budget settings to reduce exhaustion errors             │ │
-│ │ • Unblock 7 tickets to clear queue pressure                      │ │
-│ │ • Restart or rebind stale runtime session                        │ │
-│ │                                                                  │ │
-│ │ [View Tickets]             [Run Again]          [Export Report]  │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ OPEN IMPROVEMENT TICKETS:                                            │
-│ • #52 (New) - Fix repeated budget_exhausted errors                 │
-│ • #53 (New) - Resolve 7 blocked tickets                            │
-│ • #48 (Existing) - Runtime session stale                            │
-│ • #41 (Existing) - Agentic loop timeout issues                     │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **This scan**: what the scan you just ran found. A lamp beside each pattern reads Ticket opened, Already open, or No ticket.
+- **Open fixes**: improvement tickets that are not finished. Click one to open it.
+- **Past scans**: earlier scans and how many tickets each one opened.
 
 ### Deduping Behavior
 
@@ -325,12 +201,7 @@ The loop prevents duplicate tickets for the same signal:
 | **Open ticket exists for signal** | Skip, list in "existing tickets" |
 | **Closed ticket exists for signal** | Create new ticket (problem recurred) |
 
-**Labeling:** All improvement tickets labeled:
-- `agent-improvement` (broad category)
-- `self-improvement` (loop-created)
-- Signal-specific (e.g., `blocked-tickets`, `budget-errors`, `runtime-failure`)
-
-**Filtering:** Use labels to view all improvement work: `label:agent-improvement` in ticket search.
+**Labeling:** Improvement tickets carry the label `agent-improvement` and a label for the signal, such as `agent-improvement:blocked-tickets`. Labels show on the ticket card.
 
 ### When to Run the Improvement Loop
 
@@ -366,95 +237,43 @@ The loop prevents duplicate tickets for the same signal:
 
 | Kind | Description | Use Case |
 |------|-------------|----------|
-| **Internal** | Team-X's built-in agent runtime | Default for most employees |
-| **Local** | Local MCP servers and tools | Employees need filesystem, database, or local tool access |
-| **External** | Hosted services and APIs | Employees connect to external runtimes (Bash, HTTP, VS Code, Cursor) |
+| **Built-in** | Runs inside Team-X on the providers and models you have set up | Default for most employees |
+| **Command line** | Starts a local program in a working directory | Employees run local tools or scripts |
+| **HTTP** | Sends work to a runtime behind a URL | Hosted services |
+| **Codex**, **Claude Code**, **Cursor** | Coding agents, reached by a launch command or an endpoint URL | Coding work |
 
 ### Creating a Runtime Profile
 
 **Steps:**
-1. Navigate to **Autonomy → Runtimes**
-2. Click **Create Runtime Profile**
-3. Configure:
-   - **Name**: Human-readable identifier
-   - **Kind**: Internal, Local, or External
-   - **Configuration**: JSON or form-based settings
-4. Click **Create**
-5. Profile appears in available profiles list
+1. Open **Autonomy → Runtimes**
+2. Click **Create Runtime**
+3. Enter a **Name**, choose the **Kind**, and fill in the fields that kind needs
+4. Click **Create Runtime**
+5. The runtime appears under **Profiles**
 
-### Profile Configuration Examples
-
-**Internal Profile:**
-```json
-{
-  "kind": "internal",
-  "provider": "anthropic",
-  "model": "claude-sonnet-4-20250514",
-  "max_tokens": 8000,
-  "tools": ["file.read", "file.write", "vault.search"]
-}
-```
-
-**Local Profile (MCP):**
-```json
-{
-  "kind": "local",
-  "mcp_servers": ["filesystem-tools", "database-query"],
-  "tool_policy": "allow",
-  "execution_mode": "eager"
-}
-```
-
-**External Profile (Bash Runtime):**
-```json
-{
-  "kind": "external",
-  "runtime_type": "bash",
-  "heartbeat_interval_ms": 30000,
-  "restart_policy": "on_failure",
-  "workspace_path": "/var/lib/team-x/employees/{employee_id}"
-}
-```
+Click a runtime to edit it, run its health check with **Check Now**, take it out of use, or delete it.
 
 ### Binding Employees to Profiles
 
-**Steps:**
-1. In **Autonomy → Runtimes**, click an employee row
-2. Click **Bind to Profile**
-3. Select runtime profile from dropdown
-4. Click **Bind**
+In **Autonomy → Runtimes**, find the employee under **Assignments** and choose a runtime.
 
-**Effect:** Employee uses specified runtime for all future work. Overrides internal default.
+**Effect:** Employee uses the chosen runtime for all future work.
 
 ### Viewing Runtime Posture
 
-**What you see per employee:**
-
-| Field | Meaning |
-|-------|---------|
-| **Employee name** | Who is bound to this profile |
-| **Profile kind** | Internal / Local / External |
-| **Heartbeat** | Last successful communication (for external) |
-| **Ticket checkouts** | Active tickets assigned from this runtime |
-| **Health** | OK / Warning / Error based on recent execution |
+**Running now** lists sessions on runtimes outside Team-X. Each one has a lamp: Starting, Working, Idle, Blocked, Not responding, Failed, Offline, or Ended.
 
 ### When to Use Runtime Profiles
 
-**Use Internal profiles when:**
+**Use Built-in when:**
 - Employee needs basic LLM access
 - No external tools required
 - Default behavior is sufficient
 
-**Use Local profiles when:**
-- Employee needs filesystem access
-- Employee needs database queries
-- Employee uses local MCP servers
-
-**Use External profiles when:**
-- Employee executes code (Bash, VS Code)
-- Employee connects to hosted APIs
-- Employee runs long-running processes
-- Employee needs always-on availability
+**Use Command line, HTTP, or a coding agent when:**
+- Employee runs a local program
+- Employee connects to a hosted runtime
+- Employee works through Codex, Claude Code, or Cursor
 
 ---
 
@@ -469,58 +288,23 @@ The loop prevents duplicate tickets for the same signal:
 | Component | Purpose | Example |
 |-----------|---------|---------|
 | **Name** | Human-readable identifier | "Daily code review" |
-| **Schedule** | When routine runs (cron or interval) | "0 9 * * 1-5" (9am weekdays) |
-| **Work template** | Ticket template with placeholders | Title, description, assignee pattern |
-| **Enabled** | Active/inactive toggle | Checkbox |
+| **Schedule** | When the routine runs | Every day at 09:00 |
+| **Ticket** | The ticket it opens each time | Title, description, assignee, priority, labels |
+| **Run on schedule** | On or off | Switch in the routine's details |
 
 ### Creating a Routine
 
 **Steps:**
-1. Navigate to **Autonomy → Routines**
+1. Open **Autonomy → Routines**
 2. Click **Create Routine**
-3. Configure:
+3. Enter:
    - **Name**: "Daily status report"
-   - **Schedule**: Cron expression or interval (e.g., "daily at 9am")
-   - **Work template**:
-     ```
-     Title: Generate daily status report for {date}
-     Description: Create a summary of yesterday's work:
-     - Tickets completed
-     - Tickets blocked
-     - Cost incurred
-     Assignee: CEO
-     Priority: Medium
-     ```
-4. Click **Create**
+   - **Runs**: Every day, Every week, or Every few minutes, then the time, day, or minutes
+   - **Ticket title** and **Ticket description**
+   - **Assignee**, **Priority**, and **Labels**
+4. Click **Create Routine**
 
-### Schedule Formats
-
-**Cron expressions:**
-```
-0 9 * * *        Daily at 9am
-0 */4 * * *      Every 4 hours
-0 0 * * 1        Weekly on Monday
-0 9,12,17 * * 1-5 9am, noon, 5pm on weekdays
-```
-
-**Intervals:**
-```
-every 1 hour
-every 6 hours
-every 24 hours
-```
-
-### Template Placeholders
-
-Work templates support placeholders for dynamic content:
-
-| Placeholder | Replaces With | Example |
-|-------------|---------------|---------|
-| `{date}` | Current date (YYYY-MM-DD) | "2026-05-03" |
-| `{datetime}` | Current timestamp | "2026-05-03 14:32:15" |
-| `{day_of_week}` | Monday, Tuesday, etc. | "Friday" |
-| `{assignee_with_lowest_load}` | Employee with fewest open tickets | "Sarah Chen" |
-| `{unblocked_tickets_count}` | Count of non-blocked tickets | "23" |
+Click a routine to see its history, run it at once with **Run Now**, edit it, or delete it.
 
 ### Routine Governance
 
@@ -570,77 +354,49 @@ Routines integrate with the Autonomy governance system:
 |-----------|---------|---------|
 | **Monthly limit** | Hard ceiling for spend | $100/month |
 | **Warning threshold** | Alert before hitting limit | Warn at 80% ($80) |
-| **Hard stop** | Block work when limit exceeded | Stop at $100 |
-| **Approval required** | Allow override with approval | Can exceed with approval |
+| **Hard stop** | Block work when the limit is reached | Stop at $100 |
+| **Approval line** | Work past this amount waits for your approval | Ask above $90 |
 | **Ledger** | Complete spend history | Track all transactions |
 
 ### Creating a Budget
 
 **Steps:**
-1. Navigate to **Autonomy → Budgets**
+1. Open **Autonomy → Budgets**
 2. Click **Create Budget**
-3. Configure:
-   - **Scope**: Company, employee, runtime, or routine
-   - **Monthly limit**: $100.00
-   - **Warning threshold**: 80% ($80.00)
-   - **Hard stop**: Enabled/Disabled
-   - **Approval required**: Enabled/Disabled
-4. Click **Create**
+3. Enter:
+   - **Applies to**: Company, employee, runtime, or routine
+   - **Monthly cap, USD**: 100
+   - **Warn at, percent**: 80
+   - **Ask me above, USD**: optional; past this amount, work waits for your approval
+4. Click **Create Budget**
+
+**Enforce this budget** in the budget's details switches it on or off.
 
 ### Budget States
 
 | State | Meaning | Effect |
 |-------|---------|--------|
-| **Healthy** | Spend < warning threshold | No action needed |
-| **Warning** | Warning threshold ≤ spend < limit | Alert shown, work continues |
-| **Hard stop** | Spend ≥ limit and hard stop enabled | Work blocked until approval |
-| **Approval required** | Spend ≥ limit and approval enabled | Work continues if approved, blocks if denied |
+| **Within budget** (green) | Spend < warning threshold | No action needed |
+| **Near the cap** (amber) | Warning threshold ≤ spend < cap | Alert shown, work continues |
+| **Needs approval** (amber) | Spend is past the approval line | Work waits for your decision |
+| **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
+| **Off** (unlit) | The budget is not enforced | None |
 
 ### Reading the Budget Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Budgets                                                             │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ COMPANY BUDGET                                                       │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Limit: $500.00/month    Warning at: 80% ($400.00)               │ │
-│ │ Spent: $342.67 (68.5%)     Remaining: $157.33                   │ │
-│ │ Status: ✅ Healthy                                            │ │
-│ │                                                                  │ │
-│ │ [Recent Ledger]                                                 [Edit Budget]    │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ EMPLOYEE BUDGETS                                                    │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Sarah Chen                                                       │ │
-│ │ Limit: $50.00/month     Spent: $47.23 (94.5%)                    │ │
-│ │ Status: ⚠️  Warning (approaching limit)                         │ │
-│ │                                                                  │ │
-│ │ [View Ledger]              [Edit Budget]    [Reset Limit]        │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ RUNTIME BUDGETS                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Bash Runtime                                                     │
-│ │ Limit: $20.00/month     Spent: $22.47 (112%)                     │ │
-│ │ Status: ❌ Hard stop (exceeded, approval required)              │ │
-│ │                                                                  │ │
-│ │ [Request Approval]         [View Ledger]    [Edit Budget]        │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **This month**: total spend.
+- **Waiting for approval**: shown when spend has passed an approval line. **Open Approvals** takes you to the decision.
+- **Limits**: every budget with its state and how much is used. Click one for its details, or to edit or delete it.
+- **Charges**: each finished run that cost money, and the budgets it was charged to.
 
 ### Budget Approval Workflow
 
-When a budget is exceeded with approval required:
+When spend passes the approval line:
 
 1. Work blocked, approval request created
-2. Request appears in **Autonomy → Approvals**
-3. Operator reviews: "Spend $2.50 more to complete task?"
-4. **Approve**: Work resumes, budget limit increased temporarily
+2. Request appears in **Autonomy → Approvals**, and the **Approvals** lamp at the bottom of the window blinks
+3. Operator reviews the spend and the budget
+4. **Approve**: Work resumes
 5. **Deny**: Work remains blocked, budget unchanged
 
 ### When to Use Budgets
@@ -684,76 +440,16 @@ When a budget is exceeded with approval required:
 
 ### The Approval Queue
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Approvals (4 pending)                                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 🟁 AUTHORITY REQUEST                                             │ │
-│ │                                                                  │ │
-│ │ Extension: slack-integration                                     │ │
-│ │ Requesting: Network access to https://slack.com/api            │ │
-│ │                                                                  │ │
-│ │ Rationale: "Runtime needs to post messages to Slack channels"   │ │
-│ │                                                                  │ │
-│ │ Requested: 5 minutes ago                                         │ │
-│ │                                                                  │ │
-│ │ [Review Extension]    [Deny]           [Approve]                │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 💰 BUDGET OVERRIDE                                               │ │
-│ │                                                                  │ │
-│ │ Scope: Sarah Chen (employee budget)                              │ │
-│ │ Limit: $50.00/month                                             │ │
-│ │ Spent: $47.23                                                   │ │
-│ │ Override request: +$5.00 to complete ticket #52                 │ │
-│ │                                                                  │ │
-│ │ Rationale: "Ticket nearly complete, small overrun acceptable"    │ │
-│ │                                                                  │ │
-│ │ Requested: 2 minutes ago                                         │ │
-│ │                                                                  │ │
-│ │ [View Employee]          [Deny]           [Approve]                │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 📋 PLANNER CONFIRMATION                                          │ │
-│ │                                                                  │ │
-│ │ Action: Decompose project into tickets                           │ │
-│ │ Project: Q2 Launch                                               │ │
-│ │ Estimated tickets: 8                                             │ │
-│ │ Estimated cost: $4.50                                            │ │
-│ │                                                                  │ │
-│ │ Confirm write-side agentic action?                               │ │
-│ │                                                                  │ │
-│ │ Requested: Just now                                             │ │
-│ │                                                                  │ │
-│ │ [View Details]           [Reject]         [Confirm]              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Approve All Pending]           [Deny All Pending]                  │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The queue shows requests that are waiting. Use the filters to see decided ones, or one kind only. Each row has the request and a status lamp: Waiting, Approved, Denied, or Dismissed.
 
 ### Processing Approvals
 
-**To approve:**
-1. Click **Approve** button
-2. (Optional) Add rationale for audit trail
-3. Approval recorded, request actioned
-4. Audit log updated with decision
+1. Click a request to open it
+2. Read what is asked and the reason given
+3. (Optional) Add a **Reason**, which is kept with the decision in the audit log
+4. Click **Approve**, **Deny**, or **Dismiss**
 
-**To deny:**
-1. Click **Deny** button
-2. (Optional) Add reason for denial
-3. Request rejected, no action taken
-4. Audit log updated with decision
-
-**Batch processing:**
-- **Approve All Pending**: Approve every request (use with caution)
-- **Deny All Pending**: Deny every request (use for bulk rejection)
+Requests are decided one at a time.
 
 ### Approval Best Practices
 
@@ -779,48 +475,16 @@ When a budget is exceeded with approval required:
 
 ### Artifact Types
 
-| Type | Source | Example |
-|------|--------|---------|
-| **File output** | Runtime created file | Code generated by Bash runtime |
-| **Report** | Routine execution | Daily status report PDF |
-| **Log** | Runtime execution | Execution log from external process |
-| **Evidence** | Benchmark or test | Benchmark results JSON |
+| Type | Source |
+|------|--------|
+| **Routine** | A ticket opened by a routine |
+| **Runtime output** | The result of work on a runtime |
+| **Decision** | An approval that was decided |
+| **File** | A file in the vault |
 
 ### Reading the Artifacts Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Artifacts                                                           │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ daily-status-report-2026-05-03.pdf                               │ │
-│ │                                                                  │ │
-│ │ Type: Report    Size: 247 KB                                     │ │
-│ │ Created: Today 09:00 by routine:daily-status                     │ │
-│ │                                                                  │ │
-│ │ Generated by: CEO (system-agent)                                 │ │
-│ │ Ticket context: #51 (Daily Status Report)                       │ │
-│ │                                                                  │ │
-│ │ [Download]             [View in Files]       [View Ticket]       │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ authentication-fix.patch                                         │ │
-│ │                                                                  │ │
-│ │ Type: File output    Size: 12 KB                                 │ │
-│ │ Created: Yesterday 14:32 by runtime:bash-mike                   │ │
-│ │                                                                  │ │
-│ │ Generated by: Mike Reyes (Senior Fullstack Engineer)            │
-│ │ Ticket context: #47 (Fix authentication bug)                     │ │
-│ │                                                                  │ │
-│ │ [Download]             [View in Files]       [View Ticket]       │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Filter by Type]            [Filter by Employee]    [Export List]   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The list shows every recorded output. Filter it by source. Click one to see the employee, ticket, and routine behind it, with keys to open the ticket or Files.
 
 ### Artifact Provenance
 
@@ -873,90 +537,28 @@ Every artifact tracks:
 
 ### Reading the Memory Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Thread Memory, Ticket #47: Authentication Bug Fix                   │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ CURRENT DIGEST                                                      │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ "Discussed authentication failure on Safari. Root cause         │ │
-│ │ identified as race condition in auth state management.          │ │
-│ │ Decision: implement error modal with retry, preserve user       │ │
-│ │ input. Mike implementing fix, Sarah to QA. Status: fix          │ │
-│ │ deployed, awaiting testing."                                     │ │
-│ │                                                                  │ │
-│ │ Created: 2 hours ago    Tokens: 45                              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ LATEST CHECKPOINT                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Checkpoint #3 created 1 hour ago                                 │ │
-│ │ State: Resumable at Mike's last message                         │ │
-│ │ Context: Fix deployed, awaiting Sarah's QA review               │ │
-│ │                                                                  │ │
-│ │ [Resume from Checkpoint]    [Create New Checkpoint]             │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ CONTEXT BUDGET                                                      │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Pack budget: 8000 tokens     Used: 3247 tokens (40.6%)          │ │
-│ │ Recent turns: 5           Checkpoint depth: 3                   │ │
-│ │ Dropped history: 0 messages   (No truncation yet)               │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ BLOCKERS                                                            │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ No blockers detected                                             │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ACTIVE ARTIFACTS                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ • authentication-fix.patch (created by Mike Reyes)              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ PENDING APPROVALS                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ None                                                             │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Edit Memory Settings]                   [View Full Thread]          │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+Choose a **Thread** at the top. The tab then shows:
 
-### Creating a Checkpoint
+- **Digest**: the summary of the thread, and whether it is up to date
+- **Checkpoints**: one is left by each run when it finishes, stops, or is blocked
+- **Sent with the next run**: the context the next run will get, how much of the token budget it uses, and what was cut to fit
 
-**When:** Critical decision made, complex work completed, before long pause
-
-**Steps:**
-1. Navigate to **Autonomy → Memory** (or click Memory card in ticket/thread)
-2. Click **Create Checkpoint**
-3. Confirm checkpoint summary
-4. Checkpoint saved, can resume from this state later
-
-**Use cases:**
-- Handoff between employees
-- Pause work overnight, resume next day
-- Capture decision before exploring alternative
-- Save progress before risky operation
+**Open Chat** opens the thread itself.
 
 ### Memory Settings
 
-Access via **Settings → Memory**:
+Access via **Settings → Agents → Memory**:
 
 | Setting | Default | Range | Effect |
 |---------|---------|-------|--------|
-| **Pack budget** | 8000 tokens | 1000-50000 | Max context per turn |
-| **Recent turn window** | 5 turns | 1-20 | Recent messages sent verbatim |
-| **Checkpoint depth** | 3 checkpoints | 1-10 | How many checkpoints preserved |
-| **Digest cadence** | Every 10 turns | 5-50 | How often to create digest |
+| **Context for every agent turn** | 4,096 | 2,048, 4,096 or 8,192 tokens | Max context per turn |
+| **Recent messages kept whole** | 12 | 2-50 | Recent messages sent verbatim |
+| **Checkpoints listed** | 6 | 1-20 | How many checkpoints the Memory tab lists |
 
 **Tuning for your use case:**
 - **Short threads**: Default settings fine
-- **Long collaborations**: Increase pack budget and recent window
-- **Multi-day work**: Increase checkpoint depth
-- **Cost-sensitive**: Decrease pack budget, increase digest cadence
+- **Long collaborations**: Increase the context size and the recent messages kept whole
+- **Cost-sensitive**: Decrease the context size
 
 ---
 
@@ -968,66 +570,36 @@ Access via **Settings → Memory**:
 
 ### Access Types
 
-| Type | Meaning | Use Case |
-|------|---------|----------|
-| **Local owner** | Workspace creator, full access | Single-user, personal workspace |
-| **Invited operator** | Shared access by invitation | Team collaboration within organization |
-| **Cloud-ready** | Prepared for future cloud sync | Multi-device access, upcoming feature |
+| Type | Meaning |
+|------|---------|
+| **This device** | Someone who uses Team-X on this computer |
+| **Invited** | Someone who was invited to the workspace |
+| **Cloud** | Set aside for a hosted service that does not exist yet |
 
 ### Reading the Access Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Operator Access, Workspace: Strategia-X                             │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ LOCAL OWNERS                                                        │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Rocky Elsalaymeh (you)                                          │ │
-│ │ Role: Owner                                                      │ │
-│ │ Since: Workspace creation (2025-01-15)                           │ │
-│ │                                                                  │ │
-│ │ This is your workspace. You have full control.                 │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ INVITED OPERATORS                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ No invited operators                                             │ │
-│ │                                                                  │ │
-│ │ [Invite Operator]                                               │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ CLOUD-READY MEMBERSHIP                                              │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Not configured                                                  │ │
-│ │                                                                  │ │
-│ │ Cloud sync is a future feature. Configure cloud-ready          │ │
-│ │ posture when multi-device access becomes available.            │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Manage Invites]                 [Configure Cloud Access]           │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **Operators**: who can supervise the workspace, their role, how they sign in, and what they approve and manage
+- **Invites**: every invite, with a lamp reading Waiting, Accepted, Revoked, or Expired
+- **Sharing**: how the workspace is shared, and the last export
+- **Cloud link**: ids reserved for a hosted service. There is no service to link to yet
 
 ### Inviting Operators
 
 **Steps:**
 1. Click **Invite Operator**
-2. Enter email address or username
-3. Select role: Viewer (read-only), Operator (full access except delete), Owner (full access)
-4. Click **Send Invite**
-5. Invitee receives invitation, accepts to join
-
-**Note:** Invited operators require Team-X account and local access to your machine (or cloud sync when available).
+2. Enter a **Name**, **Email**, and optional **Note**
+3. Choose a **Role** and how they sign in
+4. Click **Create Invite**
+5. The invite appears under **Invites**, where you can accept it on this device or revoke it
 
 ### Access Roles
 
-| Role | Permissions | Use For |
-|------|-------------|---------|
-| **Viewer** | Read-only (view tickets, employees, dashboard) | Stakeholders, auditors |
-| **Operator** | Read + write (create/modify work, no delete) | Team members, collaborators |
-| **Owner** | Full access including delete, workspace settings | Primary workspace owner |
+| Role | Permissions |
+|------|-------------|
+| **Owner** | Approves and manages everything |
+| **Admin** | Approves budgets and authority, and manages routines and runtimes |
+| **Operator** | Supervises work; approves and manages nothing |
+| **Reviewer** | Reads and comments; approves and manages nothing |
 
 ---
 

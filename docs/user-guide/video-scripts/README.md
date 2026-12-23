@@ -43,16 +43,14 @@ Installation takes about a minute. When complete, launch Team-X."
 
 **[2:00-4:00] Workspace Setup**
 
-**Visual:** Workspace Setup Wizard, provider keys settings
+**Visual:** Workspace switcher, Create workspace dialog, provider settings
 
 **Audio:**
-"When you first launch Team-X, it opens directly to the Workspace Setup Wizard: no sign-in, no account, nothing leaves your machine. Team-X is a local-first app: your tickets, employees, and conversations all live on this device in a local SQLite database.
+"Team-X opens straight away: no sign-in, no account. Team-X is a local-first app: your tickets, employees, and conversations all live on this device in a local SQLite database. It starts with a sample workspace called Strategia-X.
 
-Enter your workspace name. This could be your company name or project name. For this demo, I'll use 'My Startup.'
+To make your own, click the workspace switcher in the top bar, then Create workspace. Enter a name. For this demo, I'll use 'My Startup.'
 
-Set a monthly budget cap. For new users, I recommend $100. This isn't a charge to Team-X; it's a ceiling on what your LLM provider can bill you for, and Team-X will pause work when the workspace hits the cap.
-
-Finally, choose your purpose: Product Development, Agency Work, Personal Projects, or Other. Click Create Workspace.
+Next, set a budget. In Autonomy → Budgets, click Create Budget and enter a monthly cap. For new users, I recommend $100. This isn't a charge to Team-X; it's a ceiling on what your LLM provider can bill you for, and Team-X stops work when the workspace hits the cap.
 
 Then head to Settings → Providers and drop in your Anthropic, OpenAI, Google, Groq, or any other supported LLM provider's API key. Or point at a local Ollama daemon for runs that cost nothing at all. Team-X stores keys in your OS keychain via keytar, never in plain text."
 
@@ -65,41 +63,39 @@ Then head to Settings → Providers and drop in your Anthropic, OpenAI, Google, 
 **Audio:**
 "Welcome to Mission Control, your command center. Let's take a quick tour.
 
-On the left, you'll see the sidebar with navigation: Mission Control, Tickets, Employees, Autonomy, Files, Chat, and Settings.
+On the left is the rail with every view: Dashboard, Autonomy, Org, Projects, Tickets, Meetings, Chat, Files, Telemetry, Audit, Models, and Settings. On the right is your team. At the bottom, five lamps show the state of the system.
 
-The main dashboard shows three panels:
+The top row shows live runs, open work, blocked tickets, and approvals. Below it:
 
-Active Runs: shows which employees are working right now. Yours is empty since we haven't hired anyone yet.
+Employee queues: how many tickets each employee has. Yours is empty since we haven't hired anyone yet.
 
-Recent Tickets: shows your latest work. Also empty for now.
+Agent runs: what the command palette and Copilot are working on. Also empty for now.
 
-Copilot Insights: proactive recommendations from Team-X AI. Right now, it's suggesting we hire our first employee."
+Copilot Insights: proactive recommendations from Team-X AI. They appear once there is work to look at."
 
 ---
 
 **[6:30-9:00] Hiring Your First Employee**
 
-**Visual:** Employees panel, Hire Employee button, role browser
+**Visual:** Team rail, Hire button, Hire Employee dialog
 
 **Audio:**
-"Let's hire our first employee. Click 'Employees' in the sidebar, then click the blue 'Hire Employee' button.
+"Let's hire our first employee. Click 'Hire' at the top of the team list on the right.
 
-You'll see the role browser with 57 curated roles. For your first hire, I recommend the Full Stack Engineer; they're versatile and can handle most development tasks.
+You'll see every role you can hire, grouped by seniority. For your first hire, I recommend the Senior Fullstack Engineer; they're versatile and can handle most development tasks. Type 'fullstack' to find it.
 
-Select 'Full Stack Engineer.' You'll see the role details: expertise in React, TypeScript, Node.js, and Python. Personality: detail-oriented and collaborative.
+Name your employee. I'll use 'Alex.' Click 'Confirm Hire.'
 
-Name your employee. The default is 'Alex'; let's keep that. Click 'Hire Employee.'
-
-Alex joins your workspace instantly. You can see them in the Employees panel, ready to work."
+Alex joins your workspace instantly. You can see them in the team list, ready to work."
 
 ---
 
 **[9:00-11:30] Creating Your First Ticket**
 
-**Visual:** Tickets panel, New Ticket button, ticket form
+**Visual:** Tickets board, Create Ticket button, ticket form
 
 **Audio:**
-"Now let's create some work for Alex. Click 'Tickets' in the sidebar, then 'New Ticket.'
+"Now let's create some work for Alex. Click 'Tickets' in the left rail, then 'Create Ticket.'
 
 Fill in the ticket details:
 
@@ -111,22 +107,20 @@ Assignee: Select Alex.
 
 Priority: Medium for this demo.
 
-Click 'Create Ticket.' Your ticket appears in the Tickets panel."
+Click 'Create Ticket.' Your ticket appears on the board."
 
 ---
 
 **[11:30-14:00] Running Your First Agent**
 
-**Visual:** Ticket detail, Start Agent button, Agent Runs panel, agent stream
+**Visual:** Ticket drawer, Team rail, Dashboard Stream tab
 
 **Audio:**
-"Now let's have Alex work on this ticket. From the ticket detail, click the blue 'Start Agent' button.
+"There is nothing to start. Alex begins as soon as the ticket is filed. In the team list, a blue lamp says 'Working.'
 
-Team-X switches to the Agent Runs panel. Watch as Alex begins working. You'll see the agent stream: Alex is thinking, reading files, writing code, running tests.
+Open Dashboard, then Stream, to watch the reply as it is written. Alex can read files, write code, and run tests when those tools are allowed.
 
-This happens autonomously. Alex creates the button component, writes the tests, and verifies everything works.
-
-In about two and a half minutes, Alex completes the work. The status changes to 'Done' and you can see the artifacts: the button component code and the test file."
+When Alex is finished, the answer is in the ticket's discussion, and the files are in Files. If you want a change, write a comment. When you are happy, set the status to 'Done.'"
 
 ---
 
@@ -135,11 +129,11 @@ In about two and a half minutes, Alex completes the work. The status changes to 
 **Visual:** Documentation links, Quick Start guide
 
 **Audio:**
-"Congratulations! You've completed your first ticket with Team-X. You hired an employee, created a ticket, and got working code in under 15 minutes.
+"Congratulations! You've completed your first ticket with Team-X. You hired an employee, created a ticket, and got your first result in under 15 minutes.
 
 Next steps: Hire more employees to build a well-rounded team. Create more complex tickets. Explore the Command Palette by pressing Ctrl+K or Cmd+K to execute natural language commands.
 
-Check out the Quick Start Guide and other documentation in the Help menu. Thanks for watching, and happy building!"
+Check out the User Guide at the bottom of the left rail, and Documentation in the Help menu. Thanks for watching, and happy building!"
 
 ---
 
@@ -156,7 +150,7 @@ Check out the Quick Start Guide and other documentation in the Help menu. Thanks
 **Learning Objectives:**
 - Master Command Palette syntax
 - Learn advanced commands
-- Create custom shortcuts
+- Use command history
 
 ---
 
@@ -176,11 +170,11 @@ Check out the Quick Start Guide and other documentation in the Help menu. Thanks
 **Audio:**
 "Let's start with basic commands. Open the Command Palette with Ctrl+K or Cmd+K.
 
-Type 'create ticket' and you'll see a suggestion to create a ticket. Press Enter to open the ticket form.
+Type 'create a ticket for the login bug.' The palette shows what it understood. Press Enter to run it.
 
-Type 'show my budget' to instantly see spend vs budget across all workspaces.
+Type 'slash show telemetry' to jump to your spend.
 
-Type 'hire a designer' to quickly hire a UI/UX designer.
+Type 'hire a designer named Lin' to quickly hire a UI/UX designer.
 
 The Command Palette understands natural language. You don't need to memorize exact syntax; just say what you want."
 
@@ -195,7 +189,7 @@ The Command Palette understands natural language. You don't need to memorize exa
 
 You can also filter: 'Show me all high priority tickets assigned to Alex.'
 
-Or take actions: 'Cancel all running agents' (useful if something goes wrong).
+Some commands ask first. If you say 'Fire Alex,' the palette shows a red Confirm button. Press Enter to move to it, and Enter again to go ahead.
 
 The key is to be specific. The more context you provide, the better the Command Palette can help."
 
@@ -221,11 +215,9 @@ Arrow Up browses your palette history to previous commands, and Arrow Down moves
 
 One: Be specific. Instead of 'create ticket,' say 'create a high priority ticket for the login bug.'
 
-Two: Use employee names. 'Assign all open tickets to Alex' works as expected.
+Two: Use employee names. 'Assign the login ticket to Alex' works as expected.
 
-Three: Combine actions. 'Create a ticket for Sarah and assign it to high priority.'
-
-Four: Explore. Type keywords like 'routine,' 'budget,' 'runtime' to discover related commands."
+Three: Put the details in one sentence. 'Create a high priority ticket for Sarah to fix the login bug.'"
 
 ---
 
@@ -247,7 +239,7 @@ Four: Explore. Type keywords like 'routine,' 'budget,' 'runtime' to discover rel
 **[0:00-1:00] Intro**
 
 **Audio:**
-"If you're managing multiple clients or projects, Team-X's multi-workspace feature is essential. In this video, we'll cover creating workspaces, sharing policies, and coordinating across workspaces."
+"If you're managing multiple clients or projects, Team-X's multi-workspace feature is essential. In this video, we'll cover creating workspaces, keeping them consistent, and closing them down."
 
 ---
 
@@ -256,46 +248,40 @@ Four: Explore. Type keywords like 'routine,' 'budget,' 'runtime' to discover rel
 **Visual:** Workspace switcher, new workspace creation
 
 **Audio:**
-"Click the workspace switcher in the top navigation, then 'Create Workspace.'
+"Click the workspace switcher in the top bar, then 'Create workspace.'
 
 Each workspace is isolated: separate employees, tickets, budgets, and data. This is perfect for agencies: one workspace per client.
 
-Configure the workspace with name, purpose, budget, and employee quota. Workspaces inherit shared policies, which we'll cover next."
+Start from a blank workspace or a template, and give it a name. The budget comes next, in Autonomy → Budgets."
 
 ---
 
-**[3:00-5:00] Shared Policies**
+**[3:00-5:00] Keeping Workspaces Consistent**
 
-**Visual:** Settings → Policies, master policy creation
+**Visual:** Settings → Data, Save as template; Files, Upload
 
 **Audio:**
-"Shared policies ensure consistency across workspaces. In Settings → Policies, create a master policy.
+"To start every client the same way, set up one workspace, then open Settings → Data and choose 'Save as template.' You can start the next workspace from it.
 
-Define budget rules, security policies, employee policies, and documentation requirements. Then apply this master policy to any workspace.
-
-When you update the master policy, all workspaces get the update. This is powerful for maintaining standards across clients."
+Keep your written procedures as files, and upload them to each workspace."
 
 ---
 
-**[5:00-7:00] Multi-Workspace Employees**
+**[5:00-7:00] Employees and Workspaces**
 
-**Visual:** Employee configuration, multi-workspace access
+**Visual:** Hire Employee dialog in a second workspace
 
 **Audio:**
-"Employees can work across multiple workspaces. In Settings → Employees, select an employee and enable workspace access.
-
-Set allocation percentages: 50% on one workspace, 30% on another, 20% on a third. Costs are charged proportionally to each workspace."
+"An employee belongs to one workspace. If two clients need a designer, hire one in each. Each client's spend stays separate."
 
 ---
 
-**[7:00-9:00] Cross-Workspace Reporting**
+**[7:00-9:00] Reporting Per Workspace**
 
-**Visual:** Budget aggregation, reporting
+**Visual:** Telemetry in two workspaces
 
 **Audio:**
-"As the operator, you can run cross-workspace queries. 'Show total spend across all workspaces' gives you an aggregated budget view.
-
-Workspaces remain isolated to employees; they can only see the workspaces they're assigned to. This maintains data security while giving you oversight."
+"Telemetry covers the open workspace. To report on every client, switch to each one and note its spend."
 
 ---
 
@@ -304,9 +290,9 @@ Workspaces remain isolated to employees; they can only see the workspaces they'r
 **Visual:** Workspace archival, deletion
 
 **Audio:**
-"When a project ends, archive the workspace. Archiving freezes the workspace: no new work can be created, but existing data remains accessible.
+"When a project ends, open the workspace settings and archive the workspace. It leaves the list. Its data stays on your computer, but the app cannot bring it back, so export it first if you may need it.
 
-After a retention period, delete the workspace permanently. This keeps your workspace ecosystem clean and costs predictable."
+To remove the data for good, choose Delete instead and type the workspace name."
 
 ---
 
@@ -335,7 +321,7 @@ For future videos:
 
 ### Failure Recovery (12 minutes)
 - Detecting failures with Copilot
-- Running Doctor
+- Reading the Doctor findings
 - Recovery procedures
 - Root cause analysis
 

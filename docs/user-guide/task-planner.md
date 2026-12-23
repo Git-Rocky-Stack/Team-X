@@ -2,14 +2,14 @@
 
 The Task Planner is Team-X's write-side agentic surface. M31 gave the agentic loop six read-only query tools; it could observe your company state and ground answers in real data. M32 swaps that read-only registry for a **write-side set**: three tools that decompose a project into a tree of subtasks, delegate each subtask to the best-fit employee using a deterministic workload-scoring function, and review deliverables once tickets are closed. Same loop scheduler. Same `system-agent` seat. Same step-log palette UI. Different tools, real writes, an extra confirmation gate.
 
-You don't trigger the planner directly. You ask the palette a write-shaped question (*"decompose the Q2 launch into tickets and assign owners"*, *"delegate the auth-rewrite subtask to whoever has bandwidth"*, *"review the design system audit and mark it approved"*) and the classifier routes to the agentic loop. The palette detects the write-side keywords and gates the dispatch behind an amber confirmation card before any ticket is created or any work is delegated.
+You don't trigger the planner directly. You ask the palette a write-shaped question (*"decompose the Q2 launch into tickets and assign owners"*, *"delegate the auth-rewrite subtask to whoever has bandwidth"*, *"review the design system audit and mark it approved"*) and the classifier routes to the agentic loop. The palette detects the write-side keywords and asks you to confirm before any ticket is created or any work is delegated.
 
 ## Overview
 
 - **Decompose, delegate, review**: three write-side tools running on the M31 agentic-loop harness. Decomposition is the planner's job; delegation finds the best employee using a no-LLM scoring function; review closes the loop on a deliverable
 - **Level-gated tool registry**: IC employees get the read-only tools only. Officers, Senior Management, and Management get `decompose_project`. Management, Supervisor, and Lead get `delegate_subtask` and `review_deliverable`. The system-agent (which runs `complex_request`) gets all three. Levels are checked at composition root, not in the prompt
 - **Deterministic workload scoring**: `delegate_subtask` picks an assignee with a four-term scoring function (role-fit, load, availability, past performance) with locked weights. No LLM call, no non-determinism, fully auditable
-- **Confirmation gates**: the palette shows an **amber** confirmation card for write-side runs (distinct from the **red** card destructive structured commands like `fire_employee` get). You see the rephrased intent and can Cancel before any write fires
+- **Confirmation gates**: the palette asks you to confirm write-side runs, under an amber **Needs you** lamp. Destructive structured commands like `fire_employee` ask too, with a red **Confirm** button. You see the rephrased intent and can Cancel before any write fires
 - **Six new event types** on the append-only `events` bus (`plan.proposed`, `plan.approved`, `task.delegated`, `task.escalated`, `review.requested`, `review.completed`) plus three new step-card kinds in the palette (`ticket_created`, `delegation_made`, `review_pending`)
 - **File deliverables fit the same review loop**: employees can create `txt`, `md`, `csv`, `json`, `html`, `docx`, `xlsx`, and `pptx` files from assigned work; vault-backed outputs appear in Files and Artifacts before review
 - **Honors every existing invariant**: provider router is the only LLM touch-point, orchestrator is the only scheduler, append-only event stream, zero phone-home, OS keychain for secrets
@@ -19,20 +19,20 @@ You don't trigger the planner directly. You ask the palette a write-shaped quest
 The classifier routes to the agentic loop on the same `complex_request` path M31 documented. The Task Planner is what runs *inside* that loop when:
 
 1. The actor is a **planner-eligible employee** (Officer / Senior Management / Management for decomposition; Management / Supervisor / Lead for delegation and review). The hidden `system-agent` is always planner-eligible; it has every tool
-2. The user's prompt contains **write-side keywords**: *decompose*, *delegate*, *create tickets*, *assign owners*, *review*, *approve*. The palette detects these client-side and surfaces the amber gate before dispatching
+2. The user's prompt contains **write-side keywords**: *decompose*, *delegate*, *create tickets*, *assign owners*, *review*, *approve*. The palette detects these client-side and asks you to confirm before dispatching
 
 The loop itself is the same `createAgenticLoop` factory M31 ships. The only difference is the tool set the composition root injects when it builds the registry per run.
 
 | Example Prompt | Route | Gate |
 |----------------|-------|------|
-| "Decompose the Q2 launch project into tickets" | Agentic loop with planner tools | Amber write-side confirmation |
-| "Delegate ticket #127 to whoever has the lowest open-ticket count" | Agentic loop with planner tools | Amber write-side confirmation |
-| "Review the design system audit and approve it" | Agentic loop with planner tools | Amber write-side confirmation |
+| "Decompose the Q2 launch project into tickets" | Agentic loop with planner tools | Write-side confirmation |
+| "Delegate ticket #127 to whoever has the lowest open-ticket count" | Agentic loop with planner tools | Write-side confirmation |
+| "Review the design system audit and approve it" | Agentic loop with planner tools | Write-side confirmation |
 | "Why is the frontend team behind?" | Agentic loop with read-only tools (M31) | None (read-only) |
-| "Fire Sarah Chen" | Structured (`fire_employee`) | **Red** destructive confirmation |
+| "Fire Sarah Chen" | Structured (`fire_employee`) | Destructive confirmation, with a red **Confirm** |
 | "Hire a senior backend engineer" | Structured (`hire_employee`) | None |
 
-The amber and red gates are intentionally different. The amber gate says *"this is going to write to your org: confirm intent"*. The red gate says *"this is destructive and irreversible: confirm intent"*. Neither bypasses the other.
+The two gates are intentionally different. The write-side gate says that the run will write to your org. The destructive gate says that the action destroys or ends something, and its **Confirm** button is red. Neither bypasses the other.
 
 ## Reading the Step Log
 
@@ -43,13 +43,13 @@ The palette's step-log mode (introduced in M31) gains three new card kinds for w
 | `plan` | The agent's reasoning about the next step | Free-form text |
 | `tool_call` | The agent is calling one of the planner tools | Tool name (`decompose_project` / `delegate_subtask` / `review_deliverable`) + arguments JSON |
 | `tool_result` | The tool's `{rows, truncated}` envelope or write-result payload | Full envelope, summarized |
-| `ticket_created` | A new ticket landed in the DB (emerald accent, `Ticket` icon) | Title + assignee handle + plan reference |
-| `delegation_made` | An employee was assigned to a subtask (sky accent, `GitBranch` icon) | Assignee name + plan reference |
-| `review_pending` | A `review_deliverable` call was scored (amber/red/emerald per outcome) | Outcome + ticket ref + reviewer handle |
+| `ticket_created` | A new ticket landed in the DB | Title + assignee handle + plan reference |
+| `delegation_made` | An employee was assigned to a subtask | Assignee name + plan reference |
+| `review_pending` | A `review_deliverable` call was scored | Outcome + ticket ref + reviewer handle |
 | `answer` | The final summary paragraph from the loop | Multi-paragraph markdown |
 | `error` | Budget exhausted, timeout, canceled, provider error, or tool error | Reason code + detail |
 
-The palette transitions through the same six states as the M31 read-side loop (`idle` / `streaming` / `complete` / `canceled` / `error` / `stopped`). Click **Open Thread** in any terminal state to jump to the persisted transcript on the `system-agent` Copilot Conversations sidebar.
+The palette transitions through the same six states as the M31 read-side loop (`idle` / `streaming` / `complete` / `canceled` / `error` / `stopped`). Click **Open thread** in any terminal state to jump to the persisted transcript, listed under **Copilot** in Chat.
 
 ## The Three Write-Side Tools
 
@@ -91,7 +91,7 @@ The scoring function is exposed in the `decompose_project` tool's projected `rec
 
 ## Settings
 
-Four new keys live in **Settings → Runtime → Task Planner**:
+Four keys live in **Settings → Agents → Task planning**, where they read **Tickets per plan**, **Levels of subtasks**, **Who may plan** and **Failures before escalating**:
 
 | Key | Default | Range | Meaning |
 |-----|---------|-------|---------|
@@ -113,21 +113,21 @@ All four are clamped server-side on write; the UI surfaces inline validation err
 
 The palette has two confirmation gates. Both render before any write fires.
 
-### Amber gate: write-side
+### Write-side gate
 
-Triggered when the classifier returns `complex_request` and the prompt contains write-side keywords (case-insensitive regex over the verbs *decompose*, *delegate*, *create tickets*, *assign owners*, *review*). The card shows:
+Triggered when the classifier returns `complex_request` and the prompt contains write-side keywords (case-insensitive regex over the verbs *decompose*, *delegate*, *create tickets*, *assign owners*, *review*). The palette shows:
 
 - The rephrased intent (e.g. *"Confirm write-side agentic run: decompose the frontend redesign into tickets"*)
-- A Cancel button (closes the palette, no write fires)
+- A Cancel button (clears the command, no write fires)
 - A Confirm button (dispatches the loop with `confirmed: true`)
 
 The gate is bypass-able only via the `skipConfirmation: true` flag on `command.execute`, currently used only by M33 Copilot's pre-approved actions. Manual palette use never sets this flag.
 
-### Red gate: destructive
+### Destructive gate
 
-Triggered for the four destructive structured intents (`fire_employee`, `close_ticket`, `end_meeting`, `promote_employee`). Same shape as the amber gate but red, with stricter copy ("Confirm destructive action: this cannot be undone"). The amber and red gates never both fire in the same palette session; the classifier dispatches to one path or the other.
+Triggered for the four destructive structured intents (`fire_employee`, `close_ticket`, `end_meeting`, `promote_employee`). Same shape as the write-side gate, but it reads "Confirm destructive action" and its **Confirm** button is red. The two gates never both fire in the same palette session; the classifier dispatches to one path or the other.
 
-The `task-planner.spec.ts` E2E spec asserts the amber gate fires AND that the red destructive gate is *absent*, guarding against any future mis-routing where a write-side run gets the more aggressive copy.
+The `task-planner.spec.ts` E2E spec asserts the write-side gate fires AND that the destructive gate is *absent*, guarding against any future mis-routing where a write-side run gets the more aggressive copy.
 
 ## Privacy and Runtime
 
@@ -157,7 +157,7 @@ Every claim is grounded in a tool result. The bracketed citation reflects ticket
 
 ## Troubleshooting
 
-**"The amber confirmation card never appeared; my prompt went straight through."** The keyword heuristic in `command-service.ts` only catches phrases containing one of the locked write-side verbs (*decompose*, *delegate*, *create tickets*, *assign owners*, *review*). A free-form complex request that *implies* writes ("clear all the open auth tickets") will not trigger the amber gate; it routes to the M31 read-side loop. If you want a hard gate on every complex_request, file an issue and we'll widen the heuristic. The destructive structured intents (`fire`, `close`, `end-meeting`, `promote`) still get the red gate.
+**"The confirmation never appeared; my prompt went straight through."** The keyword heuristic in `command-service.ts` only catches phrases containing one of the locked write-side verbs (*decompose*, *delegate*, *create tickets*, *assign owners*, *review*). A free-form complex request that *implies* writes ("clear all the open auth tickets") will not trigger the write-side gate; it routes to the M31 read-side loop. If you want a hard gate on every complex_request, file an issue and we'll widen the heuristic. The destructive structured intents (`fire`, `close`, `end-meeting`, `promote`) still get the red gate.
 
 **"`decompose_project` proposed only 3 subtasks even though I asked for 10."** The `planner_max_tickets` setting is a *cap*, not a target. The LLM proposes whatever subtask count it judges appropriate; the cap only kicks in if it tries to exceed the limit. If you want larger decompositions, give the prompt more concrete scope ("decompose into 8-10 leaf subtasks" or "produce a depth-3 plan with subtasks of subtasks").
 
@@ -169,13 +169,13 @@ Every claim is grounded in a tool result. The bracketed citation reflects ticket
 
 **"A subtask escalated and I don't know why."** Three failed delegations (or three consecutive rejects on the same review) trigger an escalation. The `task.escalated` event payload includes the reason (`fallback_chain_exhausted` / `repeated_rejects`) and the original subtask. Filter the Audit tab on `task.escalated` and expand the row for the full payload.
 
-**"I got `agentic.failed { reason: 'budget_exhausted' }` mid-decomposition."** The M31 step / token / wall-clock budgets apply to the planner runs too. Decomposition runs that fan out into many `delegate_subtask` calls burn the step budget faster than read-only Q&A runs. Bump `agentic_max_steps` to 16 and `agentic_max_tokens` to 16000 in Settings → Runtime → Agentic Loop for large decompositions.
+**"I got `agentic.failed { reason: 'budget_exhausted' }` mid-decomposition."** The M31 step / token / wall-clock budgets apply to the planner runs too. Decomposition runs that fan out into many `delegate_subtask` calls burn the step budget faster than read-only Q&A runs. Raise **Steps per run** to 16 and **Tokens per run** to 16000 in Settings → Agents → Run limits for large decompositions.
 
-**"The amber gate shows but Confirm dispatches a destructive run anyway."** The gate's `gateKind` field is part of the `needs_confirmation` response shape. If the palette ever rendered the amber color but submitted a destructive intent, that's a `command-service.ts` regression; file it. The `task-planner.spec.ts` E2E spec asserts the gate kind explicitly to guard against this.
+**"The write-side gate shows but Confirm dispatches a destructive run anyway."** The gate's `gateKind` field is part of the `needs_confirmation` response shape. If the palette ever showed the write-side gate but submitted a destructive intent, that's a `command-service.ts` regression; file it. The `task-planner.spec.ts` E2E spec asserts the gate kind explicitly to guard against this.
 
-**"The Copilot Conversations thread shows the planner run, but my dashboard kanban hasn't updated."** Known regression class: IPC channels that mutate state must emit a bus event (architectural invariant #11). The `task.delegated` event triggers ticket-list invalidation in `use-ticket-list.ts`. If the kanban is stale, the bus event likely didn't fire (check the Audit tab: if the event row exists, the renderer-side cache is the bug; if not, the tool implementation didn't emit). Refresh the dashboard or switch tabs and back as a workaround.
+**"The Copilot thread shows the planner run, but my dashboard kanban hasn't updated."** Known regression class: IPC channels that mutate state must emit a bus event (architectural invariant #11). The `task.delegated` event triggers ticket-list invalidation in `use-ticket-list.ts`. If the kanban is stale, the bus event likely didn't fire (check the Audit tab: if the event row exists, the renderer-side cache is the bug; if not, the tool implementation didn't emit). Refresh the dashboard or switch tabs and back as a workaround.
 
-**"How do I stop a planner run mid-decomposition?"** Same as M31: click **Cancel** in the streaming palette state. The `command.stop` IPC channel fires the `AbortController`. Already-created tickets stay (writes are not rolled back), but no new tickets are created after the abort. The terminal step is `error { reason: 'canceled' }` and `agentic.failed { reason: 'canceled' }` fires on the bus.
+**"How do I stop a planner run mid-decomposition?"** Same as M31: click **Stop** in the palette while the run is going. The `command.stop` IPC channel fires the `AbortController`. Already-created tickets stay (writes are not rolled back), but no new tickets are created after the abort. The terminal step is `error { reason: 'canceled' }` and `agentic.failed { reason: 'canceled' }` fires on the bus.
 
 **"Can I write my own planner tool?"** Not yet. The three tools are main-process closures over existing repos with hard-coded level gates: intentionally built in, not plugin-loaded, so they bypass the MCP host and can't accidentally spawn external write paths. Custom planner tools are not part of the Phase 6 surface.
 

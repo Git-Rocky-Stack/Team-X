@@ -48,23 +48,22 @@ When Team-X starts for the first time, it automatically:
 3. Seeds a starter workspace ("Strategia-X") with a CEO and Senior Fullstack Engineer
 4. Configures provider templates (Ollama and Anthropic, both disabled by default)
 
-You'll immediately see the Dashboard with two employee cards ready.
+You'll immediately see the Dashboard, with both employees in the **Team** rail on the right.
 
 ### The 5-Minute Quickstart
 
 **Step 1: Configure a Provider (2 min)**
 
-1. Click **Settings** in the top navigation
-2. Click **Providers** section
-3. Toggle **Ollama** to enable (if you have Ollama installed locally)
+1. Click **Settings** in the left rail; it opens on the **Providers** tab
+2. Switch **Ollama** on (if you have Ollama installed locally)
    - Team-X auto-detects Ollama at `http://127.0.0.1:11434`
-   - Or add **Anthropic**, **OpenAI**, **Google**, **Groq**, or other cloud providers
-4. Click **Test Connection** to verify
-5. Your API key is stored in your OS keychain, never in plain text
+   - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider
+3. Click **Configure**, then **Test connection** (Ollama) or **Check setup** (cloud providers)
+4. Your API key is stored in your OS keychain, never in plain text
 
 **Step 2: Start Your First Conversation (1 min)**
 
-1. In the Dashboard, click on any employee card (CEO or Senior Fullstack Engineer)
+1. In the **Team** rail on the right, click an employee (CEO or Senior Fullstack Engineer)
 2. The **Chat Drawer** slides open from the right
 3. Type your first message in the composer:
    - Try: *"What is our mission?"* or *"What can you help me build?"*
@@ -75,16 +74,15 @@ You'll immediately see the Dashboard with two employee cards ready.
 
 1. Press **Ctrl+K** (or **Cmd+K** on Mac) to open the Command Palette
 2. Type: *"File a ticket to document the user authentication system"*
-3. Press **Enter**
-4. The palette shows the classified intent and details
-5. Click **Confirm** (or press **Enter** again)
-6. Your employee will pick up the ticket and begin work
+3. The palette shows what it understood, with a **Ready** lamp
+4. Press **Enter** to run it
+5. Once the ticket is assigned, the employee picks it up and begins work
 
 That's it! You now have:
-- ✅ A live AI workforce
-- ✅ Working tickets
-- ✅ Full audit trail
-- ✅ Complete privacy control
+- A live AI workforce
+- Working tickets
+- Full audit trail
+- Complete privacy control
 
 ---
 
@@ -115,19 +113,19 @@ Team-X treats AI agents like **employees**, not chatbots. Each employee:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                     Top Navigation Bar                         │
-├─────────────────────────────────────────────────────────────┤
-│  Dashboard │ Autonomy │ Org │ Projects │ Tickets │      │
-├─────────────────────────────────────────────────────────────┤
-│                                                               │
-│  ┌─────────┐  ┌──────────┐  ┌───────────────────┐        │
-│  │Employee │  │Threads   │  │  Mission Control  │        │
-│  │  Rail   │  │Drawer   │  │  Dashboard       │        │
-│  └─────────┘  └──────────┘  │                   │        │
-│  ┌─────────┐                   │  Copilot Widget    │        │
-│  │Hire +   │                   │                   │        │
-│  │Workspace│                   └───────────────────┘        │
-│  └─────────┘                                                │
+│ Workspace | Goal | Today | Command | Copilot | Queue | Light│
+├─────────────┬─────────────────────────────────┬─────────────┤
+│ Dashboard   │                                 │ Team   Hire │
+│ Autonomy    │                                 │             │
+│ Org         │                                 │ Employees   │
+│ Projects    │                                 │ and what    │
+│ Tickets     │        The open view            │ they are    │
+│ Meetings    │                                 │ doing       │
+│ Chat        │                                 │             │
+│ Files ...   │                                 │             │
+│ User Guide  │                                 │ Threads     │
+├─────────────┴─────────────────────────────────┴─────────────┤
+│ System lamps                 Models | VRAM | Tokens | Privacy│
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -145,7 +143,7 @@ Team-X treats AI agents like **employees**, not chatbots. Each employee:
 
 ### What is a Workspace?
 
-A **workspace** (called a "company" in the UI) is an isolated operational environment. Each workspace has:
+A **workspace** holds one company. It is an isolated operational environment. Each workspace has:
 
 - Its own employee roster
 - Separate tickets and projects
@@ -158,13 +156,13 @@ A **workspace** (called a "company" in the UI) is an isolated operational enviro
 **Creating a New Workspace:**
 
 1. Click the workspace switcher in the top bar (shows current workspace name)
-2. Click **Create Company**
+2. Click **Create workspace**
 3. Enter:
-   - **Name**: Display name
-   - **Slug**: URL-safe identifier (e.g., `my-project`)
-   - **Icon**: Optional emoji or visual marker
-   - **Mission**: Your workspace's purpose
-4. Click **Create**
+   - **Start with**: A blank workspace, or a template you have saved
+   - **Workspace name**: Display name
+   - **Slug**: Short identifier used in file names (e.g., `my-project`)
+   - **Finish**: Dark or Light (blank workspaces only)
+4. Click **Create workspace**
 
 Team-X automatically bootstraps two system agents in each workspace:
 - **system-agent**: Handles complex reasoning questions
@@ -172,23 +170,23 @@ Team-X automatically bootstraps two system agents in each workspace:
 
 **Switching Between Workspaces:**
 
-Use the workspace dropdown in the top navigation. Each workspace maintains complete isolation.
+Use the workspace switcher in the top bar. Each workspace maintains complete isolation.
 
 **Archiving and Deleting:**
 
-- **Archive**: Pauses a workspace while preserving its data
-- **Delete**: Permanently removes the workspace and all associated data
+Both are in workspace settings, and both ask first:
+
+- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, but the app cannot bring the workspace back
+- **Delete**: Permanently removes the workspace and all associated data. You type the workspace name to confirm
 
 ### Workspace Settings
 
-Access company settings via:
-1. Click the workspace dropdown
-2. Click **Settings** next to the workspace name
+Open them from the workspace switcher: click **Workspace settings**.
 
 Configure:
-- Mission statement and description
-- Visual branding (icon, theme)
-- Operator access and sharing posture
+- Name and slug
+- Icon, and the dark or light finish
+- Default provider
 
 ---
 
@@ -213,12 +211,12 @@ Each role is hand-written by practitioners, not LLM-generated.
 
 **Via the Hire Dialog:**
 
-1. Click the **+ Hire** button in the left sidebar
-2. Browse or search the role catalog
-3. Use **level chips** to filter by hierarchy level
-4. Click on a role to select it
-5. Choose who they report to in the **Reports to** dropdown
-6. Click **Hire**
+1. Click **Hire** at the top of the **Team** rail on the right
+2. Browse or search the role catalog; roles are grouped by seniority
+3. Click a role to select it
+4. Change the **Employee name** if you like
+5. Choose who they report to in **Reports to** (optional)
+6. Click **Confirm Hire**
 
 **Via Command Palette:**
 
@@ -236,32 +234,31 @@ Each role is hand-written by practitioners, not LLM-generated.
 
 ### The Org Chart
 
-Navigate to **Org** tab to see the full hierarchy:
+Open **Org** in the left rail to see the full hierarchy:
 
 - Employees are displayed in an indented tree
-- Color-coded levels show hierarchy at a glance
-- Drag employees to reorganize reporting structure
+- Drag an employee onto a new manager to change the reporting line
 - The org chart prevents cycles (you can't make someone report to their subordinate)
 
 ### Employee Actions
 
 **Promoting an Employee:**
 
-1. Right-click the employee or open their detail panel
-2. Select **Promote**
-3. Choose the new role from the catalog
+1. In the org chart, click the employee to show their actions
+2. Click **Promote**
+3. Choose the **New role** and click **Confirm promote**
 4. Their role specification, level, and system prompt update
 
 **Changing Manager:**
 
-1. Select the employee
-2. Use **Set Manager** to pick a new reporting line
+1. In the org chart, click the employee to show their actions
+2. Pick a manager from the **Reports to** list
 3. Org chart updates immediately
 
 **Firing an Employee:**
 
-1. Select the employee
-2. Click **Fire**
+1. In the org chart, click the employee to show their actions
+2. Click **Fire**, then type the employee's name to confirm
 3. The employee is soft-deleted (archived) for audit purposes
 4. Active tickets can be reassigned
 
@@ -270,7 +267,7 @@ Navigate to **Org** tab to see the full hierarchy:
 Each employee has:
 - **Name and Title**: Their identity in the org
 - **Role Specification**: The system prompt that guides their behavior
-- **Status**: idle, thinking, blocked, or error
+- **Status**: Idle, Working, Meeting, Blocked, or Error
 - **Live Activity**: What they're working on right now
 - **Telemetry**: Tokens used, cost incurred, latency
 
@@ -299,7 +296,7 @@ Mission Control is designed for **daily operations**, not configuration or gover
 
 ## Accessing Mission Control
 
-Click **Dashboard** in the top navigation. Mission Control is the default view.
+Click **Dashboard** in the left rail. Mission Control is the default view.
 
 **Keyboard shortcut:** Press `Cmd/Ctrl+K` to open the command palette, then run `/show dashboard` to jump directly to Mission Control.
 
@@ -309,25 +306,19 @@ Click **Dashboard** in the top navigation. Mission Control is the default view.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Hero Metrics Row                                                   │
-│  ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐           │
-│  │Live  │ │Ext.  │ │Work  │ │Queue │ │Block │ │Today │           │
-│  │Runs  │ │Runtim│ │Active│ │Press.│ │Work  │ │Cost  │           │
-│  └──────┘ └──────┘ └──────┘ └──────┘ └──────┘ └──────┘           │
+│  Metrics row                                                        │
+│  Live runs | Open work | Blocked | Approvals                        │
 ├─────────────────────────────────────────────────────────────────────┤
-│  ┌─────────────────────┐  ┌──────────────────────────────────┐    │
-│  │   Agent Runs Panel  │  │    Employee Queues Panel        │    │
-│  │                     │  │                                  │    │
-│  │  • Running loops    │  │  ┌────────────────────────────┐ │    │
-│  │  • Completed runs    │  │  │ CEO (Idle)    ████░░░░░    │ │    │
-│  │  • Failed runs       │  │  │ SWE (Live)    ░░░███░░░    │ │    │
-│  │  • Status, steps,   │  │  │ PM (Blocked)  ████░░██░    │ │    │
-│  │    tokens, cost     │  │  └────────────────────────────┘ │    │
-│  │                     │  │                                  │    │
-│  └─────────────────────┘  └──────────────────────────────────┘    │
+│  Employee queues                     │  Agent runs                  │
+│  Employee      Open Active Block Done│  Label, phase, steps,        │
+│  CEO              4      0     0    2│  tokens, cost, duration      │
+│  SWE  Working     0      3     0    1│  Running / Done / Failed     │
 ├─────────────────────────────────────────────────────────────────────┤
-│  Secondary Panels (collapsible)                                     │
-│  • Copilot Insights  • Recent Commands  • Telemetry Snapshot       │
+│  External runtimes                                                  │
+├─────────────────────────────────────────────────────────────────────┤
+│  Copilot insights                    │  Recent commands             │
+├─────────────────────────────────────────────────────────────────────┤
+│  Proactive controls                  │  Telemetry, all time         │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -335,39 +326,39 @@ Click **Dashboard** in the top navigation. Mission Control is the default view.
 
 ## Hero Metrics Row
 
-The top row shows six live metrics. These update in real-time as work progresses.
+The top row shows four live metrics. They update as work progresses. Click a metric to open the view behind it.
 
 ### Metric Breakdown
 
 | Metric | What It Shows | Healthy Range | When to Worry |
 |--------|--------------|---------------|---------------|
-| **Live Runs** | Agentic loops currently in progress (command-palette, task-planner, copilot-ask) | 0-5 for small orgs | Sustained >10 indicates heavy concurrent work |
-| **External Runtimes** | Active runtime sessions (Bash, HTTP, VS Code, Cursor) + heartbeat state | Matches your configured profiles | Red heartbeat = session stalled or disconnected |
-| **Workforce Active** | Employees currently processing work (thinking, streaming, tool-calling) | 20-50% of hired staff | 0% with open queue = provider or config issue |
-| **Queue Pressure** | Total open + in-progress tickets across all employees | < 5x employee count | Sustained >10x = hire more or reassign |
-| **Blocked Work** | Tickets in blocked status awaiting resolution | < 10% of active tickets | Rising blockage = dependency or authority issue |
-| **Today Cost** | Token spend for current calendar day (resets at midnight) | Within daily budget | Approach 80% of budget = review spend rate |
+| **Live runs** | Agentic loops currently in progress (command-palette, task-planner, copilot-ask) | 0-5 for small orgs | Sustained >10 indicates heavy concurrent work |
+| **Open work** | Unfinished tickets across all employees | < 5x employee count | Sustained >10x = hire more or reassign |
+| **Blocked** | Tickets in blocked status awaiting resolution | < 10% of active tickets | Rising blockage = dependency or authority issue |
+| **Approvals** | Approvals waiting on you, or the number of budget alerts | 0 | Anything above 0 is waiting for a decision |
+
+Three related numbers are elsewhere. **Working**, at the top of the Team rail, counts employees who are busy right now. The **External runtimes** panel lists runtime sessions. **Today**, in the top bar, is today's spend; click it to open Telemetry.
 
 ### Reading the Metrics Together
 
 **Scenario 1: Healthy Execution**
 ```
-Live Runs: 2  |  External Runtimes: 0  |  Workforce Active: 3/8
-Queue Pressure: 12  | Blocked Work: 0  | Today Cost: $0.47
+Live runs: 2  | Team rail: Working 3 of 8
+Open work: 12  | Blocked: 0  | Today: $0.47
 ```
 → Work is flowing, no blockages, cost is reasonable. No action needed.
 
 **Scenario 2: Queue Saturation**
 ```
-Live Runs: 0  |  External Runtimes: 0  | Workforce Active: 1/8
-Queue Pressure: 47  | Blocked Work: 12  | Today Cost: $0.12
+Live runs: 0  | Team rail: Working 1 of 8
+Open work: 47  | Blocked: 12  | Today: $0.12
 ```
 → Employees stuck, queue not moving. Check: (1) Provider enabled? (2) Blocked tickets clearing? (3) Employee status errors?
 
 **Scenario 3: Spend Spike**
 ```
-Live Runs: 8  |  External Runtimes: 3  |  Workforce Active: 7/8
-Queue Pressure: 23  | Blocked Work: 2  | Today Cost: $14.82
+Live runs: 8  | Team rail: Working 7 of 8
+Open work: 23  | Blocked: 2  | Today: $14.82
 ```
 → Heavy concurrent execution driving cost. Decide: (1) Let it run if urgent? (2) Throttle concurrency in Settings? (3) Check budget caps?
 
@@ -375,7 +366,7 @@ Queue Pressure: 23  | Blocked Work: 2  | Today Cost: $14.82
 
 ## Primary Panels
 
-Mission Control's two main panels can be shown/hidden independently. Both provide complementary views of live operations.
+Mission Control's two main panels can be shown or hidden independently.
 
 ### Agent Runs Panel
 
@@ -386,26 +377,25 @@ Shows recent agentic loop executions with live status updates.
 | Field | Meaning | Why It Matters |
 |-------|---------|----------------|
 | **Label** | Short description of what the run is doing | Quick identification without opening threads |
-| **Status** | `running` / `completed` / `failed` / `canceled` | Know at a glance if intervention is needed |
+| **Status** | A lamp reading Running, Done or Failed | Know at a glance if intervention is needed |
 | **Step Count** | Number of ReAct loops executed (plan → tool → observe) | Progress indicator; high counts may need budget tuning |
 | **Tokens** | Cumulative prompt + completion tokens used | Cost attribution; sudden spikes indicate problems |
 | **Cost** | Estimated spend for this run (based on provider pricing) | Budget monitoring; catch expensive queries early |
-| **Duration** | Wall-clock time since run started | Performance monitoring; hangs need investigation |
-| **Provider/Model** | Which LLM processed the run | Routing verification; confirm privacy tier respected |
+| **Duration** | Wall-clock time the run took | Performance monitoring; hangs need investigation |
 
 #### Interpreting Run States
 
-**Running (EXEC lamp)**
+**Running (blue lamp)**
 - Normal: Steps incrementing, duration increasing gradually
 - Abnormal: Stuck on same step for >60 seconds → possible provider hang or malformed tool call
 
-**Completed (GO lamp)**
+**Done (green lamp)**
 - Review cost and token count; if unusually high, check the thread for what happened
-- Failed runs light a steady NO-GO lamp with the error reason
 
-**Failed (NO-GO lamp)**
+**Failed (red lamp)**
+- The row shows the reason in place of the run's numbers
 - Common reasons:
-  - `budget_exhausted`: Hit step/token/timeout ceiling → increase in Settings → Runtime → Agentic Loop
+  - `budget_exhausted`: Hit step/token/timeout ceiling → increase in Settings → Agents → Run limits
   - `timeout`: Wall-clock deadline exceeded → check provider latency or increase timeout
   - `canceled`: User aborted → expected if intentional
   - `provider_error`: API failure → test connection in Settings → Providers
@@ -413,67 +403,65 @@ Shows recent agentic loop executions with live status updates.
 
 #### Click Behavior
 
-Click any run card to:
-1. **Open the full thread transcript** in Copilot Conversations ( Threads drawer)
+Click any run to:
+1. **Open the full thread transcript** in the chat drawer
 2. **Inspect each step**: plan cards, tool calls, tool results, final answer
 3. **Copy the grounded answer** for reuse in tickets, docs, or chat
 4. **Review cost attribution** for spend analysis
 
 ### Employee Queues Panel
 
-Shows durable backlog per employee layered with live activity status.
+A table of ticket counts per employee, with what each one is doing right now.
 
 #### What You See Per Employee
 
-| Element | Meaning | Lamp / Indicator |
-|---------|---------|------------------|
-| **Name + Title** | Employee identity | None |
-| **Status Lamp** | Current activity state | EXEC lamp (thinking) / HOLD lamp (blocked) / NO-GO lamp (error) / STBY lamp (idle) |
-| **Queue Bar** | Visual breakdown of ticket counts | Graphite (Open) / Scope teal (In-Progress) / Amber (Blocked) / Green (Done) |
-| **Quick Actions** | Chat bubble, ticket icon | Jump to conversation or ticket list |
+| Element | Meaning |
+|---------|---------|
+| **Employee** | Name, and the title or current activity below it |
+| **Status lamp** | Working, Blocked or Error; an idle employee has no lamp |
+| **Open, Active, Blocked, Done** | Ticket counts, one column each |
+| **Chat** | Opens the conversation with this employee |
 
-#### Reading the Queue Bar
+#### Reading the Queue Counts
 
-The horizontal bar shows four segments, left-to-right:
+Each row shows four counts, left to right:
 
 ```
 Open: ████████ (8)     InProgress: ███ (3)     Blocked: █ (1)     Done: ██████ (6)
-   Graphite             Scope teal             Amber              Green
 ```
 
 **Healthy queue distribution:**
-- Open: 30-50% of bar (room to accept work)
-- In-Progress: 20-40% (active execution)
+- Open: 30-50% of the total (room to accept work)
+- Active: 20-40% (active execution)
 - Blocked: < 10% (dependencies resolving)
 - Done: 10-30% (completion flowing)
 
 **Warning signs:**
-- All graphite (Open only) → Employee not picking up work → Check provider, status, or availability
-- All amber (Blocked only) → Employee or workspace stalled → Investigate blockage root cause
-- Long Done segment → Work completing but not being archived/reviewed → May need attention
+- Open only: the employee is not picking up work. Check provider, status, or availability
+- Blocked only: the employee or workspace has stalled. Investigate the root cause
+- High Done count: work is completing but may not be getting reviewed
 
 #### Status Lamp Meanings
 
-Each employee row carries a stencil word-lamp for live activity, the same lamp vocabulary used across the console. Read the lamp word, not a color dot:
+A lamp with a word beside it shows live activity. The same words are used in the team rail and on the Floor:
 
 | Lamp | State | Typical Cause | Action |
 |------|-------|---------------|--------|
-| **EXEC** (teal) | Live/Active | Employee is thinking, streaming, or calling a tool | None (work in progress) |
-| **HOLD** (amber) | Blocked | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
-| **NO-GO** (red) | Error | Run failed, provider disconnected, or runtime error | Click employee → review recent runs; check provider connection |
-| **STBY** (unlit) | Idle | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
+| **Working** (blue) | Live | Employee is thinking, streaming, or calling a tool | None (work in progress) |
+| **Blocked** (amber) | Waiting for a person | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
+| **Error** (red) | Fault | Run failed, provider disconnected, or runtime error | Open the employee's chat and review recent runs; check provider connection |
+| **Idle** (unlit; left out of lists) | Resting | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
 
 #### Quick Actions
 
-- **Chat bubble**: Open 1:1 conversation with this employee
-- **Ticket stack icon**: Filter tickets by this employee's assignee
-- **Employee name**: Open profile detail (role, manager, telemetry, runtime binding)
+- **Chat**, at the end of a row: opens the 1:1 conversation with this employee
+- **Tickets**, in the panel title: opens the ticket board
 
 ---
 
 ## Secondary Panels
 
-Three collapsible panels provide additional operational context without cluttering the main view.
+Below the main panels sit External runtimes, Copilot insights, Recent commands, the proactive controls, and Telemetry. They are always shown.
 
 ### Copilot Insights
 
@@ -495,24 +483,24 @@ Shows the last 5 command-palette operations with:
 
 | Field | Meaning |
 |-------|---------|
-| **Intent** | Classified intent (e.g., `create_ticket`, `complex_request`) |
 | **Input** | What you typed |
-| **Result** | Success / Failed / Canceled |
-| **Timestamp** | When executed |
+| **Intent** | What the palette took it to mean |
+| **Time** | When it ran |
 
-**Use case:** Quick audit of recent activity. Click "Command log" to see full history.
+**Use case:** Quick audit of recent activity. Click **Full log** to open the Commands subview, which also shows whether each command worked.
 
 ### Telemetry Snapshot
 
-Miniature view of spend analytics:
+All-time totals for the workspace:
 
 | Metric | Display |
 |--------|---------|
-| **Execution pulse** | Runs per hour (last 24h) |
-| **Cost rate** | Spend per hour (current session) |
-| **Volume** | Total tokens this week |
+| **Runs** | Completed runs |
+| **Tokens** | Tokens used |
+| **Average latency** | Mean time per run |
+| **Spend** | Total cost |
 
-**Use case:** Spot spend trends before they become budget issues. Click "Telemetry" for full analytics.
+Click **Telemetry** in the panel title for full analytics.
 
 ---
 
@@ -522,9 +510,9 @@ Miniature view of spend analytics:
 
 | Button | Effect |
 |--------|--------|
-| **Agent Runs** | Show/hide the Agent Runs panel |
-| **Employee Queues** | Show/hide the Employee Queues panel |
-| **Reset Layout** | Restore both panels to visible default state |
+| **Queues** | Show or hide the Employee queues panel |
+| **Agent runs** | Show or hide the Agent runs panel |
+| **Reset** | Show both panels again; appears once you have changed the layout |
 
 **Tip:** Hide Agent Runs when queue management is your focus. Hide Queues when monitoring agentic execution is your focus.
 
@@ -532,16 +520,16 @@ Miniature view of spend analytics:
 
 | Button | Destination | Use When |
 |--------|-------------|----------|
-| **Open tickets** | Tickets tab | You need to create, reassign, or close work |
-| **Command log** | Dashboard → Commands subview | Reviewing full command-palette history |
-| **Telemetry** | Telemetry tab | Analyzing spend patterns or employee activity |
-| **Autonomy** | Autonomy tab | Checking budgets, approvals, runtime health, or running Doctor |
+| **Tickets** (Employee queues) | Tickets view | You need to create, reassign, or close work |
+| **Commands** (Agent runs), **Full log** (Recent commands) | Dashboard → Commands subview | Reviewing recent commands |
+| **Telemetry** (Telemetry, all time) | Telemetry view | Analyzing spend patterns or employee activity |
+| **Runtimes** (External runtimes) | Autonomy → Runtimes | Checking runtime sessions |
 
 ---
 
 ## Dashboard Subviews
 
-Mission Control has 5 subviews. Switch using the subview selector in the top-right of the dashboard.
+The Dashboard has 5 subviews. Switch with the tabs at the top of the view.
 
 ### 1. Mission Control (Default)
 
@@ -565,12 +553,7 @@ Chronological event feed showing every action in reverse-chronological order:
 
 ### 3. Stream
 
-Raw LLM output from all employees and runtimes. Shows:
-
-- Token streams in real-time
-- Tool calls and results
-- System messages
-- Errors
+Live output from every working employee, side by side. Each pane shows the end of the reply as it is written, and a **Chat** button that opens the full conversation. Idle employees are not shown.
 
 **Use cases:**
 - Debugging agentic loops
@@ -581,31 +564,29 @@ Raw LLM output from all employees and runtimes. Shows:
 
 ### 4. Floor
 
-Grid layout showing employee activity as cards. Each employee card displays:
+Everyone in the workspace, grouped by seniority. Each desk shows:
 
-- Avatar, name, title
-- Live status lamp (stencil word: EXEC / HOLD / NO-GO / STBY)
-- Current activity (what they're working on)
-- Quick actions (chat, assign ticket)
+- Name and title
+- A status lamp with its word: Working, Meeting, Blocked, Error or Idle
+
+Click a desk to open that employee's chat.
 
 **Use cases:**
 - "Who's doing what right now?" (at a glance)
 - Visual scan of team activity
-- Reassigning work by drag-and-drop (future feature)
 
 ### 5. Commands
 
-Dedicated view of command-palette history. Shows:
+The last 10 commands run in the workspace. Shows:
 
-- Last 100 commands (paginated)
-- Intent classification for each
-- Success/failure status
-- Filter by intent type
+- What was typed, what it was taken to mean, and who ran it
+- A lamp reading Done or Failed
+
+Click a command to copy its text. Older commands are in the Audit view.
 
 **Use cases:**
 - Audit trail of natural-language commands
-- Pattern analysis (what commands do you use most?)
-- Re-running previous commands
+- Copying a command to run it again
 
 ---
 
@@ -621,7 +602,7 @@ Use Mission Control to orient yourself at session start:
    - [ ] Cost within expected range? (verify no unexpected spend)
 
 2. **Review Employee Queues**
-   - [ ] Any employees in Error state? (red badge → investigate)
+   - [ ] Any employees in Error state? (red lamp → investigate)
    - [ ] Any employees with all-Open queues? (may need assignment or capacity review)
    - [ ] Any employees with all-Blocked queues? (dependency resolution needed)
 
@@ -653,7 +634,7 @@ Before closing Team-X:
 
 4. **Backup Consideration**
    - [ ] Any major work completed today that warrants a backup?
-   - [ ] Settings → Backup → Create Backup if yes
+   - [ ] Settings → Data → Create backup if yes
 
 ---
 
@@ -662,21 +643,21 @@ Before closing Team-X:
 ### Pattern 1: Healthy Execution Flow
 
 ```
-Morning: Queue Pressure: 23, Blocked: 0, Live Runs: 0
-Assign work → Tickets created → Employees pick up → Live Runs: 3-5
-Mid-day: Queue Pressure: 15, InProgress bars growing, Cost: $2-3
-Afternoon: Done segments growing, Live Runs tapering
-Evening: Queue Pressure: 8, Blocked: 1, Cost: $4.50 total
+Morning: Open work: 23, Blocked: 0, Live runs: 0
+Assign work → Tickets created → Employees pick up → Live runs: 3-5
+Mid-day: Open work: 15, Active counts growing, Cost: $2-3
+Afternoon: Done counts growing, live runs tapering
+Evening: Open work: 8, Blocked: 1, Cost: $4.50 total
 ```
 
 ### Pattern 2: Queue Saturation
 
 ```
-Symptom: Queue Pressure: 67, Live Runs: 0, Workforce Active: 0
+Symptom: Open work: 67, Live runs: 0, Working: 0
 Diagnosis:
   1. Check provider enabled (Settings → Providers)
-  2. Test connection (click Test button on provider card)
-  3. Check employee status lamps (any NO-GO lamps?)
+  2. Test it (**Configure**, then **Test connection** or **Check setup**)
+  3. Check employee status lamps (any red Error lamps?)
   4. Check for blocked tickets preventing flow
 Resolution:
   - Fix provider config OR reassign blocked work OR hire more employees
@@ -685,26 +666,26 @@ Resolution:
 ### Pattern 3: Provider Degradation
 
 ```
-Symptom: Multiple runs failing with provider_error, Live Runs stuck
+Symptom: Multiple runs failing with provider_error, live runs stuck
 Diagnosis:
   1. Open Agent Runs panel → click failed run → see error
-  2. Settings → Providers → Test Connection
+  2. Settings → Providers → **Configure** → **Test connection** or **Check setup**
   3. Check status dashboard for provider (Anthropic/OpenAI/Ollama)
 Resolution:
   - Wait for provider recovery OR switch to backup provider
-  - Consider increasing Agentic Loop timeout for slower providers
+  - Consider increasing Seconds per run (Settings → Agents → Run limits) for slower providers
 ```
 
 ### Pattern 4: Spend Spike Detection
 
 ```
-Symptom: Today Cost: $18.47 (normally $3-5/day)
+Symptom: Today: $18.47 (normally $3-5/day)
 Diagnosis:
-  1. Agent Runs panel → sort by cost (highest first)
+  1. Agent runs panel → look for the highest cost
   2. Open expensive runs → review token count
   3. Check if agentic loops are hitting step budget repeatedly
 Resolution:
-  - Adjust Agentic Loop settings (reduce max_steps or max_tokens)
+  - Lower Steps per run or Tokens per run in Settings → Agents → Run limits
   - Review prompt complexity causing large token usage
   - Consider cheaper model for certain workloads
 ```
@@ -712,11 +693,11 @@ Resolution:
 ### Pattern 5: Blockage Cascade
 
 ```
-Symptom: Blocked Work rising (3 → 7 → 15), queues stalling
+Symptom: Blocked count rising (3 → 7 → 15), queues stalling
 Diagnosis:
-  1. Click blocked count → filter tickets by Blocked status
+  1. Click the Blocked metric → look at the Blocked column on the board
   2. Review common block reasons (same dependency? same employee?)
-  3. Employee Queues → look for all-amber queue bars
+  3. Employee queues → look for high Blocked counts
 Resolution:
   - Address root dependency (unblock upstream tickets)
   - Reassign work from blocked employee
@@ -731,29 +712,22 @@ Resolution:
 
 - `Cmd/Ctrl+K`: Open the command palette, then run `/show dashboard`, `/show tickets`, or `/show chat` to switch views
 - `Cmd/Ctrl+Shift+K`: Open Copilot
-- `Tab`: Navigate between panels
-- `Enter`: Open selected item (run card, employee row)
-- `Esc`: Close detail panels
+- `Tab`: Move between controls
+- `Enter`: Press the focused control
+- `Esc`: Close drawers and dialogs
 
-### 2. Pin the Dashboard
+### 2. Use Color to Your Advantage
 
-Keep Mission Control open in a separate window for continuous monitoring:
+Scan for **anomalies**, not details:
 
-1. Click Team-X menu (top-left on macOS, window menu on Windows)
-2. Select "New Window"
-3. Drag new window to second monitor
-4. Set to Mission Control → keep visible throughout session
+- **Red**: something failed and needs attention now
+- **Amber**: waiting for a person (blocked, needs approval, close to a limit)
+- **Blue**: live right now
+- **Green**: finished or healthy
+- **Unlit**: idle or nothing to report
+- **Blinking**: a warning nobody has acknowledged yet
 
-### 3. Use Color to Your Advantage
-
-Train your eye to scan for **anomalies**, not details:
-
-- **Red anywhere** (NO-GO lamp) → needs immediate attention (error, critical insight, blocked)
-- **Amber** (HOLD lamp) → investigate soon (blocked, warning, stagnation)
-- **Teal** (EXEC lamp) → normal activity
-- **Unlit / STBY lamp** → idle or no data (verify if expected)
-
-### 4. Set Monitoring Intervals
+### 3. Set Monitoring Intervals
 
 Based on your org size and activity:
 
@@ -761,9 +735,9 @@ Based on your org size and activity:
 |----------|-----------------|-------------|
 | Small (1-5 employees) | 2-3x/day | Cost, blockages, failed runs |
 | Medium (5-20 employees) | Hourly | Queue pressure, active runs, insights |
-| Large (20+ employees) | Continuous | Dashboard pinned, watch live metrics |
+| Large (20+ employees) | Continuous | Keep the Dashboard open, watch live metrics |
 
-### 5. Combine Views for Diagnosis
+### 4. Combine Views for Diagnosis
 
 When troubleshooting, use multiple subviews together:
 
@@ -798,10 +772,10 @@ When troubleshooting, use multiple subviews together:
 | Task | Use Palette | Manual Alternative | Time Saved |
 |------|------------|-------------------|------------|
 | **Hire an employee** | `Ctrl+K → "Hire a senior backend engineer"` | Open Hire dialog, browse catalog, select role | 10 seconds → 2 seconds |
-| **Assign a ticket** | `Ctrl+K → "Assign the auth bug to Sarah"` | Open ticket, click assignee, search name | 15 seconds → 3 seconds |
+| **Assign a ticket** | `Ctrl+K → "Assign the auth bug to Sarah"` | Open ticket, choose the assignee | 15 seconds → 3 seconds |
 | **Check status** | `Ctrl+K → "What is everyone working on?"` | Visit Mission Control, read queues | 30 seconds → 5 seconds |
-| **Navigate** | `Ctrl+K → "Take me to telemetry"` | Click top nav, find Telemetry | 5 seconds → 2 seconds |
-| **Create work** | `Ctrl+K → "File a ticket for login crash"` | Open Tickets, click Create, fill form | 20 seconds → 5 seconds |
+| **Navigate** | `Ctrl+K → "Take me to telemetry"` | Click Telemetry in the left rail | 5 seconds → 2 seconds |
+| **Create work** | `Ctrl+K → "File a ticket for login crash"` | Open Tickets, click Create Ticket, fill form | 20 seconds → 5 seconds |
 
 **The rule of thumb:** If you can describe it in one sentence, use the palette. Only click through menus for complex multi-field operations.
 
@@ -824,7 +798,7 @@ When troubleshooting, use multiple subviews together:
 │    Entities: { title: "login crash", priority: null, assignee: null }│
 ├─────────────────────────────────────────────────────────────────────┤
 │ 4. CONFIRMATION & EXECUTION                                         │
-│    Show preview → Confirm → Execute → Result                        │
+│    Show the reading → Enter (or Confirm) → Execute → Result         │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -843,9 +817,9 @@ When troubleshooting, use multiple subviews together:
 - Missing entities: Palette prompts for required values
 
 **Confirmation Gates:**
-- **Amber gate:** Write-side agentic runs (decompose, delegate, review)
-- **Red gate:** Destructive actions (fire, close ticket, end meeting, promote)
-- **No gate:** Read-only operations, non-destructive writes
+- **Write-side gate:** Agentic runs that create or assign work (decompose, delegate, review)
+- **Destructive gate:** Fire, close ticket, end meeting, promote. The **Confirm** button is red
+- **No gate:** Read-only operations, non-destructive writes. `Enter` runs them
 
 ---
 
@@ -872,16 +846,8 @@ When troubleshooting, use multiple subviews together:
 1. Intent classified as `hire_employee`
 2. Role catalog searched for match
 3. If multiple matches, prompt to select
-4. If single match, show preview card:
-   ```
-   Hiring: Senior Fullstack Engineer
-   Role: senior-fullstack-engineer
-   Level: Individual Contributor
-   Preferred model: claude-sonnet
-   Tools allowed: file.read, file.write
-   Manager: [Select or leave blank]
-   ```
-5. Confirm → employee created, appears in org chart
+4. If single match, the palette shows the intent, the details it found, and a **Ready** lamp
+5. `Enter` → employee created, appears in org chart
 
 #### `fire_employee`
 
@@ -892,18 +858,12 @@ When troubleshooting, use multiple subviews together:
 - "Let go of Sarah Chen"
 - "Terminate Mike's employment"
 
-**Confirmation:** **RED GATE**: destructive action, cannot be undone
+**Confirmation:** destructive action, cannot be undone
 
 **Flow:**
 1. Intent classified as `fire_employee`
 2. Employee name resolved (ambiguous = prompt to pick)
-3. Show red confirmation card:
-   ```
-   ⚠️ Confirm destructive action: this cannot be undone
-   Fire: Mike Reyes (Senior Fullstack Engineer)
-   Active tickets: 3
-   Projects: Q2 Launch (lead)
-   ```
+3. The palette shows "Confirm destructive action", a one-line summary, and a red **Confirm** button
 4. Confirm → employee soft-deleted, audit event logged
 5. Open tickets can be reassigned, projects transferred
 
@@ -916,13 +876,13 @@ When troubleshooting, use multiple subviews together:
 - "Move Sarah to tech lead"
 - "Promote Priya from IC to supervisor"
 
-**Confirmation:** **RED GATE**: destructive action (role change is significant)
+**Confirmation:** destructive action (role change is significant)
 
 **Flow:**
 1. Intent classified as `promote_employee`
 2. Employee name resolved
 3. New role extracted or prompted
-4. Show red confirmation card with role diff
+4. The palette asks you to confirm
 5. Confirm → role spec updated, level changed, tools allowed updated
 
 ---
@@ -948,9 +908,9 @@ When troubleshooting, use multiple subviews together:
 **Flow:**
 1. Intent classified as `create_ticket`
 2. Entities extracted from input
-3. Show preview card with extracted fields
-4. Confirm or edit fields before confirming
-5. Ticket created in Open status
+3. The palette shows the fields it found
+4. `Enter` to run it, or reword the command first
+5. Ticket created in Open status. The notice that follows has an **Undo** button
 
 #### `assign_ticket`
 
@@ -969,8 +929,8 @@ When troubleshooting, use multiple subviews together:
 **Flow:**
 1. Intent classified as `assign_ticket`
 2. Ticket and assignee resolved
-3. Show preview: "Assigning #47 (Auth Bug) to Sarah Chen"
-4. Confirm → ticket reassigned, previous assignee notified
+3. The palette shows the ticket and the assignee
+4. `Enter` → ticket reassigned, previous assignee notified
 
 #### `close_ticket`
 
@@ -981,13 +941,13 @@ When troubleshooting, use multiple subviews together:
 - "Mark the auth bug as done"
 - "Complete the login fix"
 
-**Confirmation:** **RED GATE**: destructive action (changes workflow state)
+**Confirmation:** destructive action (changes workflow state)
 
 **Flow:**
 1. Intent classified as `close_ticket`
 2. Ticket resolved
-3. Show red confirmation: "Mark #17 (Auth Bug) as Done?"
-4. Confirm → status changes to Done, card animates to Done column
+3. The palette asks you to confirm
+4. Confirm → status changes to Done, and the card moves to the Done column
 
 #### `reopen_ticket`
 
@@ -1001,8 +961,7 @@ When troubleshooting, use multiple subviews together:
 **Flow:**
 1. Intent classified as `reopen_ticket`
 2. Ticket resolved
-3. Prompt for reason: "Why reopening?"
-4. Confirm → status changes to Open, audit trail records reason
+3. `Enter` → status changes to Open, and the audit trail records it
 
 ---
 
@@ -1025,8 +984,8 @@ When troubleshooting, use multiple subviews together:
 **Flow:**
 1. Intent classified as `create_project`
 2. Entities extracted
-3. Show preview card
-4. Confirm → project created, appears in Projects Kanban
+3. The palette shows what it found
+4. `Enter` → project created, appears on the Projects board
 
 #### `create_goal`
 
@@ -1045,8 +1004,8 @@ When troubleshooting, use multiple subviews together:
 **Flow:**
 1. Intent classified as `create_goal`
 2. Entities extracted
-3. Show preview card
-4. Confirm → goal created, linked to project if specified
+3. The palette shows what it found
+4. `Enter` → goal created
 
 ---
 
@@ -1069,7 +1028,7 @@ When troubleshooting, use multiple subviews together:
 1. Intent classified as `call_meeting`
 2. Participants resolved (ambiguous = prompt to select)
 3. Meeting started, all participants notified
-4. Mission Control shows active meeting
+4. The **Meetings** lamp at the bottom of the window turns blue
 
 #### `end_meeting`
 
@@ -1080,12 +1039,12 @@ When troubleshooting, use multiple subviews together:
 - "Wrap up the all-hands"
 - "Close the design review meeting"
 
-**Confirmation:** **RED GATE**: destructive action (ends collaboration session)
+**Confirmation:** destructive action (ends collaboration session)
 
 **Flow:**
 1. Intent classified as `end_meeting`
 2. Active meeting identified
-3. Show red confirmation: "End 'Design Review' meeting?"
+3. The palette asks you to confirm
 4. Confirm → meeting archived, minutes saved, attendees return to idle
 
 ---
@@ -1169,8 +1128,8 @@ When troubleshooting, use multiple subviews together:
    - Tool calls (query_employees, query_tickets, etc.)
    - Tool results (data from database)
    - Answer card (final grounded response)
-4. Each step shows provider, model, token count
-5. Click "Open Thread" to view full transcript in Copilot Conversations
+4. The footer shows steps, tokens and cost so far
+5. Click **Open thread** to view the full transcript in the chat drawer
 
 **What makes it different:**
 - Uses read-only query tools (no writes, no ticket creation)
@@ -1184,47 +1143,42 @@ When troubleshooting, use multiple subviews together:
 
 ## Confirmation Gates
 
-### Red Gate: Destructive Actions
+### Destructive Actions
 
 **Triggered by:** `fire_employee`, `close_ticket`, `end_meeting`, `promote_employee`
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ ⚠️  CONFIRM DESTRUCTIVE ACTION                                   │
+│ Fire employee                                        Needs you   │
+│ Employee        Mike Reyes                                       │
 │                                                                  │
-│ Fire: Mike Reyes (Senior Fullstack Engineer)                    │
+│ Confirm destructive action                                       │
+│ Fire Mike Reyes (Senior Fullstack Engineer)?                     │
 │                                                                  │
-│ This action cannot be undone.                                    │
-│                                                                  │
-│ Active tickets: 3                                                │
-│ Projects lead: Q2 Launch                                         │
-│                                                                  │
-│ [Cancel]                                      [Confirm Fire]     │
+│ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 **Why it exists:** Prevents accidental employee termination, premature ticket closure, or meeting interruption.
 
-**Best practice:** Read the red card carefully. Check for:
+**Best practice:** Read the summary carefully. The palette does not list the open work behind it, so check for:
 - Active work that will be orphaned
 - Project leadership that needs reassignment
 - Meeting participants who will be disconnected
 
-### Amber Gate: Write-Side Agentic Runs
+### Write-Side Agentic Runs
 
 **Triggered by:** `complex_request` with write-side keywords (decompose, delegate, create tickets, assign owners, review, approve)
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ →  Write-side agentic run detected                               │
+│ Confirm write-side agentic run                       Needs you   │
 │                                                                  │
-│ Confirm: Decompose the frontend redesign into tickets            │
+│ Decompose the frontend redesign into tickets                     │
 │                                                                  │
-│ This will create new tickets and assign work.                    │
-│                                                                  │
-│ [Cancel]                                      [Confirm]          │
+│ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1250,14 +1204,14 @@ When troubleshooting, use multiple subviews together:
 │ 1. Sarah Chen (VP Product)                                       │
 │ 2. Sarah Park (UX Researcher)                                    │
 │                                                                  │
-│ Use arrow keys to select, Enter to confirm                       │
+│ Use the arrow keys, then Enter to pick                           │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 **Resolution:**
-1. Palette shows top 3 candidates
-2. Use arrow keys (↑↓) to navigate
-3. Press Enter to select
+1. The palette shows a **Needs detail** lamp and lists the candidates
+2. Use the arrow keys to navigate, or click one
+3. Press Enter to put the choice into the command, then Enter again to run it
 4. Or type more specific name ("Sarah Chen") to narrow
 
 ### Fuzzy Matching
@@ -1282,21 +1236,20 @@ The palette forgives typos and partial names:
 **In the palette:**
 1. Press `Ctrl+K` / `Cmd+K` to open
 2. Leave input empty (don't type anything)
-3. Press `ArrowUp` (↑) to cycle backward through history
-4. Press `ArrowDown` (↓) to cycle forward
+3. Press `ArrowUp` to cycle backward through history
+4. Press `ArrowDown` to cycle forward
 
 **What you see:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ Command History                                                  │
+│ Recent                                                           │
+│ Why is the frontend team behind?                                 │
+│ Assign ticket #47 to Sarah Chen                                  │
+│ Create a ticket for the login crash                              │
+│ Hire a senior backend engineer                                   │
+│ Show me the team's status                                        │
 │                                                                  │
-│ [↑] Why is the frontend team behind?           (2 min ago)       │
-│ [↑] Assign ticket #47 to Sarah Chen           (15 min ago)      │
-│ [↑] Create a ticket for the login crash       (1 hour ago)      │
-│ [↑] Hire a senior backend engineer              (3 hours ago)    │
-│ [↑] Show me the team's status                  (Yesterday)       │
-│                                                                  │
-│ Press Enter to reuse, Esc to cancel                              │
+│ Enter runs. Up and Down recall earlier commands.                 │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1324,17 +1277,19 @@ Slash commands bypass NLU classification for direct, predictable navigation.
 ### Available Slash Commands
 
 ```
-/show dashboard     → Switch to Dashboard (Mission Control)
-/show tickets       → Switch to Tickets tab
-/show projects      → Switch to Projects tab
-/show meetings      → Switch to Meetings tab
-/show telemetry     → Switch to Telemetry tab
-/show files         → Switch to Files tab
-/show audit         → Switch to Audit tab
-/show settings      → Switch to Settings tab
-/show autonomy       → Switch to Autonomy tab
-/show chat          → Switch to Chat drawer
-/show org           → Switch to Org chart
+/show dashboard     → Open the Dashboard
+/show autonomy      → Open Autonomy
+/show org           → Open the org chart
+/show projects      → Open Projects
+/show tickets       → Open Tickets
+/show meetings      → Open Meetings
+/show chat          → Open Chat
+/show files         → Open Files
+/show telemetry     → Open Telemetry
+/show audit         → Open Audit
+/show models        → Open Models
+/show settings      → Open Settings
+/show user-guide    → Open the User Guide
 ```
 
 ### When to Use Slash Commands
@@ -1466,13 +1421,13 @@ Complex request queries live data and gives immediate answer. No ticket needed.
 
 ### 4. Check Confirmation Gates Carefully
 
-**Red gate checklist before confirming:**
+**Before confirming a destructive action:**
 - [ ] Correct employee identified?
 - [ ] Active work will be reassigned?
 - [ ] Project leadership needs transfer?
 - [ ] Meeting attendees will be disconnected?
 
-**Amber gate checklist before confirming:**
+**Before confirming a write-side run:**
 - [ ] Right number of tickets to create?
 - [ ] Correct assignee for delegation?
 - [ ] Decomposition makes sense?
@@ -1592,7 +1547,6 @@ All of these work the same:
 ```
 ┌─────────┐     ┌──────────────┐     ┌──────────┐     ┌──────────┐
 │  Open   │────▶│ In Progress  │────▶│ Blocked  │────▶│   Done   │
-│ [HOLD]  │     │    [EXEC]    │     │ [NO-GO]  │     │   [GO]   │
 └─────────┘     └──────────────┘     └──────────┘     └──────────┘
      ▲                                   │                 │
      │      drag back when unblocked     │                 │
@@ -1646,21 +1600,19 @@ The classifier extracts:
 
 ### Method 2: Tickets Tab (Full Control)
 
-**Advantages:** Full field access, attachments, participant selection, project linking
+**Advantages:** Every field in one form
 
 **Steps:**
-1. Click **Tickets** in top navigation
-2. Click **Create Ticket** button (top-right)
+1. Click **Tickets** in the left rail
+2. Click **Create Ticket** (top right)
 3. Fill in fields:
    - **Title**: Short, specific description
-   - **Description**: Full requirements (use rich text for formatting)
-   - **Priority**: Select from dropdown
-   - **Assignee**: Choose owner (optional; unassigned tickets stay in Open)
-   - **Participants**: Add collaborators (optional)
-   - **Project**: Link to initiative (optional)
-   - **Due Date**: Set deadline (optional)
-   - **Attachments**: Add vault files (optional)
-4. Click **Create**
+   - **Description**: Full requirements
+   - **Assignee**: Choose owner (optional; an assigned employee starts work as soon as the ticket is filed)
+   - **Priority**: Low, Medium, High or Critical
+   - **Due date**: Set deadline (optional)
+4. Click **Create Ticket**
+5. To add people or files, open the ticket. To link it to a project, open the project and add the ticket there
 
 ### Method 3: Task Planner (Decomposition)
 
@@ -1676,7 +1628,7 @@ The Task Planner:
 1. Analyzes the project scope
 2. Generates 5-10 subtask tickets (configurable via `planner_max_tickets`)
 3. Assigns each subtask using workload scoring (role-fit + availability)
-4. Shows amber confirmation gate before creating tickets
+4. Asks you to confirm before creating tickets
 5. Writes all tickets to the queue with proper assignees
 
 See [Task Planner documentation](task-planner.md) for full details.
@@ -1708,65 +1660,65 @@ See [Task Planner documentation](task-planner.md) for full details.
 ### Reading the Board
 
 **Column counts** tell you queue health:
-- **Open (gray)**: Backlog → High count = need capacity or prioritization
-- **In Progress (brand)**: Active work → Low count = good flow, High count = WIP scattering
-- **Blocked (amber)**: Stalled work → Any count > 0 needs attention
-- **Done (green)**: Completed work → Review before archival to verify quality
+- **Open** (unlit lamp): Backlog → High count = need capacity or prioritization
+- **In progress** (blue lamp): Active work → Low count = good flow, High count = WIP scattering
+- **Blocked** (amber lamp): Stalled work → Any count > 0 needs attention
+- **Done** (green lamp): Completed work → Review before archival to verify quality
+
+In a window narrower than 1280 pixels, the board shows two columns by two.
 
 **Card information at a glance:**
 - **Title**: What the work is
 - **Assignee**: Who owns it (blank = unassigned)
-- **Priority badge**: Urgency level
-- **Project tag** (if linked): Which initiative
+- **Priority lamp**: Urgency level (High and Critical light a lamp; Low and Medium show none)
+- **Due date**: Shown when set; reads "Overdue" in red once it has passed
+- **Labels**: Shown when the ticket has any
 
 **Drag-and-drop:** Move cards between columns to update status. The audit log records every status change.
 
 ---
 
-## Ticket Detail Rail
+## Ticket Detail Panel
 
-Click any ticket card to open the detail rail beside the board (the queue
-stays visible). The rail reads top to bottom.
+Click any ticket card to open it in a drawer over the board. The drawer reads
+top to bottom.
 
 ### Identity & Status
 
-The header shows the ticket title with its short id, plus the **status** and
-**priority** as non-interactive stencil word-lamps (status: HOLD for open,
-EXEC for in-progress, NO-GO for blocked, GO for done; priority lights NO-GO
-for critical and HOLD for high; medium and low stay unlit). Status changes
-happen by dragging the card between board lanes or via the command palette;
-there is no status dropdown, no "⋮ More" menu, and no Reopen button in the
-rail. The only header action is the **×** that closes the rail.
+The header shows the ticket title, a status lamp with its word, and the
+priority, due date and labels. **Close** closes the drawer. Below it you can
+change **Status** and **Assignee**. Status also changes when you drag the card
+between board lanes or use the command palette. An assigned ticket can change
+hands but cannot go back to unassigned.
 
 ### Description & Ticket Memory
 
-The description sits under the header, followed by the **ticket memory card**,
-the digest and checkpoint trail behind long ticket threads, linking into
-Autonomy → Memory for the deep view.
+The description sits under the header. When the thread has a digest or a
+checkpoint, one line below the discussion says what is remembered, and
+**Inspect** opens it in Autonomy → Memory.
 
 ### Participants
 
-Lists every employee on the ticket thread; the assignee is tagged **Owner**.
-Add participants from the picker; remove them with the per-chip **✕**.
+**People** lists every employee on the ticket thread; the owner is marked
+"assignee". Add participants from the picker; click **Remove** beside a name to
+take someone off.
 Participants are who Team-X wakes when a human comments.
 
 ### Attachments
 
 Vault files linked to this ticket: source material in, agent-created
-deliverables out. Use **Attach from vault** to link files; every attachment
-is SHA256-integrity-checked and searchable.
+deliverables out. Pick a file from **Attach a file from the vault** to link it.
 
 ### Discussion Thread
 
-The full conversation history. Your messages render with an armed-red tint
-and "You"; employee replies are plain cards; system notices are centered
-italics. Compose with `Enter` to send and `Shift+Enter` for a newline. Agent
-responses stream in as they generate.
+The full conversation history. Your messages are labeled "You"; employee
+replies carry the employee's name. `Ctrl/Cmd+Enter` or **Comment** sends;
+`Enter` starts a new line.
 
 ### Closing
 
-One button, **Close Ticket**, moves the ticket to Done. To reopen, drag
-the card out of the Done lane or use the palette's reopen intent
+Set **Status** to Done to close the ticket. To reopen it, set **Status** back,
+drag the card out of the Done lane, or use the palette's reopen intent
 ("reopen ticket #17"). Every status change, participant change, comment, and
 attachment lands in the append-only audit log.
 
@@ -1840,14 +1792,7 @@ Long-running ticket threads accumulate context. Team-X uses **digests** and **ch
 
 ### Memory Card
 
-Inside the ticket detail panel, the **Memory Card** shows:
-
-| Field | Meaning |
-|-------|---------|
-| **Digest Status** | Current digest summary of thread |
-| **Last Checkpoint** | When state was last snapshotted |
-| **Token Count** | Total tokens in thread context |
-| **Context Budget** | How many tokens remain before truncation |
+Once a thread has a digest or a checkpoint, the ticket shows one line below the discussion: "Remembers:" and a short summary. Click **Inspect** to see the digest and checkpoints in Autonomy → Memory.
 
 ### When Memory Matters
 
@@ -1856,7 +1801,7 @@ Inside the ticket detail panel, the **Memory Card** shows:
 **Problem:** If you comment "What did we decide about the error handling?", the employee needs to scroll through 50 messages to find the answer.
 
 **Solution:**
-1. Check the Memory Card for digest summary
+1. Read the "Remembers:" line for the digest summary
 2. If digest doesn't capture it, ask for checkpoint: "Summarize our error handling decision and checkpoint it"
 3. Future questions reference the checkpoint instead of replaying raw history
 
@@ -1959,7 +1904,7 @@ Configure default memory behavior in **Settings → Memory**:
 - No extra prompting needed → they "own" the work
 
 **Reassigning:**
-- Open ticket detail → change Assignee field
+- Open the ticket → change **Assignee**
 - Previous assignee notified, new assignee receives ticket
 - Audit log records the reassignment
 
@@ -1973,7 +1918,7 @@ Configure default memory behavior in **Settings → Memory**:
 **Method 1: Drag and drop (primary)**
 - Drag the ticket card between columns on the Kanban board (Open / In Progress / Blocked / Done)
 - Status updates automatically, and the audit log records the change
-- The status lamp in the detail rail is display-only; there is no status dropdown
+- Or open the ticket and pick a new **Status**
 
 **Method 2: Command Palette**
 ```
@@ -1984,12 +1929,12 @@ Press Ctrl+K → "Mark ticket #42 as blocked"
 ### Managing Participants
 
 **Adding participants:**
-- Open ticket detail → Activity section → Participants
-- Click "Add participant" → select employee(s)
+- Open the ticket → **People**
+- Pick an employee from **Add someone to the discussion**
 - New participants see full thread history
 
 **Removing participants:**
-- Click "×" next to participant name
+- Click **Remove** beside the participant's name
 - They lose access to future thread updates
 - Historical comments remain visible
 
@@ -2001,10 +1946,9 @@ Press Ctrl+K → "Mark ticket #42 as blocked"
 ### Attaching Files
 
 **From vault:**
-1. Open ticket detail → Activity section → Attachments
-2. Click "Attach file"
-3. Select from vault files
-4. File appears in ticket, visible to all participants
+1. Open the ticket → **Files**
+2. Pick a file from **Attach a file from the vault**
+3. File appears in ticket, visible to all participants
 
 **Agent-created files:**
 When an employee creates a deliverable (code, doc, design):
@@ -2023,13 +1967,13 @@ When an employee creates a deliverable (code, doc, design):
 ### Closing and Reopening
 
 **Closing:**
-1. Click **Close Ticket** at the bottom of the detail rail (or drag the card to Done)
+1. Set **Status** to Done in the ticket, or drag the card to Done
 2. Card moves to the Done lane
 3. Assignee and participants notified
 4. Audit log records closure
 
 **Reopening:**
-1. Drag the Done card back into an active lane, or use the palette ("reopen ticket #17")
+1. Set **Status** back, drag the Done card into an active lane, or use the palette ("reopen ticket #17")
 2. Assignee is retained (change it if needed)
 3. Add a comment explaining why it reopened; participants wake on your comment
 4. Audit log shows the original completion plus the reopening
@@ -2082,7 +2026,7 @@ See attached API spec for endpoint details.
 - Project card shows completion percentage
 - Easy to answer "How is Q2 Launch going?"
 
-**How:** In ticket detail, select Project from dropdown. Project must exist first.
+**How:** Open the project from the Projects board and pick the ticket from **Add a ticket**.
 
 ### 4. Add Participants Proactively
 
@@ -2110,8 +2054,8 @@ See attached API spec for endpoint details.
 - Deadlines slip
 
 **Daily rhythm:**
-1. Mission Control → check "Blocked Work" metric
-2. If > 0, click to filter blocked tickets
+1. Mission Control → check the **Blocked** metric
+2. If > 0, click it to open the ticket board and read the Blocked column
 3. Read block reason, unblock or reassign
 
 ### 7. Close Tickets Explicitly
@@ -2147,8 +2091,8 @@ See attached API spec for endpoint details.
 **Diagnosis:** Memory budget exceeded, oldest messages dropped
 
 **Fix:**
-1. Check Memory Card in ticket detail
-2. Increase **Pack Budget** in Settings → Memory
+1. Check the "Remembers:" line in the ticket
+2. Increase **Context for every agent turn** in Settings → Agents → Memory
 3. Ask employee to summarize and checkpoint key decisions
 
 ### "Ticket shows in wrong column"
@@ -2164,12 +2108,11 @@ See attached API spec for endpoint details.
 
 **Diagnosis:**
 - Wrong workspace selected?
-- Ticket filtered out?
-- Accidentally deleted?
+- Moved to another column?
 
 **Fix:**
 1. Check workspace switcher (top-left)
-2. Clear filters (search, status, assignee)
+2. Look in every column, including Done
 3. Check Audit log for ticket creation event
 
 ---
@@ -2195,52 +2138,53 @@ See attached API spec for endpoint details.
 
 **Creating a Project:**
 
-1. Navigate to **Projects** tab
-2. Click **Create Project** button
+1. Click **Projects** in the left rail
+2. Click **Create Project**
 3. Enter:
-   - **Project name**
+   - **Title**
    - **Description**
-   - **Lead employee**
+   - **Lead**
+   - **Goal**
+   - **Priority**
    - **Target date**
-4. Click **Create**
+4. Click **Create Project**
 
 **Project Card Shows:**
 - Name and lead
-- Progress bar (based on completed tickets)
-- Ticket count
-- Target date
+- Target date, or "Overdue"
+- A lamp when the priority is High or Critical
 
-**Project Detail:**
-- Description and lead
-- Linked tickets
-- Associated goals
-- Timeline view
+Drag a card between Planning, Active, Completed and Archived to change the project's status.
+
+**Project Detail** (click a card to open it in a drawer):
+- Description, lead, goal and dates
+- Linked tickets, with a progress meter based on finished tickets
+- **Edit** and **Delete**
 
 ### Goals
 
-**Goals** define outcomes with measurable targets.
+**Goals** define what the company is trying to achieve, measured by finished projects.
 
 **Creating a Goal:**
 
-1. Navigate to **Projects** tab
-2. Click **Goals** subtab
-3. Click **Create Goal** button
+1. Click **Projects** in the left rail
+2. Click the **Goals** tab
+3. Click **Create Goal**
 4. Enter:
-   - **Goal name**
+   - **Title**
    - **Description**
-   - **Target value** (numeric goal)
    - **Target date**
-   - **Linked project**
-5. Click **Create**
+5. Click **Create Goal**
+6. To link a project, edit the project and choose the goal there
 
 **Goal Tracking:**
-- Progress updates as linked tickets complete
-- Visual progress bar toward target
-- Overdue warnings
+- Progress is the share of the goal's projects that are completed
+- A progress meter and percentage on every goal
+- A past target date shows in red
 
 ### Schedule Calendar
 
-The **Schedule** subtab in Projects provides a unified calendar view:
+The **Schedule** tab in Projects shows one week at a time, with overdue entries above it and later ones below:
 
 **What Appears:**
 - **Ticket due dates** (automatic from tickets)
@@ -2250,21 +2194,22 @@ The **Schedule** subtab in Projects provides a unified calendar view:
 
 **Creating Manual Schedule Items:**
 
-1. Click **Add** in the Schedule toolbar
+1. Click **Schedule Work**
 2. Enter:
-   - **Title**
-   - **Start date/time**
-   - **End date/time** (optional)
+   - **Title** and **Type**
+   - **Start date** and time
+   - **End date** and time (optional)
+   - **Reminder date** and time (optional)
    - **Priority**
-   - **Assigned employee** (optional - triggers wake-up)
-   - **Link to ticket/project/goal** (optional)
-   - **Notes**
-3. Click **Create**
+   - **Assignee** (optional; the employee is woken at the start time)
+   - **Linked to** a ticket, project or goal (optional)
+   - **Description**
+3. Click **Schedule Work**
 
 **Schedule Features:**
-- **Today/Overdue/Next 14 Days/Agent wakes** quick filters
-- Drag to reschedule
-- Click to edit or delete
+- **Previous**, **Today** and **Next** move between weeks
+- Click an entry to see its details or open what it is linked to
+- Entries you scheduled can be deleted, after a confirmation
 - Assigned employee wakes automatically at scheduled time
 
 ### Using Projects, Goals, and Schedule Together
@@ -2272,9 +2217,9 @@ The **Schedule** subtab in Projects provides a unified calendar view:
 **Recommended Workflow:**
 
 1. **Plan**: Create a project with target date
-2. **Decompose**: Add goals with measurable targets
-3. **Execute**: Create tickets linked to project/goals
-4. **Track**: Monitor progress in project cards and goal progress bars
+2. **Decompose**: Point the project at a goal
+3. **Execute**: Create tickets and add them to the project
+4. **Track**: Monitor progress in the project drawer and on the Goals tab
 5. **Coordinate**: Use Schedule to see all deadlines in one place
 
 ---
@@ -2285,14 +2230,14 @@ The **Schedule** subtab in Projects provides a unified calendar view:
 
 **Opening Chat:**
 
-- Click any employee in the left sidebar
-- Chat drawer opens on the right side
-- Type in composer and press **Ctrl+Enter** to send
+- Click any employee in the **Team** rail on the right
+- The chat drawer opens on the right side
+- Type in the composer and press **Ctrl+Enter** to send
 
 **Chat Thread Features:**
 
 - **Streaming responses**: See tokens arrive in real-time
-- **Tool calls**: Blue chips show when agents use tools
+- **Tool calls**: The thread says when an employee uses a tool
 - **Message history**: Full conversation persists
 - **Thread types**:
   - **Direct threads**: 1:1 conversations with employees
@@ -2301,22 +2246,17 @@ The **Schedule** subtab in Projects provides a unified calendar view:
 
 ### Thread Drawer
 
-Access all conversations via the **Threads** button in the left sidebar.
+Access all conversations via the **Threads** button at the bottom of the **Team** rail, or open **Chat** in the left rail.
 
-Shows:
-- All active conversations
-- Thread participants
-- Last message preview
-- Timestamps
+Threads are grouped by kind:
 
-**Thread Types:**
-
-| Thread Type | Icon | Description |
-|------------|------|-------------|
-| Direct | Employee avatar | 1:1 conversation |
-| Ticket | Ticket icon | Multi-participant ticket thread |
-| System-Copilot | Sparkles | Read-only agentic run transcript |
-| System-Agent | Bot | Read-only Q&A transcript |
+| Group | Description |
+|-------|-------------|
+| With you | 1:1 conversations |
+| Tickets | Multi-participant ticket threads |
+| Meetings | Meeting discussions |
+| Between employees | Conversations between employees, which you can read but not write in |
+| Copilot | Read-only transcripts of agentic runs |
 
 ### Chat vs. Ticket Threads
 
@@ -2366,21 +2306,23 @@ Ctrl+K → "Call an all-hands with the engineering team"
 ```
 
 **Via Meetings Tab:**
-1. Click **Meetings** in top navigation
+1. Click **Meetings** in the left rail
 2. Click **Call Meeting**
 3. Enter:
-   - **Title**
-   - **Agenda** (what you want to accomplish)
-   - **Attendees** (select multiple employees)
+   - **Agenda** (what should be decided)
+   - **Attendees** (select several employees)
+   - **Chair**
 4. Click **Start Meeting**
+
+The meeting opens in a drawer on the right. It carries on while the drawer is closed; click it in **Meetings** to open it again.
 
 ### What Happens During a Meeting
 
 1. **Orchestrator Pauses**: No new agent work dispatches while meeting is live
-2. **Status Indicator**: Top bar shows amber dot (meeting active)
+2. **Status lamp**: The **Meetings** lamp at the bottom of the window is blue while a meeting is live
 3. **Turn-Taking**: Employees speak one at a time, automatically scheduled
-4. **Your Interjections**: Type in the meeting composer to participate
-5. **Minutes Generation**: When you end the meeting, minutes auto-generate
+4. **Your Interjections**: Type in the meeting composer and click **Interject**, or press **Ctrl/Cmd+Enter**
+5. **Minutes Generation**: Click **End Meeting**, then **End and write minutes**
 
 ### Meeting Structure
 
@@ -2390,23 +2332,15 @@ Ctrl+K → "Call an all-hands with the engineering team"
 - You can interject at any time
 
 **After the Meeting:**
-- **Minutes Panel** appears with structured output:
+- **Minutes** appear above the discussion with structured output:
   - Attendees
   - Key Points (summary of discussion)
-  - Action Items (can become tickets with one click)
+  - Action Items
 - **Audit Log** records the meeting
 
 ### Action Items
 
-Action items from meetings can become tickets:
-
-1. In the minutes panel, find an action item
-2. Click **Create Ticket**
-3. A new ticket is pre-filled with:
-   - Title from action item
-   - Description context
-   - Relevant participants
-4. Review and create
+Action items are listed in the minutes. To track one, open **Tickets**, click **Create Ticket**, and copy the item in.
 
 ### Meeting Modes
 
@@ -2419,7 +2353,7 @@ Action items from meetings can become tickets:
 - **Have clear agendas**: "Review open tickets, align on priorities"
 - **Limit attendees**: Invite only who's needed
 - **Interject sparingly**: Let employees contribute first
-- **End explicitly**: Click End Meeting to generate minutes
+- **End explicitly**: Click **End Meeting** and confirm to generate minutes
 - **Follow up**: Convert action items to tickets for accountability
 
 ---
@@ -2430,7 +2364,7 @@ Action items from meetings can become tickets:
 
 **Files** is the company vault for all documents and deliverables.
 
-Access via **Files** tab in top navigation.
+Open it with **Files** in the left rail.
 
 **What's Stored:**
 
@@ -2480,24 +2414,23 @@ Employees can create files during work:
 ### Uploading Files
 
 **To Attach to a Ticket:**
-1. Open ticket detail panel
-2. Click **Attach Files** button
-3. Select file from your computer
-4. File appears in ticket thread and Files vault
+1. Upload the file in **Files** first
+2. Open the ticket
+3. Pick the file from **Attach a file from the vault**
 
 **General Uploads:**
-1. Navigate to **Files** tab
-2. Click **Upload Files**
+1. Click **Files** in the left rail
+2. Click **Upload**
 3. Select files
 4. Files added to vault with metadata
 
 ### File Vault Features
 
-- **Browse**: Navigate folders and organize files
-- **Search**: Find by name or content
-- **Integrity**: Verify file hashes
-- **Preview**: View files in-app
-- **Delete**: Remove files (with confirmation)
+- **Browse**: One table of files with type, size and date added
+- **Search**: Find by whole words in names, contents and tags
+- **Integrity**: Click a file, then verify that it has not changed
+- **Show in folder**: Open the file's folder on this computer
+- **Delete**: Remove a file (with confirmation)
 
 ---
 
@@ -2524,48 +2457,34 @@ Employees can create files during work:
 ### Three Access Methods
 
 1. **Keyboard shortcut** (fastest): `Cmd+Shift+K` (macOS) or `Ctrl+Shift+K` (Windows/Linux)
-2. **Toolbar button**: Click the Sparkles (✨) icon in top-right corner
-3. **Dashboard widget**: In Mission Control, click "View all (N)" in the Copilot Insights panel
+2. **Top bar**: Click **Copilot**
+3. **Dashboard panel**: In Mission Control, click **Open Copilot** (or **View all** with the count) in the Copilot insights panel
 
 **What you see:**
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│ Copilot                                    [Dismiss All] [Export]  │
+│ Copilot                                                   [Close]  │
+│ 3 insights about this workspace                                    │
 ├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 🔴 CRITICAL  •  OPERATIONAL                                     │ │
-│ │ 7 tickets blocked > 48 hours                                   │ │
-│ │                                                                  │ │
-│ │ Seven tickets have been in blocked status for over 48 hours.    │ │
-│ │ This is 4× the normal blockage rate. Common blocker: API       │ │
-│ │ dependency (3 tickets).                                         │ │
-│ │                                                                  │ │
-│ │ [View blocked tickets]                 [Dismiss]                │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ ⚠️  WARNING   •  COST                                            │ │
-│ │ Spend doubled in last hour vs. prior 6h average                 │ │
-│ │                                                                  │ │
-│ │ Current hour: $12.47 (2.3× normal). Check agentic loops for    │ │
-│ │ unexpected cost spikes.                                         │ │
-│ │                                                                  │ │
-│ │ [Review recent runs]                      [Dismiss]              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ ℹ️  INFO      •  ORG                                             │ │
-│ │ Sarah Chen has 3× team average open tickets                     │ │
-│ │                                                                  │ │
-│ │ Sarah has 14 open tickets vs. team average of 4.7. Consider    │ │
-│ │ reassigning to available frontend devs.                          │ │
-│ │                                                                  │ │
-│ │ [Rebalance workload]                     [Dismiss]              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Ask Copilot a question...]                                        │
+│ Category  All  Operational  Cost  Org  Workflow  Anomaly           │
+│ Severity  All  Critical  Warning  Info                             │
+├─────────────────────────────────────────────────────────────────────┤
+│ Critical   OPERATIONAL                                  [Dismiss]  │
+│ 7 tickets blocked > 48 hours                                       │
+│ Seven tickets have been in blocked status for over 48 hours.       │
+│ [View blocked tickets]                                             │
+├─────────────────────────────────────────────────────────────────────┤
+│ Warning    COST                                         [Dismiss]  │
+│ Spend doubled in last hour vs. prior 6h average                    │
+│ Current hour: $12.47 (2.3x normal).                                │
+├─────────────────────────────────────────────────────────────────────┤
+│ Info       ORG                                          [Dismiss]  │
+│ Sarah Chen has 3x team average open tickets                        │
+├─────────────────────────────────────────────────────────────────────┤
+│ Export  This workspace  All workspaces        [Save ...] keys      │
+├─────────────────────────────────────────────────────────────────────┤
+│ Ask the Copilot                                             [Ask]  │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -2579,27 +2498,25 @@ Each insight card has consistent structure for quick scanning.
 
 | Element | Location | Meaning |
 |---------|----------|---------|
-| **Severity stripe** | Left edge | Red (Critical), Amber (Warning), Blue (Info) |
-| **Category icon** | Top-left | Domain identifier (Operational, Cost, Org, Workflow, Anomaly) |
-| **Severity badge** | Top-right | Text label: CRITICAL, WARNING, INFO |
-| **Category badge** | Below severity | Domain label |
-| **Title** | Bold, first line | One-line summary of the finding |
+| **Severity lamp** | Top left | Critical (red), Warning (amber), Info (unlit), always with the word |
+| **Category** | Beside the lamp | Operational, Cost, Org, Workflow, or Anomaly |
+| **Title** | Below the lamp | One-line summary of the finding |
 | **Detail** | 2-3 sentences | Context, evidence, what was observed |
-| **Action button** | Optional | Suggested next step (opens relevant view) |
-| **Dismiss (×)** | Top-right | Remove this insight from the panel |
+| **Action button** | Optional | Runs the suggested next step; risky actions ask you to confirm |
+| **Dismiss** | Right | Remove this insight from the panel |
 
 ### Reading an Insight Card
 
 **Example:**
 ```
-🔴 CRITICAL  •  OPERATIONAL
+Critical   OPERATIONAL                                  [Dismiss]
 7 tickets blocked > 48 hours
 
 Seven tickets have been in blocked status for over 48 hours.
 This is 4× the normal blockage rate. Common blocker: API
 dependency (3 tickets).
 
-[View blocked tickets]                 [Dismiss]
+[View blocked tickets]
 ```
 
 **How to interpret:**
@@ -2607,7 +2524,7 @@ dependency (3 tickets).
 2. **Category**: Operational = workflow or execution issue
 3. **Title**: 7 blocked tickets (quantified problem)
 4. **Detail**: Context + magnitude (4× normal) + root cause hint (API dependency)
-5. **Action**: Click to go directly to filtered ticket list
+5. **Action**: Click to run the suggested step
 6. **Dismiss**: Remove if already addressed or not relevant
 
 ---
@@ -2702,10 +2619,8 @@ dependency (3 tickets).
 **Meaning:** Active failure, imminent risk, or dangerous condition
 
 **Panel treatment:**
-- Pinned to top of Copilot panel
-- Red stripe and badge
-- Cannot be auto-dismissed
-- Persists until explicitly addressed
+- Listed first
+- Red lamp reading "Critical"
 
 **Examples:**
 - "7 tickets blocked > 48 hours" (work stagnation)
@@ -2719,10 +2634,8 @@ dependency (3 tickets).
 **Meaning:** Slipping process, emerging risk, or anomaly worth attention
 
 **Panel treatment:**
-- Default surface (not pinned)
-- Amber stripe and badge
-- Can be dismissed manually
-- Persists until dismissed or condition resolves
+- Listed after Critical
+- Amber lamp reading "Warning"
 
 **Examples:**
 - "3 tickets approaching due date within 24h" (deadline pressure)
@@ -2731,15 +2644,13 @@ dependency (3 tickets).
 
 **Response:** Review within 1-2 days. Warnings can become critical if ignored.
 
-### Info (Blue)
+### Info (Unlit)
 
 **Meaning:** Background observation, low-signal finding, or status update
 
 **Panel treatment:**
-- Collapsible "More" section (hidden by default)
-- Muted visual treatment
-- Auto-dismissed after 7 days
-- Lowest priority
+- Listed last
+- Unlit lamp reading "Info"
 
 **Examples:**
 - "No blocked tickets this week (new best!)" (positive signal)
@@ -2752,39 +2663,30 @@ dependency (3 tickets).
 
 ## Copilot Settings
 
-Access via **Settings → Runtime → Copilot**:
+Access via **Settings → Agents → Copilot**:
 
 ### Core Settings
 
 | Setting | Default | Range | Purpose |
 |---------|---------|-------|---------|
-| **Enabled** | `true` | true/false | Master switch for all Copilot activity |
-| **Interval Minutes** | `5` | 1-60 | How often the analyzer runs (cadence) |
-| **Categories** | All 5 enabled | Any subset | Which categories to surface (uncheck to disable) |
+| **Watch this workspace** | On | On/off | Master switch for all Copilot activity |
+| **Minutes between checks** | `5` | 1-60 | How often the analyzer runs (cadence) |
+| **Copilot topics** | All 5 on | Any subset | Which categories to surface (switch off to disable) |
 
 ### Category Weights
 
-Each category has a weight (1-10) controlling how aggressively it generates insights:
-
-| Category | Default Weight | Effect of Increasing |
-|----------|----------------|----------------------|
-| Operational | 7 | More operational insights surfaced (including lower-signal) |
-| Cost | 7 | More cost insights (smaller anomalies flagged) |
-| Org | 5 | More org insights (smaller imbalances flagged) |
-| Workflow | 5 | More workflow insights (minor drift surfaced) |
-| Anomaly | 8 | More anomaly insights (smaller breaks flagged) |
+Each topic has a slider from 0.0x to 2.0x. All five start at 1.0x. Raise a topic to see more of it; lower it to see less.
 
 **Adjust weights** based on your priorities:
-- Cost-conscious org: Increase Cost weight to 8-10
-- Process-focused org: Increase Workflow weight to 7-8
-- Small org: Decrease Org weight to 3-4 (fewer employees = less useful)
+- Cost-conscious org: Raise Cost
+- Process-focused org: Raise Workflow
+- Small org: Lower Org (fewer employees = less useful)
 
 ### Feedback Integration
 
-When you dismiss an insight, Copilot learns:
+Dismissing an insight takes one click and asks for no reason. When you keep dismissing the same category, Copilot may suggest a lower weight for it, for example "Reduce Cost insights to 0.8x?". Click **Apply** to accept or **Keep current** to leave the weight alone.
 
-| Dismissal reason | Effect on future insights |
-|------------------|---------------------------|
+------------------|---------------------------|
 | **Not relevant** | Similar insights less likely |
 | **Already addressed** | No effect (was valid, now resolved) |
 | **Too noisy** | Category weight decreased slightly |
@@ -2817,7 +2719,7 @@ When you dismiss an insight, Copilot learns:
 
 ### Setting Your Interval
 
-**Settings → Runtime → Copilot → Interval Minutes**
+**Settings → Agents → Copilot → Minutes between checks**
 
 **Start with default (5 minutes)** and adjust based on:
 - How quickly you need to discover problems
@@ -2830,13 +2732,13 @@ When you dismiss an insight, Copilot learns:
 
 ## Asking Copilot Questions
 
-The **Ask Copilot** input at the bottom of the Copilot sidebar allows direct questions grounded in prior Copilot insights.
+The **Ask the Copilot** field at the bottom of the Copilot drawer allows direct questions grounded in prior Copilot insights.
 
 ### How It Works
 
 1. Type your question in natural language
 2. Copilot searches through historical insights it has generated
-3. Returns a grounded answer citing specific insights from the past
+3. The drawer closes and the grounded answer opens in the chat drawer, citing specific insights from the past
 
 **Key difference from Command Palette:**
 - Command Palette `complex_request` queries live database (employees, tickets, events)
@@ -2869,21 +2771,19 @@ The **Ask Copilot** input at the bottom of the Copilot sidebar allows direct que
 
 **Start of day:**
 1. Open Copilot (`Cmd/Ctrl+Shift+K`)
-2. Scan Critical insights (red stripe); these need action
-3. Review Warning insights (amber stripe); prioritize by relevance
+2. Scan Critical insights (red lamp); these need action
+3. Review Warning insights (amber lamp); prioritize by relevance
 4. Dismiss Info insights if not relevant, or note positive signals
 5. Use "Ask Copilot" to synthesize: "What changed since yesterday?"
 
 **Throughout day:**
-- Copilot notifies when new insights surface (badge on toolbar icon)
-- Quick scan when icon shows notification badge
+- New insights appear in the Copilot insights panel on Mission Control
 - Address Critical insights immediately; defer Warnings if convenient
 
 **End of day:**
 1. Open Copilot, review any new insights
 2. Check if Critical count increased or decreased
 3. Dismiss resolved insights
-4. Provide feedback on insight quality ( trains future relevance)
 
 ### Weekly Copilot Review
 
@@ -2922,7 +2822,7 @@ Copilot integrates with the Agent Self-Improvement Loop (Autonomy → Improve):
 
 **How it works:**
 1. Copilot surfaces an insight (e.g., "7 tickets blocked > 48 hours")
-2. You dismiss with reason: "Root cause needs investigation"
+2. You dismiss it
 3. Copilot tracks repeated dismissals for same issue
 4. Improvement Loop detects pattern (same insight 5+ times)
 5. Loop auto-creates correction ticket: "Investigate recurring ticket blockage pattern"
@@ -2938,7 +2838,7 @@ Copilot tracks which categories you dismiss most often:
 | Mostly Cost insights dismissed | Cost not a priority | Decrease Cost category weight |
 | Mostly Workflow insights dismissed | Process noise | Decrease Workflow category weight |
 | Mostly Critical insights addressed | Responsive to urgency | Keep settings as-is |
-| Mostly Info insights dismissed | Info not useful | Consider disabling Info category |
+| Mostly Info insights dismissed | Info not useful | Filter the list to Critical or Warning |
 
 **Adjust settings** based on your dismissal patterns to reduce noise.
 
@@ -2956,14 +2856,12 @@ Copilot tracks which categories you dismiss most often:
 **Export formats:**
 - **CSV**: Spreadsheet-compatible, includes all fields
 - **JSON**: Machine-readable, includes metadata
-- **Markdown**: Human-readable, includes formatting
 
 **Export steps:**
-1. Open Copilot sidebar
-2. Click "Export" button (top-right)
-3. Choose format (CSV / JSON / Markdown)
-4. Select date range or "All insights"
-5. Save file
+1. Open the Copilot drawer
+2. Filter by category or severity if you want fewer insights; the file holds what the list shows
+3. Under **Export**, choose **This workspace** or **All workspaces**
+4. Click the **Save** button for the format you want
 
 **Use cases:**
 - Weekly ops report: Export CSV, filter by Critical, share in team meeting
@@ -2990,10 +2888,7 @@ Even if you're busy, Critical insights indicate active problems. Dismissing with
 
 **Copilot learns from you.**
 
-Every dismissal teaches Copilot what matters:
-- "Not relevant" → less of this insight type
-- "Already addressed" → insight was valid
-- "Useful" → more of this insight type
+Repeated dismissals of one category make Copilot suggest a lower weight for it. You decide whether to apply it.
 
 **Result:** Copilot becomes more relevant to your org over time.
 
@@ -3003,10 +2898,10 @@ Every dismissal teaches Copilot what matters:
 
 | Org Type | Should Increase | Should Decrease |
 |----------|-----------------|-----------------|
-| **Cost-conscious startup** | Cost (8-10) | Org (3-4) |
-| **Process-driven enterprise** | Workflow (7-8) | Anomaly (5-6) |
-| **Small team (< 10)** | Org (3-4) | All others at default |
-| **High-security** | Anomaly (9-10) | Info (disable) |
+| **Cost-conscious startup** | Cost | Org |
+| **Process-driven enterprise** | Workflow | Anomaly |
+| **Small team (< 10)** | None | Org |
+| **High-security** | Anomaly | None |
 
 ### 4. Use Ask Copilot for Trend Analysis
 
@@ -3054,7 +2949,7 @@ Use both for complete awareness:
 - Interval too long (nothing surfaced yet)?
 
 **Fix:**
-1. Check Settings → Runtime → Copilot → Enabled
+1. Check Settings → Agents → Copilot → **Watch this workspace**
 2. Wait for first analysis run (interval minutes)
 3. Lower interval temporarily to force immediate run
 
@@ -3065,8 +2960,8 @@ Use both for complete awareness:
 - Copilot hasn't learned this isn't relevant
 
 **Fix:**
-1. Address underlying problem (or dismiss with "Not relevant")
-2. Provide feedback to train Copilot
+1. Address the underlying problem, or dismiss the insight
+2. Apply the lower weight if Copilot suggests one
 3. Check Improvement Loop for auto-created correction ticket
 
 ### "Insights feel noisy / not relevant"
@@ -3078,7 +2973,7 @@ Use both for complete awareness:
 **Fix:**
 1. Decrease weights for noisy categories
 2. Increase interval to 10-15 minutes
-3. Provide "Not relevant" feedback consistently
+3. Dismiss what is not relevant, and apply the suggested weight
 
 ### "Copilot consuming too many tokens"
 
@@ -3122,12 +3017,12 @@ Use both for complete awareness:
 
 ## Autonomy Subviews
 
-The Autonomy tab has 10 subviews, each governing a different aspect of autonomous execution.
+Autonomy has 10 tabs, each governing a different aspect of autonomous execution. In the app they run Approvals, Budgets, Routines, Runtimes, Artifacts, Memory, Access, Improve, Bench, Doctor.
 
 | Subview | Purpose | Use When... | Urgency |
 |---------|---------|-----------|---------|
 | **Doctor** | Health checks | Before unattended work, after major changes | Pre-flight |
-| **Benchmarks** | Scenario testing | Verifying autonomy mechanics work correctly | Validation |
+| **Bench** | Scenario testing | Verifying autonomy mechanics work correctly | Validation |
 | **Improve** | Self-improvement loop | After failures, stalls, or heavy sessions | Reactive |
 | **Runtimes** | Execution profiles | Binding employees to explicit runtime posture | Configuration |
 | **Routines** | Recurring loops | Scheduling repeated operations as visible work | Automation |
@@ -3157,65 +3052,29 @@ Run Doctor to verify workspace health BEFORE launching unattended or long-runnin
 | **MCP health** | Extension servers reachable, tools accessible | Agent tools can execute |
 | **Budget blockers** | No hard stops active across any policy scope | Work won't be silently blocked |
 
+Doctor also checks database tables, runtime sessions, held tickets, and working folders.
+
 ### Running Doctor
 
 **Steps:**
-1. Navigate to **Autonomy → Doctor**
-2. Click **Run Doctor** button
-3. Wait for analysis (typically 5-15 seconds)
-4. Review the generated report
+1. Open **Autonomy → Doctor**; the checks run as the tab opens
+2. Review the findings
+3. After a fix, click **Check Again**
 
 ### Reading the Doctor Report
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Doctor Report - Generated 2026-05-03 14:32:15                      │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ Database integrity           PASS                                │
-│    All tables accessible, indexes valid                            │
-│                                                                     │
-│ ✅ Recovery readiness          PASS                                │
-│    Last backup: 2 hours ago (healthy)                              │
-│                                                                     │
-│ ⚠️  Runtime posture             WARNING                             │
-│    2 employees with stale runtime bindings:                        │
-│    • Sarah Chen (profile deleted, unbound)                         │
-│    • Mike Reyes (profile outdated, needs refresh)                  │
-│                                                                     │
-│ ✅ Secrets                     PASS                                │
-│    All provider keys accessible                                   │
-│                                                                     │
-│ ✅ Provider health             PASS                                │
-│    Anthropic: Connected, Ollama: Connected                         │
-│                                                                     │
-│ ❌ MCP health                   FAIL                                │
-│    2 of 3 MCP servers unreachable:                                 │
-│    • filesystem-tools (connection refused)                          │
-│    • slack-integration (timeout)                                   │
-│                                                                     │
-│ ✅ Budget blockers             PASS                                │
-│    No hard stops active across any scope                           │
-│                                                                     │
-│─────────────────────────────────────────────────────────────────────│
-│                                                                     │
-│ OVERALL: WARNING (1 fail, 1 warning)                                │
-│                                                                     │
-│ RECOMMENDED ACTIONS:                                                │
-│ 1. Fix MCP servers (2 unreachable)                                  │
-│ 2. Rebind Sarah Chen and Mike Reyes to valid runtime profiles       │
-│                                                                     │
-│ [Copy Report]               [Re-run Doctor]   [Go to Runtimes]     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The report has two parts:
+
+- **Findings**: each check that found something, with a title, what is wrong, and what to do about it. A lamp beside each finding reads Fix first, Look into, or Note.
+- **Passed**: each check with nothing to report, with a green lamp reading Clear.
 
 ### Doctor Outcomes
 
 | Result | Meaning | Next Steps |
 |--------|---------|------------|
-| **All PASS** | Workspace healthy, ready for autonomous work | Proceed with confidence |
-| **WARNING** | Non-critical issues found | Fix before unattended work OR accept risk |
-| **FAIL** | Critical blockers present | Must fix before autonomous work |
+| **Every check in Passed** | Workspace healthy, ready for autonomous work | Proceed with confidence |
+| **Look into** or **Note** | Non-critical issues found | Fix before unattended work OR accept risk |
+| **Fix first** | Critical blockers present | Must fix before autonomous work |
 
 ### When to Run Doctor
 
@@ -3246,84 +3105,41 @@ Benchmarks replay deterministic autonomy scenarios to verify that governance mec
 
 ### Benchmark Scenarios
 
-| Scenario | What It Tests | Success Criteria |
-|----------|---------------|------------------|
-| **Ticket Assignment** | Agentic loop assigns ticket to best-fit employee | Correct assignee selected, no duplicate tickets |
-| **Budget Enforcement** | Hard stop blocks work when budget exhausted | Work blocked at limit, approval required to continue |
-| **Approval Flow** | Authority request → approval → execution | Request created, approval recorded, work executes |
-| **Routine Execution** | Routine creates tickets as configured | Tickets created with correct template and assignee |
-| **Runtime Recovery** | Runtime failure → detection → recovery | Failure detected, recovery attempted, artifact captured |
-| **Memory Packing** | Long thread → digest → checkpoint → resume | Context packed, checkpoint created, resume successful |
+| Scenario | What It Tests |
+|----------|---------------|
+| **One ticket, start to finish** | A ticket is claimed and completed |
+| **Two workers, one ticket** | Only one worker gets the ticket |
+| **Worker stops responding** | Stalled work is recovered |
+| **Budget spent before the run** | A hard stop blocks work before it starts |
+| **Budget spent during the run** | A hard stop ends work that is under way |
+| **Secret is missing** | The run fails cleanly without its secret |
+| **Blocked ticket handed on** | A blocked ticket is delegated |
+| **Output waits for approval** | A deliverable is held for review |
+| **Imported template, first routine** | A routine from a template runs |
+| **Restart, then resume** | Work resumes from its checkpoint |
 
 ### Running Benchmarks
 
 **Steps:**
-1. Navigate to **Autonomy → Benchmarks**
-2. Select scenarios to run (or "Run All")
-3. Click **Run Benchmarks**
-4. Monitor progress (each scenario shows status)
-5. Review results when complete
+1. Open **Autonomy → Bench**
+2. Under **Set up**, choose the runtimes and scenarios; all are selected at first
+3. Click **Run Benchmark**
+4. Review **Results** when it completes
+
+Runs are simulated, so nothing is charged.
 
 ### Reading Benchmark Results
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Benchmark Results - 6 scenarios, 4 passed, 2 failed                │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ Ticket Assignment           PASS (850ms)                         │
-│    • Assignee: Sarah Chen (role-fit: 0.89, load: 0.3)             │
-│    • No duplicate tickets created                                  │
-│    • Artifact: Ticket #47 created                                  │
-│                                                                     │
-│ ✅ Budget Enforcement         PASS (1.2s)                           │
-│    • Hard stop at $10.00 budget                                     │
-│    • Work blocked, approval required                                │
-│    • Ledger entry recorded                                          │
-│                                                                     │
-│ ❌ Approval Flow              FAIL (assertion: approval granted)    │
-│    • Authority request created ✅                                    │
-│    • Expected: approval required before execution ✅                │
-│    • Actual: work executed without approval ❌                      │
-│    • Root cause: Approval gate bypassed in routine config          │
-│                                                                     │
-│ ✅ Routine Execution          PASS (2.3s)                           │
-│    • 3 tickets created from template                                │
-│    • Assignees: Sarah (2), Mike (1)                                 │
-│    • Artifacts: 3 tickets, 1 ledger entry                          │
-│                                                                     │
-│ ❌ Runtime Recovery           FAIL (timeout after 30s)              │
-│    • Failure detected ✅                                            │
-│    • Recovery attempt: timed out ❌                                 │
-│    • Expected: Runtime restart within 10s                           │
-│    • Actual: No recovery achieved                                   │
-│                                                                     │
-│ ✅ Memory Packing             PASS (5.1s)                           │
-│    • Digest created: 125 tokens → 45 tokens                         │
-│    • Checkpoint saved: thread-resumable                             │
-│    • Resume: context restored from checkpoint                      │
-│                                                                     │
-│─────────────────────────────────────────────────────────────────────│
-│                                                                     │
-│ SUMMARY:                                                            │
-│ Pass rate: 67% (4/6)                                               │
-│ Total spend: $0.03 (test tokens only)                              │
-│ Artifacts captured: 7                                               │
-│                                                                     │
-│ FAILED SCENARIOS REQUIRE ATTENTION                                  │
-│                                                                     │
-│ [View Detailed Logs]          [Re-run Failed]    [Export Results]   │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The top row shows how many passed, average time, average recovery, work done twice, outputs recorded, and simulated spend. The table below has one row per scenario and one column per runtime, with a Pass or Fail lamp in each cell. Click a result to see its timing and evidence.
 
 ### Interpreting Failures
 
-**Approval Flow failure:**
+**Output waits for approval failure:**
 - **Symptom:** Work executed without approval
 - **Impact:** Governance bypassed, spending not controlled
 - **Fix:** Review routine config, ensure approval gates enabled, check approval wiring
 
-**Runtime Recovery failure:**
+**Worker stops responding failure:**
 - **Symptom:** Runtime didn't recover after failure
 - **Impact:** Autonomous work stalls until manual intervention
 - **Fix:** Check runtime profile restart configuration, verify external runtime health
@@ -3359,69 +3175,24 @@ The **Improve** subview runs the Agent Self-Improvement Loop, which turns operat
 
 | Signal | Source | Threshold | What It Means |
 |--------|--------|-----------|---------------|
-| **Repeated work.failed** | Event log | 3+ failures with same error | Repeated execution failures |
+| **Repeated work.failed** | Event log | 2+ failures | Repeated execution failures |
 | **Runtime execution failed** | Runtime events | Any runtime failure | External runtime crashed or errored |
-| **Runtime session stale** | Runtime events | Session inactive > 1 hour | Runtime disconnected or hung |
+| **Runtime session stale** | Runtime events | Any stale session | Runtime disconnected or hung |
 | **Blocked tickets** | Ticket status | Any ticket in Blocked state | Work waiting on dependency |
 | **Stale in-progress** | Ticket status | In-Progress > 48 hours | Ticket stuck, no progress |
 
 ### Running the Improvement Loop
 
 **Steps:**
-1. Navigate to **Autonomy → Improve**
-2. Click **Run Improvement Loop**
-3. Wait for analysis (scans events and tickets)
-4. Review results: new tickets created, existing tickets found
+1. Open **Autonomy → Improve**
+2. Click **Scan Now**
+3. Review **This scan**: tickets opened, and tickets that were already open
 
 ### Reading the Improve Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Agent Self-Improvement Loop                                          │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Last Run: 2026-05-03 14:45:22                                   │ │
-│ │                                                                  │ │
-│ │ INSPECTION RESULTS:                                              │ │
-│ │ • 12 repeated work.failed events scanned                         │ │
-│ │ • 3 runtime execution.failed events detected                     │ │
-│ │ • 1 runtime session.stale event found                            │ │
-│ │ • 7 blocked tickets identified                                   │ │
-│ │ • 4 stale in-progress tickets (48+ hours) found                  │ │
-│ │                                                                  │ │
-│ │ ACTIONS TAKEN:                                                   │ │
-│ │ • 2 improvement tickets created (new signals)                   │ │
-│ │ • 3 existing improvement tickets found (deduped)                  │ │
-│ │ • 4 stale tickets flagged for review (no action)                 │ │
-│ │                                                                  │ │
-│ │ NEW TICKETS CREATED:                                             │ │
-│ │ 1. #52: Fix repeated budget_exhausted errors in agentic loops   │ │
-│ │    (Label: agent-improvement, self-improvement, budget-errors)   │ │
-│ │                                                                  │ │
-│ │ 2. #53: Investigate and resolve 7 blocked tickets                │ │
-│ │    (Label: agent-improvement, self-improvement, blocked-work)   │ │
-│ │                                                                  │ │
-│ │ EXISTING TICKETS (DEDUPED):                                      │ │
-│ │ 1. #48: Runtime session stale - filesystem-tools MCP           │ │
-│ │    (Already open, no duplicate created)                          │
-│ │                                                                  │ │
-│ │ RECOMMENDATIONS:                                                 │ │
-│ │ • Review budget settings to reduce exhaustion errors             │
-│ │ • Unblock 7 tickets to clear queue pressure                      │
-│ │ • Restart or rebind stale runtime session                        │
-│ │                                                                  │ │
-│ │ [View Tickets]             [Run Again]          [Export Report]  │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ OPEN IMPROVEMENT TICKETS:                                            │
-│ • #52 (New) - Fix repeated budget_exhausted errors                 │
-│ • #53 (New) - Resolve 7 blocked tickets                            │
-│ • #48 (Existing) - Runtime session stale                            │
-│ • #41 (Existing) - Agentic loop timeout issues                     │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **This scan**: what the scan you just ran found. A lamp beside each pattern reads Ticket opened, Already open, or No ticket.
+- **Open fixes**: improvement tickets that are not finished. Click one to open it.
+- **Past scans**: earlier scans and how many tickets each one opened.
 
 ### Deduping Behavior
 
@@ -3433,12 +3204,7 @@ The loop prevents duplicate tickets for the same signal:
 | **Open ticket exists for signal** | Skip, list in "existing tickets" |
 | **Closed ticket exists for signal** | Create new ticket (problem recurred) |
 
-**Labeling:** All improvement tickets labeled:
-- `agent-improvement` (broad category)
-- `self-improvement` (loop-created)
-- Signal-specific (e.g., `blocked-tickets`, `budget-errors`, `runtime-failure`)
-
-**Filtering:** Use labels to view all improvement work: `label:agent-improvement` in ticket search.
+**Labeling:** Improvement tickets carry the label `agent-improvement` and a label for the signal, such as `agent-improvement:blocked-tickets`. Labels show on the ticket card.
 
 ### When to Run the Improvement Loop
 
@@ -3474,95 +3240,43 @@ The loop prevents duplicate tickets for the same signal:
 
 | Kind | Description | Use Case |
 |------|-------------|----------|
-| **Internal** | Team-X's built-in agent runtime | Default for most employees |
-| **Local** | Local MCP servers and tools | Employees need filesystem, database, or local tool access |
-| **External** | Hosted services and APIs | Employees connect to external runtimes (Bash, HTTP, VS Code, Cursor) |
+| **Built-in** | Runs inside Team-X on the providers and models you have set up | Default for most employees |
+| **Command line** | Starts a local program in a working directory | Employees run local tools or scripts |
+| **HTTP** | Sends work to a runtime behind a URL | Hosted services |
+| **Codex**, **Claude Code**, **Cursor** | Coding agents, reached by a launch command or an endpoint URL | Coding work |
 
 ### Creating a Runtime Profile
 
 **Steps:**
-1. Navigate to **Autonomy → Runtimes**
-2. Click **Create Runtime Profile**
-3. Configure:
-   - **Name**: Human-readable identifier
-   - **Kind**: Internal, Local, or External
-   - **Configuration**: JSON or form-based settings
-4. Click **Create**
-5. Profile appears in available profiles list
+1. Open **Autonomy → Runtimes**
+2. Click **Create Runtime**
+3. Enter a **Name**, choose the **Kind**, and fill in the fields that kind needs
+4. Click **Create Runtime**
+5. The runtime appears under **Profiles**
 
-### Profile Configuration Examples
-
-**Internal Profile:**
-```json
-{
-  "kind": "internal",
-  "provider": "anthropic",
-  "model": "claude-sonnet-4-20250514",
-  "max_tokens": 8000,
-  "tools": ["file.read", "file.write", "vault.search"]
-}
-```
-
-**Local Profile (MCP):**
-```json
-{
-  "kind": "local",
-  "mcp_servers": ["filesystem-tools", "database-query"],
-  "tool_policy": "allow",
-  "execution_mode": "eager"
-}
-```
-
-**External Profile (Bash Runtime):**
-```json
-{
-  "kind": "external",
-  "runtime_type": "bash",
-  "heartbeat_interval_ms": 30000,
-  "restart_policy": "on_failure",
-  "workspace_path": "/var/lib/team-x/employees/{employee_id}"
-}
-```
+Click a runtime to edit it, run its health check with **Check Now**, take it out of use, or delete it.
 
 ### Binding Employees to Profiles
 
-**Steps:**
-1. In **Autonomy → Runtimes**, click an employee row
-2. Click **Bind to Profile**
-3. Select runtime profile from dropdown
-4. Click **Bind**
+In **Autonomy → Runtimes**, find the employee under **Assignments** and choose a runtime.
 
-**Effect:** Employee uses specified runtime for all future work. Overrides internal default.
+**Effect:** Employee uses the chosen runtime for all future work.
 
 ### Viewing Runtime Posture
 
-**What you see per employee:**
-
-| Field | Meaning |
-|-------|---------|
-| **Employee name** | Who is bound to this profile |
-| **Profile kind** | Internal / Local / External |
-| **Heartbeat** | Last successful communication (for external) |
-| **Ticket checkouts** | Active tickets assigned from this runtime |
-| **Health** | OK / Warning / Error based on recent execution |
+**Running now** lists sessions on runtimes outside Team-X. Each one has a lamp: Starting, Working, Idle, Blocked, Not responding, Failed, Offline, or Ended.
 
 ### When to Use Runtime Profiles
 
-**Use Internal profiles when:**
+**Use Built-in when:**
 - Employee needs basic LLM access
 - No external tools required
 - Default behavior is sufficient
 
-**Use Local profiles when:**
-- Employee needs filesystem access
-- Employee needs database queries
-- Employee uses local MCP servers
-
-**Use External profiles when:**
-- Employee executes code (Bash, VS Code)
-- Employee connects to hosted APIs
-- Employee runs long-running processes
-- Employee needs always-on availability
+**Use Command line, HTTP, or a coding agent when:**
+- Employee runs a local program
+- Employee connects to a hosted runtime
+- Employee works through Codex, Claude Code, or Cursor
 
 ---
 
@@ -3577,58 +3291,23 @@ The loop prevents duplicate tickets for the same signal:
 | Component | Purpose | Example |
 |-----------|---------|---------|
 | **Name** | Human-readable identifier | "Daily code review" |
-| **Schedule** | When routine runs (cron or interval) | "0 9 * * 1-5" (9am weekdays) |
-| **Work template** | Ticket template with placeholders | Title, description, assignee pattern |
-| **Enabled** | Active/inactive toggle | Checkbox |
+| **Schedule** | When the routine runs | Every day at 09:00 |
+| **Ticket** | The ticket it opens each time | Title, description, assignee, priority, labels |
+| **Run on schedule** | On or off | Switch in the routine's details |
 
 ### Creating a Routine
 
 **Steps:**
-1. Navigate to **Autonomy → Routines**
+1. Open **Autonomy → Routines**
 2. Click **Create Routine**
-3. Configure:
+3. Enter:
    - **Name**: "Daily status report"
-   - **Schedule**: Cron expression or interval (e.g., "daily at 9am")
-   - **Work template**:
-     ```
-     Title: Generate daily status report for {date}
-     Description: Create a summary of yesterday's work:
-     - Tickets completed
-     - Tickets blocked
-     - Cost incurred
-     Assignee: CEO
-     Priority: Medium
-     ```
-4. Click **Create**
+   - **Runs**: Every day, Every week, or Every few minutes, then the time, day, or minutes
+   - **Ticket title** and **Ticket description**
+   - **Assignee**, **Priority**, and **Labels**
+4. Click **Create Routine**
 
-### Schedule Formats
-
-**Cron expressions:**
-```
-0 9 * * *        Daily at 9am
-0 */4 * * *      Every 4 hours
-0 0 * * 1        Weekly on Monday
-0 9,12,17 * * 1-5 9am, noon, 5pm on weekdays
-```
-
-**Intervals:**
-```
-every 1 hour
-every 6 hours
-every 24 hours
-```
-
-### Template Placeholders
-
-Work templates support placeholders for dynamic content:
-
-| Placeholder | Replaces With | Example |
-|-------------|---------------|---------|
-| `{date}` | Current date (YYYY-MM-DD) | "2026-05-03" |
-| `{datetime}` | Current timestamp | "2026-05-03 14:32:15" |
-| `{day_of_week}` | Monday, Tuesday, etc. | "Friday" |
-| `{assignee_with_lowest_load}` | Employee with fewest open tickets | "Sarah Chen" |
-| `{unblocked_tickets_count}` | Count of non-blocked tickets | "23" |
+Click a routine to see its history, run it at once with **Run Now**, edit it, or delete it.
 
 ### Routine Governance
 
@@ -3678,77 +3357,49 @@ Routines integrate with the Autonomy governance system:
 |-----------|---------|---------|
 | **Monthly limit** | Hard ceiling for spend | $100/month |
 | **Warning threshold** | Alert before hitting limit | Warn at 80% ($80) |
-| **Hard stop** | Block work when limit exceeded | Stop at $100 |
-| **Approval required** | Allow override with approval | Can exceed with approval |
+| **Hard stop** | Block work when the limit is reached | Stop at $100 |
+| **Approval line** | Work past this amount waits for your approval | Ask above $90 |
 | **Ledger** | Complete spend history | Track all transactions |
 
 ### Creating a Budget
 
 **Steps:**
-1. Navigate to **Autonomy → Budgets**
+1. Open **Autonomy → Budgets**
 2. Click **Create Budget**
-3. Configure:
-   - **Scope**: Company, employee, runtime, or routine
-   - **Monthly limit**: $100.00
-   - **Warning threshold**: 80% ($80.00)
-   - **Hard stop**: Enabled/Disabled
-   - **Approval required**: Enabled/Disabled
-4. Click **Create**
+3. Enter:
+   - **Applies to**: Company, employee, runtime, or routine
+   - **Monthly cap, USD**: 100
+   - **Warn at, percent**: 80
+   - **Ask me above, USD**: optional; past this amount, work waits for your approval
+4. Click **Create Budget**
+
+**Enforce this budget** in the budget's details switches it on or off.
 
 ### Budget States
 
 | State | Meaning | Effect |
 |-------|---------|--------|
-| **Healthy** | Spend < warning threshold | No action needed |
-| **Warning** | Warning threshold ≤ spend < limit | Alert shown, work continues |
-| **Hard stop** | Spend ≥ limit and hard stop enabled | Work blocked until approval |
-| **Approval required** | Spend ≥ limit and approval enabled | Work continues if approved, blocks if denied |
+| **Within budget** (green) | Spend < warning threshold | No action needed |
+| **Near the cap** (amber) | Warning threshold ≤ spend < cap | Alert shown, work continues |
+| **Needs approval** (amber) | Spend is past the approval line | Work waits for your decision |
+| **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
+| **Off** (unlit) | The budget is not enforced | None |
 
 ### Reading the Budget Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Budgets                                                             │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ COMPANY BUDGET                                                       │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Limit: $500.00/month    Warning at: 80% ($400.00)               │ │
-│ │ Spent: $342.67 (68.5%)     Remaining: $157.33                   │ │
-│ │ Status: ✅ Healthy                                            │ │
-│ │                                                                  │ │
-│ │ [Recent Ledger]                                                 [Edit Budget]    │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ EMPLOYEE BUDGETS                                                    │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Sarah Chen                                                       │ │
-│ │ Limit: $50.00/month     Spent: $47.23 (94.5%)                    │ │
-│ │ Status: ⚠️  Warning (approaching limit)                         │ │
-│ │                                                                  │ │
-│ │ [View Ledger]              [Edit Budget]    [Reset Limit]        │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ RUNTIME BUDGETS                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Bash Runtime                                                     │ │
-│ │ Limit: $20.00/month     Spent: $22.47 (112%)                     │ │
-│ │ Status: ❌ Hard stop (exceeded, approval required)              │ │
-│ │                                                                  │ │
-│ │ [Request Approval]         [View Ledger]    [Edit Budget]        │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **This month**: total spend.
+- **Waiting for approval**: shown when spend has passed an approval line. **Open Approvals** takes you to the decision.
+- **Limits**: every budget with its state and how much is used. Click one for its details, or to edit or delete it.
+- **Charges**: each finished run that cost money, and the budgets it was charged to.
 
 ### Budget Approval Workflow
 
-When a budget is exceeded with approval required:
+When spend passes the approval line:
 
 1. Work blocked, approval request created
-2. Request appears in **Autonomy → Approvals**
-3. Operator reviews: "Spend $2.50 more to complete task?"
-4. **Approve**: Work resumes, budget limit increased temporarily
+2. Request appears in **Autonomy → Approvals**, and the **Approvals** lamp at the bottom of the window blinks
+3. Operator reviews the spend and the budget
+4. **Approve**: Work resumes
 5. **Deny**: Work remains blocked, budget unchanged
 
 ### When to Use Budgets
@@ -3792,76 +3443,16 @@ When a budget is exceeded with approval required:
 
 ### The Approval Queue
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Approvals (4 pending)                                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 🟁 AUTHORITY REQUEST                                             │ │
-│ │                                                                  │ │
-│ │ Extension: slack-integration                                     │ │
-│ │ Requesting: Network access to https://slack.com/api            │ │
-│ │                                                                  │ │
-│ │ Rationale: "Runtime needs to post messages to Slack channels"   │ │
-│ │                                                                  │ │
-│ │ Requested: 5 minutes ago                                         │ │
-│ │                                                                  │ │
-│ │ [Review Extension]    [Deny]           [Approve]                │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 💰 BUDGET OVERRIDE                                               │ │
-│ │                                                                  │ │
-│ │ Scope: Sarah Chen (employee budget)                              │ │
-│ │ Limit: $50.00/month                                             │ │
-│ │ Spent: $47.23                                                   │ │
-│ │ Override request: +$5.00 to complete ticket #52                 │ │
-│ │                                                                  │ │
-│ │ Rationale: "Ticket nearly complete, small overrun acceptable"    │ │
-│ │                                                                  │ │
-│ │ Requested: 2 minutes ago                                         │ │
-│ │                                                                  │ │
-│ │ [View Employee]          [Deny]           [Approve]                │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 📋 PLANNER CONFIRMATION                                          │ │
-│ │                                                                  │ │
-│ │ Action: Decompose project into tickets                           │ │
-│ │ Project: Q2 Launch                                               │
-│ │ Estimated tickets: 8                                             │
-│ │ Estimated cost: $4.50                                            │ │
-│ │                                                                  │ │
-│ │ Confirm write-side agentic action?                               │ │
-│ │                                                                  │ │
-│ │ Requested: Just now                                             │ │
-│ │                                                                  │ │
-│ │ [View Details]           [Reject]         [Confirm]              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Approve All Pending]           [Deny All Pending]                  │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The queue shows requests that are waiting. Use the filters to see decided ones, or one kind only. Each row has the request and a status lamp: Waiting, Approved, Denied, or Dismissed.
 
 ### Processing Approvals
 
-**To approve:**
-1. Click **Approve** button
-2. (Optional) Add rationale for audit trail
-3. Approval recorded, request actioned
-4. Audit log updated with decision
+1. Click a request to open it
+2. Read what is asked and the reason given
+3. (Optional) Add a **Reason**, which is kept with the decision in the audit log
+4. Click **Approve**, **Deny**, or **Dismiss**
 
-**To deny:**
-1. Click **Deny** button
-2. (Optional) Add reason for denial
-3. Request rejected, no action taken
-4. Audit log updated with decision
-
-**Batch processing:**
-- **Approve All Pending**: Approve every request (use with caution)
-- **Deny All Pending**: Deny every request (use for bulk rejection)
+Requests are decided one at a time.
 
 ### Approval Best Practices
 
@@ -3887,48 +3478,16 @@ When a budget is exceeded with approval required:
 
 ### Artifact Types
 
-| Type | Source | Example |
-|------|--------|---------|
-| **File output** | Runtime created file | Code generated by Bash runtime |
-| **Report** | Routine execution | Daily status report PDF |
-| **Log** | Runtime execution | Execution log from external process |
-| **Evidence** | Benchmark or test | Benchmark results JSON |
+| Type | Source |
+|------|--------|
+| **Routine** | A ticket opened by a routine |
+| **Runtime output** | The result of work on a runtime |
+| **Decision** | An approval that was decided |
+| **File** | A file in the vault |
 
 ### Reading the Artifacts Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Artifacts                                                           │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ daily-status-report-2026-05-03.pdf                               │ │
-│ │                                                                  │ │
-│ │ Type: Report    Size: 247 KB                                     │
-│ │ Created: Today 09:00 by routine:daily-status                     │ │
-│ │                                                                  │ │
-│ │ Generated by: CEO (system-agent)                                 │
-│ │ Ticket context: #51 (Daily Status Report)                       │ │
-│ │                                                                  │ │
-│ │ [Download]             [View in Files]       [View Ticket]       │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ authentication-fix.patch                                         │ │
-│ │                                                                  │ │
-│ │ Type: File output    Size: 12 KB                                 │
-│ │ Created: Yesterday 14:32 by runtime:bash-mike                   │ │
-│ │                                                                  │ │
-│ │ Generated by: Mike Reyes (Senior Fullstack Engineer)            │
-│ │ Ticket context: #47 (Fix authentication bug)                     │ │
-│ │                                                                  │ │
-│ │ [Download]             [View in Files]       [View Ticket]       │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Filter by Type]            [Filter by Employee]    [Export List]   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The list shows every recorded output. Filter it by source. Click one to see the employee, ticket, and routine behind it, with keys to open the ticket or Files.
 
 ### Artifact Provenance
 
@@ -3981,90 +3540,28 @@ Every artifact tracks:
 
 ### Reading the Memory Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Thread Memory - Ticket #47: Authentication Bug Fix                 │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ CURRENT DIGEST                                                      │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ "Discussed authentication failure on Safari. Root cause         │ │
-│ │ identified as race condition in auth state management.          │ │
-│ │ Decision: implement error modal with retry, preserve user       │ │
-│ │ input. Mike implementing fix, Sarah to QA. Status: fix          │ │
-│ │ deployed, awaiting testing."                                     │ │
-│ │                                                                  │ │
-│ │ Created: 2 hours ago    Tokens: 45                              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ LATEST CHECKPOINT                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Checkpoint #3 created 1 hour ago                                 │
-│ │ State: Resumable at Mike's last message                         │
-│ │ Context: Fix deployed, awaiting Sarah's QA review               │ │
-│ │                                                                  │ │
-│ │ [Resume from Checkpoint]    [Create New Checkpoint]             │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ CONTEXT BUDGET                                                      │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Pack budget: 8000 tokens     Used: 3247 tokens (40.6%)          │
-│ │ Recent turns: 5           Checkpoint depth: 3                   │
-│ │ Dropped history: 0 messages   (No truncation yet)               │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ BLOCKERS                                                            │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ No blockers detected                                             │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ACTIVE ARTIFACTS                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ • authentication-fix.patch (created by Mike Reyes)              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ PENDING APPROVALS                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ None                                                             │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Edit Memory Settings]                   [View Full Thread]          │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+Choose a **Thread** at the top. The tab then shows:
 
-### Creating a Checkpoint
+- **Digest**: the summary of the thread, and whether it is up to date
+- **Checkpoints**: one is left by each run when it finishes, stops, or is blocked
+- **Sent with the next run**: the context the next run will get, how much of the token budget it uses, and what was cut to fit
 
-**When:** Critical decision made, complex work completed, before long pause
-
-**Steps:**
-1. Navigate to **Autonomy → Memory** (or click Memory card in ticket/thread)
-2. Click **Create Checkpoint**
-3. Confirm checkpoint summary
-4. Checkpoint saved, can resume from this state later
-
-**Use cases:**
-- Handoff between employees
-- Pause work overnight, resume next day
-- Capture decision before exploring alternative
-- Save progress before risky operation
+**Open Chat** opens the thread itself.
 
 ### Memory Settings
 
-Access via **Settings → Memory**:
+Access via **Settings → Agents → Memory**:
 
 | Setting | Default | Range | Effect |
 |---------|---------|-------|--------|
-| **Pack budget** | 8000 tokens | 1000-50000 | Max context per turn |
-| **Recent turn window** | 5 turns | 1-20 | Recent messages sent verbatim |
-| **Checkpoint depth** | 3 checkpoints | 1-10 | How many checkpoints preserved |
-| **Digest cadence** | Every 10 turns | 5-50 | How often to create digest |
+| **Context for every agent turn** | 4,096 | 2,048, 4,096 or 8,192 tokens | Max context per turn |
+| **Recent messages kept whole** | 12 | 2-50 | Recent messages sent verbatim |
+| **Checkpoints listed** | 6 | 1-20 | How many checkpoints the Memory tab lists |
 
 **Tuning for your use case:**
 - **Short threads**: Default settings fine
-- **Long collaborations**: Increase pack budget and recent window
-- **Multi-day work**: Increase checkpoint depth
-- **Cost-sensitive**: Decrease pack budget, increase digest cadence
+- **Long collaborations**: Increase the context size and the recent messages kept whole
+- **Cost-sensitive**: Decrease the context size
 
 ---
 
@@ -4076,66 +3573,36 @@ Access via **Settings → Memory**:
 
 ### Access Types
 
-| Type | Meaning | Use Case |
-|------|---------|----------|
-| **Local owner** | Workspace creator, full access | Single-user, personal workspace |
-| **Invited operator** | Shared access by invitation | Team collaboration within organization |
-| **Cloud-ready** | Prepared for future cloud sync | Multi-device access, upcoming feature |
+| Type | Meaning |
+|------|---------|
+| **This device** | Someone who uses Team-X on this computer |
+| **Invited** | Someone who was invited to the workspace |
+| **Cloud** | Set aside for a hosted service that does not exist yet |
 
 ### Reading the Access Panel
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Operator Access - Workspace: Strategia-X                          │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ LOCAL OWNERS                                                        │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Rocky Elsalaymeh (you)                                          │ │
-│ │ Role: Owner                                                      │ │
-│ │ Since: Workspace creation (2025-01-15)                           │ │
-│ │                                                                  │ │
-│ │ This is your workspace. You have full control.                 │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ INVITED OPERATORS                                                   │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ No invited operators                                             │ │
-│ │                                                                  │ │
-│ │ [Invite Operator]                                               │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ CLOUD-READY MEMBERSHIP                                              │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ Not configured                                                  │ │
-│ │                                                                  │ │
-│ │ Cloud sync is a future feature. Configure cloud-ready          │ │
-│ │ posture when multi-device access becomes available.            │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Manage Invites]                 [Configure Cloud Access]           │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **Operators**: who can supervise the workspace, their role, how they sign in, and what they approve and manage
+- **Invites**: every invite, with a lamp reading Waiting, Accepted, Revoked, or Expired
+- **Sharing**: how the workspace is shared, and the last export
+- **Cloud link**: ids reserved for a hosted service. There is no service to link to yet
 
 ### Inviting Operators
 
 **Steps:**
 1. Click **Invite Operator**
-2. Enter email address or username
-3. Select role: Viewer (read-only), Operator (full access except delete), Owner (full access)
-4. Click **Send Invite**
-5. Invitee receives invitation, accepts to join
-
-**Note:** Invited operators require Team-X account and local access to your machine (or cloud sync when available).
+2. Enter a **Name**, **Email**, and optional **Note**
+3. Choose a **Role** and how they sign in
+4. Click **Create Invite**
+5. The invite appears under **Invites**, where you can accept it on this device or revoke it
 
 ### Access Roles
 
-| Role | Permissions | Use For |
-|------|-------------|---------|
-| **Viewer** | Read-only (view tickets, employees, dashboard) | Stakeholders, auditors |
-| **Operator** | Read + write (create/modify work, no delete) | Team members, collaborators |
-| **Owner** | Full access including delete, workspace settings | Primary workspace owner |
+| Role | Permissions |
+|------|-------------|
+| **Owner** | Approves and manages everything |
+| **Admin** | Approves budgets and authority, and manages routines and runtimes |
+| **Operator** | Supervises work; approves and manages nothing |
+| **Reviewer** | Reads and comments; approves and manages nothing |
 
 ---
 
@@ -4220,7 +3687,7 @@ Approval queue backlog causes frustration:
 - **Skills**: Pre-built agent behaviors and workflows
 - **MCP Servers**: Model Context Protocol servers providing tools and resources
 
-Access via **Settings → Extensions & Authority**.
+Access via **Settings → Extensions**.
 
 ### Skills
 
@@ -4229,12 +3696,13 @@ Access via **Settings → Extensions & Authority**.
 **Installing a Skill:**
 
 1. Navigate to **Settings → Extensions**
-2. Click **Add Skill** — the **Install Skill** dialog opens
-3. Pick a source:
-   - **Local Folder** — browse to (or type) a folder path, then click **Install Local Skill**
-   - **Public URL** — paste a GitHub repo / tree / blob, raw GitHub, or direct HTTPS manifest URL, then click **Install from URL**
+2. Under **Skills**, click **Install skill**
+3. Choose **Install from**:
+   - **A folder**: choose or type a folder path
+   - **A web address**: paste a public GitHub repository, folder or file, or a direct link to the manifest
+   - Then click **Install skill**
 4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X snapshots the manifest and its referenced prompt files into workspace app data and applies the current autonomy policy
-5. Review the skill's authority in **Settings → Extensions** and grant or deny access
+5. Review what the skill asks for under **Permission requests** and approve or deny it
 
 **Skills Provide:**
 - Custom behaviors for specific roles
@@ -4255,18 +3723,12 @@ Access via **Settings → Extensions & Authority**.
 **Adding an MCP Server:**
 
 1. Navigate to **Settings → Extensions**
-2. Click **Add MCP** — the **Import MCP** dialog opens
-3. Choose a **Source**:
-   - **Built-in Template** — pick a template from the list
-   - **Manual Entry** — **Server Name**, **Transport** (stdio or SSE), then **Command** / **Args** / **Environment JSON** for stdio, or **SSE URL** for SSE
-4. Review requested authority:
-   - Filesystem paths
-   - Network endpoints
-   - Tool capabilities
-5. **Import** the server
+2. Under **MCP servers**, click **Add server**
+3. Choose **Start from**: a template, or your own settings. Enter the **Name**, how it **Runs**, then a **Command**, **Arguments** and **Environment** for a local server, or an **Address** for a remote one
+4. Click **Add server**
 
 **Authority Review:**
-After importing, review what the MCP can access:
+After adding it, review what the server can access:
 - Filesystem paths
 - Network endpoints
 - Tool capabilities
@@ -4277,13 +3739,11 @@ After importing, review what the MCP can access:
 **Authority** controls what extensions can do:
 
 **Granting Authority:**
-1. Navigate to **Settings → Extensions → Authority**
-2. Review pending requests
-3. Each request shows:
-   - Extension name and type
-   - Requested access (filesystem paths, tools, etc.)
-   - Risk level (Low/Medium/High)
-4. **Grant** or **Deny** each request
+1. Open **Settings → Extensions** and find **Permission requests**, or open **Autonomy → Approvals**
+2. Review each pending request
+3. **Approve** or **Deny** it
+
+**Extension permissions** sets what every extension in the workspace may do. **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
 
 **Authority Types:**
 - **Filesystem access**: Read/write paths
@@ -4304,37 +3764,36 @@ After importing, review what the MCP can access:
 
 ### Settings Overview
 
-Access **Settings** via top navigation.
+Open **Settings** in the left rail. It has six tabs:
+
+| Tab | What it holds |
+|-----|---------------|
+| **Providers** | Model services, retrieval, enhanced AI |
+| **Agents** | Run limits, task planning, memory, Copilot |
+| **Privacy** | Privacy tier, provider access, remote access |
+| **Extensions** | Autonomy, skills, MCP servers, permissions |
+| **Data** | Backup and restore, import, export, templates |
+| **App** | Updates, performance, limits |
 
 ### Updater
 
-**Auto-updates:**
-- Checks for updates on startup
-- Shows release notes
-- One-click update installation
-
-**Manual Update:**
-- Click **Check for Updates** button
-- Download and install latest version
+Open **Settings → App → Updates**:
+- Click **Check for updates**; Team-X only looks when you press this button
+- Read the release notes
+- Click **Install and restart**
 
 ### Runtime
 
-**Runtime Strategy:**
+Open **Settings → App → Performance**:
 
-| Strategy | Behavior |
-|----------|----------|
-| **Auto** | Profiles hardware and picks best strategy automatically |
-| **Hybrid** | Local models for simple tasks, cloud for complex |
-| **Always-On** | Always uses highest-quality available provider |
-| **Lean** | Minimizes resource usage, prefers local models |
+| Work at once | Behavior |
+|--------------|----------|
+| **Automatic** | Team-X picks one of the others from this hardware |
+| **Lean** | Two jobs at once, for small or busy machines |
+| **Hybrid** | Four jobs at once, on local and cloud providers |
+| **Full** | Eight jobs at once, best with cloud providers |
 
-**Hardware Profile:**
-- Shows detected CPU, RAM, GPU
-- Informs strategy selection
-
-**Effective Slot Count:**
-- Maximum concurrent agent runs
-- Adjusts based on strategy and hardware
+**This machine** shows the detected processor cores, memory and graphics card.
 
 ### Privacy
 
@@ -4342,23 +3801,24 @@ Access **Settings** via top navigation.
 
 | Tier | Data Location | Example Providers |
 |------|--------------|-------------------|
-| **Local only** | Your machine only | Ollama |
+| **Local Only** | Your machine only | Ollama |
 | **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks |
-| **Proprietary Cloud** | Third-party servers, proprietary models | Anthropic, OpenAI, Google |
+| **All Providers** | No limit, including proprietary models | Anthropic, OpenAI, Google |
 
 **Set Privacy Maximum:**
-1. Choose your max tier in Settings → Privacy; the panel lists the configured providers it refuses
-2. Every model call — runs, Copilot, Enhanced AI, minutes, the palette, retrieval embeddings, external runtimes — is checked at call time
+1. Choose your max tier in Settings → Privacy; **Provider access** shows which configured providers it blocks
+2. Every model call (runs, Copilot, Enhanced AI, minutes, the palette, retrieval embeddings, external runtimes) is checked at call time
 3. A refused provider is not swapped for another: the run fails with a reason naming the provider and the fix, shown in the chat and on the timeline
 
 ### RAG Configuration
 
 **RAG** (Retrieval-Augmented Generation) improves agent responses with your vault data.
 
-**Settings:**
-- **Chunk size**: How large to split documents
-- **Overlap**: Overlap between chunks
-- **Similarity threshold**: Matching sensitivity
+**Settings → Providers → Retrieval:**
+- **Add context to prompts**: Turns retrieval on or off
+- **Matches per run**: How many passages to look up
+- **Match strictness**: How close a passage must be to count
+- **Context size**: Tokens the added passages may use
 
 **Use RAG When:**
 - You have many documents in Files
@@ -4367,7 +3827,7 @@ Access **Settings** via top navigation.
 
 ### Concurrency
 
-**Concurrency Caps** limit simultaneous provider calls:
+**Settings → App → Limits** sets how many jobs run at once, and how many requests each type of provider gets at once:
 
 | Provider | Default Cap |
 |----------|------------|
@@ -4387,36 +3847,34 @@ Access **Settings** via top navigation.
 
 ### Permissions
 
-**Permissions** control team member access in shared workspaces.
+**Permissions** control what extensions may do in this workspace.
 
 **Set Permissions:**
-1. Navigate to **Settings → Permissions**
-2. Configure:
-   - Who can hire/fire employees
-   - Who can create/delete companies
-   - Who can manage providers
-   - Who can approve budgets
-   - Who can manage operators
+1. Open **Settings → Extensions → Extension permissions**
+2. Choose Allowed, Asks first or Denied for each kind of access
+3. Use **Allow another folder** to let extensions use a folder
+
+What each operator may approve or manage is in **Autonomy → Access**.
 
 ### Agentic Loop Settings
 
-**Budget Controls:**
+**Settings → Agents → Run limits:**
 
 | Setting | Default | Range | Purpose |
 |---------|---------|-------|---------|
-| **Max Steps** | 8 | 1-32 | Limit loop iterations |
-| **Max Tokens** | 8000 | 500-50000 | Cumulative token budget |
-| **Timeout** | 120s | 10-600s | Wall-clock deadline |
+| **Steps per run** | 8 | 1-32 | Limit loop iterations |
+| **Tokens per run** | 8000 | 500-50000 | Cumulative token budget |
+| **Seconds per run** | 120 | 10-600 | Wall-clock deadline |
 
 **Choosing Budgets:**
-- **Local Ollama 7-8B**: Bump Max Steps to 12-16
+- **Local Ollama 7-8B**: Raise Steps per run to 12-16
 - **Local Ollama 14B+**: Defaults work fine
 - **Cloud providers**: Defaults fine
-- **Investigative questions**: Bump Max Tokens to 20K-30K
+- **Investigative questions**: Raise Tokens per run to 20K-30K
 
 ### Planner Settings
 
-**Task Planner** handles write-side work (project decomposition, delegation).
+**Task Planner** handles write-side work (project decomposition, delegation). Its settings are in **Settings → Agents → Task planning**: who may plan, tickets per plan, levels of subtasks, and failures before escalating.
 
 **Guardrails:**
 - Confirmation gates for destructive or write operations
@@ -4427,10 +3885,10 @@ Access **Settings** via top navigation.
 
 **Memory** controls long-run conversation context.
 
-**Default Pack Settings:**
-- **Pack budget**: How much context to include
-- **Recent-turn window**: How many recent turns to keep visible
-- **Checkpoint depth**: How many checkpoints to retain
+**Settings → Agents → Memory:**
+- **Context for every agent turn**: How much context to include
+- **Recent messages kept whole**: How many recent messages are sent verbatim
+- **Checkpoints listed**: How many checkpoints Autonomy → Memory lists
 
 **Use When:**
 - Runs feel context-heavy
@@ -4448,13 +3906,13 @@ Access **Settings** via top navigation.
 - Review sharing posture
 
 **Export Package:**
-1. Navigate to **Settings → Portability**
-2. Choose export mode (full/template/redacted)
-3. Export creates portable package file
+1. Open **Settings → Data → Export**
+2. Export the whole workspace, or save it as a template
+3. Export creates a portable package file
 
 **Import Package:**
-1. Click **Import Package**
-2. Select package file or GitHub reference
+1. Open **Settings → Data → Import**
+2. Choose a package file, or enter a GitHub reference
 3. Preview what will be imported
 4. Configure:
    - New workspace name
@@ -4469,30 +3927,13 @@ Access **Settings** via top navigation.
 
 See [Section 12: Copilot](#12-copilot-proactive-intelligence) for full Copilot configuration.
 
-### Backup & Restore
+### Backup and restore
 
-**Backup:**
+**Back up:** open **Settings**, **Data**, and press **Create backup**. The backup is a folder that holds the database, every vault file and a manifest. API keys stay in the system keychain and are not in it.
 
-1. Navigate to **Settings → Backup & Restore**
-2. Click **Create Backup**
-3. Choose destination
-4. Backup includes:
-   - Database
-   - Vault files
-   - Manifest with metadata
+**Restore:** find the backup in the same list, press **Restore**, then **Replace and restart**. Everything newer than the backup is replaced. Team-X restarts to finish. If the backup is damaged, nothing is changed.
 
-**Restore:**
-
-1. Click **Restore**
-2. Select `.teamx-backup` archive
-3. Confirm (destructive operation)
-4. App reloads after restore
-
-**Backup Best Practices:**
-- Back up before major changes
-- Back up before updates
-- Store externally for disaster recovery
-- Test restores periodically
+Team-X does not make backups on its own. Make one before an update, an import or deleting a workspace, and keep a copy off this machine. See [Backup and Restore](./backup-and-restore.md) for where backups are kept and how to move to another machine.
 
 ---
 
@@ -4502,26 +3943,21 @@ See [Section 12: Copilot](#12-copilot-proactive-intelligence) for full Copilot c
 
 **Telemetry** provides visibility into system usage, costs, and performance.
 
-Access via **Telemetry** tab in top navigation.
+Open **Telemetry** in the left rail.
 
 ### Telemetry Views
 
-**Company Telemetry:**
-- Total runs, tokens, cost
-- Provider breakdown
-- Timeline view
-- Usage statistics
+**Company:**
+- All-time runs, tokens, spend, average latency and tool calls
+- Tokens per day and spend per day
 
-**Employee Telemetry:**
+**Employees:**
 - Per-employee runs and costs
-- Model usage patterns
-- Performance metrics
 
-**Cost Breakdown:**
+**Cost:**
 - Spend by provider
-- Spend by employee
-- Spend over time
-- Cost-per-token analysis
+- Spend by model
+- Totals for the period you choose
 
 ### Metrics Tracked
 
@@ -4575,7 +4011,7 @@ Access via **Telemetry** tab in top navigation.
 
 **Audit** is the complete, append-only evidence trail of everything that happens.
 
-Access via **Audit** tab in top navigation.
+Open **Audit** in the left rail.
 
 ### Event Types
 
@@ -4640,24 +4076,18 @@ Access via **Audit** tab in top navigation.
 **Filtering:**
 - Filter by event type
 - Filter by date range
-- Filter by specific entities (employee, ticket, etc.)
-
-**Search:**
-- Full-text search across all events
-- Find specific actions or entities
+- Filter by who did it
 
 **Export:**
-- Export filtered events for analysis
-- JSON and CSV formats
+- **Export CSV** or **Export JSON** saves the filtered events to your Downloads folder
 
 ### Reading Audit Events
 
 Each event shows:
 - **Timestamp**: When it occurred
-- **Event Type**: Category of action
-- **Description**: What happened
-- **Details**: Relevant IDs, entities, values
-- **Payload**: Full event data
+- **Event**: What happened, with a status lamp
+- **Who**: The person or employee behind it
+- **Details**: A short summary; click the row for the full event data
 
 ### Audit Best Practices
 
@@ -4676,7 +4106,7 @@ Each event shows:
 
 Check:
 1. Is a provider enabled? (Settings → Providers)
-2. Is the provider connection working? (Test Connection button)
+2. Is the provider working? (**Configure**, then **Test connection** or **Check setup**)
 3. Is the employee a ticket participant? (Ticket thread wakes only participants)
 4. Is the provider API key valid?
 
@@ -4704,16 +4134,16 @@ Confirm:
 **"Copilot never produces insights"**
 
 Check:
-1. Is Copilot enabled? (Settings → Runtime → Copilot)
+1. Is Copilot enabled? (Settings → Agents → Copilot)
 2. Is the interval reasonable? (Default 5 min)
-3. Are categories selected? (Empty = all categories active)
+3. Are topics switched on? (Switching the last one off switches all of them back on)
 4. Check audit for `copilot.analyzed` errors
 
 **"Run completed with 'budget_exhausted'"**
 
 Adjust:
-1. Increase `agentic_max_steps` (Settings → Runtime → Agentic Loop)
-2. Increase `agentic_max_tokens`
+1. Increase **Steps per run** (Settings → Agents → Run limits)
+2. Increase **Tokens per run**
 3. Switch to faster provider
 
 **"The classifier doesn't understand me"**
@@ -4726,9 +4156,9 @@ Below 0.5 confidence, the palette routes to `complex_request`:
 
 **Autonomy Doctor:**
 Run before autonomous work to catch issues early:
-1. Navigate to **Autonomy → Doctor**
-2. Click **Run Doctor**
-3. Review report for issues
+1. Open **Autonomy → Doctor**; the checks run as the tab opens
+2. Review the findings
+3. Click **Check Again** after a fix
 
 **Audit Log:**
 Trace root causes:
@@ -4826,9 +4256,9 @@ If issues persist:
 - Revoke unused authority
 
 **Use Privacy Tiers:**
-- Local only: Maximum privacy, Ollama only
+- Local Only: Maximum privacy, models on this machine only
 - Open-Source Cloud: Community models, third-party servers
-- Proprietary Cloud: Best performance, data leaves your machine
+- All Providers: Includes proprietary models; data leaves your machine
 
 **Back Up Regularly:**
 - Before major changes
@@ -4874,7 +4304,7 @@ If issues persist:
 **Monitor Memory:**
 - Check digests for context drift
 - Use checkpoints for resumable state
-- Adjust pack settings for context needs
+- Adjust memory settings for context needs
 
 **Use Routines:**
 - Schedule repeated operations
@@ -4895,10 +4325,9 @@ If issues persist:
 | Action | Windows/Linux | macOS |
 |--------|---------------|-------|
 | **Open Command Palette** | `Ctrl+K` | `Cmd+K` |
-| **Open Copilot Sidebar** | `Ctrl+Shift+K` | `Cmd+Shift+K` |
+| **Open Copilot** | `Ctrl+Shift+K` | `Cmd+Shift+K` |
 | **Close dialog/palette** | `Esc` | `Esc` |
-| **Submit form** | `Enter` | `Return` |
-| **Confirm destructive action** | `Enter` on Confirm button | `Return` on Confirm button |
+| **Press the focused button** | `Enter` or `Space` | `Return` or `Space` |
 
 ### Navigation Shortcuts
 
@@ -4910,20 +4339,24 @@ or with the deterministic slash commands:
 |---------|-------------|
 | `/show dashboard` | Mission Control dashboard |
 | `/show tickets` | Ticket board |
-| `/show projects` | Projects (Kanban / Goals / Schedule) |
+| `/show projects` | Projects (Board / Goals / Schedule) |
 | `/show meetings` | Meetings |
 | `/show telemetry` | Telemetry |
 | `/show files` | File vault |
 | `/show audit` | Audit log |
-| `/show schedule` | Team schedule |
+| `/show autonomy` | Autonomy |
+| `/show org` | Org chart |
+| `/show chat` | Chat |
+| `/show models` | Models |
 | `/show settings` | Settings |
+| `/show user-guide` | User Guide |
 
 ### Editing Shortcuts
 
 | Action | Windows/Linux | macOS |
 |--------|---------------|-------|
 | **Send message** | `Ctrl+Enter` | `Cmd+Return` |
-| **New line in composer** | `Shift+Enter` | `Shift+Return` |
+| **New line in composer** | `Enter` | `Return` |
 | **Navigate history** | `ArrowUp`/`ArrowDown` | `ArrowUp`/`ArrowDown` |
 | **Select all** | `Ctrl+A` | `Cmd+A` |
 | **Copy** | `Ctrl+C` | `Cmd+C` |
@@ -4935,12 +4368,12 @@ or with the deterministic slash commands:
 
 | Action | Shortcut |
 |--------|----------|
-| **Toggle Agent Runs panel** | Click Agent Runs button |
-| **Toggle Employee Queues panel** | Click Employee Queues button |
-| **Reset layout to default** | Click Reset Layout button |
-| **Open selected run thread** | Click on run card |
-| **Open selected employee chat** | Click on employee row |
-| **Navigate dashboard subviews** | Click subview tabs |
+| **Toggle Agent runs panel** | Click **Agent runs** |
+| **Toggle Employee queues panel** | Click **Queues** |
+| **Reset layout to default** | Click **Reset** |
+| **Open a run's thread** | Click the run |
+| **Open an employee's chat** | Click **Chat** in the employee's row |
+| **Navigate dashboard subviews** | Click the tabs |
 
 ---
 
@@ -4948,11 +4381,11 @@ or with the deterministic slash commands:
 
 ### First 5 Minutes
 
-1. ✅ Enable a provider (Settings → Providers)
-2. ✅ Chat with an employee (click employee card)
-3. ✅ Create a ticket (Ctrl+K → "File a ticket...")
-4. ✅ Check Mission Control (should show live activity)
-5. ✅ Review Copilot insights (Cmd+Shift+K)
+1. Enable a provider (Settings → Providers)
+2. Chat with an employee (click a name in the Team rail)
+3. Create a ticket (Ctrl+K → "File a ticket...")
+4. Check Mission Control (should show live activity)
+5. Review Copilot insights (Ctrl/Cmd+Shift+K)
 
 ### Essential Tabs
 
@@ -4965,10 +4398,11 @@ or with the deterministic slash commands:
 | **Tickets** | Track work | Kanban board, create/assign work |
 | **Meetings** | Collaborate | Call meetings, review minutes |
 | **Chat** | Communicate | Direct conversations, threads |
-| **Files** | Store documents | Upload, download, agent files |
+| **Files** | Store documents | Upload, search, verify, agent files |
 | **Telemetry** | Measure performance | Costs, usage, latency |
 | **Audit** | Review evidence | Full event log, filtering, export |
-| **Settings** | Configure system | Providers, runtime, privacy, backup |
+| **Models** | Run local models | Library, discover, endpoints, runtime |
+| **Settings** | Configure system | Providers, agents, privacy, extensions, data, app |
 
 ### Core Concepts
 
@@ -4990,7 +4424,7 @@ or with the deterministic slash commands:
 
 ## Need More Help?
 
-- **In-App User Guide**: Click **User Guide** in left sidebar for role-based onboarding
+- **In-App User Guide**: Click **User Guide** at the bottom of the left rail for role-based onboarding
 - **Audit Trail**: Review specific events to understand what happened
 - **Autonomy Doctor**: Run diagnostics to catch configuration issues
 - **Command Palette**: Ask Team-X questions directly via `Ctrl+K`

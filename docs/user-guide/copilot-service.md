@@ -8,9 +8,9 @@ You don't manage the Copilot. It runs in the background, on whatever provider yo
 
 - **Periodic analyzer**: `CopilotAnalyzerService` ticks every 5 minutes by default (clamped 1 ≤ `copilot_interval_minutes` ≤ 60). Each tick reads a rolling event window, summarizes it into a deterministic prompt, calls the LLM, validates the JSON response, and persists the resulting insights via dedup-aware upsert
 - **Event-triggered supplements**: separately from the periodic schedule, a debounced trigger (30 s per company) re-runs analysis when significant events fire (`meeting.ended`, `ticket.closed`, `goal.progressChanged`, and `agentic.failed` with a budget reason: `budget_iterations`, `budget_steps`, `budget_tokens`, or `budget_timeout`; the budget signal fires from the release after v3.5.0, see below). Latest signal wins; the timer resets on each new trigger
-- **System-copilot pseudo-employee**: a second `is_system = 1` row per company, alongside M31's `system-agent`. Hidden from the org chart, hire dialog, delegation pickers, and meeting attendees. Owns the Copilot Conversations thread for `copilot.ask`
+- **System-copilot pseudo-employee**: a second `is_system = 1` row per company, alongside M31's `system-agent`. Hidden from the org chart, hire dialog, delegation pickers, and meeting attendees. Owns the Copilot thread for `copilot.ask`
 - **Five insight categories**: `operational`, `cost`, `org`, `workflow`, `anomaly`. Filterable per-category in settings
-- **Three severity levels**: `info`, `warning`, `critical`. Severity drives surfacing prominence in the M34 sidebar; `info` is silent until viewed, `warning` is the default surface, `critical` rises to the top
+- **Three severity levels**: `info`, `warning`, `critical`. Severity decides the order in the Copilot drawer: `critical` first, then `warning`, then `info`
 - **Deterministic dedup**: category-scoped Jaccard bigram similarity > 0.8 over normalized titles, with a numeric-drift guard so "3 blocked tickets" never silently merges with "4 blocked tickets". Two consecutive ticks with the same input produce one insight, not two
 - **Pause-aware**: every tick polls `orchestrator.isCompanyPaused(companyId)` before calling the provider. A meeting in progress queues the cycle; it fires on resume. Same wrapper M31 built
 - **Honors every existing invariant**: provider router is the only LLM touch-point, orchestrator is the only scheduler, append-only event stream, zero phone-home, OS keychain for secrets
@@ -39,11 +39,11 @@ The five categories live in `COPILOT_CATEGORIES` (shared-types) and are mirrored
 
 ## Severity Levels
 
-| Severity | Meaning | M34 sidebar treatment (preview) |
+| Severity | Meaning | In the Copilot drawer |
 |----------|---------|---------------------------------|
-| `critical` | Active failure or imminent risk: cost runaway, blocking incident, repeated escalations | Top of the panel, red accent, persistent until dismissed or expired |
-| `warning` | Slipping process or anomaly worth a look: most insights land here | Default surface, amber accent |
-| `info` | Background observation, low signal: historical pattern note, FYI metric | Collapsible "More" section, muted |
+| `critical` | Active failure or imminent risk: cost runaway, blocking incident, repeated escalations | Top of the list, red lamp, stays until dismissed or expired |
+| `warning` | Slipping process or anomaly worth a look: most insights land here | Below critical, amber lamp |
+| `info` | Background observation, low signal: historical pattern note, FYI metric | Last, unlit lamp |
 
 Severities are LLM-classified per draft, not user-configured. The classifier prompt locks the three values via the `COPILOT_SEVERITIES` enum so a confused model can't invent `'urgent'` or `'minor'`; zod rejects anything off the enum and the row is skipped.
 
@@ -70,7 +70,7 @@ The debounce is **per-company, latest-reason-wins**. Three signals in 10 s reset
 
 ## Settings
 
-Three new keys live in **Settings → Runtime → Copilot**:
+Three keys live in **Settings → Agents**. **Copilot** holds **Watch this workspace** and **Minutes between checks**; **Copilot topics** holds the categories:
 
 | Key | Default | Range | Meaning |
 |-----|---------|-------|---------|
@@ -89,24 +89,24 @@ All three are clamped on write; the UI applies inline validation, the main-proce
 
 ## `copilot.ask`: Free-Form Questions
 
-The Copilot is also reactive. Type a question into the palette while the Copilot Conversations thread for `system-copilot` is selected (or call `copilot.ask` programmatically) and the question routes through the same M31 agentic harness (same scheduler, same step-log palette, same persisted thread) with two key differences:
+The Copilot is also reactive. Type a question into **Ask the Copilot** at the bottom of the Copilot drawer (or call `copilot.ask` programmatically) and the question routes through the same M31 agentic harness (same scheduler, same step-log palette, same persisted thread) with two key differences:
 
-1. **Actor is `system-copilot`**, not `system-agent`. The Copilot Conversations sidenav shows two threads, clearly labeled. The system-copilot thread is the read-only advisory seat
+1. **Actor is `system-copilot`**, not `system-agent`. Its threads are listed under **Copilot** in Chat. The system-copilot thread is the read-only advisory seat
 2. **Tool registry is the M31 read-only set + `query_copilot_insights`**, and **only** that. No write-side tools (`decompose_project` / `delegate_subtask` / `review_deliverable`), no MCP tools, no shell, no filesystem, no network. The role card's `tools_denied` list is the source of truth and the level-gated composer enforces it at composition root
 
 The new tool, `query_copilot_insights`, takes optional `category` / `severity` / `includeDismissed` filters and returns a `{rows, truncated}` envelope of up to 50 insights, same shape every M31 read-side tool uses. This lets the Copilot ground answers in its own prior analysis: *"You've been flagging this same workflow drift for 3 days: here's the trend."*
 
-`copilot.ask` returns `{ runId, threadId }` field-for-field identical to M31's `command.execute` for `complex_request`, so the M34 sidebar attaches to the same step-stream wire contract without a second format.
+`copilot.ask` returns `{ runId, threadId }` field-for-field identical to M31's `command.execute` for `complex_request`, so the Copilot drawer attaches to the same step-stream wire contract without a second format.
 
 ## Dedup Discipline
 
-The dedup contract is the Copilot's most important property; without it, every periodic tick would produce a fresh batch of insights and the sidebar would be unusable. `upsertWithDedup` runs three checks **in order**, cheap rejections first:
+The dedup contract is the Copilot's most important property; without it, every periodic tick would produce a fresh batch of insights and the drawer would be unusable. `upsertWithDedup` runs three checks **in order**, cheap rejections first:
 
 1. **Category scope.** Drafts only dedupe against existing active rows in the same category. An `operational` insight never merges with a `cost` insight even if titles overlap
 2. **Numeric-drift guard.** If both the existing title and the draft title contain digit sequences AND those digits differ ("3 blocked tickets" vs "4 blocked tickets"), the draft is treated as **new**; workflow numbers shift and we want the user to see the change
 3. **Jaccard bigram similarity > 0.8.** Cheap, deterministic, locale-insensitive. `JACCARD_MERGE_THRESHOLD = 0.8` is the locked threshold. Below 0.8 = new insight, above 0.8 = silent merge (the existing row's `created_at` is preserved, the draft's `detail` and `expires_at` overwrite)
 
-`copilot.insight` fires on the bus **only on insert**; silent merges do not re-emit. This keeps the M34 sidebar from blinking every five minutes when the analyzer surfaces the same pattern.
+`copilot.insight` fires on the bus **only on insert**; silent merges do not re-emit. This keeps the Copilot drawer from repeating itself every five minutes when the analyzer surfaces the same pattern.
 
 Two consecutive ticks with byte-identical input → **one** row. A tick that surfaces a numeric variant ("4 blocked tickets") of an existing insight ("3 blocked tickets") → **two** rows. A tick whose drafts are semantically similar but lexically different ("frontend team is behind" vs "frontend velocity has slipped") → **one** row, the existing one preserved.
 
@@ -115,7 +115,7 @@ Two consecutive ticks with byte-identical input → **one** row. A tick that sur
 Every insight carries an `expires_at` timestamp set by the LLM (typical: 24-72 hours, capped at 7 days by the analyzer). Each tick runs an expiry sweep at the top:
 
 1. `listStale(now)` returns rows where `expires_at < now AND dismissed_at IS NULL`
-2. Per-row `copilot.expired` event emitted on the bus (M34 sidebar removes the card live)
+2. Per-row `copilot.expired` event emitted on the bus (the Copilot drawer removes it live)
 3. `expireStale(now)` deletes the rows physically
 
 Expired insights are gone; they don't accumulate in a soft-deleted state. The audit trail is preserved on the append-only events table (every `copilot.insight`, `copilot.dismissed`, and `copilot.expired` event persists forever in `events`).
@@ -158,19 +158,19 @@ The `copilot-service.spec.ts` E2E exercises a deterministic round-trip against t
 8. **Free-form ask**: `copilot.ask({ companyId, text: <prompt + __ECHO_AGENT__: sentinel> })` returns `{ runId, threadId }`
 9. **Step log streams**: `command.getRunSnapshot(runId)` polls the run state. Steps land in order: `plan` → `tool_call(query_copilot_insights)` → `tool_result` → `answer`
 10. **Thread persists**: `chat.list(threadId)` returns ≥ 2 messages on the system-copilot thread. `chat.listThreads(companyId)` includes the copilot thread with `isSystemAgent: true`
-11. **Regression guards**: neither the M30 destructive (red) confirmation gate nor the M32 write-side (amber) gate is ever visible. Copilot is advisory by construction
+11. **Regression guards**: neither the destructive confirmation gate nor the write-side gate is ever visible. Copilot is advisory by construction
 
 The focused spec is part of the desktop Playwright surface, which currently covers 17 spec files / 22 cases.
 
 ## Troubleshooting
 
-**"The Copilot never produces any insights."** Check **Settings → Runtime → Copilot**: is `copilot_enabled` on? Is `copilot_categories` non-empty? (Empty → analyzer falls back to the full set, but the UI may have cleared the chips visually if you toggled all five off; fix by re-checking at least one). On Ollama, confirm the model is pulled (`ollama list` includes `llama3.1:8b` or whatever your `preferred_model_tier: mid` resolves to). Check the Audit tab for `copilot.analyzed { reason: 'malformed_output' }` rows: small models occasionally return drafts that don't match the zod schema; the analyzer skips them and logs the reason.
+**"The Copilot never produces any insights."** Check **Settings → Agents → Copilot**: is **Watch this workspace** on? Are the topics you expect switched on under **Copilot topics**? On Ollama, confirm the model is pulled (`ollama list` includes `llama3.1:8b` or whatever your `preferred_model_tier: mid` resolves to). Check the Audit tab for `copilot.analyzed { reason: 'malformed_output' }` rows: small models occasionally return drafts that don't match the zod schema; the analyzer skips them and logs the reason.
 
 **"Two identical insights showed up after a tick."** Dedup is category-scoped; if the LLM classified two semantically-similar drafts under different categories (`operational` vs `workflow`), they don't merge. Either (a) the model genuinely thinks they're different concerns, or (b) it's misclassifying. Tighten the `copilot_categories` setting to remove the category that's catching the duplicates.
 
 **"An insight I expected to merge got persisted as a new row."** Numeric-drift guard. If both the existing title and the new title contain digit sequences AND the digits differ, the new row is treated as fresh, even if the rest of the title is identical. This is by design: workflow numbers shift, and merging "3 blocked tickets" into "4 blocked tickets" would silently lose the count change. Title contents that should never appear as numbers (project IDs, employee handles) are not affected.
 
-**"`copilot.ask` shows up on the system-agent thread, not system-copilot."** The router resolves `employeeId` per call. Confirm the thread you're viewing in Copilot Conversations has the system-copilot avatar (Sparkles icon, distinct from system-agent's Bot icon). If you typed your question into the M30 command palette without context, it routed to `complex_request` → `system-agent`; use `copilot.ask` directly (or click into the system-copilot thread first) to route to the Copilot's seat.
+**"`copilot.ask` shows up on the system-agent thread, not system-copilot."** The router resolves `employeeId` per call. If you typed your question into the command palette, it routed to `complex_request` → `system-agent`; use **Ask the Copilot** in the Copilot drawer to route to the Copilot's seat.
 
 **"Insights expire too quickly."** The LLM sets `expires_at` per draft (typical 24-72 h, capped at 7 days). Below-floor or above-cap values are clamped at write. If you need certain categories to live longer, the answer today is to bump the cap in `agentic-tools-copilot.ts` and `copilot-analyzer-service.ts` together; there's no per-category TTL setting yet. File an issue if this comes up regularly.
 
@@ -178,9 +178,9 @@ The focused spec is part of the desktop Playwright surface, which currently cove
 
 **"`copilot.dismiss` succeeded but the insight is still in the list."** The dismiss flag is `dismissedAt = <ts>`, not a row delete. `copilot.insights` defaults to `includeDismissed: false`, so dismissed rows are filtered out. If you're seeing a dismissed row, either (a) you're explicitly passing `includeDismissed: true`, or (b) the cache hasn't invalidated. Check the Audit tab for `copilot.dismissed`; if the event row exists, the renderer-side cache is the bug; if not, the IPC mutation didn't fire (rare).
 
-**"`agentic.failed { budget_exhausted }` keeps firing on system-copilot."** The `copilot.ask` path inherits the same `agentic_max_steps` / `agentic_max_tokens` / `agentic_timeout_ms` clamps as M31. Small local models sometimes burn the step budget on `query_copilot_insights` parsing. Bump `agentic_max_steps` to 12-16 for 7-8 B models, or switch to a larger model via Settings → Providers. The periodic analyzer ticks are NOT subject to these clamps; they run a single `providerRouter.complete` per tick with a one-shot nudge retry on malformed output.
+**"`agentic.failed { budget_exhausted }` keeps firing on system-copilot."** The `copilot.ask` path inherits the same `agentic_max_steps` / `agentic_max_tokens` / `agentic_timeout_ms` clamps as M31. Small local models sometimes burn the step budget on `query_copilot_insights` parsing. Raise **Steps per run** to 12-16 (Settings → Agents → Run limits) for 7-8 B models, or switch to a larger model via Settings → Providers. The periodic analyzer ticks are NOT subject to these clamps; they run a single `providerRouter.complete` per tick with a one-shot nudge retry on malformed output.
 
-**"How do I stop the analyzer for a company permanently?"** Set `copilot_enabled = false` in **Settings → Runtime → Copilot**. The analyzer's `restart(companyId)` will clear the per-company timer; the trigger subscription stays attached but its debounced calls become no-ops because the periodic tick is the only path that produces insights. To stop only the event triggers, the answer today is the same toggle; there's no separate trigger flag.
+**"How do I stop the analyzer for a company permanently?"** Switch off **Watch this workspace** in **Settings → Agents → Copilot**. The analyzer's `restart(companyId)` will clear the per-company timer; the trigger subscription stays attached but its debounced calls become no-ops because the periodic tick is the only path that produces insights. To stop only the event triggers, the answer today is the same toggle; there's no separate trigger flag.
 
 **"`copilot.configure` throws 'not implemented' in production."** By design. `copilot.configure` is a test-only manual-tick IPC, gated on `isTestMode()`. Production code paths use `settings.setCopilot` to update the cadence and let the next periodic tick fire on schedule. The error message points at the right setting.
 

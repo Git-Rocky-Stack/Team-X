@@ -21,48 +21,34 @@
 ### Three Access Methods
 
 1. **Keyboard shortcut** (fastest): `Cmd+Shift+K` (macOS) or `Ctrl+Shift+K` (Windows/Linux)
-2. **Toolbar button**: Click the Sparkles (✨) icon in top-right corner
-3. **Dashboard widget**: In Mission Control, click "View all (N)" in the Copilot Insights panel
+2. **Top bar**: Click **Copilot**
+3. **Dashboard panel**: In Mission Control, click **Open Copilot** (or **View all** with the count) in the Copilot insights panel
 
 **What you see:**
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│ Copilot                                    [Dismiss All] [Export]  │
+│ Copilot                                                   [Close]  │
+│ 3 insights about this workspace                                    │
 ├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ 🔴 CRITICAL  •  OPERATIONAL                                     │ │
-│ │ 7 tickets blocked > 48 hours                                   │ │
-│ │                                                                  │ │
-│ │ Seven tickets have been in blocked status for over 48 hours.    │ │
-│ │ This is 4× the normal blockage rate. Common blocker: API       │ │
-│ │ dependency (3 tickets).                                         │ │
-│ │                                                                  │ │
-│ │ [View blocked tickets]                 [Dismiss]                │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ ⚠️  WARNING   •  COST                                            │ │
-│ │ Spend doubled in last hour vs. prior 6h average                 │ │
-│ │                                                                  │ │
-│ │ Current hour: $12.47 (2.3× normal). Check agentic loops for    │ │
-│ │ unexpected cost spikes.                                         │ │
-│ │                                                                  │ │
-│ │ [Review recent runs]                      [Dismiss]              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ ┌─────────────────────────────────────────────────────────────────┐ │
-│ │ ℹ️  INFO      •  ORG                                             │ │
-│ │ Sarah Chen has 3× team average open tickets                     │ │
-│ │                                                                  │ │
-│ │ Sarah has 14 open tickets vs. team average of 4.7. Consider    │ │
-│ │ reassigning to available frontend devs.                          │ │
-│ │                                                                  │ │
-│ │ [Rebalance workload]                     [Dismiss]              │ │
-│ └─────────────────────────────────────────────────────────────────┘ │
-│                                                                     │
-│ [Ask Copilot a question...]                                        │
+│ Category  All  Operational  Cost  Org  Workflow  Anomaly           │
+│ Severity  All  Critical  Warning  Info                             │
+├─────────────────────────────────────────────────────────────────────┤
+│ Critical   OPERATIONAL                                  [Dismiss]  │
+│ 7 tickets blocked > 48 hours                                       │
+│ Seven tickets have been in blocked status for over 48 hours.       │
+│ [View blocked tickets]                                             │
+├─────────────────────────────────────────────────────────────────────┤
+│ Warning    COST                                         [Dismiss]  │
+│ Spend doubled in last hour vs. prior 6h average                    │
+│ Current hour: $12.47 (2.3x normal).                                │
+├─────────────────────────────────────────────────────────────────────┤
+│ Info       ORG                                          [Dismiss]  │
+│ Sarah Chen has 3x team average open tickets                        │
+├─────────────────────────────────────────────────────────────────────┤
+│ Export  This workspace  All workspaces        [Save ...] keys      │
+├─────────────────────────────────────────────────────────────────────┤
+│ Ask the Copilot                                             [Ask]  │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -76,27 +62,25 @@ Each insight card has consistent structure for quick scanning.
 
 | Element | Location | Meaning |
 |---------|----------|---------|
-| **Severity stripe** | Left edge | Red (Critical), Amber (Warning), Blue (Info) |
-| **Category icon** | Top-left | Domain identifier (Operational, Cost, Org, Workflow, Anomaly) |
-| **Severity badge** | Top-right | Text label: CRITICAL, WARNING, INFO |
-| **Category badge** | Below severity | Domain label |
-| **Title** | Bold, first line | One-line summary of the finding |
+| **Severity lamp** | Top left | Critical (red), Warning (amber), Info (unlit), always with the word |
+| **Category** | Beside the lamp | Operational, Cost, Org, Workflow, or Anomaly |
+| **Title** | Below the lamp | One-line summary of the finding |
 | **Detail** | 2-3 sentences | Context, evidence, what was observed |
-| **Action button** | Optional | Suggested next step (opens relevant view) |
-| **Dismiss (×)** | Top-right | Remove this insight from the panel |
+| **Action button** | Optional | Runs the suggested next step; risky actions ask you to confirm |
+| **Dismiss** | Right | Remove this insight from the panel |
 
 ### Reading an Insight Card
 
 **Example:**
 ```
-🔴 CRITICAL  •  OPERATIONAL
+Critical   OPERATIONAL                                  [Dismiss]
 7 tickets blocked > 48 hours
 
 Seven tickets have been in blocked status for over 48 hours.
 This is 4× the normal blockage rate. Common blocker: API
 dependency (3 tickets).
 
-[View blocked tickets]                 [Dismiss]
+[View blocked tickets]
 ```
 
 **How to interpret:**
@@ -104,7 +88,7 @@ dependency (3 tickets).
 2. **Category**: Operational = workflow or execution issue
 3. **Title**: 7 blocked tickets (quantified problem)
 4. **Detail**: Context + magnitude (4× normal) + root cause hint (API dependency)
-5. **Action**: Click to go directly to filtered ticket list
+5. **Action**: Click to run the suggested step
 6. **Dismiss**: Remove if already addressed or not relevant
 
 ---
@@ -199,10 +183,8 @@ dependency (3 tickets).
 **Meaning:** Active failure, imminent risk, or dangerous condition
 
 **Panel treatment:**
-- Pinned to top of Copilot panel
-- Red stripe and badge
-- Cannot be auto-dismissed
-- Persists until explicitly addressed
+- Listed first
+- Red lamp reading "Critical"
 
 **Examples:**
 - "7 tickets blocked > 48 hours" (work stagnation)
@@ -216,10 +198,8 @@ dependency (3 tickets).
 **Meaning:** Slipping process, emerging risk, or anomaly worth attention
 
 **Panel treatment:**
-- Default surface (not pinned)
-- Amber stripe and badge
-- Can be dismissed manually
-- Persists until dismissed or condition resolves
+- Listed after Critical
+- Amber lamp reading "Warning"
 
 **Examples:**
 - "3 tickets approaching due date within 24h" (deadline pressure)
@@ -228,15 +208,13 @@ dependency (3 tickets).
 
 **Response:** Review within 1-2 days. Warnings can become critical if ignored.
 
-### Info (Blue)
+### Info (Unlit)
 
 **Meaning:** Background observation, low-signal finding, or status update
 
 **Panel treatment:**
-- Collapsible "More" section (hidden by default)
-- Muted visual treatment
-- Auto-dismissed after 7 days
-- Lowest priority
+- Listed last
+- Unlit lamp reading "Info"
 
 **Examples:**
 - "No blocked tickets this week (new best!)" (positive signal)
@@ -249,39 +227,30 @@ dependency (3 tickets).
 
 ## Copilot Settings
 
-Access via **Settings → Runtime → Copilot**:
+Access via **Settings → Agents → Copilot**:
 
 ### Core Settings
 
 | Setting | Default | Range | Purpose |
 |---------|---------|-------|---------|
-| **Enabled** | `true` | true/false | Master switch for all Copilot activity |
-| **Interval Minutes** | `5` | 1-60 | How often the analyzer runs (cadence) |
-| **Categories** | All 5 enabled | Any subset | Which categories to surface (uncheck to disable) |
+| **Watch this workspace** | On | On/off | Master switch for all Copilot activity |
+| **Minutes between checks** | `5` | 1-60 | How often the analyzer runs (cadence) |
+| **Copilot topics** | All 5 on | Any subset | Which categories to surface (switch off to disable) |
 
 ### Category Weights
 
-Each category has a weight (1-10) controlling how aggressively it generates insights:
-
-| Category | Default Weight | Effect of Increasing |
-|----------|----------------|----------------------|
-| Operational | 7 | More operational insights surfaced (including lower-signal) |
-| Cost | 7 | More cost insights (smaller anomalies flagged) |
-| Org | 5 | More org insights (smaller imbalances flagged) |
-| Workflow | 5 | More workflow insights (minor drift surfaced) |
-| Anomaly | 8 | More anomaly insights (smaller breaks flagged) |
+Each topic has a slider from 0.0x to 2.0x. All five start at 1.0x. Raise a topic to see more of it; lower it to see less.
 
 **Adjust weights** based on your priorities:
-- Cost-conscious org: Increase Cost weight to 8-10
-- Process-focused org: Increase Workflow weight to 7-8
-- Small org: Decrease Org weight to 3-4 (fewer employees = less useful)
+- Cost-conscious org: Raise Cost
+- Process-focused org: Raise Workflow
+- Small org: Lower Org (fewer employees = less useful)
 
 ### Feedback Integration
 
-When you dismiss an insight, Copilot learns:
+Dismissing an insight takes one click and asks for no reason. When you keep dismissing the same category, Copilot may suggest a lower weight for it, for example "Reduce Cost insights to 0.8x?". Click **Apply** to accept or **Keep current** to leave the weight alone.
 
-| Dismissal reason | Effect on future insights |
-|------------------|---------------------------|
+------------------|---------------------------|
 | **Not relevant** | Similar insights less likely |
 | **Already addressed** | No effect (was valid, now resolved) |
 | **Too noisy** | Category weight decreased slightly |
@@ -314,7 +283,7 @@ When you dismiss an insight, Copilot learns:
 
 ### Setting Your Interval
 
-**Settings → Runtime → Copilot → Interval Minutes**
+**Settings → Agents → Copilot → Minutes between checks**
 
 **Start with default (5 minutes)** and adjust based on:
 - How quickly you need to discover problems
@@ -327,13 +296,13 @@ When you dismiss an insight, Copilot learns:
 
 ## Asking Copilot Questions
 
-The **Ask Copilot** input at the bottom of the Copilot sidebar allows direct questions grounded in prior Copilot insights.
+The **Ask the Copilot** field at the bottom of the Copilot drawer allows direct questions grounded in prior Copilot insights.
 
 ### How It Works
 
 1. Type your question in natural language
 2. Copilot searches through historical insights it has generated
-3. Returns a grounded answer citing specific insights from the past
+3. The drawer closes and the grounded answer opens in the chat drawer, citing specific insights from the past
 
 **Key difference from Command Palette:**
 - Command Palette `complex_request` queries live database (employees, tickets, events)
@@ -366,21 +335,19 @@ The **Ask Copilot** input at the bottom of the Copilot sidebar allows direct que
 
 **Start of day:**
 1. Open Copilot (`Cmd/Ctrl+Shift+K`)
-2. Scan Critical insights (red stripe): these need action
-3. Review Warning insights (amber stripe): prioritize by relevance
+2. Scan Critical insights (red lamp): these need action
+3. Review Warning insights (amber lamp): prioritize by relevance
 4. Dismiss Info insights if not relevant, or note positive signals
 5. Use "Ask Copilot" to synthesize: "What changed since yesterday?"
 
 **Throughout day:**
-- Copilot notifies when new insights surface (badge on toolbar icon)
-- Quick scan when icon shows notification badge
+- New insights appear in the Copilot insights panel on Mission Control
 - Address Critical insights immediately; defer Warnings if convenient
 
 **End of day:**
 1. Open Copilot, review any new insights
 2. Check if Critical count increased or decreased
 3. Dismiss resolved insights
-4. Provide feedback on insight quality ( trains future relevance)
 
 ### Weekly Copilot Review
 
@@ -419,7 +386,7 @@ Copilot integrates with the Agent Self-Improvement Loop (Autonomy → Improve):
 
 **How it works:**
 1. Copilot surfaces an insight (e.g., "7 tickets blocked > 48 hours")
-2. You dismiss with reason: "Root cause needs investigation"
+2. You dismiss it
 3. Copilot tracks repeated dismissals for same issue
 4. Improvement Loop detects pattern (same insight 5+ times)
 5. Loop auto-creates correction ticket: "Investigate recurring ticket blockage pattern"
@@ -435,7 +402,7 @@ Copilot tracks which categories you dismiss most often:
 | Mostly Cost insights dismissed | Cost not a priority | Decrease Cost category weight |
 | Mostly Workflow insights dismissed | Process noise | Decrease Workflow category weight |
 | Mostly Critical insights addressed | Responsive to urgency | Keep settings as-is |
-| Mostly Info insights dismissed | Info not useful | Consider disabling Info category |
+| Mostly Info insights dismissed | Info not useful | Filter the list to Critical or Warning |
 
 **Adjust settings** based on your dismissal patterns to reduce noise.
 
@@ -453,14 +420,12 @@ Copilot tracks which categories you dismiss most often:
 **Export formats:**
 - **CSV**: Spreadsheet-compatible, includes all fields
 - **JSON**: Machine-readable, includes metadata
-- **Markdown**: Human-readable, includes formatting
 
 **Export steps:**
-1. Open Copilot sidebar
-2. Click "Export" button (top-right)
-3. Choose format (CSV / JSON / Markdown)
-4. Select date range or "All insights"
-5. Save file
+1. Open the Copilot drawer
+2. Filter by category or severity if you want fewer insights; the file holds what the list shows
+3. Under **Export**, choose **This workspace** or **All workspaces**
+4. Click the **Save** button for the format you want
 
 **Use cases:**
 - Weekly ops report: Export CSV, filter by Critical, share in team meeting
@@ -487,10 +452,7 @@ Even if you're busy, Critical insights indicate active problems. Dismissing with
 
 **Copilot learns from you.**
 
-Every dismissal teaches Copilot what matters:
-- "Not relevant" → less of this insight type
-- "Already addressed" → insight was valid
-- "Useful" → more of this insight type
+Repeated dismissals of one category make Copilot suggest a lower weight for it. You decide whether to apply it.
 
 **Result:** Copilot becomes more relevant to your org over time.
 
@@ -500,10 +462,10 @@ Every dismissal teaches Copilot what matters:
 
 | Org Type | Should Increase | Should Decrease |
 |----------|-----------------|-----------------|
-| **Cost-conscious startup** | Cost (8-10) | Org (3-4) |
-| **Process-driven enterprise** | Workflow (7-8) | Anomaly (5-6) |
-| **Small team (< 10)** | Org (3-4) | All others at default |
-| **High-security** | Anomaly (9-10) | Info (disable) |
+| **Cost-conscious startup** | Cost | Org |
+| **Process-driven enterprise** | Workflow | Anomaly |
+| **Small team (< 10)** | None | Org |
+| **High-security** | Anomaly | None |
 
 ### 4. Use Ask Copilot for Trend Analysis
 
@@ -551,7 +513,7 @@ Use both for complete awareness:
 - Interval too long (nothing surfaced yet)?
 
 **Fix:**
-1. Check Settings → Runtime → Copilot → Enabled
+1. Check Settings → Agents → Copilot → **Watch this workspace**
 2. Wait for first analysis run (interval minutes)
 3. Lower interval temporarily to force immediate run
 
@@ -562,8 +524,8 @@ Use both for complete awareness:
 - Copilot hasn't learned this isn't relevant
 
 **Fix:**
-1. Address underlying problem (or dismiss with "Not relevant")
-2. Provide feedback to train Copilot
+1. Address the underlying problem, or dismiss the insight
+2. Apply the lower weight if Copilot suggests one
 3. Check Improvement Loop for auto-created correction ticket
 
 ### "Insights feel noisy / not relevant"
@@ -575,7 +537,7 @@ Use both for complete awareness:
 **Fix:**
 1. Decrease weights for noisy categories
 2. Increase interval to 10-15 minutes
-3. Provide "Not relevant" feedback consistently
+3. Dismiss what is not relevant, and apply the suggested weight
 
 ### "Copilot consuming too many tokens"
 

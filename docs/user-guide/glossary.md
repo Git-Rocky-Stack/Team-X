@@ -66,8 +66,7 @@ A secondary operator authorized to manage a workspace during the primary operato
 A spend limit controlling costs. Team-X has multiple budget layers:
 
 - **Monthly budget:** Maximum spend per workspace per month
-- **Per-ticket budget:** Maximum spend on a single ticket
-- **Routine budget:** Maximum spend per routine per month
+- **Employee, runtime or routine budget:** Maximum spend per month for that one
 
 Budgets enforce hard stops (no further work) or warnings (notify but allow work).
 
@@ -107,11 +106,7 @@ Team-X's proactive intelligence analyzer. Copilot monitors system state, surface
 ## D
 
 ### Dependency
-A relationship between tickets where one ticket cannot start until another completes. Dependencies prevent premature work and ensure correct execution order.
-
-**Types:**
-- **Blocking:** Ticket A must complete before Ticket B starts
-- **Blocked by:** Ticket B is waiting for Ticket A to complete
+Something a ticket is waiting for. Team-X has no dependency links between tickets. Set the ticket's status to **Blocked** and say what it waits for in the discussion.
 
 **See also:** [Ticket](#ticket), [Task Planner](#task-planner)
 
@@ -149,7 +144,7 @@ An AI agent with a curated role, specialized skills, personality traits, and wor
 ## F
 
 ### Files & Deliverables
-Workspace storage for artifacts, shared resources, and deliverables. Organized into vaults with access control.
+Workspace storage for artifacts and deliverables, in one list per workspace.
 
 **Contents:**
 - Artifacts from agent runs
@@ -167,9 +162,9 @@ Workspace storage for artifacts, shared resources, and deliverables. Organized i
 A proactive recommendation surfaced by Copilot. Insights identify opportunities, risks, and optimizations.
 
 **Categories:**
-- **Critical (🔴):** Immediate action required
-- **Warning (⚠️):** Attention needed soon
-- **Info (ℹ️):** Informational, no action required
+- **Critical (red lamp):** Immediate action required
+- **Warning (amber lamp):** Attention needed soon
+- **Info (unlit lamp):** Informational, no action required
 
 **See also:** [Copilot](#copilot)
 
@@ -191,32 +186,33 @@ Open standard for extending LLM capabilities with external tools and data source
 An implementation of the Model Context Protocol that extends agent capabilities. MCP servers provide tools, resources, and prompts to agents.
 
 **Management:**
-- Add/remove servers in Autonomy → MCP
+- Add/remove servers in Settings → Extensions
 - Configure connection settings
 - Monitor server health
 
 **See also:** [MCP](#mcp-model-context-protocol), [Tool](#tool)
 
 ### Mission Control Dashboard
-The main dashboard showing real-time operations overview. Displays active runs, idle employees, recent tickets, spend metrics, and Copilot insights.
+The main dashboard showing real-time operations overview. Displays live runs, open and blocked work, approvals, and Copilot insights.
 
 **Panels:**
-- Active Runs
-- Recent Tickets
-- Copilot Insights
-- Budget Status
-- Employee Status
+- Employee queues
+- Agent runs
+- External runtimes
+- Copilot insights
+- Recent commands
+- Proactive controls
+- Telemetry, all time
 
 **See also:** [Copilot](#copilot), [Agent Run](#agent-run)
 
 ### Multi-Workspace
-Operations spanning multiple company workspaces. Used for agencies managing multiple clients or portfolios with separate products.
+Running several company workspaces in one app. Used for agencies managing multiple clients or portfolios with separate products.
 
 **Features:**
-- Shared policies across workspaces
-- Employee access to multiple workspaces
-- Cross-workspace reporting (operator-only)
 - Data isolation between workspaces
+- One switcher in the top bar
+- Templates to start a new workspace from an existing one
 
 **See also:** [Workspace](#workspace), [Shared Policy](#shared-policy)
 
@@ -293,27 +289,22 @@ A curated persona defining an employee's skills, personality, and work style. Te
 Automated recurring tasks executed on a schedule. Routines perform periodic work like code reviews, data syncs, security scans, and reports.
 
 **Configuration:**
-- **Schedule:** Cron expression (e.g., "0 9 * * MON" for Monday 9am)
-- **Work template:** Ticket template for routine-generated work
-- **Budget cap:** Maximum spend per routine per month
-- **Approval gates:** Require approval for routine actions
+- **Schedule:** Every day, every week, or every few minutes
+- **Ticket:** The title, description, assignee, priority and labels of the ticket it opens
+- **Budget cap:** Maximum spend per routine per month, set in Autonomy → Budgets
 
 **See also:** [Autonomy Control Plane](#autonomy-control-plane), [Budget](#budget)
 
 ### Runtime
 The execution environment for an agent. Runtimes provide tools, file access, and command execution capabilities.
 
-**Types:**
-- **local-default:** Standard runtime with file, bash, and search tools
-- **bash-runtime:** Custom runtime for shell command execution
-- **node-runtime:** Runtime for Node.js execution
-- **python-runtime:** Runtime for Python execution
+**Kinds:**
+- **Built-in:** Runs inside Team-X on the providers and models you have set up
+- **Command line:** Starts a local program in a working directory
+- **HTTP:** Sends work to a runtime behind a URL
+- **Codex, Claude Code, Cursor:** Use that tool, through a launch command or an endpoint URL
 
-**Configuration:**
-- Memory limits
-- Timeout policies
-- Tool permissions
-- Provider assignment
+Set up in Autonomy → Runtimes, and bound there to a workspace or an employee.
 
 **See also:** [Agent](#agent), [Autonomy Control Plane](#autonomy-control-plane)
 
@@ -322,7 +313,7 @@ The execution environment for an agent. Runtimes provide tools, file access, and
 ## S
 
 ### Shared Policy
-A governance template applied across multiple workspaces. Shared policies ensure consistent procedures, security practices, and documentation standards.
+A written document that you upload to every workspace. Team-X has no policy feature that spans workspaces.
 
 **Components:**
 - Budget policies
@@ -358,12 +349,12 @@ AI-powered tool that decomposes large projects into tickets. The Task Planner an
 **See also:** [Ticket](#ticket), [Dependency](#dependency)
 
 ### Ticket
-A work unit assigned to an employee. Tickets contain requirements, context, assignee, participants, dependencies, and status.
+A work unit assigned to an employee. Tickets contain requirements, context, assignee, participants, and status.
 
 **Lifecycle:**
 1. **Open:** Created but not started
 2. **In Progress:** Agent actively working
-3. **Blocked:** Waiting on a dependency or unmet precondition
+3. **Blocked:** Waiting for a person or an unmet precondition
 4. **Done:** Completed and approved
 
 **Components:**
@@ -371,7 +362,6 @@ A work unit assigned to an employee. Tickets contain requirements, context, assi
 - Assignee (primary owner)
 - Participants (collaborators)
 - Priority (Low, Medium, High, Critical)
-- Dependencies (blocking relationships)
 - Status (current state)
 
 **See also:** [Agent Run](#agent-run), [Assignee](#assignee), [Participant](#participant), [Dependency](#dependency)
@@ -395,12 +385,7 @@ A capability available to agents during agent runs. Tools enable agents to read 
 ## V
 
 ### Vault
-Organized storage for files, deliverables, and shared resources. Vaults have access control (read-only, read-write) and can be shared across workspaces.
-
-**Types:**
-- **Workspace vault:** Private to workspace
-- **Shared vault:** Accessible across multiple workspaces
-- **Personal vault:** Private to operator
+The file storage of one workspace, shown in **Files**. Every file has a SHA256 fingerprint. Vaults are not shared between workspaces.
 
 **See also:** [Files & Deliverables](#files--deliverables), [Multi-Workspace](#multi-workspace)
 
@@ -457,7 +442,7 @@ A company container containing employees, tickets, budgets, routines, and delive
 
 ## Keyboard Shortcuts
 
-See [keyboard-shortcuts.md](./keyboard-shortcuts.md) for the complete, authoritative keyboard-shortcut reference. The two global shortcuts are `Ctrl+K` / `Cmd+K` (Command Palette) and `Ctrl+Shift+K` / `Cmd+Shift+K` (Copilot sidebar).
+See [keyboard-shortcuts.md](./keyboard-shortcuts.md) for the complete, authoritative keyboard-shortcut reference. The two global shortcuts are `Ctrl+K` / `Cmd+K` (Command Palette) and `Ctrl+Shift+K` / `Cmd+Shift+K` (Copilot drawer).
 
 ---
 

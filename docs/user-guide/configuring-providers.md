@@ -19,27 +19,27 @@ Team-X supports 9 LLM providers. This guide covers adding providers, setting pri
 ## Adding a Provider
 
 1. Go to **Settings > Providers**
-2. Click **Add Provider**
-3. Select the provider type from the dropdown
-4. Enter your **API key**
-5. Optionally configure:
-   - **Privacy tier** (Local, Open-Source Cloud, Proprietary Cloud)
-   - **Base URL** (for OpenAI-compatible endpoints)
-6. Click **Add**
+2. Click **Add provider**
+3. Choose the **Type** and give it a **Name**
+4. Enter your **API key**, if the provider needs one
+5. Check the rest:
+   - **Privacy tier**: filled in for you; change it if your setup differs
+   - **Server address** (for Ollama and OpenAI-compatible endpoints)
+6. Click **Add provider**
 
 Your API key is stored in the OS keychain (macOS Keychain, Windows Credential Manager, or Linux Secret Service). It never touches a config file.
 
 ## Testing a Connection
 
-After adding a provider, click **Test Connection** on the provider card. Team-X sends a minimal request to verify the API key and endpoint are valid.
+Click **Configure** on the provider. For Ollama, **Test connection** contacts the server. For every other provider, **Check setup** confirms that a key is stored; it does not call the provider, so a wrong key only shows up on the first run.
 
 ## Enabling/Disabling Providers
 
-Toggle the switch on any provider card to enable or disable it. Disabled providers are never used by the agent runtime, even if they're the only option for a role's preferred provider list.
+Use the switch beside a provider to enable or disable it. Disabled providers are never used by the agent runtime, even if they're the only option for a role's preferred provider list.
 
 ## Removing a Provider
 
-Click the **Remove** button on a provider card. This deletes the provider configuration and removes the API key from the keychain.
+Click **Configure**, then **Remove**, then **Remove provider**. This deletes the provider configuration and removes the API key from the keychain.
 
 ## Privacy Tiers
 
@@ -55,15 +55,15 @@ Privacy tiers control which providers your agents are allowed to use. There are 
 
 In **Settings > Privacy**, set the maximum allowed tier:
 
-- **Local only**: agents can only use Ollama. No data leaves your machine.
+- **Local Only**: agents can only use Ollama. No data leaves your machine.
 - **Open-Source Cloud**: agents can use local or open-source cloud providers.
-- **Proprietary Cloud**: agents can use any provider (default).
+- **All Providers**: agents can use any provider (default).
 
-The tier is enforced at call time for everything that reaches a model — employee runs, Copilot, Enhanced AI, meeting minutes, the command palette and retrieval embeddings — and for external runtime profiles: Codex, Claude Code, Cursor and command runtimes count as Proprietary Cloud, and an HTTP runtime counts as Local only when its address is on your local network. A provider above the tier is **refused, never silently swapped**: the run fails before any key is read, and the reason (which provider, which tiers, what to change) appears in the chat and on the timeline. The Privacy panel lists the configured providers your current tier refuses, so you can see the consequence before anything runs. If the refused provider is your retrieval embedding provider, chats keep ticket, goal, project and vault context but semantic search pauses until you choose an allowed embedding provider or raise the tier.
+The tier is enforced at call time for everything that reaches a model (employee runs, Copilot, Enhanced AI, meeting minutes, the command palette and retrieval embeddings) and for external runtime profiles: Codex, Claude Code, Cursor and command runtimes count as Proprietary Cloud, and an HTTP runtime counts as Local only when its address is on your local network. A provider above the tier is **refused, never silently swapped**: the run fails before any key is read, and the reason (which provider, which tiers, what to change) appears in the chat and on the timeline. **Provider access**, on the same tab, shows which configured providers your current tier blocks, so you can see the consequence before anything runs. If the refused provider is your retrieval embedding provider, chats keep ticket, goal, project and vault context but semantic search pauses until you choose an allowed embedding provider or raise the tier.
 
 ## Native GGUF models (Models tab)
 
-The **Models** tab (top bar) manages native GGUF models run through a bundled `llama.cpp` server. It has four panels:
+**Models**, in the left rail, manages native GGUF models run through a bundled `llama.cpp` server. It has four tabs:
 
 - **Library** — **Add file** (a single `.gguf`) or **Add folder** (watched, including subfolders); rescan or stop watching a folder; **Load** / **Unload** a model. Each model's detail view holds its system prompt, chat template, advanced tuning (context length, GPU layers, CPU threads, batch size, sampling), and **Run benchmark**, which records prompt-eval and generation throughput, TTFT, and peak VRAM from llama-server's own timings.
 - **Discover** — search Hugging Face for GGUF repositories, browse a repository's files, and queue resumable downloads (pause, resume, cancel). Only `.gguf` files are downloaded, into a folder that already exists, and only one transfer per destination file runs at a time.
@@ -74,29 +74,28 @@ The **Models** tab (top bar) manages native GGUF models run through a bundled `l
 
 ## Runtime Strategy
 
-The runtime strategy determines how Team-X balances model quality, speed, and resource usage.
+The runtime strategy sets how many jobs Team-X runs at once.
 
 ### Available Strategies
 
 | Strategy | Behavior |
 |----------|----------|
-| **Auto** (default) | Profiles your hardware and providers on startup, picks the best strategy automatically |
-| **Hybrid** | Uses local models for simple tasks, cloud models for complex ones |
-| **Always-On** | Sends everything to the highest-quality available provider |
-| **Lean** | Minimizes resource usage; prefers local models and fewer concurrent agents |
+| **Automatic** (default) | Picks one of the others from your hardware |
+| **Lean** | Two jobs at once, for small or busy machines |
+| **Hybrid** | Four jobs at once, on local and cloud providers |
+| **Full** | Eight jobs at once, best with cloud providers |
 
 ### Configuring
 
-In **Settings > Runtime**:
-1. View your **hardware profile** (CPU, RAM, GPU detected at startup)
-2. Select a strategy from the dropdown, or leave it on Auto
-3. The **effective slot count** shows how many agents can run concurrently under the selected strategy
+In **Settings > App**:
+1. **This machine** shows the processor cores, memory and graphics card Team-X found
+2. Under **Performance**, choose **Work at once**, or leave it on Automatic
 
 ### Concurrency Caps
 
-In **Settings > Concurrency**, you can set:
-- **Global orchestrator slots**: maximum total concurrent agent runs
-- **Per-provider caps**: limit how many concurrent calls go to each provider
+Under **Limits** on the same tab, you can set:
+- **Jobs at once**: the most jobs running across all employees and providers
+- **Requests at once**, per provider type: how many calls go to each type of provider at the same time
 
 Default caps:
 
