@@ -235,7 +235,7 @@ Team-X/
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (5,670 tests / 454 files) |
+| Unit tests | Vitest (5,688 tests / 454 files) |
 | E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
@@ -332,7 +332,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **5,670 unit tests** across 454 files and **20 Playwright E2E specs** (30 cases):
+Team-X ships with **5,688 unit tests** across 454 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|

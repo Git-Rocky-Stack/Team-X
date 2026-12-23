@@ -327,8 +327,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loads the pack it ships with, and nothing else. The API reference, FAQ and
   demo walkthrough now say how to add a role in a build from source.
 
-- **The README dropped its em dashes and three stale claims.** It now gives
-  4,718 unit tests across 376 files (it said 4,682 across 372), links the
+- **The README dropped its em dashes and three stale claims.** It gives the
+  current number of unit tests, links the
   Command Palette Reference as the palette reference it is (it promised CLI
   tool documentation; v3.5.0 removed that tool), and says the first launch
   adds an Ollama (Local) provider at `localhost:11434` (it said Team-X
