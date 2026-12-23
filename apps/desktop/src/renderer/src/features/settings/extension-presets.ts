@@ -1,26 +1,25 @@
-import type { AuthorityGrant, AuthorityResourceKind } from '@team-x/shared-types';
+import {
+  type AuthorityGrant,
+  type PermissionLevelGrant,
+  SAFE_LEVEL_GRANTS,
+} from '@team-x/shared-types';
 
 export type ExtensionPreset = 'safe' | 'standard' | 'advanced';
 
-interface PresetGrant {
-  resourceKind: AuthorityResourceKind;
-  resourceId: string;
-}
-
-const capability = (resourceId: string): PresetGrant => ({
+const capability = (resourceId: string): PermissionLevelGrant => ({
   resourceKind: 'capability',
   resourceId,
 });
-const folder = (resourceId: string): PresetGrant => ({ resourceKind: 'path', resourceId });
+const folder = (resourceId: string): PermissionLevelGrant => ({ resourceKind: 'path', resourceId });
 
 export const EXTENSION_PRESETS: Record<
   ExtensionPreset,
-  { label: string; hint: string; grants: readonly PresetGrant[] }
+  { label: string; hint: string; grants: readonly PermissionLevelGrant[] }
 > = {
   safe: {
     label: 'Safe',
     hint: 'Reads Documents and searches the vault. No shell, no writing.',
-    grants: [capability('filesystem.read'), capability('vault.search'), folder('{{documents}}')],
+    grants: SAFE_LEVEL_GRANTS,
   },
   standard: {
     label: 'Standard',
@@ -42,7 +41,10 @@ export const EXTENSION_PRESETS: Record<
   },
 };
 
-const key = (grant: PresetGrant) => `${grant.resourceKind}:${grant.resourceId}`;
+/** No preset but Advanced includes it, so that is a choice of its own. */
+const WEB_PAGES = capability('network');
+
+const key = (grant: PermissionLevelGrant) => `${grant.resourceKind}:${grant.resourceId}`;
 
 const PRESET_KEYS = new Set(
   Object.values(EXTENSION_PRESETS).flatMap(({ grants }) => grants.map(key)),
@@ -66,11 +68,17 @@ export function activePreset(grants: readonly AuthorityGrant[]): ExtensionPreset
   return match ?? null;
 }
 
+interface GrantChanges {
+  /** Ids of the permissions to take away. */
+  remove: string[];
+  add: PermissionLevelGrant[];
+}
+
 /** What to remove and add so that exactly `preset` is in force. The rest is left alone. */
 export function presetChanges(
   grants: readonly AuthorityGrant[],
   preset: ExtensionPreset,
-): { remove: string[]; add: PresetGrant[] } {
+): GrantChanges {
   const wanted = new Map(EXTENSION_PRESETS[preset].grants.map((grant) => [key(grant), grant]));
   const remove: string[] = [];
   for (const grant of presetGrants(grants)) {
@@ -78,4 +86,21 @@ export function presetChanges(
     if (!wanted.delete(key(grant))) remove.push(grant.id);
   }
   return { remove, add: [...wanted.values()] };
+}
+
+/** Permissions for the whole workspace that let its employees open web pages. */
+export function webPageGrants(grants: readonly AuthorityGrant[]): AuthorityGrant[] {
+  return grants.filter(
+    (grant) =>
+      grant.scopeKind === 'company' &&
+      grant.permission === 'allow' &&
+      key(grant) === key(WEB_PAGES),
+  );
+}
+
+/** What to remove and add to allow web pages, or to stop allowing them. */
+export function webPageChanges(grants: readonly AuthorityGrant[], allow: boolean): GrantChanges {
+  return allow
+    ? { remove: [], add: [WEB_PAGES] }
+    : { remove: webPageGrants(grants).map(({ id }) => id), add: [] };
 }

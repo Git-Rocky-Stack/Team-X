@@ -14,6 +14,13 @@ export function toDateInput(timestamp: number | null | undefined): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Timestamp to the `HH:MM` a time field expects. Empty when unset. */
+export function toTimeInput(timestamp: number | null | undefined): string {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** Date field, plus an optional `HH:MM` time field, to a timestamp. Dates alone land at noon. */
 export function fromDateInput(date: string, time = '12:00'): number | null {
   const [year, month, day] = date.split('-').map(Number);

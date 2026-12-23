@@ -1,6 +1,7 @@
-import type { TelemetryKindFilter } from '@team-x/shared-types';
+import type { TelemetryCostBreakdownRow, TelemetryKindFilter } from '@team-x/shared-types';
 import { type ReactNode, useMemo, useState } from 'react';
 
+import { usageWindow } from './daily-usage.js';
 import { SpendBars } from './spend-bars.js';
 
 import {
@@ -13,9 +14,8 @@ import {
 } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { telemetryRequestKind, useCostBreakdown } from '@/hooks/use-telemetry.js';
+import { formatCost, unpricedNote } from '@/lib/cost.js';
 import { formatCompact, formatUsd } from '@/lib/format.js';
-
-const DAY_MS = 86_400_000;
 
 type DateRange = '7d' | '30d' | '90d' | 'all';
 
@@ -28,6 +28,13 @@ const RANGE_OPTIONS: readonly SegmentedOption<DateRange>[] = [
   { value: 'all', label: 'All time' },
 ];
 
+/** A model's spend, with the runs it leaves out. */
+function rowSpend({ costUsd, totalRuns, unpricedRuns }: TelemetryCostBreakdownRow): string {
+  if (unpricedRuns === 0) return formatUsd(costUsd);
+  if (unpricedRuns >= totalRuns) return formatCost(costUsd, 'unknown');
+  return `${formatUsd(costUsd)}, ${unpricedRuns.toLocaleString()} without a price`;
+}
+
 interface CostBreakdownProps {
   companyId: string;
   kindFilter: TelemetryKindFilter;
@@ -35,13 +42,12 @@ interface CostBreakdownProps {
 
 export function CostBreakdown({ companyId, kindFilter }: CostBreakdownProps) {
   const [range, setRange] = useState<DateRange>('30d');
-  const now = useMemo(() => Date.now(), []);
   const kind = telemetryRequestKind(kindFilter);
 
   const request = useMemo(() => {
     if (range === 'all') return { companyId, kind };
-    return { companyId, fromMs: now - RANGE_DAYS[range] * DAY_MS, toMs: now, kind };
-  }, [companyId, kind, now, range]);
+    return { companyId, ...usageWindow(Date.now(), RANGE_DAYS[range]), kind };
+  }, [companyId, kind, range]);
 
   const query = useCostBreakdown(request);
   const rows = useMemo(
@@ -60,6 +66,10 @@ export function CostBreakdown({ companyId, kindFilter }: CostBreakdownProps) {
   }, [rows]);
 
   const totalSpend = rows.reduce((sum, row) => sum + row.spend, 0);
+  const missing = unpricedNote(
+    rows.reduce((sum, row) => sum + row.unpricedRuns, 0),
+    rows.filter((row) => row.unpricedRuns > 0).map((row) => row.model),
+  );
 
   /** Figures stay on their readouts while the next period loads, so the row never jumps. */
   function total(value: string): string {
@@ -146,7 +156,7 @@ export function CostBreakdown({ companyId, kindFilter }: CostBreakdownProps) {
                     <td className="text-muted-foreground">{row.provider}</td>
                     <td className="num">{row.totalRuns.toLocaleString()}</td>
                     <td className="num">{row.totalTokens.toLocaleString()}</td>
-                    <td className="num">{formatUsd(row.spend)}</td>
+                    <td className="num">{rowSpend(row)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -177,6 +187,7 @@ export function CostBreakdown({ companyId, kindFilter }: CostBreakdownProps) {
           />
           <Readout label="Models used" value={total(String(rows.length))} />
         </div>
+        {missing ? <p className="mt-4 text-body-sm text-hold">{missing}</p> : null}
       </Plate>
       {detail()}
     </div>

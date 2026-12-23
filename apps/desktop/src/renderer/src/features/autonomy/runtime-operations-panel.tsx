@@ -4,9 +4,10 @@ import { LoadError } from './load-error.js';
 import { runtimeKindLabel } from './runtime-labels.js';
 
 import { Lamp, type LampTone, Plate, SubviewState } from '@/components/console/index.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useRuntimeOperations } from '@/hooks/use-runtime-operations.js';
 import { useTickets } from '@/hooks/use-tickets.js';
+import { errorMessage } from '@/lib/errors.js';
 import { formatRelative, formatTime } from '@/lib/format.js';
 
 const SESSION_STATUS: Record<RuntimeSessionStatus, { label: string; tone: LampTone }> = {
@@ -45,7 +46,9 @@ function SessionRow({
         ) : null}
         {/* A stale session's reason only repeats its lamp. */}
         {session.failureReason && session.status !== 'stale' ? (
-          <span className="block break-words text-caption text-hold">{session.failureReason}</span>
+          <span className="block break-words text-caption text-hold">
+            {errorMessage(session.failureReason)}
+          </span>
         ) : null}
       </span>
       <Lamp label={status.label} tone={status.tone} />
@@ -73,7 +76,7 @@ function CheckoutRow({
 /** Live external sessions, and the tickets they hold so nobody else picks them up. */
 export function RuntimeOperationsPanel({ companyId }: { companyId: string }) {
   const operations = useRuntimeOperations(companyId);
-  const { data: employees = [] } = useEmployees(companyId);
+  const { data: employees = [] } = useEveryEmployee(companyId);
   const { data: tickets = [] } = useTickets(companyId);
   const employeeName: NameOf = (id) =>
     employees.find((employee) => employee.id === id)?.name ?? 'Former employee';

@@ -9,8 +9,10 @@ import {
 import { DashboardPanel, PanelLink } from './panel.js';
 
 import { Glass, Lamp, type LampTone, Readout } from '@/components/console/index.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useRuntimeOperations } from '@/hooks/use-runtime-operations.js';
 import { useTickets } from '@/hooks/use-tickets.js';
+import { errorMessage } from '@/lib/errors.js';
 import { formatRelative, humanize, plural } from '@/lib/format.js';
 
 const STATE_LAMP: Record<
@@ -47,11 +49,12 @@ export function RuntimeOperationsPanel({
 }) {
   const runtimesQuery = useRuntimeOperations(companyId);
   const { data: tickets = [] } = useTickets(companyId);
+  const { data: everyone = employees } = useEveryEmployee(companyId);
   const summary = summarizeRuntimeOperationsForDashboard(runtimesQuery.data);
 
   /** What a session is working on, in names rather than ids. */
   function describe(session: DashboardRuntimeSessionRow): string {
-    const employee = employees.find((entry) => entry.id === session.employeeId);
+    const employee = everyone.find((entry) => entry.id === session.employeeId);
     const ticket = tickets.find((entry) => entry.id === session.currentTicketId);
     const name = employee?.name ?? 'Former employee';
     return ticket ? `${name}, on ${ticket.title}` : name;
@@ -119,8 +122,9 @@ export function RuntimeOperationsPanel({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body-sm">{describe(session)}</span>
                   <span className="block truncate text-caption text-muted-foreground">
-                    {session.failureReason ??
-                      `${humanize(session.adapterKind)}, heartbeat ${formatRelative(session.lastHeartbeatAt).toLowerCase()}${session.workspaceManaged ? ', isolated workspace' : ''}`}
+                    {session.failureReason
+                      ? errorMessage(session.failureReason)
+                      : `${humanize(session.adapterKind)}, heartbeat ${formatRelative(session.lastHeartbeatAt).toLowerCase()}${session.workspaceManaged ? ', isolated workspace' : ''}`}
                   </span>
                 </span>
                 <Lamp {...sessionLamp(session.status)} />

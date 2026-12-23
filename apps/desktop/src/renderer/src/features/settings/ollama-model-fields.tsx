@@ -1,15 +1,14 @@
 import type { ProviderConfig } from '@team-x/shared-types';
 import { useId } from 'react';
 
-import { useSettingsDraft } from './use-settings-draft.js';
-import { useTypedValue } from './use-typed-value.js';
+import { useDefaultModel } from './use-default-model.js';
 
 import { Button } from '@/components/ui/button.js';
 import { Field } from '@/components/ui/field.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
-import { useProviderModels, useUpdateProvider } from '@/hooks/use-providers.js';
+import { useProviderModels } from '@/hooks/use-providers.js';
 
 /** Hosted Ollama models worth offering even when the server does not list them. */
 const SUGGESTED_CLOUD_MODELS = [
@@ -32,26 +31,10 @@ const SUGGESTED_CLOUD_MODELS = [
 export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
   const id = useId();
   const modelsQuery = useProviderModels(provider.id);
-  const updateProvider = useUpdateProvider();
+  const { typed, choose, pending, error } = useDefaultModel(provider);
   const listing = modelsQuery.data;
   const installed = listing?.status === 'ok' ? listing.models : [];
   const suggested = SUGGESTED_CLOUD_MODELS.filter((model) => !installed.includes(model));
-
-  const { values = provider, set } = useSettingsDraft(provider, ({ defaultModel }) =>
-    updateProvider.mutateAsync({
-      providerId: provider.id,
-      configJson: JSON.stringify({
-        ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
-        ...(defaultModel ? { defaultModel } : {}),
-      }),
-    }),
-  );
-  const typed = useTypedValue({
-    saved: values.defaultModel ?? '',
-    format: String,
-    parse: (text) => text.trim(),
-    onSave: (model) => set('defaultModel', model),
-  });
 
   return (
     <div className="space-y-1">
@@ -68,8 +51,8 @@ export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
             <NativeSelect
               id={`${id}-list`}
               value=""
-              onChange={(event) => set('defaultModel', event.target.value)}
-              disabled={updateProvider.isPending}
+              onChange={(event) => choose(event.target.value)}
+              disabled={pending}
             >
               <option value="" disabled>
                 Choose
@@ -102,7 +85,7 @@ export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
           </div>
         </Field>
       </div>
-      <FormError error={updateProvider.error} />
+      <FormError error={error} />
     </div>
   );
 }

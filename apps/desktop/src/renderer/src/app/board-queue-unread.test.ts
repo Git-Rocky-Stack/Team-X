@@ -5,13 +5,12 @@
  * lamp, so a regression here desyncs the lamp from the panel. Node env: every
  * function under test is pure (no window / localStorage).
  */
-import type { DashboardEvent, Thread, Ticket } from '@team-x/shared-types';
+import type { Thread, Ticket } from '@team-x/shared-types';
 import { describe, expect, it } from 'vitest';
 
 import {
   type BoardQueueReadState,
   MAX_VISIBLE_ITEMS,
-  isBoardQueueEvent,
   isItemUnread,
   makeBoardUnreadItems,
   parseLabels,
@@ -41,14 +40,6 @@ const attentionTicket = (over: Partial<Ticket> = {}): Ticket =>
     updatedAt: 300,
     ...over,
   }) as unknown as Ticket;
-
-describe('isBoardQueueEvent', () => {
-  it('matches board-relevant events and rejects unrelated ones', () => {
-    expect(isBoardQueueEvent('message.persisted' as DashboardEvent['type'])).toBe(true);
-    expect(isBoardQueueEvent('proactive.work_queued' as DashboardEvent['type'])).toBe(true);
-    expect(isBoardQueueEvent('goal.progressChanged' as DashboardEvent['type'])).toBe(false);
-  });
-});
 
 describe('parseLabels', () => {
   it('returns the string array for valid JSON, [] otherwise', () => {

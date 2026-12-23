@@ -8,7 +8,7 @@ import { GoalRow } from './goal-row.js';
 import { Plate, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
-import { useGoalEventSync, useGoals } from '@/hooks/use-goals.js';
+import { useGoals } from '@/hooks/use-goals.js';
 import { useProjects } from '@/hooks/use-projects.js';
 import { GOAL_STATUSES } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
@@ -21,7 +21,6 @@ interface GoalsViewProps {
 export function GoalsView({ companyId, employees }: GoalsViewProps) {
   const { data: goals = [], isLoading, isError, refetch } = useGoals(companyId);
   const { data: projects = [] } = useProjects(companyId);
-  useGoalEventSync(companyId);
   const activeGoalId = useAppStore((s) => s.activeGoalId);
   const setActiveGoalId = useAppStore((s) => s.setActiveGoalId);
   const [createOpen, setCreateOpen] = useState(false);

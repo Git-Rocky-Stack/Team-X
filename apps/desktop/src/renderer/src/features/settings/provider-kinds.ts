@@ -78,6 +78,14 @@ export const PROVIDER_KINDS: readonly ProviderKindInfo[] = [
 ];
 
 /** A kind this build does not list shows as itself, and is assumed to take a key. */
-export function providerKind(kind: ProviderKind): Pick<ProviderKindInfo, 'label' | 'needsKey'> {
-  return PROVIDER_KINDS.find((entry) => entry.value === kind) ?? { label: kind, needsKey: true };
+export function providerKind(
+  kind: ProviderKind,
+): Pick<ProviderKindInfo, 'label' | 'needsKey' | 'needsBaseUrl'> {
+  return (
+    PROVIDER_KINDS.find((entry) => entry.value === kind) ?? {
+      label: kind,
+      needsKey: true,
+      needsBaseUrl: false,
+    }
+  );
 }

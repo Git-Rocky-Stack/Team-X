@@ -36,6 +36,13 @@ export const TUNING_FIELDS: readonly TuningField[] = [
 
 export type TuningDraft = Partial<Record<TuningKey, string>>;
 
+/** Saved tuning as the form shows it: blank wherever auto-tune decides. */
+export function tuningText(saved: AdvancedParams | null | undefined): Record<TuningKey, string> {
+  return Object.fromEntries(
+    TUNING_FIELDS.map(({ key }) => [key, saved?.[key]?.toString() ?? '']),
+  ) as Record<TuningKey, string>;
+}
+
 /** One field as typed: blank is null, which means auto-tune decides, never zero. */
 export function parseTuningValue(text: string, integer: boolean): number | null | 'invalid' {
   const trimmed = text.trim();

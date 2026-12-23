@@ -20,13 +20,15 @@ export function employeeStatus(status: EmployeeStatus): EmployeeStatusReadout {
       return { word: 'Blocked', lamp: { label: 'Blocked', tone: 'hold' }, idle: false };
     case 'error':
       return { word: 'Error', lamp: { label: 'Error', tone: 'fault' }, idle: false };
+    case 'fired':
+      return { word: 'Fired', lamp: { label: 'Fired', tone: 'off' }, idle: false };
     default:
       return { word: 'Idle', lamp: { label: 'Idle', tone: 'off' }, idle: true };
   }
 }
 
 /** Seniority bands, most senior first. */
-export const EMPLOYEE_LEVELS = [
+const EMPLOYEE_LEVELS = [
   { value: 'officer', label: 'Officers' },
   { value: 'senior-management', label: 'Senior management' },
   { value: 'management', label: 'Management' },

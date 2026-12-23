@@ -21,6 +21,7 @@ import { FormError } from '@/components/ui/form-error.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { RichText } from '@/components/ui/rich-text.js';
 import { ThreadMemoryCard } from '@/features/memory/thread-memory-card.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import {
   useAttachFile,
   useDetachFile,
@@ -49,6 +50,7 @@ export function TicketDetailPanel({ ticketId, employees, onClose }: TicketDetail
   const setActiveTicketId = useAppStore((s) => s.setActiveTicketId);
   const closeDetail = onClose ?? (() => setActiveTicketId(null));
   const { data: detail, isError, refetch } = useTicketDetail(ticketId);
+  const { data: everyone = employees } = useEveryEmployee(detail?.companyId ?? null);
 
   if (!detail) {
     return (
@@ -100,7 +102,7 @@ export function TicketDetailPanel({ ticketId, employees, onClose }: TicketDetail
         <TicketControls detail={detail} employees={employees} />
         <Participants detail={detail} employees={employees} />
         <Attachments ticketId={ticketId} companyId={detail.companyId} />
-        <Discussion messages={detail.messages} employees={employees} />
+        <Discussion messages={detail.messages} employees={everyone} />
         {detail.threadId ? (
           <ThreadMemoryCard companyId={detail.companyId} threadId={detail.threadId} />
         ) : null}

@@ -1,4 +1,4 @@
-import type { DashboardEvent, Thread, Ticket } from '@team-x/shared-types';
+import type { Thread, Ticket } from '@team-x/shared-types';
 
 import { notifyBoardQueueReadStateChanged } from './board-queue-read-state-events.js';
 
@@ -10,23 +10,7 @@ import { notifyBoardQueueReadStateChanged } from './board-queue-read-state-event
 export const QUEUE_STORAGE_PREFIX = 'teamx.boardQueue.v1';
 export const MAX_VISIBLE_ITEMS = 12;
 
-export const BOARD_QUEUE_EVENT_TYPES = [
-  'message.persisted',
-  'message.agent_to_agent',
-  'work.completed',
-  'work.failed',
-  'ticket.created',
-  'ticket.updated',
-  'ticket.assigned',
-  'ticket.reopened',
-  'ticket.commentAdded',
-  'task.delegated',
-  'task.escalated',
-  'review.requested',
-  'proactive.work_queued',
-] as const;
-
-export const ATTENTION_LABELS = new Set([
+const ATTENTION_LABELS = new Set([
   'operator',
   'owner',
   'board',
@@ -53,11 +37,11 @@ export interface BoardQueueUnreadItem {
   timestamp: number;
 }
 
-export function emptyQueueState(): BoardQueueReadState {
+function emptyQueueState(): BoardQueueReadState {
   return { checkedAllBefore: 0, threads: {}, tickets: {} };
 }
 
-export function queueStorageKey(companyId: string): string {
+function queueStorageKey(companyId: string): string {
   return `${QUEUE_STORAGE_PREFIX}.${companyId}`;
 }
 
@@ -95,10 +79,6 @@ export function writeQueueState(companyId: string | null, state: BoardQueueReadS
   } catch {
     // Read state is convenience-only. A storage failure should never block the cockpit.
   }
-}
-
-export function isBoardQueueEvent(type: DashboardEvent['type']): boolean {
-  return (BOARD_QUEUE_EVENT_TYPES as readonly string[]).includes(type);
 }
 
 export function parseLabels(labelsJson: string): string[] {

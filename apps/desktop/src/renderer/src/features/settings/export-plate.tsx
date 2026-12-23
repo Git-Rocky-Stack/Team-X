@@ -23,7 +23,7 @@ export function ExportPlate({ company }: { company: Company | null }) {
           hint={
             exportWorkspace.data
               ? `Saved to ${exportWorkspace.data.packagePath}`
-              : `Everything in ${name} except its secrets, to move it to another machine.`
+              : `The setup, goals, projects and tickets of ${name}. Not its conversations, comments, meetings, files, schedule or secrets.`
           }
         >
           <Button

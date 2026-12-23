@@ -1,5 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { CompaniesUpdateRequest, Company } from '@team-x/shared-types';
+import type { Company } from '@team-x/shared-types';
 
 import {
   defaultGuideSectionIdForRole,
@@ -19,19 +18,8 @@ import {
   useInstalledExtensions,
 } from '@/hooks/use-extensions.js';
 import { useProviders } from '@/hooks/use-providers.js';
-import { ipc } from '@/lib/ipc.js';
+import { useUpdateCompany } from '@/hooks/use-update-company.js';
 import { useAppStore } from '@/store/app-store.js';
-
-function patchCompanyUserGuideCache(
-  companies: Company[] | undefined,
-  companyId: string,
-  companySettings: Company['settings'],
-): Company[] | undefined {
-  if (!companies) return companies;
-  return companies.map((company) =>
-    company.id === companyId ? { ...company, settings: companySettings } : company,
-  );
-}
 
 /** `checking` while the signal behind an automatic line is still loading. */
 export type GuideTaskState = 'done' | 'open' | 'checking';
@@ -43,7 +31,6 @@ interface UseUserGuideOptions {
 
 export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
   const companyId = company?.id ?? null;
-  const queryClient = useQueryClient();
   const setActiveView = useAppStore((state) => state.setActiveView);
   const setAutonomySubview = useAppStore((state) => state.setAutonomySubview);
   const setDashboardSubview = useAppStore((state) => state.setDashboardSubview);
@@ -73,39 +60,12 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
     'authority-reviewed': authorityLoading,
   };
 
-  const mutation = useMutation<
-    void,
-    Error,
-    CompaniesUpdateRequest,
-    { previousCompanies?: Company[] }
-  >({
-    mutationFn: (req) => ipc.companies.update(req),
-    onMutate: (req) => {
-      const previousCompanies = queryClient.getQueryData<Company[]>(['companies']);
-      queryClient.setQueryData<Company[]>(['companies'], (current) =>
-        patchCompanyUserGuideCache(current, req.companyId, req.settings as Company['settings']),
-      );
-      return { previousCompanies };
-    },
-    onError: (_error, _req, context) => {
-      if (context?.previousCompanies) {
-        queryClient.setQueryData(['companies'], context.previousCompanies);
-      }
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['companies'] });
-    },
-  });
+  const mutation = useUpdateCompany();
 
   function persist(nextPreferences: typeof preferences) {
     if (!company) return;
-    mutation.mutate({
-      companyId: company.id,
-      settings: withUserGuideInCompanySettings(company.settings, nextPreferences) as Record<
-        string,
-        unknown
-      >,
-    });
+    const { userGuide } = withUserGuideInCompanySettings(company.settings, nextPreferences);
+    mutation.mutate({ companyId: company.id, settings: { userGuide } });
   }
 
   function setSelectedRole(role: typeof preferences.selectedRole) {

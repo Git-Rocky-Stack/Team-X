@@ -62,7 +62,8 @@ describe('App.tsx code splitting', () => {
   it('shows a loading state while a view loads, and retries a failed load', () => {
     expect(app).toContain('<Suspense fallback={viewLoading}>');
     expect(app).toContain('state="loading" title="Opening the view"');
-    expect(app).toMatch(/<ErrorBoundary key=\{`\$\{activeView\}:\$\{dashboardSubview\}`\}/);
+    expect(app).toMatch(/viewKey = `.*\$\{activeView\}:\$\{dashboardSubview\}`/);
+    expect(app).toContain('<ErrorBoundary key={viewKey}');
   });
 });
 

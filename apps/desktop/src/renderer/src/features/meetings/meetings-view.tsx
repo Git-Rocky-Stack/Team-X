@@ -7,7 +7,7 @@ import { MeetingDetailPanel } from './meeting-detail.js';
 import { Lamp, Plate, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
-import { useMeetingEventSync, useMeetings } from '@/hooks/use-meetings.js';
+import { useMeetings } from '@/hooks/use-meetings.js';
 import { formatDateTime, plural } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
@@ -58,7 +58,6 @@ function MeetingGroup({ label, meetings }: { label: string; meetings: Meeting[] 
 
 export function MeetingsView({ companyId, employees }: MeetingsViewProps) {
   const { data: meetings = [], isLoading, isError, refetch } = useMeetings(companyId);
-  useMeetingEventSync(companyId);
   const activeMeetingId = useAppStore((s) => s.activeMeetingId);
   const setActiveMeetingId = useAppStore((s) => s.setActiveMeetingId);
   const [callOpen, setCallOpen] = useState(false);

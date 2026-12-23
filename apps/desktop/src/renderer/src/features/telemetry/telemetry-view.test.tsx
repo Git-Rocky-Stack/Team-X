@@ -8,14 +8,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TelemetryView } from './telemetry-view.js';
 
+import { toDateInput } from '@/lib/date-input.js';
+import { addDays, endOfDay, startOfDay } from '@/lib/local-day.js';
 import { type TelemetrySubview, useAppStore } from '@/store/app-store.js';
-
-const DAY_MS = 86_400_000;
 
 const STATS = {
   totalRuns: 12,
   totalTokens: 51_000,
   totalCostUsd: '4.25',
+  unpricedRuns: 0,
   avgLatencyMs: 900,
   totalToolCalls: 7,
 };
@@ -24,12 +25,33 @@ const EMPLOYEE_STATS = [
   { employeeId: 'e1', totalRuns: 2, totalTokens: 900, avgLatencyMs: 20, costUsd: '1.50' },
   { employeeId: 'e2', totalRuns: 9, totalTokens: 100, avgLatencyMs: 10, costUsd: '0.25' },
   { employeeId: 'gone', totalRuns: 5, totalTokens: 500, avgLatencyMs: 15, costUsd: '0' },
-].map((row) => ({ ...row, totalToolCalls: 0 }));
+].map((row) => ({ ...row, unpricedRuns: 0, totalToolCalls: 0 }));
 
 const COST = [
-  { provider: 'anthropic', model: 'sonnet', totalRuns: 3, totalTokens: 100, costUsd: '3.00' },
-  { provider: 'openai', model: 'mini', totalRuns: 4, totalTokens: 200, costUsd: '1.00' },
-  { provider: 'anthropic', model: 'haiku', totalRuns: 5, totalTokens: 300, costUsd: '0.50' },
+  {
+    provider: 'anthropic',
+    model: 'sonnet',
+    totalRuns: 3,
+    totalTokens: 100,
+    costUsd: '3.00',
+    unpricedRuns: 0,
+  },
+  {
+    provider: 'openai',
+    model: 'mini',
+    totalRuns: 4,
+    totalTokens: 200,
+    costUsd: '1.00',
+    unpricedRuns: 0,
+  },
+  {
+    provider: 'anthropic',
+    model: 'haiku',
+    totalRuns: 5,
+    totalTokens: 300,
+    costUsd: '0.50',
+    unpricedRuns: 0,
+  },
 ];
 
 function makeBridge() {
@@ -132,8 +154,26 @@ describe('company telemetry', () => {
       fromMs: number;
       toMs: number;
     };
-    expect(fromMs % DAY_MS).toBe(0);
-    expect(Math.ceil((toMs - fromMs) / DAY_MS)).toBe(30);
+    expect(fromMs).toBe(addDays(startOfDay(Date.now()), -29));
+    expect(toMs).toBe(endOfDay(Date.now()));
+  });
+
+  it('says which spend has no price instead of showing it as nothing', async () => {
+    bridge.telemetry.companyStats.mockResolvedValue({ ...STATS, unpricedRuns: 3 });
+    bridge.telemetry.dailyUsage.mockResolvedValue([
+      {
+        day: toDateInput(Date.now()),
+        totalRuns: 2,
+        totalTokens: 80,
+        costUsd: '0',
+        unpricedRuns: 2,
+      },
+    ]);
+    mount('company');
+    expect(await screen.findByText('At least $4.25')).toBeInTheDocument();
+    expect(screen.getByText(/The cost of 3 runs is not included/)).toBeInTheDocument();
+    expect(screen.getByText('No run in the last 30 days has a price')).toBeInTheDocument();
+    expect(screen.getByText(/The cost of 2 runs is not included/)).toBeInTheDocument();
   });
 
   it('opens budgets from the governance readout', async () => {
@@ -183,6 +223,17 @@ describe('employee telemetry', () => {
     expect(names()).toEqual(['Zoe Lind', 'Former employee', 'Amara Osei']);
   });
 
+  it('says whose spend is not known', async () => {
+    bridge.telemetry.employeeStats.mockResolvedValue([
+      { ...EMPLOYEE_STATS[0], unpricedRuns: 1 },
+      { ...EMPLOYEE_STATS[1], costUsd: '0', unpricedRuns: 9 },
+    ]);
+    mount('employees');
+    expect(await screen.findByText('At least $1.50')).toBeInTheDocument();
+    expect(screen.getByText('No price')).toBeInTheDocument();
+    expect(screen.getByText(/The cost of 10 runs is not included/)).toBeInTheDocument();
+  });
+
   it('never shows an internal id for someone who has left', async () => {
     mount('employees');
     expect(await screen.findByText('Former employee')).toBeInTheDocument();
@@ -205,6 +256,20 @@ describe('employee telemetry', () => {
 });
 
 describe('cost telemetry', () => {
+  it('says which spend has no price instead of showing it as free', async () => {
+    bridge.telemetry.costBreakdown.mockResolvedValue([
+      { ...COST[0], unpricedRuns: 1 },
+      { ...COST[1], costUsd: '0', unpricedRuns: 4 },
+      COST[2],
+    ]);
+    mount('cost');
+    expect(await screen.findByText('$3.00, 1 without a price')).toBeInTheDocument();
+    expect(screen.getByText('No price')).toBeInTheDocument();
+    expect(
+      screen.getByText(/The cost of 5 runs is not included.*sonnet and mini\./),
+    ).toBeInTheDocument();
+  });
+
   it('adds a provider up across its models', async () => {
     mount('cost');
     const plate = (await screen.findByText('Spend by provider')).closest('.plate') as HTMLElement;
@@ -212,7 +277,7 @@ describe('cost telemetry', () => {
     expect(within(plate).getByText('$1.00')).toBeInTheDocument();
   });
 
-  it('asks for the last thirty days, and for everything on All time', async () => {
+  it('asks for the last thirty whole days, and for everything on All time', async () => {
     const user = userEvent.setup();
     mount('cost');
     await waitFor(() => expect(bridge.telemetry.costBreakdown).toHaveBeenCalled());
@@ -220,7 +285,8 @@ describe('cost telemetry', () => {
       fromMs: number;
       toMs: number;
     };
-    expect(toMs - fromMs).toBe(30 * DAY_MS);
+    expect(fromMs).toBe(addDays(startOfDay(Date.now()), -29));
+    expect(toMs).toBe(endOfDay(Date.now()));
 
     await user.click(screen.getByRole('button', { name: 'All time' }));
     await waitFor(() => expect(lastRequest(bridge.telemetry.costBreakdown).fromMs).toBeUndefined());

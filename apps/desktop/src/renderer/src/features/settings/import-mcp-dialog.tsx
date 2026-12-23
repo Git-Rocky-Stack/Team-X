@@ -187,12 +187,16 @@ function ManualFields({ form, update, connectable }: ManualFieldsProps) {
 
       {form.transport === 'stdio' ? (
         <>
-          <Field label="Command" htmlFor="mcp-command">
+          <Field
+            label="Command"
+            htmlFor="mcp-command"
+            hint="The full path of a program listed in mcp-allowlist.json."
+          >
             <Input
               id="mcp-command"
               value={form.command}
               onChange={(event) => update({ command: event.target.value })}
-              placeholder="npx"
+              placeholder={'C:\\Program Files\\nodejs\\node.exe'}
               spellCheck={false}
             />
           </Field>
@@ -202,7 +206,7 @@ function ManualFields({ form, update, connectable }: ManualFieldsProps) {
               rows={3}
               value={form.args}
               onChange={(event) => update({ args: event.target.value })}
-              placeholder={'-y\n@modelcontextprotocol/server-filesystem\nC:\\Projects'}
+              placeholder={'C:\\Servers\\files\\index.js\nC:\\Projects'}
               spellCheck={false}
             />
           </Field>

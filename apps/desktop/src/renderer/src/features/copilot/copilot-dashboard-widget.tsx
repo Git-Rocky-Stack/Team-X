@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { pickDashboardTopN, sortBySeverity } from './copilot-helpers.js';
 import { CopilotInsightCard } from './copilot-insight-card.js';
 
 import { Plate, SubviewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
+import { FormError } from '@/components/ui/form-error.js';
 import { useCopilotInsights } from '@/hooks/use-copilot.js';
 import { useAppStore } from '@/store/app-store.js';
 
@@ -12,6 +13,7 @@ import { useAppStore } from '@/store/app-store.js';
 export function CopilotDashboardWidget() {
   const companyId = useAppStore((s) => s.companyId);
   const setOpen = useAppStore((s) => s.setCopilotSidebarOpen);
+  const [dismissError, setDismissError] = useState<string | null>(null);
 
   const { data, isLoading, isError, refetch } = useCopilotInsights(companyId);
 
@@ -60,10 +62,16 @@ export function CopilotDashboardWidget() {
       ) : (
         <ul className="glass divide-y divide-hairline" data-copilot-widget-list="">
           {topThree.map((insight) => (
-            <CopilotInsightCard key={insight.id} insight={insight} variant="dashboard" />
+            <CopilotInsightCard
+              key={insight.id}
+              insight={insight}
+              variant="dashboard"
+              onDismissFailed={setDismissError}
+            />
           ))}
         </ul>
       )}
+      <FormError error={dismissError} />
     </Plate>
   );
 }

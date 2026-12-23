@@ -1,7 +1,9 @@
 import type { Employee, Thread } from '@team-x/shared-types';
 
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { formatRelative } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
+import { type OpenThreadOpts, useAppStore } from '@/store/app-store.js';
 
 /** True when every member in the thread is an employee (no human user). */
 export function isAgentThread(thread: Thread): boolean {
@@ -23,6 +25,19 @@ export function threadDisplayName(thread: Thread, employees: Employee[]): string
     .filter((member) => member.memberKind === 'employee')
     .map((member) => employees.find((e) => e.id === member.memberId)?.name ?? 'Former employee');
   return names.length > 0 ? names.join(' and ') : 'Untitled thread';
+}
+
+/** How the drawer shows a thread: as a transcript, or as the user's line with its employee. */
+export function openThreadOptions(thread: Thread): OpenThreadOpts {
+  const copilot = isCopilotThread(thread);
+  const readOnly = copilot || isAgentThread(thread);
+  const employee = thread.members.find((member) => member.memberKind === 'employee');
+  return {
+    threadId: thread.id,
+    isCopilotThread: copilot,
+    isAgentThread: readOnly && !copilot,
+    employeeId: readOnly ? null : (employee?.memberId ?? null),
+  };
 }
 
 type SectionKey = 'direct' | 'copilot' | 'meeting' | 'ticket' | 'agent';
@@ -68,6 +83,8 @@ export function ThreadList({
   activeThreadId,
   onSelectThread,
 }: ThreadListProps) {
+  const companyId = useAppStore((s) => s.companyId);
+  const { data: everyone = employees } = useEveryEmployee(companyId);
   return (
     <div className="glass divide-y divide-hairline">
       {threads.map((thread) => {
@@ -81,7 +98,7 @@ export function ThreadList({
             className={cn('display-row', active && 'display-row-active')}
           >
             <span className="min-w-0 flex-1 truncate text-body-sm">
-              {threadDisplayName(thread, employees)}
+              {threadDisplayName(thread, everyone)}
             </span>
             <span className="w-20 shrink-0 text-right text-caption text-muted-foreground">
               {formatRelative(thread.lastMessageAt, 'Empty')}

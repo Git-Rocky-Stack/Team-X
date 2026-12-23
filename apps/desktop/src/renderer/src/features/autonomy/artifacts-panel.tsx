@@ -7,7 +7,7 @@ import { LoadError } from './load-error.js';
 
 import { Lamp, Plate, Segmented, ViewState } from '@/components/console/index.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
-import { useArtifactEventSync, useArtifacts } from '@/hooks/use-artifacts.js';
+import { useArtifacts } from '@/hooks/use-artifacts.js';
 import { formatRelative } from '@/lib/format.js';
 
 /** Newest first. Enough to scan; older outputs stay on their tickets and in Files. */
@@ -15,7 +15,6 @@ const LIMIT = 100;
 
 export function ArtifactsPanel({ companyId }: { companyId: string }) {
   const artifacts = useArtifacts(companyId, LIMIT);
-  useArtifactEventSync(companyId, LIMIT);
   const [filter, setFilter] = useState<'all' | ArtifactSourceKind>('all');
   const [openId, setOpenId] = useState<string | null>(null);
 

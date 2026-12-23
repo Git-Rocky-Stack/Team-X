@@ -114,11 +114,10 @@ describe('artifact text', () => {
 describe('context block titles', () => {
   const records = {
     tickets: [{ id: 't1', title: 'Fix the installer' }],
-    routines: [{ id: 'r1', name: 'Morning triage' }],
   };
   it.each([
     ['ticket', 'Ticket t1', 't1', 'Fix the installer'],
-    ['routine', 'Routine Run r1', 'run9', 'Morning triage'],
+    ['routine', 'Routine Run Morning triage', 'run9', 'Morning triage'],
     ['approval', 'Approval authority-request', 'a1', 'Authority request'],
     ['project', 'Project Onboarding', 'p1', 'Onboarding'],
     ['retrieval', 'Retrieved ticket t9', 't9', 'Found in ticket'],

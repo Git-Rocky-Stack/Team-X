@@ -16,13 +16,6 @@ const listMessages = vi.fn();
 const listThreads = vi.fn();
 let bridge: ReturnType<typeof installBridge>;
 
-const thinking = {
-  status: 'thinking' as const,
-  currentStream: '',
-  lastThreadId: 'thread-1',
-  lastMessageId: null,
-};
-
 beforeEach(() => {
   send.mockReset().mockResolvedValue({ threadId: 'thread-1', messageId: 'msg-2' });
   stop.mockReset().mockResolvedValue({ stopped: true });
@@ -41,6 +34,14 @@ beforeEach(() => {
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 
+/** What the main process sends about a turn of Ada's. */
+const turn = (type: 'work.started' | 'work.completed' | 'work.failed', payload: object = {}) =>
+  bridge.emit({
+    type,
+    companyId: 'co-1',
+    payload: { threadId: 'thread-1', employeeId: 'emp-ada', ...payload },
+  });
+
 /** Opens Ada's direct line. */
 async function openDirect() {
   useAppStore.setState({ companyId: 'co-1' });
@@ -49,53 +50,6 @@ async function openDirect() {
   await screen.findByText('The build is green.');
   return screen.getByRole('textbox', { name: 'Message Ada Reyes' });
 }
-
-describe('direct chat queue', () => {
-  it('keeps queued follow-up messages in FIFO order per direct-chat employee', () => {
-    const store = useAppStore.getState() as {
-      pendingDirectChats?: Record<string, { queuedMessages: string[] }>;
-      enqueueQueuedDirectChatMessage?: (employeeId: string, content: string) => void;
-      dequeueQueuedDirectChatMessage?: (employeeId: string) => string | null;
-    };
-
-    expect(typeof store.enqueueQueuedDirectChatMessage).toBe('function');
-    expect(typeof store.dequeueQueuedDirectChatMessage).toBe('function');
-
-    store.enqueueQueuedDirectChatMessage?.('emp-1', 'first follow-up');
-    store.enqueueQueuedDirectChatMessage?.('emp-1', 'second follow-up');
-
-    expect(useAppStore.getState().pendingDirectChats?.['emp-1']?.queuedMessages).toEqual([
-      'first follow-up',
-      'second follow-up',
-    ]);
-    expect(store.dequeueQueuedDirectChatMessage?.('emp-1')).toBe('first follow-up');
-    expect(store.dequeueQueuedDirectChatMessage?.('emp-1')).toBe('second follow-up');
-    expect(store.dequeueQueuedDirectChatMessage?.('emp-1')).toBeNull();
-  });
-
-  it('tracks stop and awaiting-reply flags separately from the queued messages', () => {
-    const store = useAppStore.getState() as {
-      pendingDirectChats?: Record<
-        string,
-        { queuedMessages: string[]; isStopping: boolean; awaitingReply: boolean }
-      >;
-      setDirectChatStopping?: (employeeId: string, isStopping: boolean) => void;
-      setDirectChatAwaitingReply?: (employeeId: string, awaitingReply: boolean) => void;
-    };
-
-    expect(typeof store.setDirectChatStopping).toBe('function');
-    expect(typeof store.setDirectChatAwaitingReply).toBe('function');
-
-    store.setDirectChatStopping?.('emp-1', true);
-    store.setDirectChatAwaitingReply?.('emp-1', true);
-
-    expect(useAppStore.getState().pendingDirectChats?.['emp-1']).toMatchObject({
-      queuedMessages: [],
-      isStopping: true,
-      awaitingReply: true,
-    });
-  });
-});
 
 describe('direct chat', () => {
   it('sends to the resolved thread and clears the field once it is sent', async () => {
@@ -130,15 +84,13 @@ describe('direct chat', () => {
 
   it('stays writable while a reply is on its way, and queues what you send', async () => {
     const field = await openDirect();
-    act(() => useAppStore.setState({ employeeLive: { 'emp-ada': thinking } }));
+    turn('work.started');
     await userEvent.type(field, 'One more thing');
     await userEvent.click(screen.getByRole('button', { name: 'Queue' }));
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByText('1 message queued until this reply finishes.')).toBeInTheDocument();
 
-    act(() =>
-      useAppStore.setState({ employeeLive: { 'emp-ada': { ...thinking, status: 'idle' } } }),
-    );
+    turn('work.completed');
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ content: 'One more thing' })),
     );
@@ -146,35 +98,22 @@ describe('direct chat', () => {
 
   it('can stop a reply', async () => {
     await openDirect();
-    act(() => useAppStore.setState({ employeeLive: { 'emp-ada': thinking } }));
+    turn('work.started');
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(stop).toHaveBeenCalledExactlyOnceWith({ threadId: 'thread-1' });
   });
 
   it('stays on the direct line when the employee works in another thread', async () => {
     await openDirect();
-    act(() =>
-      useAppStore.setState({
-        employeeLive: { 'emp-ada': { ...thinking, lastThreadId: 'thread-ticket' } },
-      }),
-    );
+    turn('work.started', { threadId: 'thread-ticket' });
     expect(listMessages).not.toHaveBeenCalledWith('thread-ticket');
   });
 
   it('shows why a refused turn has no reply, and stops waiting for one', async () => {
-    await openDirect();
-    act(() => {
-      useAppStore.getState().setDirectChatAwaitingReply('emp-ada', true);
-      useAppStore.setState({
-        employeeLive: {
-          'emp-ada': {
-            ...thinking,
-            status: 'idle',
-            lastFailure: { threadId: 'thread-1', error: 'Local only is set.', at: 1 },
-          },
-        },
-      });
-    });
+    const field = await openDirect();
+    await userEvent.type(field, 'Ship it{Control>}{Enter}{/Control}');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    turn('work.failed', { error: 'Local only is set.' });
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Ada Reyes could not reply. Local only is set.',
     );

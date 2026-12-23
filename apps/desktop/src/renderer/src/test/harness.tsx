@@ -15,6 +15,8 @@ import type {
 import { act, render, renderHook } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 
+import { useDashboardEvents } from '@/hooks/use-dashboard-events.js';
+import { useEventRefresh } from '@/hooks/use-event-refresh.js';
 import { useAppStore } from '@/store/app-store.js';
 
 type Stubs = { [Area in keyof TeamXApi]?: { [method: string]: unknown } };
@@ -61,6 +63,13 @@ export function installBridge(stubs: Stubs = {}) {
   };
 }
 
+/** Listens to main-process events the way `App` does for every view. */
+function Listeners({ children }: { children: ReactNode }) {
+  useDashboardEvents();
+  useEventRefresh();
+  return children;
+}
+
 function queryWrapper() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -70,7 +79,20 @@ function queryWrapper() {
   };
 }
 
-export const renderView = (view: ReactElement) => render(view, { wrapper: queryWrapper() });
+/** Renders one view as the app shows it: with a query client, and events reaching it. */
+export function renderView(view: ReactElement) {
+  const Query = queryWrapper();
+  return render(view, {
+    wrapper: ({ children }) => (
+      <Query>
+        <Listeners>{children}</Listeners>
+      </Query>
+    ),
+  });
+}
+
+/** Renders `App`, which listens to events itself. */
+export const renderApp = (app: ReactElement) => render(app, { wrapper: queryWrapper() });
 
 export const renderQueryHook = <Result,>(hook: () => Result) =>
   renderHook(hook, { wrapper: queryWrapper() });

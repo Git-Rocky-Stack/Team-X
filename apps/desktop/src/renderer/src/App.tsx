@@ -10,10 +10,11 @@ import { MissionControlDashboard } from './features/dashboard/mission-control-da
 import { HireDialog } from './features/hire/hire-dialog.js';
 
 import { ViewState } from '@/components/console/index.js';
-import { useCompanies } from '@/hooks/use-companies.js';
+import { useActiveCompany } from '@/hooks/use-active-company.js';
 import { useDashboardEvents } from '@/hooks/use-dashboard-events.js';
 import { useEmployees } from '@/hooks/use-employees.js';
-import { useAppStore } from '@/store/app-store.js';
+import { useEventRefresh } from '@/hooks/use-event-refresh.js';
+import { type ActiveView, useAppStore } from '@/store/app-store.js';
 
 /**
  * Every destination except the default dashboard loads on first visit
@@ -70,6 +71,9 @@ const VaultView = lazy(() =>
   import('./features/vault/vault-view.js').then((m) => ({ default: m.VaultView })),
 );
 
+/** Views that are not about one workspace, and stay as they are when it changes. */
+const APP_WIDE_VIEWS: ReadonlySet<ActiveView> = new Set(['models', 'settings', 'user-guide']);
+
 const viewLoading = (
   <div className="rack">
     <ViewState state="loading" title="Opening the view" testId="view-loading" />
@@ -82,9 +86,9 @@ const viewLoading = (
  */
 export default function App() {
   useDashboardEvents();
+  useEventRefresh();
 
   const companyId = useAppStore((s) => s.companyId);
-  const setCompanyId = useAppStore((s) => s.setCompanyId);
   const activeView = useAppStore((s) => s.activeView);
   const dashboardSubview = useAppStore((s) => s.dashboardSubview);
   const copilotSidebarOpen = useAppStore((s) => s.copilotSidebarOpen);
@@ -95,29 +99,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const autoOpenedUserGuideRef = useRef<Set<string>>(new Set());
 
-  // Reactive active-company selection. Replaces the previous one-shot
-  // direct preload-bridge fetch so that (a) the source of truth for
-  // the company list is a single hook (useCompanies) that the switcher
-  // and this auto-selector share, and (b) the effect re-evaluates
-  // when the list changes on bus events — closing the Phase 5.6 M-D
-  // step (a) P1 finding where a company.deleted event for the ACTIVE
-  // company left companyId pointing at a dead row with no recovery.
-  // Audit: docs/qa/2026-04-19-m-d-step-a-ground-zero-audit.md §3.1.
-  // Auto-select fires when:
-  //   (1) no active company (first launch / post-clear), OR
-  //   (2) the active company id is no longer in the list (deleted).
-  // Zero-company edge case is left to the step (b) Create workspace
-  // CTA + step (c) CompanySettings recovery flows.
-  const { data: companies } = useCompanies();
-
-  useEffect(() => {
-    if (companies === undefined) return; // still loading
-    const activeStillExists = companyId !== null && companies.some((c) => c.id === companyId);
-    if (activeStillExists) return;
-    if (companies.length > 0 && companies[0]) {
-      setCompanyId(companies[0].id);
-    }
-  }, [companyId, setCompanyId, companies]);
+  const activeCompany = useActiveCompany();
 
   // Global keybindings (mounted once at the shell root so the shortcuts
   // work from any view):
@@ -160,7 +142,6 @@ export default function App() {
   }, [copilotSidebarOpen, setCopilotSidebarOpen]);
 
   const { data: employees = [], isLoading, isError, refetch } = useEmployees(companyId);
-  const activeCompany = companies?.find((candidate) => candidate.id === companyId) ?? null;
 
   useEffect(() => {
     if (hireDialogRequestNonce <= 0) return;
@@ -204,6 +185,10 @@ export default function App() {
         );
     }
   }
+
+  // A half-filled form names people and goals of its own workspace, so it must not outlive it.
+  const viewScope = APP_WIDE_VIEWS.has(activeView) ? 'app' : companyId;
+  const viewKey = `${viewScope}:${activeView}:${dashboardSubview}`;
 
   function renderContent() {
     switch (activeView) {
@@ -260,7 +245,7 @@ export default function App() {
     >
       {/* Keyed by destination so a view that failed to load is retried on
           the next visit instead of pinning the boundary's error state. */}
-      <ErrorBoundary key={`${activeView}:${dashboardSubview}`} componentName="ViewLoader">
+      <ErrorBoundary key={viewKey} componentName="ViewLoader">
         <Suspense fallback={viewLoading}>{renderContent()}</Suspense>
       </ErrorBoundary>
       <ChatDrawer employees={employees} />

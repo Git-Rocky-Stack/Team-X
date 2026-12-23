@@ -26,7 +26,8 @@ import {
 import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
 import { useBudgetApprovals, useBudgetLedger, useBudgetOverview } from '@/hooks/use-budgets.js';
-import { formatDateTime, formatRelative, formatUsd } from '@/lib/format.js';
+import { formatCost, unpricedNote } from '@/lib/cost.js';
+import { formatDateTime, formatRelative, formatUsd, plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
 const NO_EXTENSIONS: ReadonlyMap<string, string> = new Map();
@@ -49,6 +50,9 @@ function PolicyRow({
         <span className="block truncate text-body-strong">{name}</span>
         <span className="block text-caption text-muted-foreground">
           {budgetScopeLabel(policy.scopeKind)}, warns at {policy.warningThresholdPct}%
+          {policy.unpricedRunCount > 0
+            ? `, ${plural(policy.unpricedRunCount, 'run')} without a price`
+            : null}
         </span>
       </span>
       {quiet ? null : <Lamp label={alert.label} tone={alert.tone} />}
@@ -152,7 +156,7 @@ function LedgerPlate({ companyId, targets }: { companyId: string; targets: Budge
                 <td className="whitespace-nowrap text-muted-foreground">
                   {formatDateTime(entry.occurredAt)}
                 </td>
-                <td className="num">{formatUsd(entry.amountUsd)}</td>
+                <td className="num">{formatCost(entry.amountUsd, entry.costStatus)}</td>
               </tr>
             ))}
           </tbody>
@@ -183,6 +187,7 @@ export function BudgetsPanel({ companyId, company }: { companyId: string; compan
   }
 
   const { policySummaries: policies, providerMix, companySpendUsd } = overview.data;
+  const missing = unpricedNote(overview.data.unpricedRunCount);
   const nameOf = (policy: BudgetPolicySummary) =>
     budgetTargetName(targets, policy.scopeKind, policy.scopeRefId);
   const open = policies.find((policy) => policy.id === openId) ?? null;
@@ -220,7 +225,7 @@ export function BudgetsPanel({ companyId, company }: { companyId: string; compan
 
       <BudgetApprovalsPlate companyId={companyId} targets={targets} />
 
-      {providerMix.length > 0 ? (
+      {providerMix.length > 0 || missing ? (
         <Plate title="This month" bodyClassName="flex flex-wrap gap-x-12 gap-y-4">
           <Readout label="All spend" value={formatUsd(companySpendUsd)} />
           {providerMix.map((row) => (
@@ -230,6 +235,7 @@ export function BudgetsPanel({ companyId, company }: { companyId: string; compan
               value={formatUsd(row.amountUsd)}
             />
           ))}
+          {missing ? <p className="w-full text-body-sm text-hold">{missing}</p> : null}
         </Plate>
       ) : null}
 

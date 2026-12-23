@@ -15,7 +15,6 @@ import type { SystemLampInputs } from './system-lamp-signals.js';
 
 import { summarizeRuntimeOperationsForDashboard } from '@/features/dashboard/runtime-operations-projections.js';
 import { useApprovals } from '@/hooks/use-approvals.js';
-import { useBoardQueueEventSync } from '@/hooks/use-board-queue-events.js';
 import { useBudgetOverview } from '@/hooks/use-budgets.js';
 import { useThreadList } from '@/hooks/use-chat.js';
 import { useMeetings } from '@/hooks/use-meetings.js';
@@ -27,8 +26,6 @@ function useBoardQueueUnread(companyId: string | null): number {
   const { data: threads = [] } = useThreadList(companyId);
   const { data: tickets = [] } = useTickets(companyId);
   const [readState, setReadState] = useState<BoardQueueReadState>(() => readQueueState(companyId));
-
-  useBoardQueueEventSync(companyId);
 
   useEffect(() => {
     setReadState(readQueueState(companyId));

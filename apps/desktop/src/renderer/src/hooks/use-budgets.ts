@@ -7,7 +7,6 @@ import { requireString } from '@/lib/required.js';
 function invalidateBudgetQueries(qc: ReturnType<typeof useQueryClient>, companyId: string | null) {
   if (!companyId) return;
   qc.invalidateQueries({ queryKey: ['budgets', 'overview', companyId] });
-  qc.invalidateQueries({ queryKey: ['budgets', 'policies', companyId] });
   qc.invalidateQueries({ queryKey: ['budgets', 'ledger', companyId] });
   qc.invalidateQueries({ queryKey: ['budgets', 'approvals', companyId] });
 }
@@ -16,14 +15,6 @@ export function useBudgetOverview(companyId: string | null) {
   return useQuery({
     queryKey: ['budgets', 'overview', companyId],
     queryFn: () => autonomyClient.budgets.getOverview(requireString(companyId, 'companyId')),
-    enabled: companyId !== null && companyId.length > 0,
-  });
-}
-
-export function useBudgetPolicies(companyId: string | null) {
-  return useQuery({
-    queryKey: ['budgets', 'policies', companyId],
-    queryFn: () => autonomyClient.budgets.listPolicies(requireString(companyId, 'companyId')),
     enabled: companyId !== null && companyId.length > 0,
   });
 }

@@ -1,11 +1,12 @@
-import type { TelemetryKindFilter } from '@team-x/shared-types';
+import type { Employee, TelemetryKindFilter } from '@team-x/shared-types';
 import { useMemo, useState } from 'react';
 
 import { Glass, Plate, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { telemetryRequestKind, useEmployeeStats } from '@/hooks/use-telemetry.js';
-import { formatCompact, formatDuration, formatUsd } from '@/lib/format.js';
+import { formatSpend, unpricedNote } from '@/lib/cost.js';
+import { formatCompact, formatDuration } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
 
 type SortKey = 'name' | 'totalRuns' | 'totalTokens' | 'avgLatencyMs' | 'spend' | 'totalToolCalls';
@@ -25,6 +26,11 @@ function sortWords(key: SortKey, dir: SortDir): string {
   return dir === 'asc' ? 'lowest first' : 'highest first';
 }
 
+function rosterTitle(employee: Employee | undefined): string {
+  if (!employee) return 'No longer on the roster';
+  return employee.status === 'fired' ? `${employee.title}, fired` : employee.title;
+}
+
 interface EmployeeTelemetryProps {
   companyId: string;
   kindFilter: TelemetryKindFilter;
@@ -32,7 +38,7 @@ interface EmployeeTelemetryProps {
 
 export function EmployeeTelemetry({ companyId, kindFilter }: EmployeeTelemetryProps) {
   const statsQuery = useEmployeeStats({ companyId, kind: telemetryRequestKind(kindFilter) });
-  const employeeQuery = useEmployees(companyId);
+  const employeeQuery = useEveryEmployee(companyId);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
     key: 'totalRuns',
     dir: 'desc',
@@ -45,7 +51,7 @@ export function EmployeeTelemetry({ companyId, kindFilter }: EmployeeTelemetryPr
       return {
         ...row,
         name: employee?.name ?? 'Former employee',
-        title: employee?.title ?? 'No longer on the roster',
+        title: rosterTitle(employee),
         spend: Number.parseFloat(row.costUsd),
       };
     });
@@ -109,6 +115,7 @@ export function EmployeeTelemetry({ companyId, kindFilter }: EmployeeTelemetryPr
     );
   }
 
+  const missing = unpricedNote(rows.reduce((sum, row) => sum + row.unpricedRuns, 0));
   const sortedBy = COLUMNS.find((column) => column.key === sort.key)?.label ?? '';
 
   return (
@@ -157,13 +164,14 @@ export function EmployeeTelemetry({ companyId, kindFilter }: EmployeeTelemetryPr
                 <td className="num">{row.totalRuns.toLocaleString()}</td>
                 <td className="num">{formatCompact(row.totalTokens)}</td>
                 <td className="num">{formatDuration(row.avgLatencyMs)}</td>
-                <td className="num">{formatUsd(row.spend)}</td>
+                <td className="num">{formatSpend(row.spend, row.unpricedRuns)}</td>
                 <td className="num">{row.totalToolCalls.toLocaleString()}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </Glass>
+      {missing ? <p className="mt-4 text-body-sm text-hold">{missing}</p> : null}
     </Plate>
   );
 }

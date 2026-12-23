@@ -1,14 +1,7 @@
 import type { ScheduleItem } from '@team-x/shared-types';
 import { describe, expect, it } from 'vitest';
 
-import {
-  addDays,
-  entryLabel,
-  isOverdue,
-  planWeek,
-  startOfDay,
-  startOfWeek,
-} from './schedule-model';
+import { entryLabel, isOverdue, planWeek, startOfWeek } from './schedule-model';
 
 const WEDNESDAY = new Date(2026, 11, 23, 14, 30).getTime();
 
@@ -26,14 +19,6 @@ const at = (day: number, hour = 9) => new Date(2026, 11, day, hour).getTime();
 const ids = (items: ScheduleItem[]) => items.map((entry) => entry.id);
 
 describe('calendar arithmetic', () => {
-  it('lands on local midnight for every day of a year, clock changes included', () => {
-    const start = startOfDay(WEDNESDAY);
-    for (let days = 0; days < 366; days += 1) {
-      const day = addDays(start, days);
-      expect(startOfDay(day)).toBe(day);
-    }
-  });
-
   it('starts the week on Sunday', () => {
     expect(startOfWeek(WEDNESDAY)).toBe(new Date(2026, 11, 20).getTime());
     expect(startOfWeek(at(20, 0))).toBe(new Date(2026, 11, 20).getTime());

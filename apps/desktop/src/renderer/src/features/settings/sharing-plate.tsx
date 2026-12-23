@@ -31,10 +31,7 @@ function useSetSharingMode(company: Company) {
     mutationFn: (mode: OperatorAuthMode) =>
       ipc.companies.update({
         companyId: company.id,
-        settings: {
-          ...company.settings,
-          sharing: { ...(company.settings.sharing ?? { readiness: 'ready' }), mode },
-        },
+        settings: { sharing: { ...(company.settings.sharing ?? { readiness: 'ready' }), mode } },
       }),
     // Awaited, so the pads stay on the choice until the stored one is back.
     onSuccess: () =>

@@ -288,15 +288,11 @@ describe('Autonomy shell wiring', () => {
       "import { autonomyClient } from '@/features/autonomy/autonomy-client.js';",
     );
     expect(budgetsHookSrc).toContain("queryKey: ['budgets', 'overview', companyId]");
-    expect(budgetsHookSrc).toContain("queryKey: ['budgets', 'policies', companyId]");
     expect(budgetsHookSrc).toContain(
       "queryKey: ['budgets', 'ledger', companyId, scopeKind ?? null, scopeRefId ?? null, limit]",
     );
     expect(budgetsHookSrc).toContain(
       "autonomyClient.budgets.getOverview(requireString(companyId, 'companyId'))",
-    );
-    expect(budgetsHookSrc).toContain(
-      "autonomyClient.budgets.listPolicies(requireString(companyId, 'companyId'))",
     );
     expect(budgetsHookSrc).toContain('autonomyClient.budgets.createPolicy');
     expect(budgetsHookSrc).toContain('autonomyClient.budgets.updatePolicy');
@@ -334,9 +330,6 @@ describe('Autonomy shell wiring', () => {
     );
     expect(artifactsHookSrc).toContain("queryKey: ['artifacts', companyId, limit]");
     expect(artifactsHookSrc).toContain('autonomyClient.artifacts.list');
-    expect(artifactsHookSrc).toContain("event.type !== 'routine.runCompleted'");
-    expect(artifactsHookSrc).toContain("event.type !== 'approval.reviewed'");
-    expect(artifactsHookSrc).toContain("event.type !== 'vault.file_created'");
     expect(artifactsPanelSrc).toContain('data-artifacts-panel=""');
     expect(artifactsPanelSrc).toContain('data-artifact-card={artifact.id}');
     const artifactDetailSrc = read('artifact-detail.tsx');

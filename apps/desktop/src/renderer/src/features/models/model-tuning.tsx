@@ -1,29 +1,37 @@
 import { useState } from 'react';
 
-import { TUNING_FIELDS, type TuningDraft, parseTuning } from './tuning-params.js';
+import { TUNING_FIELDS, type TuningDraft, parseTuning, tuningText } from './tuning-params.js';
 
 import { DetailSection } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Field } from '@/components/ui/field.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
-import { useResetAdvanced, useSetAdvancedParams } from '@/hooks/use-local-gguf.js';
+import {
+  useAdvancedParams,
+  useResetAdvanced,
+  useSetAdvancedParams,
+} from '@/hooks/use-local-gguf.js';
 
 export function ModelTuning({ modelId }: { modelId: string }) {
+  const saved = useAdvancedParams(modelId);
   const save = useSetAdvancedParams();
   const reset = useResetAdvanced();
+  // Only the fields that were typed in, so a late answer fills the rest.
   const [draft, setDraft] = useState<TuningDraft>({});
 
-  const { params, invalid } = parseTuning(draft);
-  const isBlank = Object.values(draft).every((value) => value.trim() === '');
+  const savedText = tuningText(saved.data);
+  const values = { ...savedText, ...draft };
+  const { params, invalid } = parseTuning(values);
+  const isDirty = TUNING_FIELDS.some(({ key }) => values[key].trim() !== savedText[key]);
+  const isAuto = TUNING_FIELDS.every(({ key }) => values[key].trim() === '');
   const result = save.isSuccess ? 'Saved' : reset.isSuccess ? 'Back to auto' : null;
 
   return (
     <DetailSection title="Tuning">
-      {/* The runtime stores the form whole and cannot read it back, so the form says so. */}
       <p className="text-body-sm text-muted-foreground">
-        A blank field is tuned automatically for this computer. Saving replaces any tuning saved
-        before.
+        A blank field is tuned automatically for this computer. Changes apply the next time the
+        model loads.
       </p>
       <div className="grid grid-cols-4 gap-4">
         {TUNING_FIELDS.map((field) => (
@@ -39,7 +47,7 @@ export function ModelTuning({ modelId }: { modelId: string }) {
               autoComplete="off"
               placeholder="Auto"
               aria-invalid={invalid.has(field.key)}
-              value={draft[field.key] ?? ''}
+              value={values[field.key]}
               onChange={(event) => {
                 const { value } = event.target;
                 save.reset();
@@ -59,10 +67,11 @@ export function ModelTuning({ modelId }: { modelId: string }) {
         <Button
           variant="outline"
           size="xs"
-          disabled={isBlank || invalid.size > 0 || save.isPending}
+          // Saving writes every field, so it waits until the saved ones are known.
+          disabled={!saved.isSuccess || !isDirty || invalid.size > 0 || save.isPending}
           onClick={() => {
             reset.reset();
-            save.mutate({ id: modelId, params });
+            save.mutate({ id: modelId, params }, { onSuccess: () => setDraft({}) });
           }}
         >
           {save.isPending ? 'Saving…' : 'Save tuning'}
@@ -70,7 +79,7 @@ export function ModelTuning({ modelId }: { modelId: string }) {
         <Button
           variant="outline"
           size="xs"
-          disabled={reset.isPending}
+          disabled={isAuto || reset.isPending}
           onClick={() => {
             save.reset();
             reset.mutate(modelId, { onSuccess: () => setDraft({}) });
@@ -79,7 +88,7 @@ export function ModelTuning({ modelId }: { modelId: string }) {
           {reset.isPending ? 'Resetting…' : 'Reset to auto'}
         </Button>
         {result ? <output className="text-caption text-muted-foreground">{result}</output> : null}
-        <FormError error={save.error ?? reset.error} />
+        <FormError error={saved.error ?? save.error ?? reset.error} />
       </div>
     </DetailSection>
   );

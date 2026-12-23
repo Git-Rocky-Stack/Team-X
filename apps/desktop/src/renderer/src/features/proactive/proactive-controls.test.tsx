@@ -22,6 +22,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProactiveControls } from './proactive-controls.js';
 
+import { useEventRefresh } from '@/hooks/use-event-refresh.js';
 import { useAppStore } from '@/store/app-store.js';
 
 type Listener = (event: DashboardEvent) => void;
@@ -34,8 +35,35 @@ let setEnabled: ReturnType<typeof vi.fn>;
 let listeners: Listener[];
 let client: QueryClient;
 
+function Listeners({ children }: { children: ReactNode }) {
+  useEventRefresh();
+  return children;
+}
+
 function wrapper({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <Listeners>{children}</Listeners>
+    </QueryClientProvider>
+  );
+}
+
+/** Proactive mode is switched off for a workspace, by another process. */
+function switchedOff(companyId: string) {
+  companyEnabled = false;
+  act(() => {
+    for (const listener of listeners) {
+      listener({
+        id: 'evt-1',
+        type: 'proactive.enabled_changed',
+        companyId,
+        actorId: 'system',
+        actorKind: 'orchestrator',
+        payload: { enabled: false },
+        createdAt: 1,
+      } as DashboardEvent);
+    }
+  });
 }
 
 function renderControls() {
@@ -100,26 +128,19 @@ describe('ProactiveControls, per-company switch', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
   });
 
-  it("ignores another company's enabled_changed event", async () => {
+  it("follows this company's own enabled_changed event, and ignores another's", async () => {
     renderControls();
     const toggle = await screen.findByRole('switch', { name: /toggle proactive mode/i });
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
 
-    act(() => {
-      for (const listener of listeners) {
-        listener({
-          id: 'evt-1',
-          type: 'proactive.enabled_changed',
-          companyId: 'co-b',
-          actorId: 'system',
-          actorKind: 'orchestrator',
-          payload: { enabled: false },
-          createdAt: 1,
-        } as DashboardEvent);
-      }
-    });
-
+    const reads = vi.mocked(window.teamx.proactive.getState);
+    reads.mockClear();
+    switchedOff('co-b');
+    expect(reads).not.toHaveBeenCalled();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    switchedOff('co-a');
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
   });
 
   it('when the master switch is off, points to Settings instead of a dead switch', async () => {

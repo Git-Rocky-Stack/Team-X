@@ -20,7 +20,7 @@ const acme: Company = {
   icon: null,
   theme: 'dark',
   createdAt: 1,
-  settings: { theme: 'dark', defaultProviderId: 'p-1' },
+  settings: { theme: 'dark', defaultProviderId: 'p-1', mission: 'Ship' },
 };
 const zeta: Company = { ...acme, id: 'zeta', name: 'Zeta', slug: 'zeta' };
 const gone: Company = { ...acme, id: 'gone', name: 'Gone', slug: 'gone', status: 'archived' };
@@ -76,9 +76,14 @@ describe('CompanySettings', () => {
       slug: 'acme-two',
       icon: 'A2',
       theme: 'light',
-      settings: { theme: 'light', defaultProviderId: undefined },
+      settings: { theme: 'light', defaultProviderId: null },
     });
-    expect(cached()[0]).toMatchObject({ name: 'Acme Two', theme: 'light' });
+    expect(cached()[0]).toMatchObject({
+      name: 'Acme Two',
+      theme: 'light',
+      settings: { theme: 'light', mission: 'Ship' },
+    });
+    expect(cached()[0]?.settings).not.toHaveProperty('defaultProviderId');
 
     type('Workspace name', 'Acme Three');
     await waitFor(() => expect(screen.queryByText('Saved')).toBeNull());

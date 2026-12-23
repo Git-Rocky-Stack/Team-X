@@ -12,7 +12,7 @@ import {
 } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { RichText } from '@/components/ui/rich-text.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useRoutines } from '@/hooks/use-routines.js';
 import { useTickets } from '@/hooks/use-tickets.js';
 import { formatDateTime } from '@/lib/format.js';
@@ -25,7 +25,7 @@ interface ArtifactDetailProps {
 
 export function ArtifactDetail({ artifact, onClose }: ArtifactDetailProps) {
   const { companyId, ticketId, fileId, createdByEmployeeId, createdByRoutineId } = artifact;
-  const { data: employees = [] } = useEmployees(companyId);
+  const { data: employees = [] } = useEveryEmployee(companyId);
   const { data: routines = [] } = useRoutines(companyId);
   const { data: tickets = [] } = useTickets(companyId);
   const setActiveView = useAppStore((state) => state.setActiveView);

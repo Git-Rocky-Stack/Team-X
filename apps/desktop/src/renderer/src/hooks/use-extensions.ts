@@ -130,6 +130,7 @@ export function useInstallLocalSkill(companyId: string | null) {
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
       qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
+      qc.invalidateQueries({ queryKey: ['approvals', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
@@ -144,6 +145,7 @@ export function useInstallGithubSkill(companyId: string | null) {
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
       qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
+      qc.invalidateQueries({ queryKey: ['approvals', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
@@ -212,6 +214,7 @@ export function useAddMcpServer(companyId: string | null) {
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
       qc.invalidateQueries({ queryKey: ['authority', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
+      qc.invalidateQueries({ queryKey: ['approvals', companyId] });
       qc.invalidateQueries({ queryKey: ['effective-authority', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },
@@ -229,6 +232,7 @@ export function useInstallMcpTemplate(companyId: string | null) {
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
       qc.invalidateQueries({ queryKey: ['authority', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
+      qc.invalidateQueries({ queryKey: ['approvals', companyId] });
       qc.invalidateQueries({ queryKey: ['effective-authority', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },

@@ -4,7 +4,8 @@ import type { UseDashboardAgentRunsResult } from '../use-dashboard-agent-runs.js
 import { DashboardPanel, PanelLink } from './panel.js';
 
 import { Glass, Lamp, type LampTone } from '@/components/console/index.js';
-import { formatCompact, formatDuration, formatUsd, plural } from '@/lib/format.js';
+import { formatCost } from '@/lib/cost.js';
+import { formatCompact, formatDuration, plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
 const RUN_LAMP: Record<DashboardAgentRun['status'], { label: string; tone: LampTone }> = {
@@ -13,12 +14,18 @@ const RUN_LAMP: Record<DashboardAgentRun['status'], { label: string; tone: LampT
   failed: { label: 'Failed', tone: 'fault' },
 };
 
+/** A live run at zero may still turn out to have no price, so it is not called free yet. */
+function runCost({ costUsd, costStatus }: DashboardAgentRun): string | null {
+  if (costStatus === null && costUsd === 0) return null;
+  return formatCost(costUsd, costStatus ?? 'known');
+}
+
 function runFacts(run: DashboardAgentRun): string {
   return [
     formatAgentRunPhase(run.latestPhase),
     run.stepCount > 0 ? plural(run.stepCount, 'step') : null,
     `${formatCompact(run.tokensIn + run.tokensOut)} tokens`,
-    formatUsd(run.costUsd),
+    runCost(run),
   ]
     .filter(Boolean)
     .join(', ');

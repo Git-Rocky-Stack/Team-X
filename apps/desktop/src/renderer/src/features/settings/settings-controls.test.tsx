@@ -39,7 +39,7 @@ beforeEach(() => {
     embeddingCount: 42,
     lastIndexedAt: null,
   });
-  rag.rebuildAll.mockReset().mockResolvedValue({ scheduled: 3 });
+  rag.rebuildAll.mockReset().mockResolvedValue({ scheduled: 3, failed: 0, failureReason: null });
   rag.deleteForCompany.mockReset().mockResolvedValue({ deleted: 42 });
   useAppStore.setState({ companyId: 'co-1' });
 });
@@ -109,7 +109,6 @@ const FIELDS: [id: string, Section: ComponentType, value: string, saved: object]
   ['rag-max-tokens', RagSection, '1000', { ragMaxTokens: 1000 }],
   ['ai-llm-provider', EnhancedAiSection, 'openai', { llmProvider: 'openai' }],
   ['ai-llm-model', EnhancedAiSection, 'gpt-test', { llmModel: 'gpt-test' }],
-  ['ai-tracing-sample-rate', EnhancedAiSection, '0.5', { tracingSampleRate: 0.5 }],
 ];
 
 describe('fields, lists and faders', () => {
@@ -136,7 +135,6 @@ describe('switches', () => {
     ['ai-semantic-chunking', EnhancedAiSection, { semanticChunkingEnabled: true }],
     ['ai-long-term-memory', EnhancedAiSection, { longTermMemoryEnabled: true }],
     ['ai-knowledge-graph', EnhancedAiSection, { knowledgeGraphEnabled: true }],
-    ['ai-tracing', EnhancedAiSection, { tracingEnabled: false }],
   ])('#%s saves its own setting', async (id, Section, payload) => {
     renderSection(createElement(Section));
     fireEvent.click(await control(id));
@@ -155,33 +153,61 @@ describe('Enhanced AI', () => {
     expect(await screen.findByText(/until a provider is switched on/i)).toBeVisible();
   });
 
-  // No provider adapter takes a temperature or a token cap, and nothing
-  // reachable reads the other two, so such controls would change nothing.
+  // No provider adapter takes a temperature or a token cap, nothing reachable
+  // reads the next two, and no screen shows a recorded trace.
   it('offers no control that nothing in the app applies', async () => {
     renderSection(<EnhancedAiSection />);
     await control('ai-llm-provider');
-    expect(screen.queryByText(/temperature|max tokens|planning|streaming/i)).toBeNull();
+    expect(
+      screen.queryByText(/temperature|max tokens|planning|streaming|trac(ing|ed)/i),
+    ).toBeNull();
   });
 });
 
 describe('the search index', () => {
-  it.each([
-    ['Rebuild', 'Clear and rebuild', rag.rebuildAll, '3 sources queued for indexing.'],
-    ['Delete', 'Delete the index', rag.deleteForCompany, '42 passages deleted.'],
-  ])('%s takes two presses and reports what it did', async (first, second, call, outcome) => {
+  const rebuild = async () => {
     renderSection(<RagSection />);
-    fireEvent.click(await screen.findByRole('button', { name: first }));
-    expect(call).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: second }));
-    expect(await screen.findByText(outcome)).toBeVisible();
-    expect(call).toHaveBeenCalledWith('co-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Rebuild' }));
+    await waitFor(() => expect(rag.rebuildAll).toHaveBeenCalledExactlyOnceWith('co-1'));
+  };
+
+  it('rebuilds at the first press, because nothing is lost, and says what it did', async () => {
+    await rebuild();
+    expect(await screen.findByText('3 sources indexed again.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says which part of a rebuild failed, and why', async () => {
+    rag.rebuildAll.mockResolvedValue({
+      scheduled: 3,
+      failed: 1,
+      failureReason: 'The embedding provider did not answer.',
+    });
+    await rebuild();
+    expect(await screen.findByText('3 sources indexed again.')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '1 source could not be read again and keeps its old passages. The embedding provider did not answer.',
+    );
+  });
+
+  it('says when there was nothing to index', async () => {
+    rag.rebuildAll.mockResolvedValue({ scheduled: 0, failed: 0, failureReason: null });
+    await rebuild();
+    expect(await screen.findByText('There is nothing to index yet.')).toBeVisible();
   });
 
   it('says why the index was not rebuilt', async () => {
     rag.rebuildAll.mockRejectedValue(new Error('No embedding provider is allowed.'));
+    await rebuild();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no embedding provider is allowed/i);
+  });
+
+  it('deletes only after a second press, and reports what it did', async () => {
     renderSection(<RagSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Rebuild' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear and rebuild' }));
-    expect(await screen.findByText(/no embedding provider is allowed/i)).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(rag.deleteForCompany).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete the index' }));
+    expect(await screen.findByText('42 passages deleted.')).toBeVisible();
+    expect(rag.deleteForCompany).toHaveBeenCalledWith('co-1');
   });
 });

@@ -16,7 +16,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { usePrivateOperatorPlan, usePrivateOperatorSnapshot } from './use-private-operator.js';
+import { usePrivateOperatorPlan } from './use-private-operator.js';
 
 const PLAN = {
   companyId: 'co-1',
@@ -36,10 +36,7 @@ const PLAN = {
 };
 
 function makeBridge() {
-  return {
-    plan: vi.fn().mockResolvedValue(PLAN),
-    snapshot: vi.fn().mockResolvedValue({ companyId: 'co-1', generatedAt: 5, access: PLAN }),
-  };
+  return { plan: vi.fn().mockResolvedValue(PLAN) };
 }
 
 let bridge: ReturnType<typeof makeBridge>;
@@ -127,19 +124,5 @@ describe('usePrivateOperatorPlan', () => {
     expect(keys).toHaveLength(2);
     expect(keys.some((key) => key.includes('localhost'))).toBe(true);
     expect(keys.some((key) => key.includes('hosted-bridge'))).toBe(true);
-  });
-});
-
-describe('usePrivateOperatorSnapshot', () => {
-  it('returns the snapshot the main process computed', async () => {
-    const { result } = renderHook(() => usePrivateOperatorSnapshot('co-1'), { wrapper });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual({ companyId: 'co-1', generatedAt: 5, access: PLAN });
-  });
-
-  it('stays disabled without a company', () => {
-    const { result } = renderHook(() => usePrivateOperatorSnapshot(null), { wrapper });
-    expect(result.current.fetchStatus).toBe('idle');
-    expect(bridge.snapshot).not.toHaveBeenCalled();
   });
 });

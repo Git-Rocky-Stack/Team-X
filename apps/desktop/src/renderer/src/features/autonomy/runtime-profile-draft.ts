@@ -44,7 +44,7 @@ const WORKING_DIRECTORY: FieldSpec = {
   key: 'workingDirectory',
   label: 'Working directory',
   placeholder: 'C:\\Projects\\Workspace',
-  missing: 'A folder per run',
+  missing: 'A folder per employee',
 };
 const BASE_URL: FieldSpec = {
   key: 'baseUrl',
@@ -65,7 +65,7 @@ const ENDPOINT_URL: FieldSpec = {
   missing: 'Not set',
 };
 
-const LAUNCHER_FIELDS = [COMMAND, ENDPOINT_URL] as const;
+const LAUNCHER_FIELDS = [COMMAND, WORKING_DIRECTORY, ENDPOINT_URL] as const;
 
 /** What each kind of runtime needs, in form order. */
 export const RUNTIME_FIELDS: Record<RuntimeProfileKind, readonly FieldSpec[]> = {

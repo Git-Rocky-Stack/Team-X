@@ -117,7 +117,6 @@ describe('MissionControlDashboard', () => {
     expect(update).toHaveBeenCalledExactlyOnceWith({
       companyId: 'co-1',
       settings: {
-        mission: 'Ship weekly.',
         dashboardLayout: { version: 1, showAgentRuns: false, showEmployeeQueues: true },
       },
     });

@@ -21,6 +21,9 @@ const stub = vi.hoisted(() => (name: string) => {
 });
 
 vi.mock('./agentic-section.js', () => ({ AgenticSection: stub('AgenticSection') }));
+vi.mock('./archived-workspaces-section.js', () => ({
+  ArchivedWorkspacesSection: stub('ArchivedWorkspacesSection'),
+}));
 vi.mock('./backup-section.js', () => ({ BackupSection: stub('BackupSection') }));
 vi.mock('./concurrency-section.js', () => ({ ConcurrencySection: stub('ConcurrencySection') }));
 vi.mock('./copilot-section.js', () => ({ CopilotSection: stub('CopilotSection') }));
@@ -47,7 +50,12 @@ const TAB_CONTENTS: Record<string, string[]> = {
   Agents: ['AgenticSection', 'PlannerSection', 'MemorySection', 'CopilotSection'],
   Privacy: ['PrivacySection', 'PrivateOperatorSection'],
   Extensions: ['ExtensionsSection', 'PermissionsSection'],
-  Data: ['BackupSection', 'PortabilitySection', 'PaperclipImportSection'],
+  Data: [
+    'BackupSection',
+    'ArchivedWorkspacesSection',
+    'PortabilitySection',
+    'PaperclipImportSection',
+  ],
   App: ['UpdaterSection', 'RuntimeSection', 'ConcurrencySection'],
 };
 

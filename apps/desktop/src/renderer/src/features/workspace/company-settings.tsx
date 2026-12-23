@@ -25,6 +25,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet.js';
 import { useProviders } from '@/hooks/use-providers.js';
+import { changeCachedCompany } from '@/hooks/use-update-company.js';
 import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
 import { useAppStore } from '@/store/app-store.js';
@@ -95,14 +96,15 @@ function GeneralForm({ company }: { company: Company }) {
     if (invalid) return;
 
     const changes = {
+      companyId: company.id,
       name: name.trim(),
       slug,
       icon: icon.trim() || null,
       theme,
-      settings: { ...company.settings, theme, defaultProviderId: providerId || undefined },
+      settings: { theme, defaultProviderId: providerId || null },
     };
     try {
-      await update.mutateAsync({ companyId: company.id, ...changes });
+      await update.mutateAsync(changes);
     } catch (error) {
       const message = errorMessage(error, 'The workspace was not saved.');
       const taken = slugTakenError(message);
@@ -110,9 +112,7 @@ function GeneralForm({ company }: { company: Company }) {
       else setSubmitError(message);
       return;
     }
-    queryClient.setQueryData<Company[]>(['companies'], (current = []) =>
-      current.map((entry) => (entry.id === company.id ? { ...entry, ...changes } : entry)),
-    );
+    changeCachedCompany(queryClient, changes);
     queryClient.invalidateQueries({ queryKey: ['companies'] });
   }
 
@@ -212,7 +212,7 @@ function RemoveWorkspace({ company, onRemoved }: { company: Company; onRemoved: 
         <div className="min-w-0">
           <h3 className="text-body-strong">Archive</h3>
           <p className="text-caption text-muted-foreground">
-            Takes the workspace off the list for good. Its data stays on this computer.
+            Takes the workspace off the list. You can restore it in Settings, Data.
           </p>
         </div>
         <ConfirmButton

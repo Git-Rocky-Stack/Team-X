@@ -1,56 +1,51 @@
+import type { useDirectChat } from './use-direct-chat.js';
+
 import { MessageComposer } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { plural } from '@/lib/format.js';
 
 interface ComposerProps {
   recipient: string;
-  onSend: (content: string, sent: () => void) => void;
-  onQueue: (content: string) => void;
-  onStop: () => void;
-  queuedCount: number;
-  isBusy: boolean;
-  queueMode?: boolean;
-  stopPending?: boolean;
-  error?: unknown;
+  chat: ReturnType<typeof useDirectChat>;
+}
+
+/** What the user should know before writing the next message. */
+function noteFor({ queueError, heldBecause, queuedCount, queues }: ComposerProps['chat']) {
+  if (queueError) return `${plural(queuedCount, 'message')} not sent yet.`;
+  if (heldBecause) return heldBecause;
+  if (queuedCount > 0) return `${plural(queuedCount, 'message')} queued until this reply finishes.`;
+  return queues ? 'Your next message waits until this reply finishes.' : undefined;
 }
 
 /** Writes to one employee. It stays open while they reply: what you send then is queued. */
-export function Composer({
-  recipient,
-  onSend,
-  onQueue,
-  onStop,
-  queuedCount,
-  isBusy,
-  queueMode = false,
-  stopPending = false,
-  error,
-}: ComposerProps) {
+export function Composer({ recipient, chat }: ComposerProps) {
   return (
     <MessageComposer
       label={`Message ${recipient}`}
-      submitLabel={queueMode ? 'Queue' : 'Send'}
-      error={error}
-      note={
-        queuedCount > 0
-          ? `${plural(queuedCount, 'message')} queued until this reply finishes.`
-          : queueMode
-            ? 'Your next message waits until this reply finishes.'
-            : undefined
-      }
+      submitLabel={chat.queues ? 'Queue' : 'Send'}
+      pending={chat.isBusy && !chat.queues}
+      error={chat.queueError ?? chat.error}
+      note={noteFor(chat)}
       actions={
-        isBusy ? (
-          <Button size="sm" variant="outline" onClick={onStop} disabled={stopPending}>
-            {stopPending ? 'Stopping…' : 'Stop'}
-          </Button>
-        ) : undefined
+        <>
+          {chat.queueError ? (
+            <Button size="sm" variant="outline" onClick={chat.retryQueue}>
+              Retry
+            </Button>
+          ) : null}
+          {chat.isBusy && chat.threadId ? (
+            <Button size="sm" variant="outline" onClick={chat.stop} disabled={chat.isStopping}>
+              {chat.isStopping ? 'Stopping…' : 'Stop'}
+            </Button>
+          ) : null}
+        </>
       }
       onSend={(content, sent) => {
-        if (queueMode) {
-          onQueue(content);
+        if (chat.queues) {
+          chat.queue(content);
           sent();
         } else {
-          onSend(content, sent);
+          chat.send(content, sent);
         }
       }}
     />

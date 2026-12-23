@@ -21,28 +21,29 @@ function makeEvent(overrides: Partial<DashboardEvent>): DashboardEvent {
   };
 }
 
+const PERSISTED_RUN: TelemetryRecentRunRow = {
+  runId: 'run-persisted',
+  threadId: 'thr-9',
+  threadSubject: 'Audit the release train',
+  employeeId: 'emp-1',
+  employeeName: 'Iris',
+  employeeTitle: 'Ops Lead',
+  provider: 'openai',
+  model: 'gpt-5.4',
+  status: 'success',
+  error: null,
+  promptTokens: 120,
+  completionTokens: 80,
+  costUsd: '0.012',
+  costStatus: 'known',
+  toolCallsCount: 2,
+  startedAt: 100,
+  endedAt: 150,
+};
+
 describe('agent-runs-projections', () => {
   it('projects persisted telemetry runs into dashboard cards', () => {
-    const projected = projectTelemetryRecentRuns([
-      {
-        runId: 'run-persisted',
-        threadId: 'thr-9',
-        threadSubject: 'Audit the release train',
-        employeeId: 'emp-1',
-        employeeName: 'Iris',
-        employeeTitle: 'Ops Lead',
-        provider: 'openai',
-        model: 'gpt-5.4',
-        status: 'success',
-        error: null,
-        promptTokens: 120,
-        completionTokens: 80,
-        costUsd: '0.012',
-        toolCallsCount: 2,
-        startedAt: 100,
-        endedAt: 150,
-      } satisfies TelemetryRecentRunRow,
-    ]);
+    const projected = projectTelemetryRecentRuns([PERSISTED_RUN]);
 
     expect(projected).toHaveLength(1);
     expect(projected[0]?.label).toBe('Audit the release train');
@@ -97,6 +98,14 @@ describe('agent-runs-projections', () => {
     expect(stepped[0]?.status).toBe('running');
   });
 
+  it('shows a stored error without the tag of the code that raised it', () => {
+    const [run] = projectTelemetryRecentRuns([
+      { ...PERSISTED_RUN, status: 'error', error: '[external-runtime] HTTP adapter returned 500' },
+    ]);
+
+    expect(run?.failureReason).toBe('HTTP adapter returned 500');
+  });
+
   it('latches failed terminal state with a failure reason', () => {
     const failed = reduceDashboardAgentRuns(
       [],
@@ -105,7 +114,7 @@ describe('agent-runs-projections', () => {
         payload: {
           runId: 'run-2',
           threadId: 'thr-2',
-          reason: 'budget_exhausted',
+          reason: 'budget_tokens',
           message: 'Token budget exhausted',
           totalSteps: 4,
           tokensIn: 100,
@@ -117,8 +126,21 @@ describe('agent-runs-projections', () => {
     );
 
     expect(failed[0]?.status).toBe('failed');
-    expect(failed[0]?.failureReason).toBe('budget_exhausted');
+    expect(failed[0]?.failureReason).toBe('Reached the limit of tokens per run');
     expect(failed[0]?.latestPhase).toBe('failed');
+  });
+
+  it('learns from the run history whether a live run had a price', () => {
+    const live = reduceDashboardAgentRuns(
+      [],
+      makeEvent({ type: 'agentic.completed', payload: { runId: 'r', threadId: 't', costUsd: 0 } }),
+    );
+    expect(live[0]?.costStatus).toBeNull();
+    const history = projectTelemetryRecentRuns([
+      { runId: 'r', threadId: 't', costUsd: '0', costStatus: 'unknown' } as TelemetryRecentRunRow,
+    ]);
+    expect(mergeDashboardAgentRuns(history, live)[0]?.costStatus).toBe('unknown');
+    expect(mergeDashboardAgentRuns([], live)[0]?.costStatus).toBeNull();
   });
 
   it('lets live runs override persisted seeds for the same runId', () => {
@@ -137,6 +159,7 @@ describe('agent-runs-projections', () => {
         promptTokens: 10,
         completionTokens: 12,
         costUsd: '0.004',
+        costStatus: 'known',
         toolCallsCount: 0,
         startedAt: 10,
         endedAt: 25,

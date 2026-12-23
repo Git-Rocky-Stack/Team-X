@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LibraryPanel } from './library-panel.js';
 
@@ -81,6 +81,7 @@ function makeBridge(
         setSystemPrompt: vi.fn().mockResolvedValue(QWEN),
         setChatTemplate: vi.fn().mockResolvedValue(QWEN),
         setAdvancedParams: vi.fn().mockResolvedValue({ modelId: 'm1' }),
+        getAdvancedParams: vi.fn().mockResolvedValue(null),
         resetAdvanced: vi.fn().mockResolvedValue({ modelId: 'm1' }),
         listBySourceType: vi.fn().mockResolvedValue([]),
       },
@@ -136,6 +137,20 @@ beforeEach(() => {
   setBridge(makeBridge());
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+});
+
+describe('a model that arrives by itself', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shows up while the library is open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setBridge(makeBridge({ models: [] }));
+    mount();
+    await waitFor(() => expect(bridge.localGguf.library.list).toHaveBeenCalled());
+    bridge.localGguf.library.list.mockResolvedValue([QWEN]);
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(await screen.findByText(QWEN.displayName)).toBeInTheDocument();
   });
 });
 

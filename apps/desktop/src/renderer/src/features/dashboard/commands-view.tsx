@@ -7,7 +7,7 @@ import { Lamp, Plate, ViewHeader, ViewState } from '@/components/console/index.j
 import { Button } from '@/components/ui/button.js';
 import { intentLabel } from '@/features/command/intent-labels.js';
 import { useCommandHistory } from '@/hooks/use-command.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { errorMessage } from '@/lib/errors.js';
 import { formatRelative } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
@@ -73,7 +73,7 @@ interface CommandsViewProps {
 
 export function CommandsView({ companyId }: CommandsViewProps) {
   const { data, isLoading, isError, error, refetch } = useCommandHistory(companyId, MAX_ROWS);
-  const { data: employees = [] } = useEmployees(companyId);
+  const { data: employees = [] } = useEveryEmployee(companyId);
 
   const rows = sortByNewestFirst(data ?? []).slice(0, MAX_ROWS);
 

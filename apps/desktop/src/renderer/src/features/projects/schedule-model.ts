@@ -1,5 +1,7 @@
 import type { ScheduleItem, ScheduleItemKind, ScheduleItemSourceKind } from '@team-x/shared-types';
 
+import { addDays, startOfDay } from '@/lib/local-day.js';
+
 export const SCHEDULE_KINDS: readonly { value: ScheduleItemKind; label: string }[] = [
   { value: 'task', label: 'Task' },
   { value: 'deadline', label: 'Deadline' },
@@ -22,18 +24,6 @@ export function entryLabel(item: Pick<ScheduleItem, 'sourceKind' | 'kind'>): str
 /** A due or target date is a whole day, so it carries no clock time. */
 export function isWholeDay(item: Pick<ScheduleItem, 'sourceKind'>): boolean {
   return item.sourceKind !== 'manual';
-}
-
-export function startOfDay(value: number): number {
-  const date = new Date(value);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
-/** Calendar arithmetic, not milliseconds: a day is 23 or 25 hours when clocks change. */
-export function addDays(value: number, days: number): number {
-  const date = new Date(value);
-  date.setDate(date.getDate() + days);
-  return date.getTime();
 }
 
 /** Midnight on the Sunday of that week. */

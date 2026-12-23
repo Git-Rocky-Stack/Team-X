@@ -133,6 +133,59 @@ describe('PermissionsSection presets', () => {
   });
 });
 
+describe('PermissionsSection web pages', () => {
+  const webPages = () => screen.findByRole('switch', { name: 'Open web pages' });
+  const network = { resourceId: 'network' };
+
+  it('allows web pages on top of Safe, which stays in force', async () => {
+    grants = preset('safe');
+    renderSection();
+    expect(await webPages()).not.toBeChecked();
+
+    fireEvent.click(await webPages());
+
+    await waitFor(() =>
+      expect(create.mock.calls[0]?.[0]).toEqual({
+        companyId: COMPANY,
+        scopeKind: 'company',
+        scopeId: COMPANY,
+        resourceKind: 'capability',
+        resourceId: 'network',
+        permission: 'allow',
+      }),
+    );
+    await waitFor(async () => expect(await webPages()).toBeChecked());
+    expect(screen.getByRole('radio', { name: 'Safe' })).toBeChecked();
+  });
+
+  it('takes every copy of that permission away again, and no one else’s', async () => {
+    grants = [
+      ...preset('standard'),
+      grant('web-1', network),
+      grant('web-2', network),
+      grant('own', { ...network, scopeKind: 'employee', scopeId: 'emp-1' }),
+    ];
+    renderSection();
+    fireEvent.click(await webPages());
+    await waitFor(async () => expect(await webPages()).not.toBeChecked());
+    expect(remove.mock.calls.map(([grantId]) => grantId)).toEqual(['web-1', 'web-2']);
+  });
+
+  it('is not offered where it would change nothing or take tools away', async () => {
+    grants = preset('advanced');
+    const { unmount } = renderSection();
+    expect(await screen.findByRole('radio', { name: 'Advanced' })).toBeChecked();
+    expect(screen.queryByRole('switch')).toBeNull();
+    unmount();
+
+    // With no other permission, allowing one thing would limit everyone to it.
+    grants = [];
+    renderSection();
+    expect(await screen.findByText(/no preset matches/i)).toBeVisible();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+});
+
 describe('PermissionsSection list', () => {
   it('names each permission, whom it is for, and whether it allows, asks or denies', async () => {
     grants = [
@@ -161,6 +214,16 @@ describe('PermissionsSection list', () => {
     expect(third.getByText('C:\\Projects')).toBeVisible();
     expect(await third.findByText('Folder for Release Notes')).toBeVisible();
     expect(third.getByText('Denied')).toBeVisible();
+  });
+
+  it('names nobody by id when they are gone', async () => {
+    grants = [
+      grant('g1', { scopeKind: 'employee', scopeId: 'emp-0123456789' }),
+      grant('g2', { scopeKind: 'extension', scopeId: 'ext-0123456789' }),
+    ];
+    const { container } = renderSection();
+    expect(await row(container, 'g1')).toHaveTextContent('for a former employee');
+    expect(await row(container, 'g2')).toHaveTextContent('for a removed extension');
   });
 
   it('removes a permission only on the second press', async () => {
@@ -197,6 +260,13 @@ describe('PermissionsSection list', () => {
 });
 
 describe('PermissionsSection without permissions to show', () => {
+  it('says that employees always have a work folder of their own', async () => {
+    renderSection();
+    expect(await screen.findByLabelText('Allow another folder')).toHaveAccessibleDescription(
+      /private work folder of their own/,
+    );
+  });
+
   it('asks for a workspace first', () => {
     useAppStore.setState({ companyId: null });
     renderSection();

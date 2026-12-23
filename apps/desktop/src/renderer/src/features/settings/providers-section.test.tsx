@@ -87,28 +87,20 @@ describe('a provider row', () => {
     expect(row.getByText('Saved in your system keychain.')).toBeVisible();
   });
 
-  // The main process only looks for a stored key here, so this must not read
-  // as a working connection.
-  it('claims a stored key, not a connection, for a cloud provider', async () => {
-    bridge.testConnection.mockResolvedValue({ ok: true });
+  it('reports a connection, and what answered', async () => {
+    bridge.testConnection.mockResolvedValue({ ok: true, detail: 'claude-haiku-5-5 answered' });
     const row = await openRow('Anthropic');
-    fireEvent.click(row.getByRole('button', { name: 'Check setup' }));
-    expect(await row.findByText('Key stored')).toBeVisible();
-    expect(row.queryByText('Connected')).toBeNull();
-  });
-
-  it('claims a connection for Ollama, which was really asked', async () => {
-    bridge.testConnection.mockResolvedValue({ ok: true });
-    const row = await openRow('Ollama (Local)');
     fireEvent.click(row.getByRole('button', { name: 'Test connection' }));
     expect(await row.findByText('Connected')).toBeVisible();
+    expect(row.getByText('claude-haiku-5-5 answered')).toBeVisible();
+    expect(bridge.testConnection).toHaveBeenCalledWith('anthropic');
   });
 
   it('shows the reason a check failed', async () => {
-    bridge.testConnection.mockResolvedValue({ ok: false, error: 'Missing API key' });
+    bridge.testConnection.mockResolvedValue({ ok: false, error: 'invalid x-api-key' });
     const row = await openRow('Anthropic');
-    fireEvent.click(row.getByRole('button', { name: 'Check setup' }));
-    expect(await row.findByText('Missing API key')).toBeVisible();
+    fireEvent.click(row.getByRole('button', { name: 'Test connection' }));
+    expect(await row.findByText(/invalid x-api-key/i)).toBeVisible();
     expect(row.getByText('Failed')).toBeVisible();
   });
 
@@ -171,6 +163,35 @@ describe('the Ollama model', () => {
   });
 });
 
+describe('the default model of a custom server', () => {
+  it('can be named later, and keeps the server address', async () => {
+    providers = [
+      {
+        id: 'office',
+        name: 'Office server',
+        kind: 'custom-openai',
+        privacyTier: 'proprietary-cloud',
+        enabled: true,
+        baseUrl: 'https://models.example.com/v1',
+      },
+    ] as ProviderConfig[];
+    const user = userEvent.setup();
+    const row = await openRow('Office server');
+    await user.type(row.getByLabelText('Default model'), 'qwen3-32b{Enter}');
+    await waitFor(() =>
+      expect(bridge.update).toHaveBeenCalledWith({
+        providerId: 'office',
+        configJson: '{"baseUrl":"https://models.example.com/v1","defaultModel":"qwen3-32b"}',
+      }),
+    );
+  });
+
+  it('is not asked of a provider whose models are known', async () => {
+    const row = await openRow('Anthropic');
+    expect(row.queryByLabelText('Default model')).toBeNull();
+  });
+});
+
 describe('adding a provider', () => {
   async function openDialog() {
     renderSection();
@@ -178,7 +199,7 @@ describe('adding a provider', () => {
     return within(await screen.findByRole('dialog', { name: 'Add provider' }));
   }
 
-  it('asks a custom server for its address before it can be added', async () => {
+  it('asks a custom server for its address and a model before it can be added', async () => {
     const dialog = await openDialog();
     fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'custom-openai' } });
     const submit = dialog.getByRole('button', { name: 'Add provider' });
@@ -186,6 +207,8 @@ describe('adding a provider', () => {
     fireEvent.change(dialog.getByLabelText('Server address'), {
       target: { value: 'https://models.example.com/v1' },
     });
+    expect(submit).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Default model'), { target: { value: 'qwen3-32b' } });
     fireEvent.click(submit);
     await waitFor(() =>
       expect(bridge.add).toHaveBeenCalledWith({
@@ -193,7 +216,7 @@ describe('adding a provider', () => {
         kind: 'custom-openai',
         privacyTier: 'proprietary-cloud',
         apiKey: undefined,
-        configJson: '{"baseUrl":"https://models.example.com/v1"}',
+        configJson: '{"baseUrl":"https://models.example.com/v1","defaultModel":"qwen3-32b"}',
       }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

@@ -552,6 +552,12 @@ describe('buildTeamXApi', () => {
         args: ['m1', null],
       },
       {
+        name: 'library.getAdvancedParams',
+        call: (a) => a.localGguf.library.getAdvancedParams('m1'),
+        channel: 'localGguf.library.getAdvancedParams',
+        args: ['m1'],
+      },
+      {
         name: 'library.setAdvancedParams',
         call: (a) => a.localGguf.library.setAdvancedParams('m1', { temperature: 0.7 }),
         channel: 'localGguf.library.setAdvancedParams',

@@ -7,8 +7,10 @@ import {
   type ExtensionPreset,
   activePreset,
   presetChanges,
+  webPageChanges,
+  webPageGrants,
 } from './extension-presets.js';
-import { SettingRow, SettingRows } from './setting-row.js';
+import { SettingRow, SettingRows, SwitchSetting } from './setting-row.js';
 import { Loaded, SettingsPlate } from './settings-plate.js';
 
 import { Lamp, type LampTone, Plate, SubviewState } from '@/components/console/index.js';
@@ -18,7 +20,7 @@ import { Field } from '@/components/ui/field.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
 import { RadioPads } from '@/components/ui/radio-pads.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import {
   useAuthorityGrants,
   useCreateAuthorityGrant,
@@ -44,6 +46,7 @@ const RESOURCE_NAMES: Record<string, string> = {
   'filesystem.read': 'Read files',
   'filesystem.write': 'Write files',
   shell: 'Run shell commands',
+  network: 'Open web pages',
   'vault.search': 'Search the vault',
   '{{documents}}': 'Documents',
   '{{desktop}}': 'Desktop',
@@ -65,23 +68,29 @@ function PermissionPlates({ companyId }: { companyId: string }) {
   const grantsQuery = useAuthorityGrants(companyId);
   const createGrant = useCreateAuthorityGrant();
   const deleteGrant = useDeleteAuthorityGrant(companyId);
+
+  async function apply({ remove, add }: ReturnType<typeof presetChanges>) {
+    // Taken away first: stopping half way must never leave more allowed than before or after.
+    for (const grantId of remove) await deleteGrant.mutateAsync(grantId);
+    for (const grant of add) {
+      await createGrant.mutateAsync({
+        ...grant,
+        companyId,
+        scopeKind: 'company',
+        scopeId: companyId,
+        permission: 'allow',
+      });
+    }
+    await grantsQuery.refetch();
+  }
+
   const applyPreset = useMutation({
-    mutationFn: async (preset: ExtensionPreset) => {
-      const { remove, add } = presetChanges(grantsQuery.data ?? [], preset);
-      // Taken away first: stopping half way must never leave more allowed than either preset.
-      for (const grantId of remove) await deleteGrant.mutateAsync(grantId);
-      for (const grant of add) {
-        await createGrant.mutateAsync({
-          ...grant,
-          companyId,
-          scopeKind: 'company',
-          scopeId: companyId,
-          permission: 'allow',
-        });
-      }
-      await grantsQuery.refetch();
-    },
+    mutationFn: (preset: ExtensionPreset) => apply(presetChanges(grantsQuery.data ?? [], preset)),
   });
+  const allowWebPages = useMutation({
+    mutationFn: (allow: boolean) => apply(webPageChanges(grantsQuery.data ?? [], allow)),
+  });
+  const isSaving = applyPreset.isPending || allowWebPages.isPending;
 
   return (
     <>
@@ -89,23 +98,39 @@ function PermissionPlates({ companyId }: { companyId: string }) {
         title="Extension permissions"
         query={grantsQuery}
         values={grantsQuery.data}
-        saves={[applyPreset]}
+        saves={[applyPreset, allowWebPages]}
       >
         {(grants) => {
           const preset = applyPreset.isPending ? applyPreset.variables : activePreset(grants);
           return (
-            <RadioPads
-              label="Extensions may"
-              options={PRESET_OPTIONS}
-              value={preset}
-              onChange={(next) => applyPreset.mutate(next)}
-              disabled={applyPreset.isPending}
-              hint={
-                preset
-                  ? EXTENSION_PRESETS[preset].hint
-                  : 'No preset matches the permissions below. Choosing one leaves those you added yourself.'
-              }
-            />
+            <>
+              <RadioPads
+                label="Extensions may"
+                options={PRESET_OPTIONS}
+                value={preset}
+                onChange={(next) => applyPreset.mutate(next)}
+                disabled={isSaving}
+                hint={
+                  preset
+                    ? EXTENSION_PRESETS[preset].hint
+                    : 'No preset matches the permissions below. Choosing one leaves those you added yourself.'
+                }
+              />
+              {preset === 'safe' || preset === 'standard' ? (
+                <SwitchSetting
+                  id="permission-web-pages"
+                  label="Open web pages"
+                  hint={`${EXTENSION_PRESETS[preset].label} does not include this. Pages on this computer and your network stay closed.`}
+                  value={
+                    allowWebPages.isPending
+                      ? allowWebPages.variables
+                      : webPageGrants(grants).length > 0
+                  }
+                  disabled={isSaving}
+                  onSave={(next) => allowWebPages.mutate(next)}
+                />
+              ) : null}
+            </>
           );
         }}
       </SettingsPlate>
@@ -117,15 +142,16 @@ function PermissionPlates({ companyId }: { companyId: string }) {
 function GrantsPlate({ companyId }: { companyId: string }) {
   const grantsQuery = useAuthorityGrants(companyId);
   const deleteGrant = useDeleteAuthorityGrant(companyId);
-  const { data: employees = [] } = useEmployees(companyId);
+  const { data: employees = [] } = useEveryEmployee(companyId);
   const { data: extensions = [] } = useInstalledExtensions(companyId);
 
   function scopeName(grant: AuthorityGrant): string {
     if (grant.scopeKind === 'company') return 'the whole workspace';
-    const named = grant.scopeKind === 'employee' ? employees : extensions;
+    const isEmployee = grant.scopeKind === 'employee';
+    const named = isEmployee ? employees : extensions;
     return (
       named.find((entry) => entry.id === grant.scopeId)?.name ??
-      `Unknown ${grant.scopeKind} ${grant.scopeId.slice(0, 8)}`
+      (isEmployee ? 'a former employee' : 'a removed extension')
     );
   }
 
@@ -196,7 +222,11 @@ function AddFolderForm({ companyId }: { companyId: string }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-1">
-      <Field label="Allow another folder" htmlFor="permission-folder">
+      <Field
+        label="Allow another folder"
+        htmlFor="permission-folder"
+        hint="Every employee also has a private work folder of their own, which is always open to them."
+      >
         <div className="flex items-center gap-2">
           <Input
             id="permission-folder"

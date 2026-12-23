@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { AgenticSection } from './agentic-section.js';
+import { ArchivedWorkspacesSection } from './archived-workspaces-section.js';
 import { BackupSection } from './backup-section.js';
 import { ConcurrencySection } from './concurrency-section.js';
 import { CopilotSection } from './copilot-section.js';
@@ -60,7 +61,7 @@ function Section({
   ...props
 }: { name: string; children: ReactNode; 'data-settings-section'?: string }) {
   return (
-    <div className="rack scroll-mt-14" {...props}>
+    <div className="rack scroll-mt-14 empty:hidden" {...props}>
       <ErrorBoundary componentName={name}>{children}</ErrorBoundary>
     </div>
   );
@@ -120,6 +121,9 @@ const TAB_SECTIONS: Record<SettingsTab, ReactNode> = {
     <>
       <Section name="BackupSection">
         <BackupSection />
+      </Section>
+      <Section name="ArchivedWorkspacesSection">
+        <ArchivedWorkspacesSection />
       </Section>
       <Section name="PortabilitySection" data-settings-section="portability">
         <PortabilitySection />

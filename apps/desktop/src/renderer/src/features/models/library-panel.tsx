@@ -17,7 +17,7 @@ import {
 import { errorMessage } from '@/lib/errors.js';
 
 export function LibraryPanel() {
-  const models = useLocalModels();
+  const models = useLocalModels({ watch: true });
   const pool = usePoolStatus();
   const addFile = useAddModelFile();
   const addFolder = useAddModelFolder();
@@ -39,7 +39,7 @@ export function LibraryPanel() {
             <Button
               variant="outline"
               size="xs"
-              disabled={models.isFetching}
+              disabled={models.isPending}
               onClick={() => void models.refetch()}
             >
               Refresh

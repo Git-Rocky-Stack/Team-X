@@ -8,7 +8,6 @@ import { LoadError } from './load-error.js';
 import { Glass, Meter, Plate, Segmented, SubviewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { usePackedThreadContext } from '@/hooks/use-memory.js';
-import { useRoutines } from '@/hooks/use-routines.js';
 import { useTickets } from '@/hooks/use-tickets.js';
 import { humanize, plural } from '@/lib/format.js';
 
@@ -87,7 +86,6 @@ export function MemoryContext({
   const [chosen, setChosen] = useState<number | null>(null);
   const [showText, setShowText] = useState(false);
   const { data: tickets = [] } = useTickets(companyId);
-  const { data: routines = [] } = useRoutines(companyId);
   const budget = chosen ?? defaultBudget;
   const context = usePackedThreadContext(companyId, threadId, {
     targetTokenBudget: budget,
@@ -118,7 +116,7 @@ export function MemoryContext({
             {usedTokens.toLocaleString()} of {budget.toLocaleString()} tokens
           </span>
         </div>
-        <ContextTable context={context.data} names={{ tickets, routines }} />
+        <ContextTable context={context.data} names={{ tickets }} />
         {systemAddendum.trim() ? (
           <>
             <Button size="xs" variant="outline" onClick={() => setShowText((shown) => !shown)}>

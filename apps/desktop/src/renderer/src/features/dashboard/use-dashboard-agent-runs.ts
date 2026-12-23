@@ -34,13 +34,6 @@ export function useDashboardAgentRuns(companyId: string | null): UseDashboardAge
   );
 
   useEffect(() => {
-    if (!recentRunsQuery.data) return;
-    setRuns((previous) =>
-      mergeDashboardAgentRuns(projectTelemetryRecentRuns(recentRunsQuery.data), previous),
-    );
-  }, [recentRunsQuery.data]);
-
-  useEffect(() => {
     setRuns([]);
     if (!companyId) return;
 
@@ -51,6 +44,14 @@ export function useDashboardAgentRuns(companyId: string | null): UseDashboardAge
 
     return unsubscribe;
   }, [companyId]);
+
+  // After the effect that empties the list: runs already in the cache arrive in the same pass.
+  useEffect(() => {
+    if (!recentRunsQuery.data) return;
+    setRuns((previous) =>
+      mergeDashboardAgentRuns(projectTelemetryRecentRuns(recentRunsQuery.data), previous),
+    );
+  }, [recentRunsQuery.data]);
 
   return {
     runs,

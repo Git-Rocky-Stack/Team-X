@@ -2,7 +2,8 @@ import { DashboardPanel, PanelLink } from './panel.js';
 
 import { Readout } from '@/components/console/index.js';
 import { useCompanyStats } from '@/hooks/use-telemetry.js';
-import { formatCompact, formatDuration, formatUsd } from '@/lib/format.js';
+import { formatSpend } from '@/lib/cost.js';
+import { formatCompact, formatDuration } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
 export function TelemetrySnapshotPanel({ companyId }: { companyId: string }) {
@@ -35,7 +36,10 @@ export function TelemetrySnapshotPanel({ companyId }: { companyId: string }) {
         <Readout label="Runs" value={formatCompact(stats?.totalRuns)} />
         <Readout label="Tokens" value={formatCompact(stats?.totalTokens)} />
         <Readout label="Average latency" value={formatDuration(stats?.avgLatencyMs)} />
-        <Readout label="Spend" value={formatUsd(stats?.totalCostUsd)} />
+        <Readout
+          label="Spend"
+          value={formatSpend(Number(stats?.totalCostUsd ?? 0), stats?.unpricedRuns ?? 0)}
+        />
       </div>
     </DashboardPanel>
   );

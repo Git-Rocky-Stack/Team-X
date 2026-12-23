@@ -5,9 +5,10 @@ import { useOpenTicket } from './use-open-ticket.js';
 
 import { Lamp, type LampTone, SubviewState } from '@/components/console/index.js';
 import { useRoutineRuns } from '@/hooks/use-routines.js';
+import { errorMessage } from '@/lib/errors.js';
 import { formatRelative, humanize } from '@/lib/format.js';
 
-export const ROUTINE_RUN_STATUS: Record<RoutineRunStatus, { label: string; tone: LampTone }> = {
+const ROUTINE_RUN_STATUS: Record<RoutineRunStatus, { label: string; tone: LampTone }> = {
   running: { label: 'Running', tone: 'live' },
   success: { label: 'Done', tone: 'go' },
   error: { label: 'Failed', tone: 'fault' },
@@ -24,7 +25,9 @@ function RunRow({ run, name }: { run: RoutineRun; name: string | null }) {
         <span className="block truncate text-body-sm">{name ?? started}</span>
         {name ? <span className="block text-caption text-muted-foreground">{started}</span> : null}
         {run.errorMessage ? (
-          <span className="block break-words text-caption text-fault">{run.errorMessage}</span>
+          <span className="block break-words text-caption text-fault">
+            {errorMessage(run.errorMessage)}
+          </span>
         ) : null}
       </span>
       {ticketId ? <span className="text-caption text-muted-foreground">Open ticket</span> : null}

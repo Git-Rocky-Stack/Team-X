@@ -1,9 +1,11 @@
-import type { Employee, EventType } from '@team-x/shared-types';
+import type { Employee, EventType, PauseReason } from '@team-x/shared-types';
 
 import { intentLabel } from '../command/intent-labels.js';
 
 import type { LampTone } from '@/components/console/index.js';
+import { errorMessage } from '@/lib/errors.js';
 import { formatDuration, formatUsd, humanize, plural } from '@/lib/format.js';
+import { runEndReason } from '@/lib/run-end-reason.js';
 
 type Payload = Record<string, unknown>;
 type NameOf = (employeeId: unknown) => string | undefined;
@@ -26,6 +28,12 @@ export interface EventDescription {
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+
+/** An error as it was stored, without the tag its handler put in front. */
+const cause = (value: unknown): string | undefined => {
+  const raw = text(value);
+  return raw && errorMessage(raw);
+};
 
 const words = (value: unknown): string | undefined => {
   const raw = text(value);
@@ -53,6 +61,14 @@ const subject = (payload: Payload): Part[] => [
 /** `assigneeId` is shown as assignee, `modelPref` as model. */
 const fieldName = (key: unknown): string | undefined =>
   words(typeof key === 'string' ? key.replace(/(Id|Pref)$/, '') : key);
+
+const PAUSE_NAMES: Record<PauseReason, string> = {
+  meeting: 'for a meeting',
+  budget: 'by its budget',
+  person: 'by a person',
+};
+
+const pause = (payload: Payload): Part[] => [PAUSE_NAMES[payload.reason as PauseReason]];
 
 const changed = (payload: Payload): Part[] => [
   ...subject(payload),
@@ -93,7 +109,7 @@ const workspacePackage = (payload: Payload): Part[] => [
 const runtime = (payload: Payload): Part[] => [
   words(payload.adapterKind),
   words(payload.status),
-  text(payload.message),
+  cause(payload.message),
 ];
 
 const spend = (payload: Payload): Part[] => {
@@ -109,7 +125,7 @@ const spend = (payload: Payload): Part[] => {
 
 const failure = (payload: Payload): Part[] => [
   words(payload.reason),
-  text(payload.message) ?? text(payload.error) ?? text(payload.errorMessage),
+  cause(payload.message) ?? cause(payload.error) ?? cause(payload.errorMessage),
 ];
 
 const run = (payload: Payload): Part[] => {
@@ -128,6 +144,7 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   'work.started': { detail: (p) => [text(p.model)] },
   'work.completed': { tone: 'go', detail: run },
   'work.failed': { tone: 'fault', detail: failure },
+  'thread.created': { label: 'Conversation opened' },
   'message.agent_to_agent': {
     label: 'Message between employees',
     detail: (p, nameOf) => [nameOf(p.toEmployeeId) && `to ${nameOf(p.toEmployeeId)}`],
@@ -160,7 +177,11 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
     detail: (p) => [amount(p.stepIndex) !== undefined && `step ${p.stepIndex}`, words(p.kind)],
   },
   'agentic.completed': { label: 'Agent run finished', tone: 'go', detail: run },
-  'agentic.failed': { label: 'Agent run failed', tone: 'fault', detail: failure },
+  'agentic.failed': {
+    label: 'Agent run failed',
+    tone: 'fault',
+    detail: (p) => [typeof p.reason === 'string' && runEndReason(p.reason), text(p.message)],
+  },
   'agent.improvementRun': { label: 'Improvement run' },
   'agent.wakeup': { label: 'Agent woken' },
 
@@ -221,6 +242,9 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   },
 
   'company.archived': { label: 'Workspace archived' },
+  'company.restored': { label: 'Workspace restored' },
+  'company.paused': { label: 'Workspace paused', tone: 'hold', detail: pause },
+  'company.resumed': { label: 'Workspace resumed', detail: pause },
   'company.created': { label: 'Workspace created' },
   'company.updated': { label: 'Workspace updated', detail: changed },
   'company.deleted': { label: 'Workspace deleted' },
@@ -229,7 +253,7 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   'company.linkFailed': {
     label: 'Cloud link failed',
     tone: 'fault',
-    detail: (p) => [words(p.action), text(p.error)],
+    detail: (p) => [words(p.action), cause(p.error)],
   },
   'company.unlinked': { label: 'Cloud unlinked' },
   'company.reconnected': { label: 'Cloud reconnected', tone: 'go' },
@@ -273,7 +297,7 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   'budget.warning': { tone: 'hold', detail: spend },
   'budget.exceeded': { tone: 'fault', detail: spend },
   'budget.approvalRequested': { label: 'Spending approval asked', tone: 'hold', detail: spend },
-  'budget.companyPaused': { label: 'Workspace paused', tone: 'fault', detail: spend },
+  'budget.companyPaused': { label: 'Budget paused the workspace', tone: 'fault', detail: spend },
 
   'approval.reviewed': { detail: (p) => [words(p.approvalKind), words(p.decision)] },
 
@@ -314,6 +338,7 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   'project.ticketLinked': { label: 'Ticket linked to project' },
   'project.ticketUnlinked': { label: 'Ticket unlinked from project' },
   'goal.updated': { detail: changed },
+  'schedule.updated': { detail: changed },
 
   'proactive.goal_decomposed': { label: 'Goal broken down' },
   'proactive.work_queued': { label: 'Proactive work queued' },

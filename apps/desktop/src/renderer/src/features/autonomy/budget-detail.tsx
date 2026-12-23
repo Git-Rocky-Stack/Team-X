@@ -10,6 +10,7 @@ import { ConfirmButton } from '@/components/ui/confirm-button.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { Switch } from '@/components/ui/switch.js';
 import { useDeleteBudgetPolicy, useUpdateBudgetPolicy } from '@/hooks/use-budgets.js';
+import { uncappedNote } from '@/lib/cost.js';
 import { formatUsd } from '@/lib/format.js';
 
 interface BudgetDetailProps {
@@ -25,6 +26,7 @@ export function BudgetDetail({ policy, name, onEdit, onClose }: BudgetDetailProp
   const remove = useDeleteBudgetPolicy(policy.companyId);
   const alert = budgetAlert(policy);
   const used = budgetUsed(policy);
+  const uncapped = uncappedNote(policy.unpricedRunCount, policy.unpricedModels);
 
   return (
     <div className="flex h-full flex-col">
@@ -53,10 +55,14 @@ export function BudgetDetail({ policy, name, onEdit, onClose }: BudgetDetailProp
           <Meter className="flex-1" label="Budget used" value={used} />
           <span className="text-caption text-muted-foreground">{Math.round(used * 100)}% used</span>
         </div>
+        {uncapped ? <p className="text-body-sm text-hold">{uncapped}</p> : null}
         <DetailFacts
           facts={[
             { label: 'Applies to', value: budgetScopeLabel(policy.scopeKind) },
-            { label: 'Spent this month', value: formatUsd(policy.currentSpendUsd) },
+            {
+              label: 'Spent this month',
+              value: `${formatUsd(policy.currentSpendUsd)}${policy.estimatedRunCount > 0 ? ', partly estimated' : ''}`,
+            },
             { label: 'Left', value: formatUsd(policy.remainingUsd) },
             { label: 'Monthly cap', value: formatUsd(policy.hardCapUsd) },
             {

@@ -14,9 +14,8 @@ import {
 
 import { Glass, LatchPad, PlateTitle, Screws, SubviewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import { useBoardQueueEventSync } from '@/hooks/use-board-queue-events.js';
 import { useThreadList } from '@/hooks/use-chat.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useTickets } from '@/hooks/use-tickets.js';
 import { formatRelative, humanize } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
@@ -54,7 +53,7 @@ function threadTitle(thread: Thread, employeeNames: Map<string, string>): string
 
   const names = thread.members
     .filter((member) => member.memberKind === 'employee')
-    .map((member) => employeeNames.get(member.memberId) ?? member.memberId.slice(0, 8));
+    .map((member) => employeeNames.get(member.memberId) ?? 'Former employee');
 
   if (names.length === 0) return 'Board message';
   if (names.length <= 2) return `Message from ${names.join(' and ')}`;
@@ -107,7 +106,7 @@ export function BoardMessageQueue() {
   const setActiveTicketId = useAppStore((state) => state.setActiveTicketId);
   const { data: threads = [], refetch: refetchThreads } = useThreadList(companyId);
   const { data: tickets = [], refetch: refetchTickets } = useTickets(companyId);
-  const { data: employees = [] } = useEmployees(companyId);
+  const { data: employees = [] } = useEveryEmployee(companyId);
   const [open, setOpen] = useState(false);
   const [readState, setReadState] = useState<BoardQueueReadState>(() => readQueueState(companyId));
   const rootRef = useRef<HTMLDivElement>(null);
@@ -115,8 +114,6 @@ export function BoardMessageQueue() {
   useEffect(() => {
     setReadState(readQueueState(companyId));
   }, [companyId]);
-
-  useBoardQueueEventSync(companyId);
 
   useEffect(() => {
     if (!open) return;

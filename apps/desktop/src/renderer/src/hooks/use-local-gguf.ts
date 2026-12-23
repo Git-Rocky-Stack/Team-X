@@ -2,7 +2,7 @@
  * React Query hooks for the `localGguf.*` IPC surface — the local & networked
  * GGUF model library (v3.3.0).
  *
- * Covers all twenty-six channels across five areas: `library` (models and
+ * Covers six areas: `library` (models and
  * watched folders), `runtime` (GPU probe + persisted settings), `pool` (LRU
  * load / unload), `endpoint` (remote LAN servers), `hf` (Hugging Face browser
  * and its download manager), and `benchmark`.
@@ -17,12 +17,12 @@
  * refresh the whole subsystem, while individual panels subscribe to the narrow
  * key they actually render.
  *
- * ## Two things poll
+ * ## Three things poll
  *
- * `pool` and `downloads` refetch on an interval because both change without
- * the renderer doing anything: the LRU pool evicts a model to make room for
- * another, and a download advances byte by byte in the main process. Every
- * other key changes only in response to a mutation and is invalidated by it.
+ * `pool`, `downloads` and an open `library` refetch on an interval because they
+ * change without the renderer doing anything: the LRU pool evicts a model to
+ * make room for another, a download advances byte by byte in the main process,
+ * and the folder watcher adds the files it finds. Every other key changes only in response to a mutation and is invalidated by it.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,6 +32,8 @@ import { ipc } from '@/lib/ipc.js';
 
 /** Pool membership changes on eviction, with no renderer action to hook. */
 const POOL_POLL_MS = 4_000;
+/** A finished download or a file dropped in a watched folder adds a model without a word. */
+const LIBRARY_POLL_MS = 5_000;
 /** Fast enough that a progress bar moves smoothly; slow enough to stay cheap. */
 const DOWNLOAD_POLL_MS = 1_000;
 
@@ -39,6 +41,7 @@ const KEYS = {
   library: ['local-gguf', 'library'] as const,
   folders: ['local-gguf', 'folders'] as const,
   model: (id: string) => ['local-gguf', 'model', id] as const,
+  tuning: (id: string) => ['local-gguf', 'tuning', id] as const,
   gpu: ['local-gguf', 'gpu'] as const,
   runtimeSettings: ['local-gguf', 'runtime-settings'] as const,
   binaries: ['local-gguf', 'binaries'] as const,
@@ -54,10 +57,11 @@ const KEYS = {
 // Library
 // ---------------------------------------------------------------------------
 
-export function useLocalModels() {
+export function useLocalModels({ watch = false }: { watch?: boolean } = {}) {
   return useQuery({
     queryKey: KEYS.library,
     queryFn: () => ipc.localGguf.library.list(),
+    refetchInterval: watch && LIBRARY_POLL_MS,
   });
 }
 
@@ -165,13 +169,21 @@ export function useSetChatTemplate() {
   });
 }
 
+/** The saved tuning of one model; null when all of it is automatic. */
+export function useAdvancedParams(id: string) {
+  return useQuery({
+    queryKey: KEYS.tuning(id),
+    queryFn: () => ipc.localGguf.library.getAdvancedParams(id),
+  });
+}
+
 export function useSetAdvancedParams() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, params }: { id: string; params: Partial<AdvancedParams> }) =>
       ipc.localGguf.library.setAdvancedParams(id, params),
-    onSuccess: (_data, { id }) => {
-      qc.invalidateQueries({ queryKey: KEYS.model(id) });
+    onSuccess: (saved, { id }) => {
+      qc.setQueryData(KEYS.tuning(id), saved);
     },
   });
 }
@@ -181,7 +193,7 @@ export function useResetAdvanced() {
   return useMutation({
     mutationFn: (id: string) => ipc.localGguf.library.resetAdvanced(id),
     onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: KEYS.model(id) });
+      qc.setQueryData(KEYS.tuning(id), null);
     },
   });
 }

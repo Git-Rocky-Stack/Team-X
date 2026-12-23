@@ -1,12 +1,29 @@
+import type { RagRebuildAllResponse } from '@team-x/shared-types';
+
 import { SettingRow, SettingRows } from './setting-row.js';
 import { Loaded } from './settings-plate.js';
 
 import { Lamp, Plate, Readout, SubviewState } from '@/components/console/index.js';
+import { Button } from '@/components/ui/button.js';
 import { ConfirmButton } from '@/components/ui/confirm-button.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { useDeleteRag, useRagStats, useRebuildRag } from '@/hooks/use-rag.js';
 import { formatRelative, plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
+
+function rebuildOutcome({ scheduled, failed }: RagRebuildAllResponse): string {
+  if (scheduled + failed === 0) return 'There is nothing to index yet.';
+  return `${plural(scheduled, 'source')} indexed again.`;
+}
+
+/** What a rebuild could not read, or null when it read everything. */
+function rebuildProblem(result: RagRebuildAllResponse | undefined): string | null {
+  if (!result?.failed) return null;
+  const { failed, failureReason } = result;
+  const keeps = failed === 1 ? 'keeps its' : 'keep their';
+  const problem = `${plural(failed, 'source')} could not be read again and ${keeps} old passages.`;
+  return failureReason ? `${problem} ${failureReason}` : problem;
+}
 
 /** What retrieval has indexed for this workspace, and the two ways to start over. */
 export function RagIndexPlate() {
@@ -39,17 +56,18 @@ export function RagIndexPlate() {
                   label="Rebuild"
                   hint={
                     rebuildIndex.data
-                      ? `${plural(rebuildIndex.data.scheduled, 'source')} queued for indexing.`
-                      : 'Clears the index, then reads every source again.'
+                      ? rebuildOutcome(rebuildIndex.data)
+                      : 'Reads every source again. Search keeps using the old passages until the new ones are in.'
                   }
                 >
-                  <ConfirmButton
-                    label="Rebuild"
-                    confirmLabel="Clear and rebuild"
-                    pendingLabel="Rebuilding…"
-                    pending={rebuildIndex.isPending}
-                    onConfirm={() => rebuildIndex.mutate()}
-                  />
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={rebuildIndex.isPending}
+                    onClick={() => rebuildIndex.mutate()}
+                  >
+                    {rebuildIndex.isPending ? 'Rebuilding…' : 'Rebuild'}
+                  </Button>
                 </SettingRow>
                 <SettingRow
                   label="Delete"
@@ -68,7 +86,8 @@ export function RagIndexPlate() {
                   />
                 </SettingRow>
               </SettingRows>
-              <FormError error={rebuildIndex.error ?? deleteIndex.error} />
+              <FormError error={rebuildIndex.error ?? rebuildProblem(rebuildIndex.data)} />
+              <FormError error={deleteIndex.error} />
             </>
           )}
         </Loaded>

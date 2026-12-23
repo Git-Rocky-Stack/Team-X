@@ -9,9 +9,9 @@ import { PromoteDialog } from './promote-dialog.js';
 import { Notice, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { useFireEmployee } from '@/hooks/use-fire-employee.js';
-import { useOrgChart, useOrgChartEventSync } from '@/hooks/use-org-chart.js';
+import { useOrgChart } from '@/hooks/use-org-chart.js';
 import { usePromoteEmployee } from '@/hooks/use-promote-employee.js';
-import { ROLE_OPTIONS } from '@/hooks/use-roles.js';
+import { useRoles } from '@/hooks/use-roles.js';
 import { useSetManager } from '@/hooks/use-set-manager.js';
 import { useUpdateEmployee } from '@/hooks/use-update-employee.js';
 import { errorMessage } from '@/lib/errors.js';
@@ -24,12 +24,12 @@ interface OrgChartViewProps {
 }
 
 export function OrgChartView({ companyId }: OrgChartViewProps) {
-  useOrgChartEventSync(companyId);
   const { data: orgChart, isLoading, isError, refetch } = useOrgChart(companyId);
   const fireEmployee = useFireEmployee(companyId ?? '');
   const updateEmployee = useUpdateEmployee(companyId ?? '');
   const promoteEmployee = usePromoteEmployee(companyId ?? '');
   const setManager = useSetManager(companyId ?? '');
+  const { roles } = useRoles();
   const setSelectedEmployee = useAppStore((state) => state.setSelectedEmployee);
   const [notice, setNotice] = useState<{ message: string; failed?: boolean } | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
@@ -54,7 +54,7 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
   }
 
   async function handlePromote(employeeId: string, roleId: string) {
-    const role = ROLE_OPTIONS.find((option) => option.id === roleId);
+    const role = roles.find((option) => option.id === roleId);
     try {
       setPromoteError(null);
       await promoteEmployee.mutateAsync({
@@ -74,7 +74,7 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
     const current = orgChart?.employees.find((employee) => employee.id === input.employeeId);
     const currentManagerId =
       orgChart?.edges.find((edge) => edge.reportId === input.employeeId)?.managerId ?? null;
-    const role = ROLE_OPTIONS.find((option) => option.id === input.roleId);
+    const role = roles.find((option) => option.id === input.roleId);
 
     try {
       setProfileError(null);

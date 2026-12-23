@@ -1,10 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Company } from '@team-x/shared-types';
 import { useCallback, useEffect } from 'react';
 
 import type { Finish } from '@/components/console';
 import { useCompanies } from '@/hooks/use-companies.js';
-import { ipc } from '@/lib/ipc.js';
+import { useUpdateCompany } from '@/hooks/use-update-company.js';
 import { useAppStore } from '@/store/app-store.js';
 
 /** Anything but an explicit `light` is the dark finish, so an unset theme matches the boot default. */
@@ -21,34 +19,13 @@ export function applyFinish(finish: Finish, root: HTMLElement = document.documen
  * Settings edits. Changing it updates the cache first, so the metal turns at
  * once, and rolls back if the write fails.
  */
-export function useFinish(): { finish: Finish; setFinish: (next: Finish) => void } {
-  const queryClient = useQueryClient();
+export function useFinish() {
   const companyId = useAppStore((s) => s.companyId);
   const { data: companies = [] } = useCompanies();
   const company = companies.find((candidate) => candidate.id === companyId);
   const finish = finishFromTheme(company?.theme);
 
-  const { mutate } = useMutation({
-    mutationFn: ({ target, theme }: { target: Company; theme: Finish }) =>
-      ipc.companies.update({
-        companyId: target.id,
-        theme,
-        settings: { ...target.settings, theme },
-      }),
-    onMutate: ({ target, theme }) => {
-      const previous = queryClient.getQueryData<Company[]>(['companies']);
-      queryClient.setQueryData<Company[]>(['companies'], (current = []) =>
-        current.map((item) =>
-          item.id === target.id ? { ...item, theme, settings: { ...item.settings, theme } } : item,
-        ),
-      );
-      return { previous };
-    },
-    onError: (_error, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(['companies'], context.previous);
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['companies'] }),
-  });
+  const { mutate, error, reset } = useUpdateCompany();
 
   useEffect(() => {
     applyFinish(finish);
@@ -56,10 +33,11 @@ export function useFinish(): { finish: Finish; setFinish: (next: Finish) => void
 
   const setFinish = useCallback(
     (next: Finish) => {
-      if (company && next !== finish) mutate({ target: company, theme: next });
+      if (!company || next === finish) return;
+      mutate({ companyId: company.id, theme: next, settings: { theme: next } });
     },
     [company, finish, mutate],
   );
 
-  return { finish, setFinish };
+  return { finish, setFinish, error, clearError: reset };
 }

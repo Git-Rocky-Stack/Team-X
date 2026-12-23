@@ -42,6 +42,20 @@ describe('BoardMessageQueue', () => {
     expect(screen.getAllByText('New')).toHaveLength(2);
   });
 
+  it('never names someone by their id', async () => {
+    listThreads.mockResolvedValue([
+      thread({
+        members: [
+          { memberId: 'user', memberKind: 'user' },
+          { memberId: 'emp-0123456789', memberKind: 'employee' },
+        ],
+      } as Parameters<typeof thread>[0]),
+    ]);
+    setup();
+    await userEvent.click(await pad(/Open Board Message Queue/));
+    expect(await screen.findByText('Message from Former employee')).toBeInTheDocument();
+  });
+
   it('opens a message in Chat and marks it read', async () => {
     setup();
     await userEvent.click(await pad(/2 unread/));

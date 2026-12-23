@@ -11,10 +11,7 @@ import type { UserGuidePreferences } from './guide-summary.js';
 import type { GuideAction, GuideBlock, GuideSection, GuideTask } from './guide-types.js';
 
 export {
-  coreGuideTasksForRole,
   guideCompletionSummary,
-  guideTasksForRole,
-  isGuideTaskAutoCompleted,
   isGuideTaskCompleted,
   type UserGuidePreferences,
   userGuidePreferencesFromCompanySettings,
@@ -50,10 +47,6 @@ export function guideActionById(actionId: string): GuideAction | undefined {
 
 export function guideTaskById(taskId: string): GuideTask | undefined {
   return GUIDE_TASKS.find((task) => task.id === taskId);
-}
-
-export function guideSectionById(sectionId: string): GuideSection | undefined {
-  return GUIDE_SECTIONS.find((section) => section.id === sectionId);
 }
 
 export function guideSectionsForRole(role: UserGuideRole): GuideSection[] {

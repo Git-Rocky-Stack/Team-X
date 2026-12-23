@@ -25,6 +25,18 @@ describe('describeEvent', () => {
     }
   });
 
+  it('calls a company a workspace, as the rest of the app does', () => {
+    const types = EVENT_TYPES.filter((type) => type.startsWith('company.'));
+    for (const type of types) expect(eventLabel(type), type).not.toMatch(/company/i);
+  });
+
+  it('says what paused a workspace, and what ended', () => {
+    const paused = describePayload('company.paused', { reason: 'budget', reasons: ['budget'] });
+    expect(paused).toMatchObject({ label: 'Workspace paused', detail: 'by its budget' });
+    const resumed = describePayload('company.resumed', { reason: 'meeting', reasons: [] });
+    expect(resumed).toMatchObject({ label: 'Workspace resumed', detail: 'for a meeting' });
+  });
+
   it('lights a lamp only for an outcome', () => {
     expect(describePayload('ticket.closed', {}).tone).toBe('go');
     expect(describePayload('review.requested', {}).tone).toBe('hold');

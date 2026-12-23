@@ -1,7 +1,7 @@
 import type { Employee } from '@team-x/shared-types';
 import type { ReactNode } from 'react';
 
-import { ThreadList, groupThreads, isAgentThread, isCopilotThread } from './thread-list.js';
+import { ThreadList, groupThreads, openThreadOptions } from './thread-list.js';
 
 import { Plate, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
@@ -20,29 +20,7 @@ export function ChatView({ companyId, employees }: ChatViewProps) {
 
   function handleSelectThread(threadId: string) {
     const thread = threads.find((candidate) => candidate.id === threadId);
-    if (!thread) return;
-
-    if (isCopilotThread(thread)) {
-      openThread({
-        threadId,
-        isAgentThread: false,
-        isCopilotThread: true,
-        employeeId: null,
-      });
-      return;
-    }
-
-    if (isAgentThread(thread)) {
-      openThread({ threadId, isAgentThread: true, employeeId: null });
-      return;
-    }
-
-    const employeeMember = thread.members.find((member) => member.memberKind === 'employee');
-    openThread({
-      threadId,
-      isAgentThread: false,
-      employeeId: employeeMember?.memberId ?? null,
-    });
+    if (thread) openThread(openThreadOptions(thread));
   }
 
   function body(): { state: string; content: ReactNode } {

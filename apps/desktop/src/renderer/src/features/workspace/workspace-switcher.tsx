@@ -12,18 +12,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
-import { useCompanies, useCompanyEventSync } from '@/hooks/use-companies.js';
+import { useCompanies } from '@/hooks/use-companies.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
 
-/**
- * Which company the whole window is about. Mounted once in the top bar, because
- * it also owns the company event subscription: unmounting it would leave the
- * list stale after another process writes.
- */
+/** Which company the whole window is about. */
 export function WorkspaceSwitcher() {
-  useCompanyEventSync();
-
   const { data: companies = [], isLoading, isError, refetch } = useCompanies();
   const activeCompanyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);

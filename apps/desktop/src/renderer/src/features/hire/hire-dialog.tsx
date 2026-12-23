@@ -1,17 +1,16 @@
-import { useQueryClient } from '@tanstack/react-query';
+import type { RoleSummary } from '@team-x/shared-types';
 import { useMemo, useState } from 'react';
 
-import { Glass } from '@/components/console/index.js';
+import { Glass, SubviewState } from '@/components/console/index.js';
+import { Button } from '@/components/ui/button.js';
 import { Field } from '@/components/ui/field.js';
 import { FormDialog } from '@/components/ui/form-dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
-import { useEmployeeEventSync, useEmployees } from '@/hooks/use-employees.js';
+import { useEmployees } from '@/hooks/use-employees.js';
 import { useHireEmployee } from '@/hooks/use-hire.js';
-import { type RoleOption, useRoles } from '@/hooks/use-roles.js';
+import { useRoles } from '@/hooks/use-roles.js';
 import { groupByLevel } from '@/lib/employee-labels.js';
-import { errorMessage } from '@/lib/errors.js';
-import { ipc } from '@/lib/ipc.js';
 import { cn } from '@/lib/utils.js';
 
 interface HireDialogProps {
@@ -26,48 +25,25 @@ export function HireDialog({ open, ...props }: HireDialogProps) {
 }
 
 function HireForm({ onOpenChange, companyId }: Omit<HireDialogProps, 'open'>) {
-  useEmployeeEventSync(companyId);
   const { data: employees = [] } = useEmployees(companyId);
-  const queryClient = useQueryClient();
   const hire = useHireEmployee();
 
-  const [role, setRole] = useState<RoleOption | null>(null);
+  const [role, setRole] = useState<RoleSummary | null>(null);
   const [name, setName] = useState('');
   const [managerId, setManagerId] = useState('');
-  /** Set once the employee exists, so trying again only repeats the reporting line. */
-  const [hiredId, setHiredId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
 
-  function chooseRole(next: RoleOption) {
+  function chooseRole(next: RoleSummary) {
     // The role's title stands in for a name until someone types one.
     if (name.length === 0 || name === role?.name) setName(next.name);
     setRole(next);
   }
 
-  async function submit() {
+  function submit() {
     if (!role || !companyId) return;
-    setPending(true);
-    setError(null);
-    let employeeId = hiredId;
-    try {
-      if (!employeeId) {
-        employeeId = (await hire.mutateAsync({ companyId, roleId: role.id, name: name.trim() }))
-          .employeeId;
-        setHiredId(employeeId);
-      }
-      if (managerId) await ipc.employees.setManager({ employeeId, managerId });
-      onOpenChange(false);
-    } catch (cause) {
-      const reason = errorMessage(cause, 'The employee was not hired.');
-      setError(employeeId ? `${name.trim()} is hired, but has no manager yet. ${reason}` : reason);
-    } finally {
-      setPending(false);
-      if (employeeId) {
-        queryClient.invalidateQueries({ queryKey: ['employees', companyId] });
-        queryClient.invalidateQueries({ queryKey: ['orgchart', companyId] });
-      }
-    }
+    hire.mutate(
+      { companyId, roleId: role.id, name: name.trim(), managerId: managerId || null },
+      { onSuccess: () => onOpenChange(false) },
+    );
   }
 
   return (
@@ -76,15 +52,15 @@ function HireForm({ onOpenChange, companyId }: Omit<HireDialogProps, 'open'>) {
       onOpenChange={onOpenChange}
       title="Hire employee"
       description="Choose a role and give the person a name. They can take work right away."
-      submitLabel={hiredId ? 'Set manager' : 'Confirm Hire'}
-      pendingLabel={hiredId ? 'Setting manager…' : 'Hiring…'}
-      pending={pending}
+      submitLabel="Confirm Hire"
+      pendingLabel="Hiring…"
+      pending={hire.isPending}
       canSubmit={role !== null && name.trim().length > 0}
       onSubmit={submit}
-      error={error}
+      error={hire.error}
       className="max-w-2xl"
     >
-      <RolePicker selected={role} onSelect={chooseRole} disabled={hiredId !== null} />
+      <RolePicker selected={role} onSelect={chooseRole} />
       <div className="grid grid-cols-2 gap-4">
         <Field label="Employee name" htmlFor="hire-name">
           <Input
@@ -92,7 +68,6 @@ function HireForm({ onOpenChange, companyId }: Omit<HireDialogProps, 'open'>) {
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="Iris Kovac"
-            disabled={hiredId !== null}
           />
         </Field>
         <Field label="Reports to (optional)" htmlFor="hire-manager">
@@ -118,14 +93,13 @@ function HireForm({ onOpenChange, companyId }: Omit<HireDialogProps, 'open'>) {
 const ROLE_ROW = 'display-row cursor-pointer text-body-sm hover:bg-foreground/5';
 
 interface RolePickerProps {
-  selected: RoleOption | null;
-  onSelect: (role: RoleOption) => void;
-  disabled: boolean;
+  selected: RoleSummary | null;
+  onSelect: (role: RoleSummary) => void;
 }
 
 /** Every role in the pack on one display, by seniority. */
-function RolePicker({ selected, onSelect, disabled }: RolePickerProps) {
-  const { roles } = useRoles();
+function RolePicker({ selected, onSelect }: RolePickerProps) {
+  const { roles, isLoading, isError, refetch } = useRoles();
   const [query, setQuery] = useState('');
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -143,17 +117,28 @@ function RolePicker({ selected, onSelect, disabled }: RolePickerProps) {
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Search roles"
         aria-label="Search roles"
-        disabled={disabled}
         data-hire-role-search=""
       />
       <Glass className="h-64 overflow-y-auto pb-2" data-hire-role-list="">
-        {groups.length === 0 ? (
+        {isLoading ? (
+          <SubviewState state="loading" title="Loading roles" />
+        ) : isError ? (
+          <SubviewState
+            state="error"
+            title="The roles could not be loaded"
+            action={
+              <Button type="button" size="xs" variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : groups.length === 0 ? (
           <p className="px-4 py-3 text-body-sm text-muted-foreground">
             No roles match that search.
           </p>
         ) : (
           groups.map((group) => (
-            <fieldset key={group.label} aria-label={group.label} disabled={disabled}>
+            <fieldset key={group.label} aria-label={group.label}>
               <legend className="w-full px-4 pb-1 pt-3 text-silk text-muted-foreground">
                 {group.label}
               </legend>

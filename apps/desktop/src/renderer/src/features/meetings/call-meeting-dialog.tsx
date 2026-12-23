@@ -66,7 +66,7 @@ export function CallMeetingDialog({
         if (!next) onClose();
       }}
       title="Call meeting"
-      description="Everyone you pick talks the agenda through until you end it."
+      description="Everyone speaks once, and once more each time you interject."
       submitLabel="Start Meeting"
       pendingLabel="Starting…"
       pending={callMeeting.isPending}

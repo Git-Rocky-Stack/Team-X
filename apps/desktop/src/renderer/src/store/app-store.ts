@@ -1,13 +1,19 @@
-import type {
-  DashboardEvent,
-  TokenDeltaPayload,
-  WorkCompletedPayload,
-  WorkStartedPayload,
-} from '@team-x/shared-types';
+import type { DashboardEvent } from '@team-x/shared-types';
 import { create } from 'zustand';
 
+import {
+  type DirectChat,
+  type DirectChats,
+  applyChatEvent,
+  enqueueMessage,
+  updateChat,
+} from './direct-chats.js';
+import { type EmployeeLiveState, type Turns, applyTurnEvent, clearFailure } from './turns.js';
+
+export type { EmployeeLiveState } from './turns.js';
+
 /** Options for opening a thread from the thread list. */
-interface OpenThreadOpts {
+export interface OpenThreadOpts {
   threadId: string;
   isAgentThread: boolean;
   employeeId: string | null;
@@ -18,36 +24,6 @@ interface OpenThreadOpts {
    * employee-DM / agent-thread behaviour unchanged.
    */
   isCopilotThread?: boolean;
-}
-
-/**
- * Per-employee live state tracked from dashboard events. The dashboard
- * cards and the chat drawer both read from this slice to show status
- * dots, streaming text previews, and "thinking" indicators.
- */
-export interface EmployeeLiveState {
-  status: 'idle' | 'thinking';
-  currentStream: string;
-  lastThreadId: string | null;
-  lastMessageId: string | null;
-  /**
-   * Why this employee's latest turn failed — a refusal (Settings → Privacy, a
-   * missing API key) or a provider error — until the next turn starts or the
-   * user dismisses it by sending again.
-   */
-  lastFailure?: EmployeeTurnFailure | null;
-}
-
-export interface EmployeeTurnFailure {
-  threadId: string;
-  error: string;
-  at: number;
-}
-
-export interface PendingDirectChatState {
-  queuedMessages: string[];
-  isStopping: boolean;
-  awaitingReply: boolean;
 }
 
 /** Top-level view tab in the cockpit. Phase 3 enables all tabs. */
@@ -117,8 +93,10 @@ export interface AppState {
   activeThreadId: string | null;
   /** The id of the hardcoded Phase 1 company. Set on first employees.list fetch. */
   companyId: string | null;
-  /** Per-employee live state fed by dashboard events. */
-  employeeLive: Record<string, EmployeeLiveState>;
+  /** What each employee is doing, fed by dashboard events. */
+  employeeLive: Readonly<Record<string, EmployeeLiveState>>;
+  /** The replies being written now, by thread. */
+  turns: Turns;
   /** Whether the thread list is showing in the chat drawer. */
   threadListView: boolean;
   /** True when viewing an employee-to-employee thread (read-only). */
@@ -130,8 +108,6 @@ export interface AppState {
    * employee-to-employee (classic agent thread) or user-to-system-agent.
    */
   viewingCopilotThread: boolean;
-  /** Bumped on each `message.agent_to_agent` event — triggers thread list refetch. */
-  lastAgentMessageAt: number;
   /** Currently selected ticket id for detail panel. */
   activeTicketId: string | null;
   /** Currently selected project id for detail panel. */
@@ -155,8 +131,8 @@ export interface AppState {
    * by all three entry points so the toggle state never drifts.
    */
   copilotSidebarOpen: boolean;
-  /** Per-employee queued direct-chat follow-ups and stop state. */
-  pendingDirectChats: Record<string, PendingDirectChatState>;
+  /** What the user has under way in each direct line: queued messages, a reply, a stop. */
+  directChats: DirectChats;
   /** Optional section to focus when Settings opens. */
   settingsFocusSection: SettingsSectionFocus | null;
   /**
@@ -201,36 +177,39 @@ export interface AppState {
   openSettingsSection: (section: SettingsSectionFocus) => void;
   requestHireDialog: () => void;
   acknowledgeLamp: (id: string, fingerprint: string) => void;
-  enqueueQueuedDirectChatMessage: (employeeId: string, content: string) => void;
-  dequeueQueuedDirectChatMessage: (employeeId: string) => string | null;
-  setDirectChatStopping: (employeeId: string, isStopping: boolean) => void;
-  setDirectChatAwaitingReply: (employeeId: string, awaitingReply: boolean) => void;
+  queueDirectMessage: (threadId: string, employeeId: string, content: string) => void;
+  updateDirectChat: (
+    threadId: string,
+    employeeId: string,
+    change: Partial<Omit<DirectChat, 'employeeId'>>,
+  ) => void;
   /** Dismiss the employee's last turn failure (the user is trying again). */
   clearEmployeeFailure: (employeeId: string) => void;
   handleDashboardEvent: (event: DashboardEvent) => void;
 }
 
-function defaultLive(): EmployeeLiveState {
-  return { status: 'idle', currentStream: '', lastThreadId: null, lastMessageId: null };
+/** Whether the user has asked for the reply this event is about to be stopped. */
+function isStopping({ directChats }: AppState, event: DashboardEvent): boolean {
+  const { threadId } = (event.payload ?? {}) as { threadId?: string };
+  return threadId !== undefined && directChats[threadId]?.isStopping === true;
 }
 
-function defaultPendingDirectChat(): PendingDirectChatState {
-  return { queuedMessages: [], isStopping: false, awaitingReply: false };
-}
+/** Everything that points into one workspace, let go of when another one opens. */
+const NO_SELECTION = {
+  selectedEmployeeId: null,
+  chatOpen: false,
+  activeThreadId: null,
+  threadListView: false,
+  viewingAgentThread: false,
+  viewingCopilotThread: false,
+  activeTicketId: null,
+  activeProjectId: null,
+  activeGoalId: null,
+  activeMeetingId: null,
+  autonomyMemoryThreadId: null,
+};
 
-function upsertPendingDirectChats(
-  pendingDirectChats: Record<string, PendingDirectChatState>,
-  employeeId: string,
-  next: PendingDirectChatState,
-): Record<string, PendingDirectChatState> {
-  if (next.queuedMessages.length === 0 && !next.isStopping && !next.awaitingReply) {
-    const { [employeeId]: _removed, ...rest } = pendingDirectChats;
-    return rest;
-  }
-  return { ...pendingDirectChats, [employeeId]: next };
-}
-
-export const useAppStore = create<AppState>((set, get) => ({
+export const useAppStore = create<AppState>((set) => ({
   activeView: 'dashboard',
   dashboardSubview: 'cards',
   modelsPanel: 'library',
@@ -239,10 +218,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeThreadId: null,
   companyId: null,
   employeeLive: {},
+  turns: {},
   threadListView: false,
   viewingAgentThread: false,
   viewingCopilotThread: false,
-  lastAgentMessageAt: 0,
   activeTicketId: null,
   activeProjectId: null,
   activeGoalId: null,
@@ -252,7 +231,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   autonomySubview: 'access',
   autonomyMemoryThreadId: null,
   copilotSidebarOpen: false,
-  pendingDirectChats: {},
+  directChats: {},
   settingsFocusSection: null,
   portabilityImportRef: null,
   hireDialogRequestNonce: 0,
@@ -276,19 +255,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   setAutonomyMemoryThreadId: (threadId) => set({ autonomyMemoryThreadId: threadId }),
   openAutonomyMemory: (threadId) =>
     set({
+      ...NO_SELECTION,
       activeView: 'autonomy',
       autonomySubview: 'memory',
       autonomyMemoryThreadId: threadId,
-      chatOpen: false,
-      selectedEmployeeId: null,
-      activeThreadId: null,
-      threadListView: false,
-      viewingAgentThread: false,
-      viewingCopilotThread: false,
-      activeTicketId: null,
-      activeProjectId: null,
-      activeGoalId: null,
-      activeMeetingId: null,
     }),
 
   setSelectedEmployee: (id) =>
@@ -313,7 +283,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveThreadId: (threadId) => set({ activeThreadId: threadId }),
 
-  setCompanyId: (id) => set({ companyId: id, autonomyMemoryThreadId: null }),
+  setCompanyId: (id) =>
+    set((state) => (state.companyId === id ? state : { ...NO_SELECTION, companyId: id })),
 
   openThreadList: () =>
     set({
@@ -362,63 +333,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       ackedLamps: { ...state.ackedLamps, [id]: fingerprint },
     })),
 
-  enqueueQueuedDirectChatMessage: (employeeId, content) =>
-    set((state) => {
-      const prev = state.pendingDirectChats[employeeId] ?? defaultPendingDirectChat();
-      return {
-        pendingDirectChats: {
-          ...state.pendingDirectChats,
-          [employeeId]: {
-            ...prev,
-            queuedMessages: [...prev.queuedMessages, content],
-          },
-        },
-      };
-    }),
-
-  dequeueQueuedDirectChatMessage: (employeeId) => {
-    const prev = get().pendingDirectChats[employeeId];
-    if (!prev || prev.queuedMessages.length === 0) return null;
-    const [nextMessage, ...rest] = prev.queuedMessages;
+  queueDirectMessage: (threadId, employeeId, content) =>
     set((state) => ({
-      pendingDirectChats: upsertPendingDirectChats(state.pendingDirectChats, employeeId, {
-        ...prev,
-        queuedMessages: rest,
-      }),
-    }));
-    return nextMessage ?? null;
-  },
+      directChats: enqueueMessage(state.directChats, threadId, employeeId, content),
+    })),
 
-  setDirectChatStopping: (employeeId, isStopping) =>
-    set((state) => {
-      const prev = state.pendingDirectChats[employeeId] ?? defaultPendingDirectChat();
-      return {
-        pendingDirectChats: upsertPendingDirectChats(state.pendingDirectChats, employeeId, {
-          ...prev,
-          isStopping,
-        }),
-      };
-    }),
+  updateDirectChat: (threadId, employeeId, change) =>
+    set((state) => ({
+      directChats: updateChat(state.directChats, threadId, employeeId, change),
+    })),
 
-  clearEmployeeFailure: (employeeId) =>
-    set((state) => {
-      const prev = state.employeeLive[employeeId];
-      if (!prev?.lastFailure) return state;
-      return {
-        employeeLive: { ...state.employeeLive, [employeeId]: { ...prev, lastFailure: null } },
-      };
-    }),
-
-  setDirectChatAwaitingReply: (employeeId, awaitingReply) =>
-    set((state) => {
-      const prev = state.pendingDirectChats[employeeId] ?? defaultPendingDirectChat();
-      return {
-        pendingDirectChats: upsertPendingDirectChats(state.pendingDirectChats, employeeId, {
-          ...prev,
-          awaitingReply,
-        }),
-      };
-    }),
+  clearEmployeeFailure: (employeeId) => set((state) => clearFailure(state, employeeId)),
 
   setProjectsSubview: (subview) => set({ projectsSubview: subview }),
   setActiveProjectId: (projectId) => set({ activeProjectId: projectId }),
@@ -426,78 +351,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   handleDashboardEvent: (event) =>
     set((state) => {
-      const live = { ...state.employeeLive };
-
-      if (event.type === 'message.agent_to_agent') {
-        return { lastAgentMessageAt: Date.now() };
-      }
-
-      if (event.type === 'work.started') {
-        const payload = event.payload as WorkStartedPayload;
-        live[payload.employeeId] = {
-          status: 'thinking',
-          currentStream: '',
-          lastThreadId: payload.threadId,
-          lastMessageId: null,
-        };
-        return { employeeLive: live };
-      }
-
-      if (event.type === 'token.delta') {
-        const payload = event.payload as TokenDeltaPayload;
-        // Find the employee this token belongs to — match via actorId
-        // which is set to the employee id by runAgent for token.delta events.
-        const employeeId = event.actorId;
-        const prev = live[employeeId] ?? defaultLive();
-        live[employeeId] = {
-          ...prev,
-          currentStream: prev.currentStream + payload.delta,
-          lastMessageId: payload.messageId,
-        };
-        return { employeeLive: live };
-      }
-
-      if (event.type === 'work.completed') {
-        const payload = event.payload as WorkCompletedPayload;
-        // Find the employee by scanning for the one with a matching thread.
-        // work.completed is emitted by the orchestrator (actorId='orchestrator'),
-        // so we need to look up by threadId.
-        for (const [empId, empState] of Object.entries(live)) {
-          if (empState.lastThreadId === payload.threadId) {
-            live[empId] = { ...empState, status: 'idle' };
-            break;
-          }
-        }
-        return { employeeLive: live };
-      }
-
-      if (event.type === 'work.failed') {
-        const payload = event.payload as { threadId?: string; employeeId?: string; error?: string };
-        if (!payload.threadId) return state;
-        // Prefer the employee the payload names: a turn refused before it
-        // started (no work.started) never set `lastThreadId`. Fall back to
-        // the thread match for emitters that omit the employee.
-        const empId =
-          payload.employeeId ??
-          Object.entries(live).find(([, s]) => s.lastThreadId === payload.threadId)?.[0];
-        if (!empId) return state;
-        const prev = live[empId] ?? defaultLive();
-        live[empId] = {
-          ...prev,
-          status: 'idle',
-          currentStream: '',
-          lastFailure: {
-            threadId: payload.threadId,
-            error:
-              typeof payload.error === 'string' && payload.error.length > 0
-                ? payload.error
-                : 'The turn failed without a reason.',
-            at: Date.now(),
-          },
-        };
-        return { employeeLive: live };
-      }
-
-      return state;
+      const { turns, employeeLive } = applyTurnEvent(state, event, isStopping(state, event));
+      return { turns, employeeLive, directChats: applyChatEvent(state.directChats, event) };
     }),
 }));

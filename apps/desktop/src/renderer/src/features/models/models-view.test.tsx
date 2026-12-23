@@ -38,6 +38,7 @@ function makeBridge() {
         setSystemPrompt: vi.fn(),
         setChatTemplate: vi.fn(),
         setAdvancedParams: vi.fn(),
+        getAdvancedParams: vi.fn().mockResolvedValue(null),
         resetAdvanced: vi.fn(),
         listBySourceType: vi.fn().mockResolvedValue([]),
       },

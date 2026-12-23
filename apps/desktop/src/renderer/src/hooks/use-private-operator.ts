@@ -1,10 +1,10 @@
 /**
- * React Query hooks for the `privateOperator.*` IPC surface — planning for
- * supervising this workspace from a device that is not the workstation.
+ * React Query hook for `privateOperator.plan`: planning for supervising this
+ * workspace from a device that is not the workstation.
  *
- * Both channels are reads, and both are *pure*: asking for a plan changes
- * nothing and opens nothing. That is why these are `useQuery` and not
- * mutations, and why a mode change is a cache-key change rather than a write.
+ * Asking for a plan changes nothing and opens nothing. That is why this is a
+ * `useQuery` and not a mutation, and why a mode change is a cache-key change
+ * rather than a write.
  *
  * ## Read-only by default
  *
@@ -23,7 +23,6 @@ import type {
   PrivateOperatorAccessMode,
   PrivateOperatorAccessPlan,
   PrivateOperatorAccessRequest,
-  PrivateOperatorMissionControlSnapshot,
 } from '@team-x/shared-types';
 
 import { ipc } from '@/lib/ipc.js';
@@ -62,10 +61,10 @@ function toRequest(
  * sharing one cache entry between them would show the operator a decision
  * record for an exposure mode they are no longer looking at.
  */
-function keyFor(scope: string, req: PrivateOperatorAccessRequest) {
+function keyFor(req: PrivateOperatorAccessRequest) {
   return [
     'private-operator',
-    scope,
+    'plan',
     req.companyId,
     req.operatorId,
     req.mode,
@@ -83,22 +82,8 @@ export function usePrivateOperatorPlan(
   const enabled = typeof companyId === 'string' && companyId.length > 0;
   const request = toRequest(companyId ?? '', options);
   return useQuery<PrivateOperatorAccessPlan>({
-    queryKey: keyFor('plan', request),
+    queryKey: keyFor(request),
     queryFn: () => ipc.privateOperator.plan(request),
-    enabled,
-  });
-}
-
-/** `privateOperator.snapshot` — the plan plus the state it authorises reading. */
-export function usePrivateOperatorSnapshot(
-  companyId: string | null,
-  options: PrivateOperatorOptions = {},
-) {
-  const enabled = typeof companyId === 'string' && companyId.length > 0;
-  const request = toRequest(companyId ?? '', options);
-  return useQuery<PrivateOperatorMissionControlSnapshot>({
-    queryKey: keyFor('snapshot', request),
-    queryFn: () => ipc.privateOperator.snapshot(request),
     enabled,
   });
 }

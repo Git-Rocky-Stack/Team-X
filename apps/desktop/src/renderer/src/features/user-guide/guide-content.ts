@@ -278,7 +278,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Archive',
-            text: 'Takes a workspace off the list. Its data stays on this computer, but Team-X has no way to bring it back to the list.',
+            text: 'Takes a workspace off the list and stops its routines. Its data stays on this computer. Settings, Data lists archived workspaces and restores them.',
           },
           { term: 'Delete', text: 'Removes the workspace and everything in it. There is no undo.' },
         ],
@@ -403,10 +403,6 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             term: 'Knowledge graph',
             text: 'Links the people, projects and terms that keep coming up.',
           },
-          {
-            term: 'Request tracing',
-            text: 'Records each step of a request for troubleshooting. Takes effect after a restart.',
-          },
         ],
       },
       {
@@ -483,7 +479,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Fire',
-            text: 'Deletes the employee. You type their name to confirm, and their reports are left without a manager.',
+            text: 'Takes the employee off the staff list. You type their name to confirm. Their open tickets, projects and planned work become unassigned. Their reports move up to their manager, or to the top of the chart if there is none. Past work keeps their name.',
           },
         ],
       },
@@ -544,7 +540,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Call a meeting when several people have to settle something together. Write the agenda as the decision you need, choose a chair and pick who attends. They talk it through until you end it.',
+        text: 'Call a meeting when several people have to settle something together. Write the agenda as the decision you need, choose a chair and pick who attends. Everyone speaks once, the chair first, and once more each time you interject.',
       },
       {
         kind: 'paragraph',
@@ -691,7 +687,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. If you assign it, the employee is woken at the start time.',
+        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. If you assign it, the employee is woken at the start time. Open an entry to edit it, mark it done or delete it.',
       },
       {
         kind: 'callout',

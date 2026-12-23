@@ -4,9 +4,13 @@ import type {
   AgenticCompletedPayload,
   AgenticFailedPayload,
   CommandExecutedPayload,
+  CostStatus,
   DashboardEvent,
   TelemetryRecentRunRow,
 } from '@team-x/shared-types';
+
+import { errorMessage } from '@/lib/errors.js';
+import { runEndReason } from '@/lib/run-end-reason.js';
 
 export type DashboardAgentRunPhase = AgentStepKind | 'running' | 'completed' | 'failed';
 export type DashboardAgentRunStatus = 'running' | 'completed' | 'failed';
@@ -21,6 +25,8 @@ export interface DashboardAgentRun {
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
+  /** Null while the run is live: only the run history knows whether its model has a price. */
+  costStatus: CostStatus | null;
   durationMs: number | null;
   failureReason: string | null;
   provider: string | null;
@@ -37,13 +43,11 @@ function hasThreadId(
   return typeof row.threadId === 'string' && row.threadId.length > 0;
 }
 
-function fallbackLabel(runId: string): string {
-  return `Run ${runId.slice(0, 8)}`;
-}
+/** Until the command that started a run is known. */
+const UNNAMED_RUN = 'Copilot run';
 
-function normalizeLabel(text: string | undefined, runId: string): string {
-  const normalized = text?.trim();
-  return normalized && normalized.length > 0 ? normalized : fallbackLabel(runId);
+function normalizeLabel(text: string | undefined): string {
+  return text?.trim() || UNNAMED_RUN;
 }
 
 function sortRuns(runs: readonly DashboardAgentRun[]): DashboardAgentRun[] {
@@ -70,7 +74,7 @@ function mapPersistedStatus(
       return {
         latestPhase: 'failed',
         status: 'failed',
-        failureReason: 'cancelled',
+        failureReason: runEndReason('canceled'),
       };
     default:
       return {
@@ -90,15 +94,16 @@ export function projectTelemetryRecentRuns(
       return {
         runId: row.runId,
         threadId: row.threadId,
-        label: normalizeLabel(row.threadSubject ?? row.employeeName, row.runId),
+        label: normalizeLabel(row.threadSubject ?? row.employeeName),
         latestPhase: status.latestPhase,
         status: status.status,
         stepCount: 0,
         tokensIn: row.promptTokens,
         tokensOut: row.completionTokens,
         costUsd: Number.parseFloat(row.costUsd) || 0,
+        costStatus: row.costStatus,
         durationMs: row.endedAt !== null ? Math.max(0, row.endedAt - row.startedAt) : null,
-        failureReason: row.error ?? status.failureReason,
+        failureReason: row.error ? errorMessage(row.error) : status.failureReason,
         provider: row.provider,
         model: row.model,
         startedAt: row.startedAt,
@@ -117,7 +122,8 @@ export function mergeDashboardAgentRuns(
     merged.set(run.runId, run);
   }
   for (const run of overlay) {
-    merged.set(run.runId, run);
+    const costStatus = merged.get(run.runId)?.costStatus ?? run.costStatus;
+    merged.set(run.runId, { ...run, costStatus });
   }
   return sortRuns([...merged.values()]);
 }
@@ -168,13 +174,14 @@ export function reduceDashboardAgentRuns(
       return upsertRun(runs, runId, (existing) => ({
         runId,
         threadId,
-        label: normalizeLabel(payload.rawText, runId),
+        label: normalizeLabel(payload.rawText),
         latestPhase: existing?.latestPhase ?? 'running',
         status: existing?.status ?? 'running',
         stepCount: existing?.stepCount ?? 0,
         tokensIn: existing?.tokensIn ?? 0,
         tokensOut: existing?.tokensOut ?? 0,
         costUsd: existing?.costUsd ?? 0,
+        costStatus: existing?.costStatus ?? null,
         durationMs: existing?.durationMs ?? null,
         failureReason: existing?.failureReason ?? null,
         provider: existing?.provider ?? null,
@@ -189,13 +196,14 @@ export function reduceDashboardAgentRuns(
       return upsertRun(runs, payload.runId, (existing) => ({
         runId: payload.runId,
         threadId: payload.threadId,
-        label: existing?.label ?? fallbackLabel(payload.runId),
+        label: existing?.label ?? UNNAMED_RUN,
         latestPhase: payload.kind,
         status: 'running',
         stepCount: Math.max(existing?.stepCount ?? 0, payload.stepIndex + 1),
         tokensIn: payload.tokensIn,
         tokensOut: payload.tokensOut,
         costUsd: payload.costUsd,
+        costStatus: existing?.costStatus ?? null,
         durationMs: existing?.durationMs ?? null,
         failureReason: null,
         provider: payload.provider,
@@ -210,13 +218,14 @@ export function reduceDashboardAgentRuns(
       return upsertRun(runs, payload.runId, (existing) => ({
         runId: payload.runId,
         threadId: payload.threadId,
-        label: existing?.label ?? fallbackLabel(payload.runId),
+        label: existing?.label ?? UNNAMED_RUN,
         latestPhase: 'completed',
         status: 'completed',
         stepCount: payload.totalSteps,
         tokensIn: payload.tokensIn,
         tokensOut: payload.tokensOut,
         costUsd: payload.costUsd,
+        costStatus: existing?.costStatus ?? null,
         durationMs: payload.durationMs,
         failureReason: null,
         provider: existing?.provider ?? null,
@@ -231,15 +240,16 @@ export function reduceDashboardAgentRuns(
       return upsertRun(runs, payload.runId, (existing) => ({
         runId: payload.runId,
         threadId: payload.threadId,
-        label: existing?.label ?? fallbackLabel(payload.runId),
+        label: existing?.label ?? UNNAMED_RUN,
         latestPhase: 'failed',
         status: 'failed',
         stepCount: payload.totalSteps,
         tokensIn: payload.tokensIn,
         tokensOut: payload.tokensOut,
         costUsd: payload.costUsd,
+        costStatus: existing?.costStatus ?? null,
         durationMs: payload.durationMs,
-        failureReason: payload.reason || payload.message,
+        failureReason: runEndReason(payload.reason),
         provider: existing?.provider ?? null,
         model: existing?.model ?? null,
         startedAt: existing?.startedAt ?? event.createdAt,

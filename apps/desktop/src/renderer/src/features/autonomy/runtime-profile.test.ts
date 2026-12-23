@@ -34,6 +34,19 @@ describe('buildRuntimeConfig', () => {
     });
   });
 
+  it.each(['codex', 'claude-code', 'cursor'] as const)('sets where %s runs', (kind) => {
+    const draft = {
+      ...draftFromProfile(null),
+      kind,
+      command: 'agent.exe',
+      workingDirectory: ' C:\\work ',
+    };
+    expect(buildRuntimeConfig(draft, null)).toEqual({
+      command: 'agent.exe',
+      workingDirectory: 'C:\\work',
+    });
+  });
+
   it('removes a field that was cleared', () => {
     const draft = { ...draftFromProfile(profile), workingDirectory: '  ' };
     expect(buildRuntimeConfig(draft, profile)).not.toHaveProperty('workingDirectory');

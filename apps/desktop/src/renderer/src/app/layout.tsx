@@ -6,9 +6,6 @@ import { StatusStrip } from './status-strip.js';
 import { TeamRail } from './team-rail.js';
 import { TopBar } from './top-bar.js';
 
-import { useUsageEventSync } from '@/hooks/use-usage-today.js';
-import { useAppStore } from '@/store/app-store.js';
-
 interface AppLayoutProps {
   employees: Employee[];
   onHireClick: () => void;
@@ -18,8 +15,6 @@ interface AppLayoutProps {
 
 /** The rack: every region is its own plate, with a seam of chassis between them. */
 export function AppLayout({ employees, onHireClick, onCommandClick, children }: AppLayoutProps) {
-  useUsageEventSync(useAppStore((s) => s.companyId));
-
   return (
     <div className="flex h-screen flex-col gap-1 overflow-hidden p-1">
       <a

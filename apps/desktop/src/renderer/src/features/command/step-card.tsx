@@ -14,17 +14,16 @@ import {
 
 import { Lamp, type LampTone, Tag } from '@/components/console/index.js';
 import { RichText } from '@/components/ui/rich-text.js';
+import { useTickets } from '@/hooks/use-tickets.js';
 import { humanize } from '@/lib/format.js';
-
-/** Enough of an id to match it against the Audit log. */
-const shortId = (id: string) => id.slice(0, 8);
+import { useAppStore } from '@/store/app-store.js';
 
 interface StepRowProps {
   step: AgentStepPayload;
   title: string;
   /** Lit only for steps that changed something, need someone, or failed. */
   tone?: LampTone;
-  /** Tool name or id, beside the title. */
+  /** Tool name, beside the title. */
   detail?: string;
   spoken: string;
   children?: ReactNode;
@@ -52,6 +51,14 @@ function StepRow({ step, title, tone, detail, spoken, children }: StepRowProps) 
       {children}
     </article>
   );
+}
+
+/** The ticket a step is about. The step carries only its id. */
+function TicketTitle({ ticketId }: { ticketId: string }) {
+  const companyId = useAppStore((s) => s.companyId);
+  const { data: tickets = [] } = useTickets(companyId);
+  const title = tickets.find((ticket) => ticket.id === ticketId)?.title;
+  return title ? <p className="truncate text-body-sm text-muted-foreground">{title}</p> : null;
 }
 
 /** Raw tool traffic: closed until someone asks, so the transcript stays readable. */
@@ -133,13 +140,12 @@ export function StepCard({ step }: { step: AgentStepPayload }) {
     }
 
     case 'ticket_created': {
-      const { ticketId, title } = narrowTicketCreated(step.data);
+      const { title } = narrowTicketCreated(step.data);
       return (
         <StepRow
           step={step}
           title="Ticket filed"
           tone="go"
-          detail={ticketId ? shortId(ticketId) : undefined}
           spoken={`ticket created, ${title || 'untitled'}`}
         >
           <p className="text-body-sm">{title || 'Untitled ticket'}</p>
@@ -154,12 +160,12 @@ export function StepCard({ step }: { step: AgentStepPayload }) {
           step={step}
           title="Delegated"
           tone="go"
-          detail={ticketId ? shortId(ticketId) : undefined}
           spoken={`delegated to ${assigneeName || 'an employee'}`}
         >
           <p className="text-body-sm">
             {assigneeName ? `Handed to ${assigneeName}.` : 'Handed to an employee.'}
           </p>
+          <TicketTitle ticketId={ticketId} />
         </StepRow>
       );
     }
@@ -172,9 +178,10 @@ export function StepCard({ step }: { step: AgentStepPayload }) {
           step={step}
           title={lamp.title}
           tone={lamp.tone}
-          detail={ticketId ? shortId(ticketId) : undefined}
           spoken={`review ${outcome ? humanize(outcome).toLowerCase() : 'pending'}`}
-        />
+        >
+          <TicketTitle ticketId={ticketId} />
+        </StepRow>
       );
     }
 

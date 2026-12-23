@@ -6,8 +6,9 @@ import { Lamp } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { useAgentStepStream } from '@/hooks/use-agent-step-stream.js';
-import { formatUsd, humanize, plural } from '@/lib/format.js';
+import { formatUsd, plural } from '@/lib/format.js';
 import { ipc } from '@/lib/ipc.js';
+import { runEndReason } from '@/lib/run-end-reason.js';
 
 interface StepLogProps {
   runId: string;
@@ -105,10 +106,8 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
         {result?.kind === 'failed' ? (
           <li role="alert" className="space-y-1 px-4 py-3">
             <Lamp label="Run failed" tone="fault" />
-            <p className="text-body-sm">{result.payload.message}</p>
-            <p className="text-caption text-muted-foreground">
-              Reason: {humanize(result.payload.reason)}
-            </p>
+            <p className="text-body-sm">{runEndReason(result.payload.reason)}.</p>
+            <p className="text-caption text-muted-foreground">{result.payload.message}</p>
           </li>
         ) : null}
       </ul>
@@ -117,8 +116,9 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
 
       <footer className="flex items-center justify-between gap-4">
         <p className="text-caption tabular-nums text-muted-foreground">
-          {plural(steps.length, 'step')}, {plural(totals.tokensIn + totals.tokensOut, 'token')},{' '}
-          {formatUsd(totals.costUsd)}
+          {plural(steps.length, 'step')}, {plural(totals.tokensIn + totals.tokensOut, 'token')}
+          {/* A run does not say whether its model has a price, so zero is not called free. */}
+          {totals.costUsd > 0 ? `, ${formatUsd(totals.costUsd)}` : null}
         </p>
         <div className="flex gap-2">
           {running ? (

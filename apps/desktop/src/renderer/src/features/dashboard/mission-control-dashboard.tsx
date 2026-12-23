@@ -1,6 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
 import type { Company, Employee } from '@team-x/shared-types';
-import { useEffect } from 'react';
 
 import {
   projectDashboardQueueRows,
@@ -21,9 +19,8 @@ import { CopilotDashboardWidget } from '@/features/copilot/copilot-dashboard-wid
 import { ProactiveControls } from '@/features/proactive/proactive-controls.js';
 import { useApprovals } from '@/hooks/use-approvals.js';
 import { useBudgetOverview } from '@/hooks/use-budgets.js';
-import { useTicketEventSync, useTickets } from '@/hooks/use-tickets.js';
+import { useTickets } from '@/hooks/use-tickets.js';
 import { plural } from '@/lib/format.js';
-import { ipc } from '@/lib/ipc.js';
 import { cn } from '@/lib/utils.js';
 import { type AutonomySubview, useAppStore } from '@/store/app-store.js';
 
@@ -34,19 +31,6 @@ interface MissionControlDashboardProps {
   isLoading?: boolean;
   isError?: boolean;
   onRetry?: () => void;
-}
-
-/** Commands also run from the palette and Copilot, so the log follows events, not clicks. */
-function useCommandHistorySync(companyId: string | null) {
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    if (!companyId) return;
-    return ipc.events.onDashboard((event) => {
-      if (event.companyId === companyId && event.type === 'command.executed') {
-        queryClient.invalidateQueries({ queryKey: ['command-history', companyId] });
-      }
-    });
-  }, [companyId, queryClient]);
 }
 
 /** A count that is honest about not being known yet. */
@@ -67,9 +51,6 @@ export function MissionControlDashboard({
   const setActiveView = useAppStore((state) => state.setActiveView);
   const setAutonomySubview = useAppStore((state) => state.setAutonomySubview);
   const setDashboardSubview = useAppStore((state) => state.setDashboardSubview);
-
-  useTicketEventSync(companyId);
-  useCommandHistorySync(companyId);
 
   const agentRuns = useDashboardAgentRuns(companyId);
   const ticketsQuery = useTickets(companyId);

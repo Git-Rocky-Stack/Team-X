@@ -3,11 +3,12 @@ import { useMemo } from 'react';
 
 import { CHART_SERIES } from './chart-theme.js';
 import { DailyChart } from './daily-chart.js';
-import { dailyUsagePoints, windowStartMs } from './daily-usage.js';
+import { dailyUsagePoints, usageWindow } from './daily-usage.js';
 
 import { Plate, Readout, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { telemetryRequestKind, useCompanyStats, useDailyUsage } from '@/hooks/use-telemetry.js';
+import { formatSpend, unpricedNote } from '@/lib/cost.js';
 import { formatCompact, formatDuration, formatUsd } from '@/lib/format.js';
 
 /** Axis ticks are round numbers, so `600K` and never `600.0K`. */
@@ -22,12 +23,11 @@ interface CompanyTelemetryProps {
 }
 
 export function CompanyTelemetry({ companyId, kindFilter }: CompanyTelemetryProps) {
-  const now = useMemo(() => Date.now(), []);
-  const windowStart = windowStartMs(now, WINDOW_DAYS);
+  const period = useMemo(() => usageWindow(Date.now(), WINDOW_DAYS), []);
   const kind = telemetryRequestKind(kindFilter);
 
   const statsQuery = useCompanyStats({ companyId, kind });
-  const dailyQuery = useDailyUsage({ companyId, fromMs: windowStart, toMs: now, kind });
+  const dailyQuery = useDailyUsage({ companyId, ...period, kind });
 
   if (statsQuery.isLoading || dailyQuery.isLoading) {
     return (
@@ -62,7 +62,9 @@ export function CompanyTelemetry({ companyId, kindFilter }: CompanyTelemetryProp
   }
 
   const stats = statsQuery.data;
-  const points = dailyUsagePoints(dailyQuery.data, windowStart, now);
+  const points = dailyUsagePoints(dailyQuery.data, period);
+  const missing = unpricedNote(stats.unpricedRuns);
+  const missingInWindow = unpricedNote(points.reduce((sum, point) => sum + point.unpricedRuns, 0));
 
   return (
     <div className="rack">
@@ -74,10 +76,14 @@ export function CompanyTelemetry({ companyId, kindFilter }: CompanyTelemetryProp
             data-telemetry-stat="total-runs"
           />
           <Readout label="Tokens" value={formatCompact(stats.totalTokens)} />
-          <Readout label="Spend" value={formatUsd(stats.totalCostUsd)} />
+          <Readout
+            label="Spend"
+            value={formatSpend(Number.parseFloat(stats.totalCostUsd), stats.unpricedRuns)}
+          />
           <Readout label="Average latency" value={formatDuration(stats.avgLatencyMs)} />
           <Readout label="Tool calls" value={stats.totalToolCalls.toLocaleString()} />
         </div>
+        {missing ? <p className="mt-4 text-body-sm text-hold">{missing}</p> : null}
       </Plate>
 
       {stats.totalRuns === 0 ? (
@@ -109,8 +115,15 @@ export function CompanyTelemetry({ companyId, kindFilter }: CompanyTelemetryProp
               color={CHART_SERIES.spend}
               formatTick={formatUsd}
               formatValue={formatUsd}
-              emptyTitle={`Nothing spent in the last ${WINDOW_DAYS} days`}
+              emptyTitle={
+                missingInWindow
+                  ? `No run in the last ${WINDOW_DAYS} days has a price`
+                  : `Nothing spent in the last ${WINDOW_DAYS} days`
+              }
             />
+            {missingInWindow ? (
+              <p className="mt-4 text-body-sm text-hold">{missingInWindow}</p>
+            ) : null}
           </Plate>
         </div>
       )}

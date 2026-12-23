@@ -3,6 +3,7 @@ import { type FormEvent, useId, useState } from 'react';
 
 import { OllamaModelFields } from './ollama-model-fields.js';
 import { providerKind } from './provider-kinds.js';
+import { useDefaultModel } from './use-default-model.js';
 import { useSettingsDraft } from './use-settings-draft.js';
 
 import { Lamp } from '@/components/console/index.js';
@@ -65,6 +66,7 @@ export function ProviderRow({ provider }: { provider: ProviderConfig }) {
       {open ? (
         <div id={panelId} className="tray space-y-4 p-4">
           {provider.kind === 'ollama' ? <OllamaModelFields provider={provider} /> : null}
+          {kind.needsBaseUrl ? <DefaultModelField provider={provider} /> : null}
           {kind.needsKey ? <ApiKeyForm provider={provider} /> : null}
           <div className="flex items-center justify-between gap-6">
             <ProviderCheck provider={provider} />
@@ -79,6 +81,20 @@ export function ProviderRow({ provider }: { provider: ProviderConfig }) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** For a server whose models this app cannot know. */
+function DefaultModelField({ provider }: { provider: ProviderConfig }) {
+  const id = useId();
+  const { typed, error } = useDefaultModel(provider);
+  return (
+    <div className="space-y-1">
+      <Field label="Default model" htmlFor={id} hint="Runs when an employee names no model.">
+        <Input id={id} placeholder="The name this server gives it" spellCheck={false} {...typed} />
+      </Field>
+      <FormError error={error} />
+    </div>
   );
 }
 
@@ -130,12 +146,11 @@ function ApiKeyForm({ provider }: { provider: ProviderConfig }) {
 }
 
 /**
- * Ollama is asked for its model list. For every other kind the main process
- * only looks for a stored key, so a pass must not claim a connection.
+ * Ollama is asked for its model list. Every other kind is asked for one word,
+ * because only an answer proves that the key, the credit and the model work.
  */
 function ProviderCheck({ provider }: { provider: ProviderConfig }) {
   const check = useTestProviderConnection();
-  const contactsServer = provider.kind === 'ollama';
   const passed = check.data?.ok === true;
   const failure = check.error ?? (check.data && !passed ? (check.data.error ?? 'Failed') : null);
 
@@ -147,15 +162,12 @@ function ProviderCheck({ provider }: { provider: ProviderConfig }) {
         onClick={() => check.mutate(provider.id)}
         disabled={check.isPending}
       >
-        {check.isPending ? 'Checking…' : contactsServer ? 'Test connection' : 'Check setup'}
+        {check.isPending ? 'Testing…' : 'Test connection'}
       </Button>
       {passed ? (
         <>
-          <Lamp label={contactsServer ? 'Connected' : 'Key stored'} tone="go" />
-          <span className="truncate text-caption text-muted-foreground">
-            {check.data?.detail ??
-              (contactsServer ? null : 'The provider itself is first contacted by a run.')}
-          </span>
+          <Lamp label="Connected" tone="go" />
+          <span className="truncate text-caption text-muted-foreground">{check.data?.detail}</span>
         </>
       ) : null}
       {failure ? (

@@ -13,6 +13,7 @@ import { FireDialog } from './fire-dialog.js';
 import { PromoteDialog } from './promote-dialog.js';
 
 import { employee } from '@/test/harness.js';
+import { TEST_ROLES } from '@/test/roles.js';
 
 const ada = employee({
   id: 'emp-1',
@@ -43,6 +44,7 @@ beforeEach(() => {
   ]);
   (window as unknown as { teamx: unknown }).teamx = {
     runtimeProfiles: { list, bindEmployee },
+    roles: { list: async () => TEST_ROLES },
     events: { onDashboard: vi.fn(() => () => undefined) },
   };
 });
@@ -89,12 +91,13 @@ describe('EmployeeProfileDialog', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('follows the role with the title until someone writes one', () => {
+  it('follows the role with the title until someone writes one', async () => {
     show(dialog);
+    await screen.findByRole('option', { name: 'Tech Lead' });
     const title = screen.getByLabelText('Title');
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'tech-lead' } });
-    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'staff-engineer' } });
-    expect(title).toHaveValue('Staff Engineer');
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'vp-engineering' } });
+    expect(title).toHaveValue('VP of Engineering');
     fireEvent.change(title, { target: { value: 'Platform owner' } });
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'tech-lead' } });
     expect(title).toHaveValue('Platform owner');
@@ -118,6 +121,7 @@ describe('PromoteDialog', () => {
     show(<PromoteDialog employee={ada} open onOpenChange={onOpenChange} onPromote={onPromote} />);
     const submit = screen.getByRole('button', { name: 'Confirm promote' });
     expect(submit).toBeDisabled();
+    await screen.findByRole('option', { name: 'Tech Lead' });
     fireEvent.change(screen.getByLabelText('New role'), { target: { value: 'tech-lead' } });
     fireEvent.click(submit);
     await waitFor(() => expect(onPromote).toHaveBeenCalledWith('emp-1', 'tech-lead'));

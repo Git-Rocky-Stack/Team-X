@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button.js';
 import { ConfirmButton } from '@/components/ui/confirm-button.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { RichText } from '@/components/ui/rich-text.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useEndMeeting, useInterjectMeeting, useMeetingDetail } from '@/hooks/use-meetings.js';
 import { actorLabel } from '@/lib/actor-label.js';
 import { formatDateTime, plural } from '@/lib/format.js';
@@ -28,6 +29,7 @@ interface MeetingDetailPanelProps {
 /** One meeting, live or ended, for the drawer. */
 export function MeetingDetailPanel({ meetingId, employees }: MeetingDetailPanelProps) {
   const { data: detail, isError, refetch } = useMeetingDetail(meetingId);
+  const { data: everyone = employees } = useEveryEmployee(detail?.companyId ?? null);
   const endMeeting = useEndMeeting();
   const interject = useInterjectMeeting();
   const setActiveMeetingId = useAppStore((s) => s.setActiveMeetingId);
@@ -56,7 +58,7 @@ export function MeetingDetailPanel({ meetingId, employees }: MeetingDetailPanelP
 
   const live = detail.status === 'active';
   // The chair may have been let go since, so they are named from the meeting itself.
-  const speakers = detail.chair ? [...employees, detail.chair] : employees;
+  const speakers = detail.chair ? [...everyone, detail.chair] : everyone;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" data-meeting-detail="">

@@ -72,5 +72,8 @@ describe('useFinish', () => {
     failSave(new Error('disk full'));
     await waitFor(() => expect(result.current.finish).toBe('light'));
     expect(isDark()).toBe(false);
+    expect(result.current.error).toEqual(new Error('disk full'));
+    act(() => result.current.clearError());
+    await waitFor(() => expect(result.current.error).toBeNull());
   });
 });

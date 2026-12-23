@@ -21,6 +21,7 @@ const EMPTY_FORM = {
   privacyTier: 'proprietary-cloud' as PrivacyTier,
   apiKey: '',
   baseUrl: '',
+  defaultModel: '',
 };
 
 interface AddProviderDialogProps {
@@ -33,7 +34,9 @@ export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps
   const [form, setForm] = useState(EMPTY_FORM);
   const kind = PROVIDER_KINDS.find((entry) => entry.value === form.kind);
   const baseUrl = kind?.needsBaseUrl ? form.baseUrl.trim() : '';
-  const canSubmit = form.name.trim().length > 0 && (!kind?.needsBaseUrl || baseUrl.length > 0);
+  const defaultModel = kind?.needsBaseUrl ? form.defaultModel.trim() : '';
+  const canSubmit =
+    form.name.trim().length > 0 && (!kind?.needsBaseUrl || (baseUrl && defaultModel) !== '');
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -65,7 +68,7 @@ export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps
         kind: form.kind,
         privacyTier: form.privacyTier,
         apiKey: (kind?.needsKey && form.apiKey.trim()) || undefined,
-        configJson: baseUrl ? JSON.stringify({ baseUrl }) : undefined,
+        configJson: baseUrl ? JSON.stringify({ baseUrl, defaultModel }) : undefined,
       },
       { onSuccess: () => handleOpenChange(false) },
     );
@@ -108,19 +111,34 @@ export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps
       </div>
 
       {kind?.needsBaseUrl ? (
-        <Field
-          label="Server address"
-          htmlFor="provider-url"
-          hint="The address ending in the API version."
-        >
-          <Input
-            id="provider-url"
-            value={form.baseUrl}
-            onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
-            placeholder="https://models.example.com/v1"
-            spellCheck={false}
-          />
-        </Field>
+        <>
+          <Field
+            label="Server address"
+            htmlFor="provider-url"
+            hint="The address ending in the API version."
+          >
+            <Input
+              id="provider-url"
+              value={form.baseUrl}
+              onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
+              placeholder="https://models.example.com/v1"
+              spellCheck={false}
+            />
+          </Field>
+          <Field
+            label="Default model"
+            htmlFor="provider-model"
+            hint="Runs when an employee names no model."
+          >
+            <Input
+              id="provider-model"
+              value={form.defaultModel}
+              onChange={(event) => setForm({ ...form, defaultModel: event.target.value })}
+              placeholder="The name this server gives it"
+              spellCheck={false}
+            />
+          </Field>
+        </>
       ) : null}
 
       {kind?.needsKey ? (

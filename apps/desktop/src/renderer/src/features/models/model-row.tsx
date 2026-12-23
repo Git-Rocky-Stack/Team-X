@@ -24,7 +24,7 @@ export function formatParams(billions: number | null): string {
 }
 
 /** Family, quantization, parameters and abilities, as far as the file told us. */
-export function describeModel(model: LocalModel): string {
+function describeModel(model: LocalModel): string {
   return [
     model.ggufArch,
     model.ggufQuant,

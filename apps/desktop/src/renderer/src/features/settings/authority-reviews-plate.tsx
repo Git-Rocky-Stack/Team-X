@@ -45,7 +45,7 @@ export function AuthorityReviewsPlate({ companyId }: { companyId: string }) {
                   key={request.id}
                   label={
                     extensions.find((extension) => extension.id === request.extensionId)?.name ??
-                    request.extensionId
+                    'Removed extension'
                   }
                   hint={
                     <>

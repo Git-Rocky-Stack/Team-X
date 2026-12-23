@@ -1,4 +1,4 @@
-export { Board, type BoardColumn } from './board';
+export { Board } from './board';
 export {
   DetailBody,
   type DetailFact,
@@ -16,7 +16,7 @@ export { LinkList, LinkPicker, LinkRow } from './link-list';
 export { MaturityBadge } from './maturity-badge';
 export { Message, MessageNote } from './message';
 export { MessageComposer } from './message-composer';
-export { ballisticsStep, Meter, type MeterSegment, type MeterZone, segmentStates } from './meter';
+export { Meter } from './meter';
 export { Notice } from './notice';
 export { Plate } from './plate';
 export { PlateTitle } from './plate-title';

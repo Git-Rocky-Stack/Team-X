@@ -8,13 +8,13 @@ import { ProjectDetailPanel } from './project-detail.js';
 import { ProjectsSubtabs } from './projects-subtabs.js';
 import { ScheduleView } from './schedule-view.js';
 
-import { Board, ViewHeader, ViewState } from '@/components/console/index.js';
+import { Board, Notice, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
 import { useGoals } from '@/hooks/use-goals.js';
-import { useProjectEventSync, useProjects, useUpdateProject } from '@/hooks/use-projects.js';
-import { useScheduleEventSync } from '@/hooks/use-schedule.js';
+import { useProjects, useUpdateProject } from '@/hooks/use-projects.js';
 import { useTickets } from '@/hooks/use-tickets.js';
+import { errorMessage } from '@/lib/errors.js';
 import { PROJECT_STATUSES } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
 
@@ -27,8 +27,6 @@ export function ProjectsView({ companyId, employees }: ProjectsViewProps) {
   const { data: goals = [] } = useGoals(companyId);
   const { data: tickets = [] } = useTickets(companyId);
   const { data: projects = [] } = useProjects(companyId);
-  useProjectEventSync(companyId);
-  useScheduleEventSync(companyId);
   const subview = useAppStore((s) => s.projectsSubview);
 
   return (
@@ -117,6 +115,13 @@ function ProjectBoard({ companyId, employees, goals, tickets }: ProjectBoardProp
         }
       />
       {body(projects)}
+      {updateProject.error ? (
+        <Notice
+          failed
+          message={`The project was not moved. ${errorMessage(updateProject.error)}`}
+          onDismiss={updateProject.reset}
+        />
+      ) : null}
 
       <DetailSheet
         open={activeProjectId !== null}

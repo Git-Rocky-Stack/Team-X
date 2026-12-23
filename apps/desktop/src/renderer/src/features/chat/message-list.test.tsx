@@ -6,7 +6,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageList } from './message-list.js';
 
+import { parseBlocks } from '@/lib/markdown.js';
 import { employee, message } from '@/test/harness';
+
+vi.mock('@/lib/markdown.js', async (original) => {
+  const actual = await original<typeof import('@/lib/markdown.js')>();
+  return { ...actual, parseBlocks: vi.fn(actual.parseBlocks) };
+});
 
 beforeEach(() => {
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -45,6 +51,21 @@ describe('MessageList', () => {
     );
     expect(screen.getByText('So far')).toBeInTheDocument();
     expect(screen.getByText('Writing')).toBeInTheDocument();
+  });
+
+  it('does not read finished messages again for every piece of a reply', () => {
+    const messages = [message({ id: 'a' }), message({ id: 'b', content: 'Second.' })];
+    const { rerender } = list({ messages, isStreaming: true, streamingText: 'So' });
+    vi.mocked(parseBlocks).mockClear();
+    rerender(
+      <MessageList
+        messages={messages}
+        streamingText="So far"
+        isStreaming
+        employeeName="Ada Reyes"
+      />,
+    );
+    expect(vi.mocked(parseBlocks).mock.calls).toEqual([['So far']]);
   });
 
   it('names the authors when several people talk, including those who left', () => {

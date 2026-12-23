@@ -5,7 +5,8 @@ import { describeEvent } from './timeline-events.js';
 
 import { Lamp, Plate, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import { flattenEvents, useTimelineEvents } from '@/hooks/use-events.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
+import { useTimelineEvents } from '@/hooks/use-events.js';
 import { formatDate, formatTime, plural } from '@/lib/format.js';
 
 /** Heading for one day of events. */
@@ -18,14 +19,37 @@ function dayLabel(ts: number): string {
   return formatDate(ts);
 }
 
+interface TimelineRowProps {
+  event: DashboardEvent;
+  employees: Employee[];
+}
+
+function TimelineRow({ event, employees }: TimelineRowProps) {
+  const { actor, action, lamp } = describeEvent(event, employees);
+  return (
+    <li className="display-row">
+      <time
+        dateTime={new Date(event.createdAt).toISOString()}
+        className="w-24 shrink-0 text-code-sm tabular-nums text-muted-foreground"
+      >
+        {formatTime(event.createdAt, { seconds: true })}
+      </time>
+      <span className="w-40 shrink-0 truncate text-body-sm">{actor}</span>
+      <span className="min-w-0 flex-1 text-body-sm text-muted-foreground">{action}</span>
+      {lamp ? <Lamp label={lamp.label} tone={lamp.tone} /> : null}
+    </li>
+  );
+}
+
 interface TimelineViewProps {
   companyId: string | null;
   employees: Employee[];
 }
 
 export function TimelineView({ companyId, employees }: TimelineViewProps) {
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError, refetch } =
+  const { events, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError, refetch } =
     useTimelineEvents(companyId);
+  const { data: everyone = employees } = useEveryEmployee(companyId);
 
   const observerRef = useRef<IntersectionObserver | null>(null);
   const loadMoreRef = useCallback(
@@ -41,8 +65,6 @@ export function TimelineView({ companyId, employees }: TimelineViewProps) {
     },
     [fetchNextPage, hasNextPage, isFetchingNextPage],
   );
-
-  const events = flattenEvents(data?.pages);
 
   // Group by date
   const groups = new Map<string, DashboardEvent[]>();
@@ -81,24 +103,9 @@ export function TimelineView({ companyId, employees }: TimelineViewProps) {
         [...groups.entries()].map(([label, dayEvents]) => (
           <Plate key={label} title={label} note={plural(dayEvents.length, 'event')}>
             <ol className="glass divide-y divide-hairline">
-              {dayEvents.map((event) => {
-                const { actor, action, lamp } = describeEvent(event, employees);
-                return (
-                  <li key={event.id} className="display-row">
-                    <time
-                      dateTime={new Date(event.createdAt).toISOString()}
-                      className="w-24 shrink-0 text-code-sm tabular-nums text-muted-foreground"
-                    >
-                      {formatTime(event.createdAt, { seconds: true })}
-                    </time>
-                    <span className="w-40 shrink-0 truncate text-body-sm">{actor}</span>
-                    <span className="min-w-0 flex-1 text-body-sm text-muted-foreground">
-                      {action}
-                    </span>
-                    {lamp ? <Lamp label={lamp.label} tone={lamp.tone} /> : null}
-                  </li>
-                );
-              })}
+              {dayEvents.map((event) => (
+                <TimelineRow key={event.id} event={event} employees={everyone} />
+              ))}
             </ol>
           </Plate>
         ))

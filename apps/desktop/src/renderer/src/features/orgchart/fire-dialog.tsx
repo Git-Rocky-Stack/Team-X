@@ -53,8 +53,9 @@ function FireForm({
         <DialogHeader className="pr-0">
           <DialogTitle>Fire employee</DialogTitle>
           <DialogDescription>
-            This deletes {employee.name} for good. Anyone who reports to them is left without a
-            manager.
+            {employee.name} leaves the staff list. Their open tickets, projects and planned work
+            become unassigned. Their reports move up to their manager, or to the top of the chart if
+            there is none. Past work keeps their name.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">

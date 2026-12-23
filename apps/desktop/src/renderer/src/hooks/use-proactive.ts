@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ExtensionsAutonomyMode } from '@team-x/shared-types';
-import { useEffect } from 'react';
 
 import { ipc } from '@/lib/ipc.js';
 
@@ -21,18 +20,8 @@ export function useSetAutonomyMode() {
   });
 }
 
-/** One workspace's own switch and work counts, kept current by its events. */
+/** One workspace's own switch and work counts. */
 export function useProactiveState(companyId: string) {
-  const qc = useQueryClient();
-  useEffect(
-    () =>
-      ipc.events.onDashboard((event) => {
-        if (event.companyId === companyId && event.type.startsWith('proactive.')) {
-          void qc.invalidateQueries({ queryKey: stateKey(companyId) });
-        }
-      }),
-    [companyId, qc],
-  );
   return useQuery({
     queryKey: stateKey(companyId),
     queryFn: () => ipc.proactive.getState({ companyId }),

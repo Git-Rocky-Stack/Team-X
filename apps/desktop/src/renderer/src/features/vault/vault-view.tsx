@@ -10,12 +10,7 @@ import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
-import {
-  useVaultEventSync,
-  useVaultFiles,
-  useVaultSearch,
-  useVaultStats,
-} from '@/hooks/use-vault.js';
+import { useVaultFiles, useVaultSearch, useVaultStats } from '@/hooks/use-vault.js';
 import { errorMessage } from '@/lib/errors.js';
 import { formatBytes, formatDateTime, plural } from '@/lib/format.js';
 
@@ -45,7 +40,6 @@ function CompanyVault({ companyId }: { companyId: string }) {
   const { data: stats } = useVaultStats(companyId);
   const upload = useUploadFiles(companyId);
   // Agents, imports and restored backups write files too.
-  useVaultEventSync(companyId);
 
   const isSearching = searchQuery.trim() !== '';
   const matches = new Set(search.data?.map((file) => file.id));

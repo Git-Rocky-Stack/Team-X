@@ -1,11 +1,12 @@
 import { BoardMessageQueue } from './board-message-queue.js';
 
-import { FinishToggle, LatchPad, Screws } from '@/components/console';
+import { FinishToggle, LatchPad, Notice, Screws } from '@/components/console';
 import { WorkspaceSwitcher } from '@/features/workspace/workspace-switcher.js';
 import { useFinish } from '@/hooks/use-finish.js';
 import { useGoals } from '@/hooks/use-goals.js';
 import { useUsageToday } from '@/hooks/use-usage-today.js';
-import { formatUsd } from '@/lib/format.js';
+import { formatSpend } from '@/lib/cost.js';
+import { errorMessage } from '@/lib/errors.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
 
@@ -47,7 +48,9 @@ function SpendReadout() {
       className="glass flex h-10 shrink-0 items-center gap-3 px-3"
     >
       <span className="text-silk text-muted-foreground">Today</span>
-      <span className="glow text-body-sm tabular-nums">{formatUsd(usage?.costUsd ?? 0)}</span>
+      <span className="glow text-body-sm tabular-nums">
+        {formatSpend(usage?.costUsd ?? 0, usage?.unpricedRuns ?? 0)}
+      </span>
     </button>
   );
 }
@@ -56,7 +59,7 @@ function SpendReadout() {
 export function TopBar({ onCommandClick }: { onCommandClick: () => void }) {
   const copilotOpen = useAppStore((s) => s.copilotSidebarOpen);
   const setCopilotOpen = useAppStore((s) => s.setCopilotSidebarOpen);
-  const { finish, setFinish } = useFinish();
+  const { finish, setFinish, error, clearError } = useFinish();
 
   return (
     <header className="plate z-20 flex h-16 shrink-0 items-center gap-3 px-8" data-top-bar-shell="">
@@ -89,6 +92,13 @@ export function TopBar({ onCommandClick }: { onCommandClick: () => void }) {
         <BoardMessageQueue />
         <FinishToggle finish={finish} onChange={setFinish} />
       </div>
+      {error ? (
+        <Notice
+          failed
+          message={`The finish was not saved. ${errorMessage(error)}`}
+          onDismiss={clearError}
+        />
+      ) : null}
     </header>
   );
 }

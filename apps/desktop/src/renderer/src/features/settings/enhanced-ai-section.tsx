@@ -1,10 +1,4 @@
-import {
-  SelectSetting,
-  SettingRows,
-  SliderSetting,
-  SwitchSetting,
-  TextSetting,
-} from './setting-row.js';
+import { SelectSetting, SettingRows, SwitchSetting, TextSetting } from './setting-row.js';
 import { SettingsPlate } from './settings-plate.js';
 import { useProviderOptions } from './use-provider-options.js';
 import { useSettingsDraft } from './use-settings-draft.js';
@@ -84,24 +78,6 @@ export function EnhancedAiSection() {
               hint="Links the people, projects and terms that recur across threads."
               value={config.knowledgeGraphEnabled}
               onSave={(next) => set('knowledgeGraphEnabled', next)}
-            />
-            <SwitchSetting
-              id="ai-tracing"
-              label="Request tracing"
-              hint="Records each step of a request for troubleshooting."
-              value={config.tracingEnabled}
-              onSave={(next) => set('tracingEnabled', next)}
-            />
-            <SliderSetting
-              id="ai-tracing-sample-rate"
-              label="Share of requests traced"
-              value={config.tracingSampleRate}
-              min={0}
-              max={1}
-              step={0.05}
-              format={(value) => `${Math.round(value * 100)}%`}
-              disabled={!config.tracingEnabled}
-              onSave={(next) => set('tracingSampleRate', next)}
             />
           </SettingRows>
         </>

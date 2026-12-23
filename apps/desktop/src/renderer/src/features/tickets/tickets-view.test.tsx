@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import '@/components/console/test-setup';
 
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -10,8 +10,10 @@ import { TicketsView, describeTickets } from './tickets-view.js';
 import { useAppStore } from '@/store/app-store.js';
 import { employee, installBridge, renderView, ticket } from '@/test/harness';
 
+const update = vi.fn();
+
 function setup(list: () => Promise<unknown>, companyId: string | null = 'co-1') {
-  installBridge({ tickets: { list } });
+  installBridge({ tickets: { list, update } });
   const { container } = renderView(<TicketsView companyId={companyId} employees={[employee()]} />);
   return () =>
     container.querySelector('[data-tickets-view]')?.getAttribute('data-tickets-view-state');
@@ -46,6 +48,32 @@ describe('TicketsView', () => {
     await userEvent.click(card);
     expect(useAppStore.getState().activeTicketId).toBe('tick-2');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('dragging a ticket', () => {
+  const dropOnDone = async () => {
+    setup(async () => [ticket()]);
+    const lane = await screen.findByRole('region', { name: 'Done' });
+    fireEvent.drop(lane, { dataTransfer: { getData: () => 'tick-1' } });
+  };
+
+  it('changes its status', async () => {
+    update.mockResolvedValue(undefined);
+    await dropOnDone();
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'done' })),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says why it went back', async () => {
+    update.mockRejectedValue(new Error('The database is locked.'));
+    await dropOnDone();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The ticket was not moved. The database is locked.');
+    await userEvent.click(screen.getByRole('button', { name: 'Close message' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

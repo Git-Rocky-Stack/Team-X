@@ -10,7 +10,7 @@ type Cell = { kind: 'digit' | 'unit'; text: string } | { kind: 'point' | 'gap' |
 const MIN_DIGITS = 3;
 
 /** Splits a figure such as `$1,240.50`, `3 of 5` or `2m 40s` into display cells. */
-export function readoutCells(value: string): Cell[] {
+function readoutCells(value: string): Cell[] {
   const cells: Cell[] = [];
   for (const part of value.match(/\d|[.,](?=\d)|(?:[^\d.,]|[.,](?!\d))+/g) ?? []) {
     if (/^\d$/.test(part)) cells.push({ kind: 'digit', text: part });

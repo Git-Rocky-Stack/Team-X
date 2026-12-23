@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { describeEvent, eventLabel, parsePayload } from '@/features/audit/event-catalog.js';
 import { useAuditEvents, useAuditExport, useAuditStats } from '@/hooks/use-audit.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { OPERATOR_LABEL, SYSTEM_LABEL, actorLabel } from '@/lib/actor-label.js';
 import { errorMessage } from '@/lib/errors.js';
 import { formatDate, formatTime, plural } from '@/lib/format.js';
@@ -149,6 +150,7 @@ interface AuditViewProps {
 }
 
 export function AuditView({ companyId, employees }: AuditViewProps) {
+  const { data: everyone = employees } = useEveryEmployee(companyId);
   // Filter state
   const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set());
   const [who, setWho] = useState(ANYONE);
@@ -334,7 +336,7 @@ export function AuditView({ companyId, employees }: AuditViewProps) {
               <EventRow
                 key={event.id}
                 event={event}
-                employees={employees}
+                employees={everyone}
                 isExpanded={expandedId === event.id}
                 onToggle={() => setExpandedId(expandedId === event.id ? null : event.id)}
               />

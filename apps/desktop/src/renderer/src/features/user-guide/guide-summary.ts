@@ -39,11 +39,11 @@ export function userGuidePreferencesFromCompanySettings(
   };
 }
 
-export function guideTasksForRole(role: UserGuideRole): GuideTask[] {
+function guideTasksForRole(role: UserGuideRole): GuideTask[] {
   return GUIDE_TASKS.filter((task) => task.roles.includes(role));
 }
 
-export function isGuideTaskAutoCompleted(task: GuideTask, signals: GuideSignals): boolean {
+function isGuideTaskAutoCompleted(task: GuideTask, signals: GuideSignals): boolean {
   switch (task.autoRule) {
     case 'provider-enabled':
       return signals.hasEnabledProvider;
@@ -67,7 +67,7 @@ export function isGuideTaskCompleted(
   return preferences.completedTaskIds.includes(task.id);
 }
 
-export function coreGuideTasksForRole(role: UserGuideRole): GuideTask[] {
+function coreGuideTasksForRole(role: UserGuideRole): GuideTask[] {
   return guideTasksForRole(role).filter((task) => task.priority === 'core');
 }
 

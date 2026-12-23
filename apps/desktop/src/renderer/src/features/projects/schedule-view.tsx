@@ -1,11 +1,11 @@
-import type { Employee, Goal, Project, ScheduleItem, Ticket } from '@team-x/shared-types';
+import type { ScheduleItem } from '@team-x/shared-types';
 import { useState } from 'react';
 
 import { ScheduleDialog } from './schedule-dialog.js';
+import type { ScheduleChoices } from './schedule-form.js';
 import { ScheduleItemPanel } from './schedule-item-panel.js';
 import {
   type ScheduleDay,
-  addDays,
   entryLabel,
   isOverdue,
   isWholeDay,
@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
 import { useScheduleItems } from '@/hooks/use-schedule.js';
 import { formatDate, formatDateTime, formatTime, plural } from '@/lib/format.js';
+import { addDays } from '@/lib/local-day.js';
 import { cn } from '@/lib/utils.js';
 import { PRIORITIES, isRaisedPriority, workLabel } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
@@ -28,22 +29,13 @@ const dayFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 });
 
-interface ScheduleViewProps {
+interface ScheduleViewProps extends ScheduleChoices {
   companyId: string | null;
-  employees: Employee[];
-  tickets: Ticket[];
-  projects: Project[];
-  goals: Goal[];
 }
 
 /** The week on screen, with what it missed above it and what follows below. */
-export function ScheduleView({
-  companyId,
-  employees,
-  tickets,
-  projects,
-  goals,
-}: ScheduleViewProps) {
+export function ScheduleView({ companyId, ...choices }: ScheduleViewProps) {
+  const { employees, tickets, projects, goals } = choices;
   const [weekStart, setWeekStart] = useState(() => startOfWeek(Date.now()));
   const [createOpen, setCreateOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -155,7 +147,7 @@ export function ScheduleView({
           <ScheduleItemPanel
             key={active.id}
             item={active}
-            employees={employees}
+            choices={choices}
             linked={linkedTo(active)}
             onClose={() => setActiveId(null)}
           />
@@ -166,10 +158,7 @@ export function ScheduleView({
         open={createOpen}
         onOpenChange={setCreateOpen}
         companyId={companyId}
-        employees={employees}
-        tickets={tickets}
-        projects={projects}
-        goals={goals}
+        {...choices}
       />
     </div>
   );

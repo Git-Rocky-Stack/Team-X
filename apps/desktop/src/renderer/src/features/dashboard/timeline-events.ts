@@ -4,6 +4,7 @@ import { describeEvent as describeRecordedEvent } from '../audit/event-catalog.j
 
 import type { LampTone } from '@/components/console/index.js';
 import { actorLabel } from '@/lib/actor-label.js';
+import { errorMessage } from '@/lib/errors.js';
 import { formatDuration, plural } from '@/lib/format.js';
 
 type EventPayload = Partial<{
@@ -58,7 +59,9 @@ export function describeEvent(
       return {
         // The orchestrator reports it; the payload says whose work it was.
         actor: nameOf(payload.employeeId) ?? actor,
-        action: payload.error ? `Could not finish: ${payload.error}` : 'Could not finish',
+        action: payload.error
+          ? `Could not finish: ${errorMessage(payload.error)}`
+          : 'Could not finish',
         lamp: { label: 'Failed', tone: 'fault' },
       };
     case 'work.queued':

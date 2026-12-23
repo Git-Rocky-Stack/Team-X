@@ -6,13 +6,17 @@ import { waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { useThreadList } from './use-chat';
+import { useEventRefresh } from './use-event-refresh';
 
 import { installBridge, renderQueryHook, thread } from '@/test/harness';
 
 function setup() {
   const listThreads = vi.fn(async () => [thread({ id: 'known' })]);
   const { emit } = installBridge({ chat: { listThreads } });
-  const { result } = renderQueryHook(() => useThreadList('co-1'));
+  const { result } = renderQueryHook(() => {
+    useEventRefresh();
+    return useThreadList('co-1');
+  });
   const send = (type: DashboardEvent['type'], payload: object, companyId = 'co-1') =>
     emit({ type, companyId, payload });
   return { result, listThreads, send };

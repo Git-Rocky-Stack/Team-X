@@ -5,10 +5,11 @@ import { CreateTicketDialog } from './create-ticket-dialog.js';
 import { TicketCard } from './ticket-card.js';
 import { TicketDetailPanel } from './ticket-detail.js';
 
-import { Board, ViewHeader, ViewState } from '@/components/console/index.js';
+import { Board, Notice, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
-import { useTicketEventSync, useTickets, useUpdateTicketStatus } from '@/hooks/use-tickets.js';
+import { useTickets, useUpdateTicketStatus } from '@/hooks/use-tickets.js';
+import { errorMessage } from '@/lib/errors.js';
 import { plural } from '@/lib/format.js';
 import { TICKET_STATUSES } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
@@ -33,7 +34,6 @@ export function describeTickets(tickets: Ticket[]): string {
 
 export function TicketsView({ companyId, employees }: TicketsViewProps) {
   const { data: tickets = [], isLoading, isError, refetch } = useTickets(companyId);
-  useTicketEventSync(companyId);
   const updateStatus = useUpdateTicketStatus();
   const activeTicketId = useAppStore((s) => s.activeTicketId);
   const setActiveTicketId = useAppStore((s) => s.setActiveTicketId);
@@ -123,6 +123,13 @@ export function TicketsView({ companyId, employees }: TicketsViewProps) {
         }
       />
       {content}
+      {updateStatus.error ? (
+        <Notice
+          failed
+          message={`The ticket was not moved. ${errorMessage(updateStatus.error)}`}
+          onDismiss={updateStatus.reset}
+        />
+      ) : null}
 
       {/* The board needs the full width, so a ticket opens over it instead of beside it. */}
       <DetailSheet
