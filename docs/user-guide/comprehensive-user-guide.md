@@ -3772,6 +3772,15 @@ After adding it, review what the server can access:
 
 Safe and Standard keep web pages closed. **Open web pages** allows them. With no level chosen, employees have what their role gives them.
 
+**CEO may run shell commands** is on in every workspace. It decides whether the CEO has the shell and git, so they can check a build or read a log for themselves:
+
+| | No level chosen | Safe | Standard | Advanced |
+|---|---|---|---|---|
+| **On** | Yes | No, Safe gives the shell to nobody | Yes | Yes |
+| **Off** | No | No | No | No |
+
+Off wins over everything else, including a permission given to the CEO by name, and it affects nobody but the CEO. Turn it off when the CEO should only plan, decide and delegate. A change counts from the CEO's next turn, and is written to the audit log. The CEO still cannot write files with the file tools: their role hands that work to the team. Commands can change files, so leave the switch off if the CEO must not change anything.
+
 **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
 
 **Authority Types:**
@@ -3881,8 +3890,11 @@ Open **Settings → App → Performance**:
 
 **Set Permissions:**
 1. Open **Settings → Extensions → Extension permissions**
-2. Choose Allowed, Asks first or Denied for each kind of access
-3. Use **Allow another folder** to let extensions use a folder
+2. Choose **Safe**, **Standard** or **Advanced**
+3. Decide whether the **CEO may run shell commands**. This is on until you turn it off
+4. Use **Allow another folder** to let extensions use a folder
+
+What each level allows is in [Authority Grants](#authority-grants).
 
 What each operator may approve or manage is in **Autonomy → Access**.
 

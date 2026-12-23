@@ -175,14 +175,62 @@ describe('PermissionsSection web pages', () => {
     grants = preset('advanced');
     const { unmount } = renderSection();
     expect(await screen.findByRole('radio', { name: 'Advanced' })).toBeChecked();
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Open web pages' })).toBeNull();
     unmount();
 
     // With no other permission, allowing one thing would limit everyone to it.
     grants = [];
     renderSection();
     expect(await screen.findByText(/no preset matches/i)).toBeVisible();
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Open web pages' })).toBeNull();
+  });
+});
+
+describe('PermissionsSection shell of the CEO', () => {
+  const ceoShell = () => screen.findByRole('switch', { name: 'CEO may run shell commands' });
+  const denial = { resourceId: 'shell.ceo', permission: 'deny' as const };
+
+  it('is on until someone switches it off, which leaves the level as it was', async () => {
+    grants = preset('standard');
+    renderSection();
+    expect(await ceoShell()).toBeChecked();
+
+    fireEvent.click(await ceoShell());
+
+    await waitFor(() =>
+      expect(create.mock.calls[0]?.[0]).toEqual({
+        companyId: COMPANY,
+        scopeKind: 'company',
+        scopeId: COMPANY,
+        resourceKind: 'capability',
+        ...denial,
+      }),
+    );
+    await waitFor(async () => expect(await ceoShell()).not.toBeChecked());
+    expect(screen.getByRole('radio', { name: 'Standard' })).toBeChecked();
+    expect(screen.getByText('Run shell commands as CEO')).toBeVisible();
+  });
+
+  it('comes back when it is switched on', async () => {
+    grants = [...preset('advanced'), grant('off-1', denial), grant('off-2', denial)];
+    renderSection();
+    expect(await ceoShell()).not.toBeChecked();
+    fireEvent.click(await ceoShell());
+    await waitFor(async () => expect(await ceoShell()).toBeChecked());
+    expect(remove.mock.calls.map(([grantId]) => grantId)).toEqual(['off-1', 'off-2']);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('says that Safe has no shell for anyone', async () => {
+    grants = preset('safe');
+    renderSection();
+    expect(await ceoShell()).toBeChecked();
+    expect(screen.getByText(/Safe keeps the shell from everyone/)).toBeVisible();
+  });
+
+  it('can be set before a level is chosen', async () => {
+    renderSection();
+    expect(await ceoShell()).toBeEnabled();
   });
 });
 

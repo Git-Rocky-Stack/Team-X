@@ -1,5 +1,6 @@
 import {
   type AuthorityGrant,
+  CEO_SHELL_CAPABILITY,
   type PermissionLevelGrant,
   SAFE_LEVEL_GRANTS,
 } from '@team-x/shared-types';
@@ -43,6 +44,8 @@ export const EXTENSION_PRESETS: Record<
 
 /** No preset but Advanced includes it, so that is a choice of its own. */
 const WEB_PAGES = capability('network');
+/** The CEO has the shell unless this is denied. */
+const CEO_SHELL = capability(CEO_SHELL_CAPABILITY);
 
 const key = (grant: PermissionLevelGrant) => `${grant.resourceKind}:${grant.resourceId}`;
 
@@ -71,8 +74,10 @@ export function activePreset(grants: readonly AuthorityGrant[]): ExtensionPreset
 interface GrantChanges {
   /** Ids of the permissions to take away. */
   remove: string[];
-  add: PermissionLevelGrant[];
+  add: Array<PermissionLevelGrant & { permission: 'allow' | 'deny' }>;
 }
+
+const allow = (grant: PermissionLevelGrant) => ({ ...grant, permission: 'allow' as const });
 
 /** What to remove and add so that exactly `preset` is in force. The rest is left alone. */
 export function presetChanges(
@@ -85,7 +90,7 @@ export function presetChanges(
     // The first copy of a wanted grant stays; later copies are duplicates.
     if (!wanted.delete(key(grant))) remove.push(grant.id);
   }
-  return { remove, add: [...wanted.values()] };
+  return { remove, add: [...wanted.values()].map(allow) };
 }
 
 /** Permissions for the whole workspace that let its employees open web pages. */
@@ -99,8 +104,29 @@ export function webPageGrants(grants: readonly AuthorityGrant[]): AuthorityGrant
 }
 
 /** What to remove and add to allow web pages, or to stop allowing them. */
-export function webPageChanges(grants: readonly AuthorityGrant[], allow: boolean): GrantChanges {
-  return allow
-    ? { remove: [], add: [WEB_PAGES] }
+export function webPageChanges(grants: readonly AuthorityGrant[], isOn: boolean): GrantChanges {
+  return isOn
+    ? { remove: [], add: [allow(WEB_PAGES)] }
     : { remove: webPageGrants(grants).map(({ id }) => id), add: [] };
+}
+
+/** What keeps the shell from this workspace's CEO. */
+function ceoShellDenials(grants: readonly AuthorityGrant[]): AuthorityGrant[] {
+  return grants.filter(
+    (grant) =>
+      grant.scopeKind === 'company' &&
+      grant.permission !== 'allow' &&
+      key(grant) === key(CEO_SHELL),
+  );
+}
+
+export function isCeoShellOn(grants: readonly AuthorityGrant[]): boolean {
+  return ceoShellDenials(grants).length === 0;
+}
+
+/** What to remove and add to give the CEO the shell, or to take it away. */
+export function ceoShellChanges(grants: readonly AuthorityGrant[], isOn: boolean): GrantChanges {
+  return isOn
+    ? { remove: ceoShellDenials(grants).map(({ id }) => id), add: [] }
+    : { remove: [], add: [{ ...CEO_SHELL, permission: 'deny' }] };
 }

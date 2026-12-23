@@ -1,16 +1,19 @@
 import { win32 as pathWin32, posix } from 'node:path';
 
-import type {
-  AuthorityGrant,
-  EffectiveAuthorityEntry,
-  EffectiveAuthoritySnapshot,
+import {
+  type AuthorityGrant,
+  CEO_ROLE_ID,
+  CEO_SHELL_CAPABILITY,
+  type EffectiveAuthorityEntry,
+  type EffectiveAuthoritySnapshot,
 } from '@team-x/shared-types';
 
-import { parseRecord, parseStringArray } from '../db/json-columns.js';
+import { parseStringArray } from '../db/json-columns.js';
 
 interface AuthorityResolverEmployeeRow {
   id: string;
   companyId: string;
+  roleId: string;
   toolsAllowedJson: string;
   toolsDeniedJson: string;
 }
@@ -19,21 +22,20 @@ export interface AuthorityResolverEmployeesRepo {
   getById(id: string): AuthorityResolverEmployeeRow | null;
 }
 
+interface AuthorityResolverGrantRow {
+  id: string;
+  scopeKind: AuthorityGrant['scopeKind'];
+  scopeId: string;
+  resourceKind: AuthorityGrant['resourceKind'];
+  resourceId: string;
+  permission: AuthorityGrant['permission'];
+  metadataJson: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface AuthorityResolverAuthorityRepo {
-  listForEmployee(
-    companyId: string,
-    employeeId: string,
-  ): Array<{
-    id: string;
-    scopeKind: AuthorityGrant['scopeKind'];
-    scopeId: string;
-    resourceKind: AuthorityGrant['resourceKind'];
-    resourceId: string;
-    permission: AuthorityGrant['permission'];
-    metadataJson: string | null;
-    createdAt: number;
-    updatedAt: number;
-  }>;
+  listForEmployee(companyId: string, employeeId: string): AuthorityResolverGrantRow[];
 }
 
 export interface AuthorityResolverServiceDeps {
@@ -98,6 +100,38 @@ function overrides(next: LayeredEntry, current: LayeredEntry): boolean {
 function uniqueNames(json: string | null | undefined): string[] {
   const names = parseStringArray(json).map((name) => name.trim());
   return [...new Set(names)].filter((name) => name.length > 0);
+}
+
+interface RoleTools {
+  allowed: string[];
+  denied: string[];
+}
+
+/**
+ * What the role allows and denies. The CEO role denies the shell; that gives way
+ * here, so the CEO has it where the workspace gives it to everyone else.
+ */
+function roleTools(
+  employee: AuthorityResolverEmployeeRow,
+  grants: readonly AuthorityResolverGrantRow[],
+): RoleTools {
+  const allowed = uniqueNames(employee.toolsAllowedJson);
+  const denied = uniqueNames(employee.toolsDeniedJson);
+  if (employee.roleId !== CEO_ROLE_ID) return { allowed, denied };
+
+  // A level lists what it allows. Without one, a role with a list has to name the shell itself.
+  const hasLevel = grants.some(
+    ({ scopeKind, resourceKind, permission }) =>
+      scopeKind === 'company' && resourceKind === 'capability' && permission === 'allow',
+  );
+  return {
+    allowed: hasLevel || allowed.length === 0 ? allowed : [...allowed, 'shell'],
+    denied: denied.filter((name) => name !== 'shell'),
+  };
+}
+
+function isCeoShell({ resourceKind, resourceId }: AuthorityResolverGrantRow): boolean {
+  return resourceKind === 'capability' && resourceId === CEO_SHELL_CAPABILITY;
 }
 
 function sortEntries(a: EffectiveAuthorityEntry, b: EffectiveAuthorityEntry): number {
@@ -176,7 +210,11 @@ export function createAuthorityResolverService(
       if (!existing || overrides(layered, existing)) effective.set(key, layered);
     }
 
-    for (const toolName of uniqueNames(employee.toolsAllowedJson)) {
+    const stored = deps.authorityRepo.listForEmployee(companyId, employeeId);
+    const grants = stored.filter((grant) => !isCeoShell(grant));
+    const role = roleTools(employee, grants);
+
+    for (const toolName of role.allowed) {
       apply({
         resourceKind: 'capability',
         resourceId: toolName,
@@ -185,7 +223,7 @@ export function createAuthorityResolverService(
         sourceId: employeeId,
       });
     }
-    for (const toolName of uniqueNames(employee.toolsDeniedJson)) {
+    for (const toolName of role.denied) {
       apply({
         resourceKind: 'capability',
         resourceId: toolName,
@@ -195,8 +233,7 @@ export function createAuthorityResolverService(
       });
     }
 
-    for (const grant of deps.authorityRepo.listForEmployee(companyId, employeeId)) {
-      parseRecord(grant.metadataJson);
+    for (const grant of grants) {
       apply({
         resourceKind: grant.resourceKind,
         resourceId: grant.resourceId,
@@ -213,6 +250,19 @@ export function createAuthorityResolverService(
         permission: 'deny',
         sourceKind: 'hard-deny',
         sourceId: 'platform',
+      });
+    }
+    // Off means off: no level and no permission of the CEO's own brings the shell back.
+    if (
+      employee.roleId === CEO_ROLE_ID &&
+      stored.some((grant) => isCeoShell(grant) && grant.permission !== 'allow')
+    ) {
+      apply({
+        resourceKind: 'capability',
+        resourceId: 'shell',
+        permission: 'deny',
+        sourceKind: 'hard-deny',
+        sourceId: companyId,
       });
     }
     for (const path of hardDeniedPaths) {

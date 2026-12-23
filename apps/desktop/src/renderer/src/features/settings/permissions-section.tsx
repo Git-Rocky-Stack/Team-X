@@ -1,11 +1,17 @@
 import { useMutation } from '@tanstack/react-query';
-import type { AuthorityGrant, AuthorityPermission } from '@team-x/shared-types';
+import {
+  type AuthorityGrant,
+  type AuthorityPermission,
+  CEO_SHELL_CAPABILITY,
+} from '@team-x/shared-types';
 import { type FormEvent, useState } from 'react';
 
 import {
   EXTENSION_PRESETS,
   type ExtensionPreset,
   activePreset,
+  ceoShellChanges,
+  isCeoShellOn,
   presetChanges,
   webPageChanges,
   webPageGrants,
@@ -46,6 +52,7 @@ const RESOURCE_NAMES: Record<string, string> = {
   'filesystem.read': 'Read files',
   'filesystem.write': 'Write files',
   shell: 'Run shell commands',
+  [CEO_SHELL_CAPABILITY]: 'Run shell commands as CEO',
   network: 'Open web pages',
   'vault.search': 'Search the vault',
   '{{documents}}': 'Documents',
@@ -78,7 +85,6 @@ function PermissionPlates({ companyId }: { companyId: string }) {
         companyId,
         scopeKind: 'company',
         scopeId: companyId,
-        permission: 'allow',
       });
     }
     await grantsQuery.refetch();
@@ -90,7 +96,10 @@ function PermissionPlates({ companyId }: { companyId: string }) {
   const allowWebPages = useMutation({
     mutationFn: (allow: boolean) => apply(webPageChanges(grantsQuery.data ?? [], allow)),
   });
-  const isSaving = applyPreset.isPending || allowWebPages.isPending;
+  const giveCeoShell = useMutation({
+    mutationFn: (isOn: boolean) => apply(ceoShellChanges(grantsQuery.data ?? [], isOn)),
+  });
+  const isSaving = applyPreset.isPending || allowWebPages.isPending || giveCeoShell.isPending;
 
   return (
     <>
@@ -98,7 +107,7 @@ function PermissionPlates({ companyId }: { companyId: string }) {
         title="Extension permissions"
         query={grantsQuery}
         values={grantsQuery.data}
-        saves={[applyPreset, allowWebPages]}
+        saves={[applyPreset, allowWebPages, giveCeoShell]}
       >
         {(grants) => {
           const preset = applyPreset.isPending ? applyPreset.variables : activePreset(grants);
@@ -130,6 +139,18 @@ function PermissionPlates({ companyId }: { companyId: string }) {
                   onSave={(next) => allowWebPages.mutate(next)}
                 />
               ) : null}
+              <SwitchSetting
+                id="permission-ceo-shell"
+                label="CEO may run shell commands"
+                hint={
+                  preset === 'safe'
+                    ? 'Safe keeps the shell from everyone. This counts once you choose a wider preset.'
+                    : 'Off keeps the shell and git from the CEO, whatever else is allowed. Nobody else is affected.'
+                }
+                value={giveCeoShell.isPending ? giveCeoShell.variables : isCeoShellOn(grants)}
+                disabled={isSaving}
+                onSave={(next) => giveCeoShell.mutate(next)}
+              />
             </>
           );
         }}

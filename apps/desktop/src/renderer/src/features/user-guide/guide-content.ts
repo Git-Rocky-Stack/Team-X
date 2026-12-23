@@ -772,6 +772,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         ],
       },
       {
+        kind: 'paragraph',
+        text: 'The CEO can run shell commands and git on Standard, on Advanced, and before you choose a preset. Turn off "CEO may run shell commands" to keep both from them. Nobody else is affected.',
+      },
+      {
         kind: 'callout',
         tone: 'warning',
         title: 'Working is not the same as safe',

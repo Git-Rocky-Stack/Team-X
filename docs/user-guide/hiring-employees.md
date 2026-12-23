@@ -32,6 +32,10 @@ Type part of a role name in **Search roles** to narrow the list.
 
 The new employee appears in the Team rail, in the org chart, and is immediately available for chat and ticket assignment.
 
+### The CEO and the Shell
+
+The CEO can run shell commands and git, unless the workspace is on the Safe level. To keep the CEO to planning and delegating, turn off **CEO may run shell commands** in **Settings → Extensions → Extension permissions**. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
+
 ### What Happens on Hire
 
 - A new row is inserted into the `employees` table

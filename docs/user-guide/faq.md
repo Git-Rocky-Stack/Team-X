@@ -187,6 +187,14 @@ Yes, at two levels:
 - **Per employee:** adjust the name, preferred provider, runtime profile, and personality on any hire.
 - **Your own roles:** roles are plain Markdown files with YAML frontmatter. The app cannot import them yet, so adding one takes a build from source; see [Adding a role](../developer-guide/api-reference.md#adding-a-role).
 
+### Can the CEO run shell commands?
+
+Yes, unless you turn it off. The CEO has the shell and git with no permission level chosen, and on **Standard** and **Advanced**. On **Safe** nobody has them.
+
+To take them away, open **Settings → Extensions → Extension permissions** and turn off **CEO may run shell commands**. It applies to this workspace, from the CEO's next turn, and no other permission brings the shell back until you turn it on again. Everyone else keeps what they have.
+
+---
+
 ### Can employees collaborate?
 
 Yes! Employees can:

@@ -289,7 +289,8 @@ Team-X can launch external agent runtimes (Bash, HTTP, Codex, Cursor):
 - `authority_grants`: capability + path permissions
 - `authority_requests`: pending approval workflow
 - Per-scope: company, employee, extension
-- Permissions: allow, deny, prompt (ask user)
+- Permissions: allow, deny, prompt (refused until it is allowed, because nothing can ask during a run)
+- The CEO role denies the shell, but the CEO has it wherever the workspace gives it to others. Denying `shell.ceo` for the company turns that off (`authority-resolver-service.ts`)
 
 ### 3. Sandbox Isolation
 - Renderer: context isolation ON, Node integration OFF, Chromium sandbox ON, webSecurity ON

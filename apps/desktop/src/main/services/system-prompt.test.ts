@@ -5,6 +5,7 @@ import {
   type ComposeDeps,
   type RecentMessage,
   appendExecutionPolicy,
+  appendShellAccess,
   composeSystemPromptWithRag,
 } from './system-prompt.js';
 
@@ -52,6 +53,13 @@ describe('composeSystemPromptWithRag', () => {
     expect(prompt).toContain('available in Files and Artifacts');
     expect(prompt).toContain('Verified Active Roster');
     expect(prompt).toContain('Never invent employee IDs');
+  });
+
+  it('replaces what the role says about the shell, but not about delegating', () => {
+    const prompt = appendShellAccess('You do not have shell access.');
+    expect(prompt).toMatch(/^You do not have shell access\.\n\n## Shell Access/);
+    expect(prompt).toContain('This replaces what your role says about having no shell access');
+    expect(prompt).toContain('You still delegate code changes');
   });
 
   it('returns plain role prompt when RAG disabled', async () => {

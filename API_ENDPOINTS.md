@@ -244,6 +244,8 @@ interface EmployeesSetManagerRequest {
 | `authority.reviewRequest` | `ReviewAuthorityRequestRequest` | — |
 | `authority.getEffective` | `GetEffectiveAuthorityRequest` | `EffectiveAuthority` |
 
+`authority.create` with `{ scopeKind: 'company', resourceKind: 'capability', resourceId: 'shell.ceo', permission: 'deny' }` keeps the shell from the company's CEO. Delete the grant to give it back. The id is exported as `CEO_SHELL_CAPABILITY` from `@team-x/shared-types`.
+
 ### Goals
 
 | Channel | Request | Response |

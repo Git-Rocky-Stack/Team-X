@@ -1,3 +1,4 @@
+import { CEO_ROLE_ID, CEO_SHELL_CAPABILITY } from '@team-x/shared-types';
 import { describe, expect, it } from 'vitest';
 
 import { createAuthorityResolverService } from './authority-resolver-service.js';
@@ -7,6 +8,7 @@ function makeEmployee(
   overrides: Partial<{
     id: string;
     companyId: string;
+    roleId: string;
     toolsAllowedJson: string;
     toolsDeniedJson: string;
   }> = {},
@@ -14,6 +16,7 @@ function makeEmployee(
   return {
     id: 'employee-1',
     companyId: 'company-1',
+    roleId: 'senior-fullstack-engineer',
     toolsAllowedJson: '[]',
     toolsDeniedJson: '[]',
     ...overrides,
@@ -367,6 +370,75 @@ describe('createAuthorityResolverService', () => {
       ]);
       expect(service.isPathAllowed('company-1', 'employee-1', 'C:/Work/plan.md')).toBe(false);
       expect(service.isPathAllowed('company-1', 'employee-1', 'C:/Users/Ada/key.txt')).toBe(false);
+    });
+  });
+
+  describe('the shell of the CEO', () => {
+    const CEO = {
+      roleId: CEO_ROLE_ID,
+      toolsAllowedJson: '["browse","email"]',
+      toolsDeniedJson: '["shell","filesystem_write"]',
+    };
+    const off = { resourceId: CEO_SHELL_CAPABILITY, permission: 'deny' as const };
+    const levels = {
+      none: [],
+      safe: ['filesystem.read', 'vault.search'],
+      standard: ['filesystem.read', 'filesystem.write', 'shell', 'vault.search'],
+      advanced: ['*'],
+    };
+    const refusal = (
+      level: keyof typeof levels,
+      grants: Array<Parameters<typeof makeGrant>[0]> = [],
+      employee: Parameters<typeof makeEmployee>[0] = CEO,
+      capability: 'shell' | 'filesystem.write' = 'shell',
+    ) => {
+      const all = [...levels[level].map((resourceId) => ({ resourceId })), ...grants];
+      const { toolsAllowed, toolsDenied } = createAuthorityResolverService({
+        employeesRepo: { getById: () => makeEmployee(employee) },
+        authorityRepo: { listForEmployee: () => all.map(makeGrant) },
+      }).resolveEmployee('company-1', 'employee-1');
+      return toolRefusal(
+        { toolName: capability, capability },
+        { allowed: toolsAllowed, denied: toolsDenied },
+      );
+    };
+
+    it.each(['none', 'standard', 'advanced'] as const)(
+      'is there by default, whatever the role says: level %s',
+      (level) => {
+        expect(refusal(level)).toBeNull();
+      },
+    );
+
+    it('is not there on Safe, which gives it to nobody', () => {
+      expect(refusal('safe')).toBe('not-allowlisted');
+    });
+
+    it.each(['none', 'safe', 'standard', 'advanced'] as const)(
+      'is gone when it is switched off: level %s',
+      (level) => {
+        expect(refusal(level, [off])).toBe('explicit-deny');
+      },
+    );
+
+    it('stays gone when the CEO was given it by name', () => {
+      const own = { resourceId: 'shell', scopeKind: 'employee' as const, scopeId: 'employee-1' };
+      expect(refusal('standard', [own, off])).toBe('explicit-deny');
+    });
+
+    it('still follows a denial for the whole workspace', () => {
+      expect(refusal('none', [{ resourceId: 'shell', permission: 'deny' }])).toBe('explicit-deny');
+    });
+
+    it('brings no other tool the role denies', () => {
+      expect(refusal('advanced', [], CEO, 'filesystem.write')).toBe('explicit-deny');
+    });
+
+    it('is no concern of anyone else', () => {
+      expect(refusal('none', [off], {})).toBeNull();
+      expect(refusal('standard', [off], {})).toBeNull();
+      const cautious = { toolsDeniedJson: '["shell"]' };
+      expect(refusal('none', [], cautious)).toBe('explicit-deny');
     });
   });
 

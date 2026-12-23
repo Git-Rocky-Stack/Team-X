@@ -75,6 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only Ollama was contacted.
 - **"Open web pages" in Extension permissions**, for the Safe and Standard
   levels, which leave web pages closed.
+- **"CEO may run shell commands" in Extension permissions**, on by default. The
+  CEO's role denies the shell, and that denial used to win or lose by accident:
+  Standard gave the CEO a shell and Advanced did not. With the switch on, the
+  CEO has the shell and git wherever the workspace gives them to others, and is
+  told so. Off keeps both from the CEO on every level, whatever else is allowed.
 
 ### Security
 

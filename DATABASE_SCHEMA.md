@@ -442,6 +442,8 @@ Unified authority matrix (capability + path grants).
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
 | `updated_at` | INTEGER | NOT NULL | UNIX ms |
 
+A `deny` for the capability `shell.ceo`, on the scope of a company, is the switch **CEO may run shell commands** turned off. No row means it is on.
+
 ### `authority_requests`
 
 Requested-but-not-yet-approved authority expansions.
