@@ -22,7 +22,8 @@ describe('the command of an external runtime', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'runtime-command-'));
   });
-  afterEach(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  // On Windows a command that was just ended can hold its folder for a few seconds.
+  afterEach(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   async function run(script: string, options: Partial<RuntimeCommand> = {}): Promise<string> {
     await writeFile(join(dir, 'runtime.cjs'), script);
