@@ -65,11 +65,26 @@ describe('isPublicAddress', () => {
     'fe80::1',
     'fd00::1',
     'ff02::1',
+    '192.0.0.8',
+    '198.18.0.1',
+    'fec0::1',
+    // An IPv4 address written inside an IPv6 one is still that address.
+    '::7f00:1',
+    '::ffff:100.64.0.1',
+    '64:ff9b::a00:1',
+    '2002:a00:1::',
   ])('%s is not', (address) => {
     expect(isPublicAddress(address)).toBe(false);
   });
 
-  it.each(['93.184.216.34', '100.128.0.1', '2606:2800:220:1::1'])('%s is', (address) => {
+  it.each([
+    '93.184.216.34',
+    '100.128.0.1',
+    '2606:2800:220:1::1',
+    '::ffff:93.184.216.34',
+    // How an IPv6-only network reaches every IPv4 site.
+    '64:ff9b::5db8:d822',
+  ])('%s is', (address) => {
     expect(isPublicAddress(address)).toBe(true);
   });
 });

@@ -104,7 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   harmless variables, have a time limit, and end, with everything they started,
   when the run is stopped.
 - **Web pages and downloads cannot reach your computer or network.** The
-  address is checked where the connection is made, on every redirect. Skills
+  address is checked where the connection is made, on every redirect, also when
+  an IPv6 address stands for one on your network. Skills
   and packages are downloaded over https only, with a size and time limit.
 - **A link inside a workspace folder cannot lead out of it.**
 - **Local Only covers tools.** Employees could still open web pages and use MCP
@@ -129,7 +130,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A restore can no longer damage the open database.** It copied files over
   the database while the app had it open. A restore is now copied and checked
   first, then swapped in on the next start before anything opens the database.
-  If any part fails, the current data stays as it was.
+  If any part fails, or the power does in the middle of the swap, the current
+  data stays as it was.
+- **An employee can delete an empty folder.** The tool offered it, and the call
+  always failed.
 - **A backup is complete or it is not kept.** If the database could not be
   flushed or a vault file could not be read, the backup was still listed as a
   good one. The database is now copied with SQLite's own backup, and a backup

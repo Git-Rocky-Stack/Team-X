@@ -14,7 +14,7 @@ import { BlockList, type LookupFunction, isIP, isIPv6 } from 'node:net';
 import type { Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
-import { classifyHost, isLocalNetworkAddress } from './local-gguf/local-network.js';
+import { classifyHost } from './local-gguf/local-network.js';
 
 export interface PublicRequest {
   method?: string;
@@ -49,16 +49,39 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const CONNECTION_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
 const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
 
-/** Ranges the LAN guard has no use for: carrier and VPN networks, multicast, reserved. */
-const OTHER_NON_PUBLIC = new BlockList();
-OTHER_NON_PUBLIC.addSubnet('100.64.0.0', 10);
-OTHER_NON_PUBLIC.addSubnet('224.0.0.0', 4);
-OTHER_NON_PUBLIC.addSubnet('240.0.0.0', 4);
-OTHER_NON_PUBLIC.addSubnet('ff00::', 8, 'ipv6');
+/** Every range that is not the public internet. The list also covers `::ffff:` addresses. */
+const NOT_PUBLIC = new BlockList();
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10], // carrier and VPN networks
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15], // benchmarks
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4],
+] as const) {
+  NOT_PUBLIC.addSubnet(network, prefix);
+  // The same address as an IPv6-only network writes it.
+  NOT_PUBLIC.addSubnet(`64:ff9b::${network}`, 96 + prefix, 'ipv6');
+}
+for (const [network, prefix] of [
+  ['::', 96], // unspecified, loopback and an obsolete way to write IPv4
+  ['64:ff9b:1::', 48],
+  ['2002::', 16], // 6to4, retired: also an IPv4 address in disguise
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['fec0::', 10],
+  ['ff00::', 8],
+] as const) {
+  NOT_PUBLIC.addSubnet(network, prefix, 'ipv6');
+}
 
 export function isPublicAddress(address: string): boolean {
-  if (isLocalNetworkAddress(address)) return false;
-  return !OTHER_NON_PUBLIC.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
+  return !NOT_PUBLIC.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
 }
 
 export async function fetchPublic(

@@ -118,6 +118,22 @@ describe('execution tools', () => {
     ).resolves.toMatchObject(outsideTheWorkspace);
   });
 
+  it('deletes an empty folder but never one that holds something', async () => {
+    await mkdir(join(tempDir, 'empty'));
+    await mkdir(join(tempDir, 'full'));
+    await writeFile(join(tempDir, 'full', 'notes.md'), 'keep');
+    const { execute } = buildFilesystemTool();
+
+    await expect(execute({ operation: 'delete', path: 'empty' })).resolves.toEqual({
+      success: true,
+      path: 'empty',
+    });
+    await expect(execute({ operation: 'delete', path: 'full' })).resolves.toMatchObject({
+      success: false,
+    });
+    expect(await readFile(join(tempDir, 'full', 'notes.md'), 'utf-8')).toBe('keep');
+  });
+
   it('skips dependency and build directories during recursive filesystem searches', async () => {
     await mkdir(join(tempDir, 'src'), { recursive: true });
     await mkdir(join(tempDir, 'node_modules', 'slow-package'), { recursive: true });

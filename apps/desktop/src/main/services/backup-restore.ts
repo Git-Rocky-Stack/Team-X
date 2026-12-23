@@ -5,7 +5,8 @@
  *
  * Everything is copied and checked first, next to where it will live. Only then
  * do the renames happen, and they are undone if one fails, so a restore either
- * replaces the workspace data or leaves it exactly as it was.
+ * replaces the workspace data or leaves it exactly as it was. The request notes
+ * the renames before they start, so that also holds when the power fails.
  */
 
 import * as fs from 'node:fs/promises';
@@ -37,9 +38,25 @@ export async function orIfMissing<T, F>(work: Promise<T>, fallback: F): Promise<
   }
 }
 
+interface Swap {
+  target: string;
+  /** False for a file that the restore only takes away. */
+  hasReplacement: boolean;
+}
+
+interface RestoreRequest {
+  backupPath: string;
+  /** Present once the renames have begun. */
+  swaps?: Swap[];
+}
+
+async function writeRequest(backupsDir: string, request: RestoreRequest): Promise<void> {
+  await fs.writeFile(path.join(backupsDir, REQUEST_FILE), JSON.stringify(request));
+}
+
 export async function requestRestore(backupsDir: string, backupPath: string): Promise<void> {
   await fs.mkdir(backupsDir, { recursive: true });
-  await fs.writeFile(path.join(backupsDir, REQUEST_FILE), JSON.stringify({ backupPath }));
+  await writeRequest(backupsDir, { backupPath });
 }
 
 /** Copies the backup's database to `destination` as one checked file. */
@@ -55,12 +72,6 @@ async function stageDatabase(source: string, destination: string): Promise<void>
   } finally {
     db.close();
   }
-}
-
-interface Swap {
-  target: string;
-  /** False for a file that the restore only takes away. */
-  hasReplacement: boolean;
 }
 
 const incoming = (target: string) => `${target}.incoming`;
@@ -87,6 +98,15 @@ async function swapAll(swaps: readonly Swap[]): Promise<void> {
   }
 }
 
+/** Puts back what an earlier start set aside before it was cut off. */
+async function undoInterrupted(swaps: readonly Swap[]): Promise<void> {
+  for (const { target } of swaps) {
+    if (!(await orIfMissing(fs.stat(previous(target)), null))) continue;
+    await fs.rm(target, { recursive: true, force: true });
+    await fs.rename(previous(target), target);
+  }
+}
+
 /**
  * Finishes a restore that was asked for before the restart. Resolves to whether
  * there was one, and rejects with the workspace data untouched when it cannot
@@ -108,7 +128,9 @@ export async function applyPendingRestore(paths: WorkspacePaths): Promise<boolea
   };
 
   try {
-    const { backupPath } = JSON.parse(request) as { backupPath: string };
+    const { backupPath, swaps: interrupted = [] } = JSON.parse(request) as RestoreRequest;
+    await undoInterrupted(interrupted);
+
     const backupCompanies = path.join(backupPath, BACKUP_COMPANIES_DIR);
     const slugs = await orIfMissing(fs.readdir(backupCompanies), []);
     for (const slug of slugs) {
@@ -126,12 +148,14 @@ export async function applyPendingRestore(paths: WorkspacePaths): Promise<boolea
       );
     }
 
+    await writeRequest(backupsDir, { backupPath, swaps });
     await swapAll(swaps);
-    await clear(previous);
-    return true;
   } finally {
-    await clear(incoming);
     // One attempt per request, so a bad backup cannot get in the way of every start.
     await fs.rm(requestPath, { force: true });
+    await clear(incoming);
   }
+  // The restore is done. What cannot be removed now goes with the next one.
+  await clear(previous).catch(() => undefined);
+  return true;
 }

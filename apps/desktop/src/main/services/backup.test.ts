@@ -14,6 +14,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyPendingRestore } from './backup-restore.js';
 import { createBackupService } from './backup.js';
 
+/** Off from the moment the power fails until the computer is started again. */
+const power = vi.hoisted(() => ({ renamesLeft: Number.POSITIVE_INFINITY }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  const needsPower = (work: () => Promise<void>) =>
+    power.renamesLeft > 0 ? work() : Promise.reject(new Error('power cut'));
+  return {
+    ...actual,
+    rm: (...args: Parameters<typeof actual.rm>) => needsPower(() => actual.rm(...args)),
+    rename: (...args: Parameters<typeof actual.rename>) =>
+      needsPower(async () => {
+        await actual.rename(...args);
+        power.renamesLeft -= 1;
+      }),
+  };
+});
+
 describe('BackupService create and restore', () => {
   let root: string;
   let paths: { dbPath: string; companiesBasePath: string; backupsDir: string };
@@ -176,6 +194,48 @@ describe('BackupService create and restore', () => {
     expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
     // One attempt per request: the next start must not trip over it again.
     expect(await applyPendingRestore(paths)).toBe(false);
+  });
+
+  describe('when the power fails while the files are being swapped', () => {
+    let backupPath: string;
+
+    /** The swap is four renames: the database out and in, then the files out and in. */
+    const failAfter = async (renames: number) => {
+      const backups = service();
+      ({ backupPath } = await backups.create());
+      live.exec("insert into notes values ('later')");
+      await fs.writeFile(vaultFile('plan.md'), 'changed');
+      await backups.restore(backupPath);
+      live.close();
+
+      power.renamesLeft = renames;
+      await expect(applyPendingRestore(paths)).rejects.toThrow('power cut');
+      power.renamesLeft = Number.POSITIVE_INFINITY;
+    };
+
+    it.each([1, 2, 3, 4])('finishes on the next start, after %i renames', async (renames) => {
+      await failAfter(renames);
+
+      expect(await applyPendingRestore(paths)).toBe(true);
+
+      expect(titles(paths.dbPath)).toEqual(['kept']);
+      expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
+      expect((await fs.readdir(root)).sort()).toEqual(['backups', 'companies', 'team-x.sqlite']);
+      expect(await fs.readdir(path.join(paths.companiesBasePath, 'acme'))).toEqual(['vault']);
+    });
+
+    it.each([1, 2, 3, 4])(
+      'keeps the workspace when the backup is gone by then, after %i renames',
+      async (renames) => {
+        await failAfter(renames);
+        await fs.rm(backupPath, { recursive: true });
+
+        await expect(applyPendingRestore(paths)).rejects.toThrow();
+
+        expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+        expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
+      },
+    );
   });
 });
 

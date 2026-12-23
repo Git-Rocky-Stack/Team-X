@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
 import type { ExecutionTool } from './execution-tool.js';
@@ -104,7 +104,7 @@ async function runOperation(
     }
     case 'delete': {
       const isDirectory = (await stat(safePath)).isDirectory();
-      await rm(safePath, isDirectory ? { recursive: false } : undefined);
+      await (isDirectory ? rmdir(safePath) : unlink(safePath));
       return { success: true, path: args.path };
     }
     case 'search': {
