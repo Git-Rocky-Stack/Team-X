@@ -81,6 +81,10 @@ describe('TeamRail', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent('1 of 2');
     expect(document.querySelectorAll('aside .led')).toHaveLength(1);
+    // The lamp takes its room from the title, never from the name.
+    const [title] = screen.getAllByText('Chief Technology Officer');
+    expect(title?.parentElement).toContainElement(document.querySelector('aside .led'));
+    expect(title?.parentElement).not.toHaveTextContent('Ada Reyes');
   });
 
   it('points an empty team at hiring', async () => {

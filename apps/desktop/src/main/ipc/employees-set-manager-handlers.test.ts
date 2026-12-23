@@ -629,6 +629,32 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
     ).rejects.toThrow(/is not senior enough to manage/);
   });
 
+  it('lets the CEO manage the other officers, and no officer manage the CEO', async () => {
+    const fx = buildFixture();
+    fx.employees.put(
+      makeStaffRow({ id: 'ceo', level: 'officer', roleId: 'chief-executive-officer' }),
+    );
+    fx.employees.put(
+      makeStaffRow({ id: 'cto', level: 'officer', roleId: 'chief-technology-officer' }),
+    );
+    await expect(
+      fx.handlers.employeesSetManager({ employeeId: 'cto', managerId: 'ceo' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      fx.handlers.employeesSetManager({ employeeId: 'ceo', managerId: 'cto' }),
+    ).rejects.toThrow(/is not senior enough to manage/);
+  });
+
+  it('does not let one CEO manage another', async () => {
+    const fx = buildFixture();
+    for (const id of ['ceo-1', 'ceo-2']) {
+      fx.employees.put(makeStaffRow({ id, level: 'officer', roleId: 'chief-executive-officer' }));
+    }
+    await expect(
+      fx.handlers.employeesSetManager({ employeeId: 'ceo-1', managerId: 'ceo-2' }),
+    ).rejects.toThrow(/is not senior enough to manage/);
+  });
+
   it('normalizes case-and-whitespace differences (Senior Management = senior-management)', async () => {
     // Verify the getLevelRank normalizer handles role-pack shapes that
     // ship with capitalized level frontmatter.

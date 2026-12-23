@@ -2,7 +2,7 @@
 import '@/components/console/test-setup';
 
 import type { Company } from '@team-x/shared-types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -74,6 +74,31 @@ describe('MissionControlDashboard', () => {
       activeView: 'autonomy',
       autonomySubview: 'approvals',
     });
+  });
+
+  it('counts an employee at work as a live run, but nobody from another company', async () => {
+    const { emit } = setup();
+    expect(await screen.findByRole('button', { name: /Live runs.*0.*None/ })).toBeInTheDocument();
+    act(() =>
+      useAppStore.setState({
+        turns: {
+          'thread-1': { employeeId: 'emp-ada', text: '', messageId: null },
+          'thread-2': { employeeId: 'emp-elsewhere', text: '', messageId: null },
+        },
+      }),
+    );
+    const liveRuns = () => screen.getByRole('button', { name: /^Live runs/ });
+    expect(liveRuns()).toHaveAccessibleName(/1.*In progress/);
+    emit({
+      type: 'command.executed',
+      companyId: 'co-1',
+      createdAt: 1_700_000_000_000,
+      payload: { runId: 'run-1', threadId: 'thread-3', rawText: 'Plan the week' },
+    } as never);
+    expect(liveRuns()).toHaveAccessibleName(/2.*In progress/);
+
+    await userEvent.click(liveRuns());
+    expect(useAppStore.getState().dashboardSubview).toBe('stream');
   });
 
   it('does not show a number it does not have', async () => {

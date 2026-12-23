@@ -148,11 +148,13 @@ pnpm dev
 Team-X works fully offline with local models. Install [Ollama](https://ollama.com), then:
 
 ```bash
-ollama serve
 ollama pull llama3.1:8b
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
 ```
 
 Launch Team-X. Its first launch adds an enabled **Ollama (Local)** provider at `http://localhost:11434`, so a running Ollama needs no further setup.
+
+The context length matters. On most computers Ollama gives a model 4,096 tokens unless told otherwise, and an employee's instructions and tools take nearly all of them. [Give Ollama enough context](docs/user-guide/configuring-providers.md#give-ollama-enough-context) shows how to set it when Ollama starts by itself.
 
 ### Cloud Providers
 

@@ -53,7 +53,7 @@ export function AgentRunsPanel({ agentRuns }: { agentRuns: UseDashboardAgentRuns
       empty={
         runs.length === 0
           ? {
-              title: 'No agent runs yet',
+              title: 'No commands run yet',
               description: 'Press Ctrl K and ask for something. Its steps appear here as it works.',
             }
           : null

@@ -33,6 +33,18 @@ Your API key is stored in the OS keychain (macOS Keychain, Windows Credential Ma
 
 Click **Configure** on the provider, then **Test connection**. For Ollama, Team-X reads the list of models on the server. For every other provider, it asks the default model for a one-word answer, so a pass means that the key, your credit and the model all work. That answer is billed like any other request and costs a tiny fraction of a cent.
 
+## Give Ollama Enough Context
+
+The context is how much text a model can take in at once: its instructions, the tools it may use, the conversation and its own answer. On most computers Ollama allows 4,096 tokens unless told otherwise. An employee's instructions and tools alone take almost that much, so answers end early and longer work loses its beginning.
+
+Set it to 16,384 or more, then start Ollama again:
+
+- **Ollama app (Windows and macOS)**: open its settings and move **Context length** to 16k.
+- **Windows, from a terminal**: `setx OLLAMA_CONTEXT_LENGTH 16384`, then quit Ollama from the system tray and open it.
+- **macOS and Linux, from a terminal**: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`
+
+`ollama ps` shows the context of a loaded model. A longer context needs more memory. If the model no longer fits on your graphics card, Ollama moves part of it to the processor, which is slower.
+
 ## Enabling/Disabling Providers
 
 Use the switch beside a provider to enable or disable it. Disabled providers are never used by the agent runtime, even if they're the only option for a role's preferred provider list.

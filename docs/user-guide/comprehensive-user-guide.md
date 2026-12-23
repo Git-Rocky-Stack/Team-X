@@ -239,6 +239,7 @@ Open **Org** in the left rail to see the full hierarchy:
 - Employees are displayed in an indented tree
 - Drag an employee onto a new manager to change the reporting line
 - The org chart prevents cycles (you can't make someone report to their subordinate)
+- A manager must be more senior than the people who report to them. The CEO can manage anyone, other officers included
 
 ### Employee Actions
 
@@ -332,7 +333,7 @@ The top row shows four live metrics. They update as work progresses. Click a met
 
 | Metric | What It Shows | Healthy Range | When to Worry |
 |--------|--------------|---------------|---------------|
-| **Live runs** | Agentic loops currently in progress (command-palette, task-planner, copilot-ask) | 0-5 for small orgs | Sustained >10 indicates heavy concurrent work |
+| **Live runs** | Everything running now: employees at work, plus commands, plans and Copilot questions | 0-5 for small orgs | Sustained >10 indicates heavy concurrent work |
 | **Open work** | Unfinished tickets across all employees | < 5x employee count | Sustained >10x = hire more or reassign |
 | **Blocked** | Tickets in blocked status awaiting resolution | < 10% of active tickets | Rising blockage = dependency or authority issue |
 | **Approvals** | Approvals waiting on you, or the number of budget alerts | 0 | Anything above 0 is waiting for a decision |

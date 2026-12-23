@@ -275,6 +275,16 @@
 
 ---
 
+### Answers from Ollama stop early or forget the task
+
+**Symptoms:**
+- A reply ends in the middle of a sentence
+- An employee forgets what the ticket asked for
+
+**Solution:** Ollama is running with too little context. Set it to 16,384 tokens or more, as described in [Give Ollama enough context](configuring-providers.md#give-ollama-enough-context).
+
+---
+
 ## Employee & Ticket Issues
 
 ### Ticket stuck in "Blocked" status

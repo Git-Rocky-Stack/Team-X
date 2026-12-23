@@ -4,6 +4,7 @@ import {
   projectDashboardQueueRows,
   summarizeDashboardQueues,
 } from './dashboard-queue-projections.js';
+import { countRuns } from './live-state-counts.js';
 import { AgentRunsPanel } from './mission-control/agent-runs-panel.js';
 import { EmployeeQueuesPanel } from './mission-control/employee-queues-panel.js';
 import { RecentCommandsPanel } from './mission-control/recent-commands-panel.js';
@@ -48,6 +49,7 @@ export function MissionControlDashboard({
   onRetry,
 }: MissionControlDashboardProps) {
   const employeeLive = useAppStore((state) => state.employeeLive);
+  const turns = useAppStore((state) => state.turns);
   const setActiveView = useAppStore((state) => state.setActiveView);
   const setAutonomySubview = useAppStore((state) => state.setAutonomySubview);
   const setDashboardSubview = useAppStore((state) => state.setDashboardSubview);
@@ -95,7 +97,8 @@ export function MissionControlDashboard({
 
   const queueRows = projectDashboardQueueRows(employees, ticketsQuery.data ?? [], employeeLive);
   const queues = summarizeDashboardQueues(queueRows);
-  const activeRuns = agentRuns.runs.filter((run) => run.status === 'running').length;
+  const employeeRuns = countRuns(employees, turns);
+  const liveRuns = employeeRuns + agentRuns.runs.filter((run) => run.status === 'running').length;
   const pendingApprovals = approvalsQuery.data?.length ?? 0;
   const budgetAlerts = (budgets?.warningCount ?? 0) + (budgets?.exceededCount ?? 0);
 
@@ -156,9 +159,9 @@ export function MissionControlDashboard({
       <Plate bodyClassName="grid grid-cols-4 gap-4">
         <Readout
           label="Live runs"
-          value={readout(agentRuns, activeRuns)}
-          hint={activeRuns > 0 ? 'In progress' : 'None in progress'}
-          onClick={() => setDashboardSubview('commands')}
+          value={readout(agentRuns, liveRuns)}
+          hint={liveRuns > 0 ? 'In progress' : 'None in progress'}
+          onClick={() => setDashboardSubview(employeeRuns > 0 ? 'stream' : 'commands')}
         />
         <Readout
           label="Open work"

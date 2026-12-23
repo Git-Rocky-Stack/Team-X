@@ -368,6 +368,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         title: 'Employees cannot use these yet',
         text: 'A model loaded here is for testing and measuring. To keep employees on this machine, add Ollama in Settings, Providers and set the privacy tier to Local Only.',
       },
+      {
+        kind: 'callout',
+        title: 'Give Ollama enough context',
+        text: 'Ollama often allows a model only 4,096 tokens, and an employee needs almost that many before the work begins. Set the context length to 16,384 or more in the Ollama settings, or set OLLAMA_CONTEXT_LENGTH before Ollama starts.',
+      },
     ],
     taskIds: [],
     actionIds: ['open-models', 'open-settings-providers'],
@@ -475,7 +480,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           { term: 'Promote', text: 'Give someone a new role. Their title follows it.' },
           {
             term: 'Reports to',
-            text: 'Drag a person onto their new manager, or choose the manager from the list.',
+            text: 'Drag a person onto their new manager, or choose the manager from the list. A manager must be more senior. The CEO can manage anyone.',
           },
           {
             term: 'Fire',

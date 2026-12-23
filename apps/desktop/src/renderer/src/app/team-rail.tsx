@@ -25,13 +25,15 @@ function EmployeeRow({ employee }: { employee: Employee }) {
       type="button"
       aria-label={ariaLabel}
       onClick={() => setSelected(isSelected ? null : employee.id)}
-      className={cn('display-row justify-between gap-2', isSelected && 'display-row-active')}
+      className={cn('display-row', isSelected && 'display-row-active')}
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body-sm">{employee.name}</span>
-        <span className="block truncate text-caption text-muted-foreground">{employee.title}</span>
+        <span className="flex items-center justify-between gap-2">
+          <span className="truncate text-caption text-muted-foreground">{employee.title}</span>
+          {idle ? null : <Lamp label={lamp.label} tone={lamp.tone} />}
+        </span>
       </span>
-      {idle ? null : <Lamp label={lamp.label} tone={lamp.tone} />}
     </button>
   );
 }

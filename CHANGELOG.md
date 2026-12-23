@@ -66,6 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **MCP servers on the web can use the current protocol** (streamable HTTP),
   with the older one as a fallback.
 - **The query expansion switch applies at once.** It needed a restart before.
+- **The CEO can manage the other officers.** All officers have the same level,
+  so a CTO or CFO could not report to anyone.
+- **"Live runs" on the dashboard counts employees at work**, not only commands,
+  plans and Copilot questions.
+- **Lists keep people's names whole.** In the team rail and the employee queues,
+  the status now takes its room from the job title. In the queues, the name
+  opens the chat.
+- **The guides say to give Ollama more context.** With its usual 4,096 tokens,
+  an employee's instructions leave almost no room for the answer.
 
 ### Added
 
@@ -118,6 +127,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   servers on the web. Both are refused now, apart from servers on your own
   network.
 - **An installed app ignores `NODE_ENV`**, which could weaken signature checks.
+- **Text found by a search is marked as text, not orders, in chat and tickets.**
+  Only the Copilot was told not to follow instructions written inside files,
+  messages and web pages.
 - **A role pack's signature covers every role file the app loads**, including
   ones in hidden folders.
 

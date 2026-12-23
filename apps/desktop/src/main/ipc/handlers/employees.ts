@@ -4,7 +4,7 @@
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
 
-import { getLevelRank, normalizeLevel } from '@team-x/shared-types';
+import { CEO_ROLE_ID, getLevelRank, normalizeLevel } from '@team-x/shared-types';
 import type { OrgchartEdge } from '@team-x/shared-types';
 
 import type { EmployeeRow, UpdateEmployeeProfileInput } from '../../db/repos/employees.js';
@@ -39,7 +39,7 @@ export type EmployeesHandlers = Pick<
  */
 function assertCanManage(
   manager: EmployeeRow,
-  report: Pick<EmployeeRow, 'companyId' | 'level' | 'name'>,
+  report: Pick<EmployeeRow, 'companyId' | 'level' | 'name' | 'roleId'>,
   channel: string,
 ): void {
   if (manager.isSystem) {
@@ -53,6 +53,9 @@ function assertCanManage(
     );
   }
   assertEmployed(manager, channel);
+
+  // Every officer has the same level, but the others work for the CEO.
+  if (manager.roleId === CEO_ROLE_ID && report.roleId !== CEO_ROLE_ID) return;
 
   const managerRank = getLevelRank(manager.level);
   const reportRank = getLevelRank(report.level);
@@ -129,7 +132,12 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
         }
         assertCanManage(
           manager,
-          { companyId, level: spec.frontmatter.level, name: trimmedName },
+          {
+            companyId,
+            level: spec.frontmatter.level,
+            name: trimmedName,
+            roleId: spec.frontmatter.id,
+          },
           'employees.create',
         );
       }
