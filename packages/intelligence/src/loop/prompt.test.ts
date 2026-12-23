@@ -176,9 +176,9 @@ describe('buildProviderToolDescriptors', () => {
   it('produces JSON Schema for each tool with name + description preserved', () => {
     const descriptors = buildProviderToolDescriptors([TOOL_A, TOOL_B]);
     expect(descriptors).toHaveLength(2);
-    expect(descriptors[0].name).toBe('query_employees');
-    expect(descriptors[0].description).toBe('List employees with optional filters.');
-    const schema = descriptors[0].jsonSchema as Record<string, unknown>;
+    expect(descriptors[0]?.name).toBe('query_employees');
+    expect(descriptors[0]?.description).toBe('List employees with optional filters.');
+    const schema = descriptors[0]?.jsonSchema as Record<string, unknown>;
     expect(schema.type).toBe('object');
     expect((schema.properties as Record<string, unknown>).q).toMatchObject({
       type: 'string',
@@ -196,12 +196,12 @@ describe('buildProviderToolDescriptors', () => {
       }),
     };
     const [d] = buildProviderToolDescriptors([constrained]);
-    const schema = d.jsonSchema as Record<string, unknown>;
+    const schema = d?.jsonSchema as Record<string, unknown>;
     const props = schema.properties as Record<string, Record<string, unknown>>;
-    expect(props.cursor.minLength).toBe(1);
-    expect(props.limit.minimum).toBe(1);
-    expect(props.limit.maximum).toBe(50);
-    expect(props.order.enum).toEqual(['asc', 'desc']);
+    expect(props.cursor?.minLength).toBe(1);
+    expect(props.limit?.minimum).toBe(1);
+    expect(props.limit?.maximum).toBe(50);
+    expect(props.order?.enum).toEqual(['asc', 'desc']);
   });
 
   it('describes what the model has to send: no defaults required, nothing extra allowed', () => {
@@ -216,8 +216,8 @@ describe('buildProviderToolDescriptors', () => {
         }),
       },
     ]);
-    expect(d.jsonSchema).not.toHaveProperty('$schema');
-    expect(d.jsonSchema).toMatchObject({
+    expect(d?.jsonSchema).not.toHaveProperty('$schema');
+    expect(d?.jsonSchema).toMatchObject({
       required: ['query'],
       additionalProperties: false,
       properties: { filter: { additionalProperties: false } },

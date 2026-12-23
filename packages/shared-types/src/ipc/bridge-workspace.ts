@@ -3,6 +3,7 @@
  * people, chat, extensions and authority.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { BudgetLedgerEntry, BudgetOverview, BudgetPolicy } from '../budgets.js';
 import type {
   ApprovalItem,
   ArtifactRecord,
@@ -10,9 +11,6 @@ import type {
   AuthorityRequest,
   AutonomyBenchmarkReport,
   AutonomyDoctorReport,
-  BudgetLedgerEntry,
-  BudgetOverview,
-  BudgetPolicy,
   ChatMessage,
   Company,
   CompanyCloudLinkStatus,
@@ -34,8 +32,8 @@ import type {
   Thread,
   ThreadDigest,
 } from '../entities.js';
+import type { DashboardEvent } from '../events.js';
 
-import type { DashboardEventListener, UnsubscribeFn } from './bridge.js';
 import type {
   AddMcpServerRequest,
   CreateAuthorityGrantRequest,
@@ -111,6 +109,7 @@ import type {
   ResolveThreadResponse,
   ReviewApprovalItemRequest,
   RevokeOperatorInviteRequest,
+  RoleSummary,
   RunAgentImprovementRequest,
   RunAutonomyBenchmarkRequest,
   RunRoutineNowRequest,
@@ -125,6 +124,21 @@ import type {
   UpdateRuntimeProfileRequest,
   ValidateRuntimeProfileRequest,
 } from './shapes-workspace.js';
+
+/**
+ * Type of the callback a renderer passes to `events.onDashboard`. The
+ * renderer typically narrows on `event.type` (e.g. `token.delta`) and
+ * casts `event.payload` to the matching payload type (see
+ * `TokenDeltaPayload`, `WorkStartedPayload`, `WorkCompletedPayload`).
+ */
+export type DashboardEventListener = (event: DashboardEvent) => void;
+
+/**
+ * Returned from `events.onDashboard` — call it to stop receiving
+ * events. The renderer hooks this up to its `useEffect` cleanup
+ * returns so subscriptions don't outlive the component that made them.
+ */
+export type UnsubscribeFn = () => void;
 
 export interface TeamXApiWorkspace {
   system: {
@@ -212,6 +226,14 @@ export interface TeamXApiWorkspace {
     archive(companyId: string): Promise<void>;
 
     /**
+     * Bring an archived workspace back: its row is live again, and the
+     * Copilot analyzer and routines that archiving stopped are running.
+     * Emits `company.restored`. Does nothing when the workspace is not
+     * archived. `list` returns archived workspaces with status `archived`.
+     */
+    restore(companyId: string): Promise<void>;
+
+    /**
      * Update mutable fields on an existing, non-archived company. Phase
      * 5.6 M-C step e — restores Cluster A multi-company CRUD per audit
      * row 10.13.
@@ -253,9 +275,17 @@ export interface TeamXApiWorkspace {
      */
     delete(req: CompaniesDeleteRequest): Promise<void>;
   };
+  roles: {
+    /** Every role in the role pack, without the ones the app uses for itself. */
+    list(): Promise<RoleSummary[]>;
+  };
   employees: {
-    /** Return every employee in the given company, mapped to the public Employee shape. */
-    list(companyId: string): Promise<Employee[]>;
+    /**
+     * Return the staff of the given company. People who were fired are left
+     * out unless `includeFired` is set, which is what a view of past work needs
+     * to name them.
+     */
+    list(companyId: string, options?: { includeFired?: boolean }): Promise<Employee[]>;
 
     /**
      * Create a new employee for the given company from a role-pack role.
@@ -265,9 +295,9 @@ export interface TeamXApiWorkspace {
     create(req: HireEmployeeRequest): Promise<HireEmployeeResponse>;
 
     /**
-     * Permanently remove an employee. Destructive — gated behind the
-     * command-palette confirmation step when invoked via NLU. Throws
-     * if the id does not resolve to a live row.
+     * Fire an employee. Their record and history stay, with status `fired`;
+     * their open tickets become unassigned and their reports move up to
+     * their manager. Throws when they were fired before. Cannot be undone.
      */
     fire(req: FireEmployeeRequest): Promise<void>;
 

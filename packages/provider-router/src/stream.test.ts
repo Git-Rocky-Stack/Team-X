@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ProviderStreamFn, streamAgent } from './stream.js';
+import { type ProviderStreamFn, type StreamMessage, streamAgent } from './stream.js';
 
 // Minimal fake provider that yields a deterministic stream of chunks.
 function fakeProviderFactory(): ProviderStreamFn {
@@ -35,7 +35,7 @@ describe('streamAgent', () => {
 
   it('forwards system + messages unchanged to the provider factory', async () => {
     let receivedSystem = '';
-    let receivedMessages: { role: string; content: string }[] = [];
+    let receivedMessages: StreamMessage[] = [];
     const spy: ProviderStreamFn = async function* ({ system, messages }) {
       receivedSystem = system;
       receivedMessages = [...messages];

@@ -53,7 +53,7 @@ describe('RagService.indexSource', () => {
     expect(repo.listByCompany('c1').length).toBeGreaterThan(0);
   });
 
-  it('replaces existing chunks on re-index (deleteBySource first)', async () => {
+  it('replaces existing chunks on re-index', async () => {
     const repo = makeFakeRepo();
     const svc = createRagService({
       embedText: fakeEmbed,
@@ -199,5 +199,69 @@ describe('createRagService — custom chunker', () => {
 
     expect(count).toBe(1);
     expect(repo.rows.get('c1')?.map((r) => r.contentText)).toEqual(['kept']);
+  });
+});
+
+describe('RagService.indexSource while other writes happen', () => {
+  const ticket = (content: string) => ({
+    companyId: 'c1',
+    sourceType: 'ticket' as const,
+    sourceId: 't1',
+    content,
+  });
+
+  /** Each call to `embedText` waits until the test settles it. */
+  function makeManualService() {
+    const repo = makeFakeRepo();
+    const calls: Array<{ succeed: () => void; fail: () => void }> = [];
+    const embedText: EmbedTextFn = (texts) =>
+      new Promise((resolve, reject) => {
+        calls.push({
+          succeed: () => resolve(texts.map(() => [1, 0, 0, 0])),
+          fail: () => reject(new Error('provider down')),
+        });
+      });
+    const service = createRagService({ embedText, dimension: 4, repo, chunk: (text) => [text] });
+    const stored = () => repo.listByCompany('c1').map((row) => row.contentText);
+    const settle = async (index: number, outcome: 'succeed' | 'fail') => {
+      await vi.waitFor(() => expect(calls.length).toBeGreaterThan(index));
+      calls[index]?.[outcome]();
+    };
+    return { service, settle, stored };
+  }
+
+  it('keeps the old passages when the new text cannot be embedded', async () => {
+    const { service, settle, stored } = makeManualService();
+    const first = service.indexSource(ticket('status open'));
+    await settle(0, 'succeed');
+    await first;
+
+    const second = service.indexSource(ticket('status closed'));
+    await settle(1, 'fail');
+    await expect(second).rejects.toThrow('provider down');
+
+    expect(stored()).toEqual(['status open']);
+  });
+
+  it('keeps the newest text when an older request finishes last', async () => {
+    const { service, settle, stored } = makeManualService();
+    const older = service.indexSource(ticket('status open'));
+    const newer = service.indexSource(ticket('status closed'));
+    await settle(1, 'succeed');
+    await newer;
+    await settle(0, 'succeed');
+
+    expect(await older).toBe(0);
+    expect(stored()).toEqual(['status closed']);
+  });
+
+  it('does not bring back a source that was deleted while it was embedded', async () => {
+    const { service, settle, stored } = makeManualService();
+    const indexing = service.indexSource(ticket('status open'));
+    service.deleteBySource('t1');
+    await settle(0, 'succeed');
+
+    expect(await indexing).toBe(0);
+    expect(stored()).toEqual([]);
   });
 });

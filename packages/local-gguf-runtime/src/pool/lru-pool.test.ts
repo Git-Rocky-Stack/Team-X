@@ -80,17 +80,13 @@ describe('LruPool.acquire', () => {
     const pool = createLruPool({ loadModel }, 2);
 
     await pool.acquire('model-c');
-    const { loaded: before } = pool.getStatus();
-    const accessBefore = before[0].lastAccessedAt;
+    const accessBefore = pool.getStatus().loaded[0]?.lastAccessedAt ?? Number.NaN;
 
     // Small delay to ensure timestamp differs
     await new Promise((r) => setTimeout(r, 5));
 
     await pool.acquire('model-c');
-    const { loaded: after } = pool.getStatus();
-    const accessAfter = after[0].lastAccessedAt;
-
-    expect(accessAfter).toBeGreaterThanOrEqual(accessBefore);
+    expect(pool.getStatus().loaded[0]?.lastAccessedAt).toBeGreaterThan(accessBefore);
   });
 
   it('eviction-on-full: evicts the oldest model when pool is at maxConcurrent', async () => {
@@ -113,8 +109,8 @@ describe('LruPool.acquire', () => {
     // Pool is now full (max=2). Acquiring model-c should evict model-a (oldest lastAccessed)
     await pool.acquire('model-c');
 
-    expect(handles['model-a'].stop).toHaveBeenCalledOnce();
-    expect(handles['model-b'].stop).not.toHaveBeenCalled();
+    expect(handles['model-a']?.stop).toHaveBeenCalledOnce();
+    expect(handles['model-b']?.stop).not.toHaveBeenCalled();
 
     const { loaded } = pool.getStatus();
     const ids = loaded.map((e) => e.modelId);
@@ -146,8 +142,8 @@ describe('LruPool.acquire', () => {
     // Acquiring model-c should evict model-b (oldest after the re-access)
     await pool.acquire('model-c');
 
-    expect(handles['model-b'].stop).toHaveBeenCalledOnce();
-    expect(handles['model-a'].stop).not.toHaveBeenCalled();
+    expect(handles['model-b']?.stop).toHaveBeenCalledOnce();
+    expect(handles['model-a']?.stop).not.toHaveBeenCalled();
   });
 
   it('in-flight dedup: two concurrent acquire(sameId) share one loadModel call', async () => {
@@ -252,11 +248,11 @@ describe('LruPool.setMaxConcurrent', () => {
 
     expect(pool.getStatus().maxConcurrent).toBe(1);
     expect(pool.getStatus().loaded).toHaveLength(1);
-    expect(pool.getStatus().loaded[0].modelId).toBe('model-z');
+    expect(pool.getStatus().loaded[0]?.modelId).toBe('model-z');
 
-    expect(handles['model-x'].stop).toHaveBeenCalledOnce();
-    expect(handles['model-y'].stop).toHaveBeenCalledOnce();
-    expect(handles['model-z'].stop).not.toHaveBeenCalled();
+    expect(handles['model-x']?.stop).toHaveBeenCalledOnce();
+    expect(handles['model-y']?.stop).toHaveBeenCalledOnce();
+    expect(handles['model-z']?.stop).not.toHaveBeenCalled();
   });
 
   it('increase to larger value: no evictions occur', async () => {
@@ -341,9 +337,9 @@ describe('LruPool.shutdownAll', () => {
 
     await pool.shutdownAll();
 
-    expect(handles['model-sd-a'].stop).toHaveBeenCalledOnce();
-    expect(handles['model-sd-b'].stop).toHaveBeenCalledOnce();
-    expect(handles['model-sd-c'].stop).toHaveBeenCalledOnce();
+    expect(handles['model-sd-a']?.stop).toHaveBeenCalledOnce();
+    expect(handles['model-sd-b']?.stop).toHaveBeenCalledOnce();
+    expect(handles['model-sd-c']?.stop).toHaveBeenCalledOnce();
     expect(pool.getStatus().loaded).toHaveLength(0);
   });
 

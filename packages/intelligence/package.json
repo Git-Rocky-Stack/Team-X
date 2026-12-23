@@ -10,12 +10,11 @@
     "./experimental": "./src/experimental.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run"
   },
   "dependencies": {
     "@team-x/shared-types": "workspace:*",
-    "@team-x/provider-router": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

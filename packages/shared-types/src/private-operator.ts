@@ -18,10 +18,7 @@ import type {
   OperatorAccessEntry,
   OperatorInvite,
 } from './entities.js';
-// `RuntimeOperationsSnapshot` is declared in ipc.ts, which in turn imports the
-// plan types declared here. Both directions are `import type`, so the cycle is
-// erased at compile time and never reaches a module graph at runtime.
-import type { RuntimeOperationsSnapshot } from './ipc.js';
+import type { RuntimeOperationsSnapshot } from './ipc/shapes-workspace.js';
 
 /**
  * How a non-workstation device would reach the workspace.

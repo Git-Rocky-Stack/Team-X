@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
-import type { Plugin } from 'rollup';
+import type { Plugin } from 'vite';
 
 import { version } from './package.json';
 import { applyProductionCsp } from './renderer-csp';
@@ -84,7 +84,6 @@ export default defineConfig({
       outDir: 'out/main',
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
-        external: ['tiktoken', 'tiktoken/lite'],
         output: {
           banner: esmDirnameShim,
           // Force a single-file bundle for the main process. Without

@@ -1,3 +1,5 @@
+import type { BudgetPolicy } from './budgets.js';
+
 /**
  * Who authored a chat message. Narrow by design — messages are authored
  * by one of these three concrete agents. Event emission uses the wider
@@ -15,7 +17,7 @@ export type AuthorKind = 'employee' | 'user' | 'system';
  */
 export type ActorKind = AuthorKind | 'orchestrator' | 'provider';
 
-export type EmployeeStatus = 'idle' | 'thinking' | 'blocked' | 'error';
+export type EmployeeStatus = 'idle' | 'thinking' | 'blocked' | 'error' | 'fired';
 
 // ---------------------------------------------------------------------------
 // Employee level hierarchy (Phase 5.6 M-C step d hardening — BUG-001)
@@ -99,12 +101,13 @@ export function getLevelRank(level: string | null | undefined): number | null {
  *  - `meeting`  — meeting primitive holds the pause (M16). All new
  *    dispatch is deferred until the meeting ends.
  *  - `paused`   — explicit user pause (future). No new dispatch.
+ *  - `budget-paused`: a budget cap stops all work until it is raised or approved.
  *  - `archived` — soft-delete. Dispatcher + copilot analyzer both
  *    treat the company as inactive. The `companies.archive` IPC (M33
  *    follow-up F3) stops the analyzer timer and clears the rolling
  *    event window before writing this status.
  */
-export type CompanyStatus = 'running' | 'meeting' | 'paused' | 'archived';
+export type CompanyStatus = 'running' | 'meeting' | 'paused' | 'budget-paused' | 'archived';
 
 // ---------------------------------------------------------------------------
 // Meetings (Phase 3 — M16)
@@ -235,6 +238,8 @@ export interface Ticket {
   dueAt: number | null;
   /** Associated discussion thread (kind: 'ticket'). Created on first assignment. */
   threadId: string | null;
+  goalId?: string | null;
+  parentTicketId?: string | null;
   createdAt: number;
   updatedAt: number;
   closedAt: number | null;
@@ -682,9 +687,7 @@ export interface AutonomyDoctorFinding {
 
 export interface AutonomyDoctorCheck {
   id: AutonomyDoctorCheckId;
-  label: string;
   status: AutonomyDoctorStatus;
-  summary: string;
   checkedAt: number;
   findings: AutonomyDoctorFinding[];
 }
@@ -786,15 +789,6 @@ export interface RoutineRun {
   errorMessage: string | null;
 }
 
-export const BUDGET_SCOPE_KINDS = ['company', 'employee', 'runtime-profile', 'routine'] as const;
-export type BudgetScopeKind = (typeof BUDGET_SCOPE_KINDS)[number];
-
-export const BUDGET_POLICY_PERIODS = ['monthly'] as const;
-export type BudgetPolicyPeriod = (typeof BUDGET_POLICY_PERIODS)[number];
-
-export const BUDGET_ALERT_LEVELS = ['ok', 'warning', 'approval-required', 'exceeded'] as const;
-export type BudgetAlertLevel = (typeof BUDGET_ALERT_LEVELS)[number];
-
 export const APPROVAL_ITEM_KINDS = [
   'authority-request',
   'planner-request',
@@ -838,40 +832,6 @@ export const APPROVAL_SUBJECT_KINDS = [
 ] as const;
 export type ApprovalSubjectKind = (typeof APPROVAL_SUBJECT_KINDS)[number];
 
-export interface BudgetPolicy {
-  id: string;
-  companyId: string;
-  scopeKind: BudgetScopeKind;
-  scopeRefId: string;
-  period: BudgetPolicyPeriod;
-  hardCapUsd: string;
-  warningThresholdPct: number;
-  autoPause: boolean;
-  requireApprovalAboveUsd: string | null;
-  enabled: boolean;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface BudgetLedgerEntry {
-  id: string;
-  companyId: string;
-  budgetPolicyId: string | null;
-  scopeKind: BudgetScopeKind;
-  scopeRefId: string;
-  runId: string;
-  runKind: 'work' | 'agentic' | 'copilot';
-  threadId: string | null;
-  employeeId: string;
-  runtimeProfileId: string | null;
-  routineId: string | null;
-  provider: string;
-  model: string;
-  amountUsd: string;
-  occurredAt: number;
-  createdAt: number;
-}
-
 export interface ApprovalItem {
   id: string;
   companyId: string;
@@ -899,33 +859,6 @@ export interface ApprovalDecision {
   rationale: string | null;
   payload: Record<string, unknown> | null;
   createdAt: number;
-}
-
-export interface BudgetPolicySummary extends BudgetPolicy {
-  currentSpendUsd: string;
-  remainingUsd: string;
-  warningSpendUsd: string;
-  approvalSpendUsd: string | null;
-  alertLevel: BudgetAlertLevel;
-}
-
-export interface BudgetProviderMixRow {
-  provider: string;
-  amountUsd: string;
-}
-
-export interface BudgetOverview {
-  companyId: string;
-  period: BudgetPolicyPeriod;
-  periodStartAt: number;
-  periodEndAt: number;
-  companySpendUsd: string;
-  activePolicyCount: number;
-  warningCount: number;
-  exceededCount: number;
-  pendingApprovalCount: number;
-  providerMix: BudgetProviderMixRow[];
-  policySummaries: BudgetPolicySummary[];
 }
 
 export const ARTIFACT_RECORD_KINDS = [
@@ -1466,6 +1399,15 @@ export interface CompanyPackageSecretBinding {
   value: string;
 }
 
+/** Something a package brings that does nothing until a person turns it on. */
+export interface CompanyPackageSwitchedOffItem {
+  id: string;
+  kind: 'runtime' | 'routine' | 'skill' | 'mcp';
+  name: string;
+  /** What it would run, open or do, in one sentence. */
+  detail: string;
+}
+
 export interface CompanyImportPreview {
   manifest: CompanyPackageManifest;
   warnings: string[];
@@ -1477,6 +1419,7 @@ export interface CompanyImportPreview {
   runtimeProfileKinds?: RuntimeProfileKind[];
   runtimeTemplateNotes?: string[];
   plan?: CompanyPackageImportPlan;
+  switchedOff?: CompanyPackageSwitchedOffItem[];
   source?: CompanyPackageSourceRef;
 }
 

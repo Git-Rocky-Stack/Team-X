@@ -14,47 +14,34 @@
  * Phase 5 — M31 (Integration).
  */
 
-import {
-  type AggregatedMetrics,
-  type EvalDataset,
-  type EvalQuery,
-  createRagEvaluator,
-} from '../eval/index.js';
+import { type EvalDataset, createRagEvaluator } from '../eval/index.js';
 import { type QueryCache, createQueryCache } from '../rag/cache.js';
-import type { EmbedTextFn } from '../rag/embeddings.js';
 import {
   type EntityContext,
   type QueryExpansionService,
   createQueryExpansionService,
 } from '../rag/query-expansion.js';
 // RAG
-import {
-  type IndexSourceInput,
-  type RagRepo,
-  type RagService,
-  type RetrievalHit,
-  createRagService,
-} from '../rag/service.js';
+import { type RagService, type RetrievalHit, createRagService } from '../rag/service.js';
 
 import {
-  type GraphQueryResult,
-  type KnowledgeGraphRepo,
   type KnowledgeGraphService,
   createInMemoryGraphRepo,
   createKnowledgeGraphService,
 } from '../knowledge/index.js';
 // Memory & Knowledge
 import {
-  type ConversationSummary,
-  type ExtractedFact,
-  type FactType,
-  type LongTermMemoryRepo,
   type LongTermMemoryService,
   createInMemoryMemoryRepo,
   createLongTermMemoryService,
 } from '../memory/index.js';
 
+import type { AiService, AiServiceConfig, QueryResult } from './ai-service-types.js';
+import { toExtractedFacts } from './extracted-facts.js';
+import { generateAnswer } from './generate-answer.js';
 import { parseModelJson } from './model-json.js';
+
+export type * from './ai-service-types.js';
 
 // Planning
 import { type ExecutionPlan, type PlanExecutor, createPlanExecutor } from '../loop/planning.js';
@@ -69,377 +56,6 @@ import {
   type Tracer,
   createAgentTracer,
 } from '../observability/index.js';
-
-/**
- * AI service configuration.
- */
-export interface AiServiceConfig {
-  /** Embedding configuration — caller wires their provider via embedText. */
-  embedding: {
-    embedText: EmbedTextFn;
-    dimension: number;
-  };
-
-  /** RAG configuration */
-  rag?: {
-    /**
-     * Storage repo for embeddings. Required to enable RAG retrieval/indexing.
-     * If omitted, RAG-dependent methods (index, query, queryStream, evaluate)
-     * will throw at call time.
-     */
-    repo?: RagRepo;
-    /**
-     * An existing RAG service to retrieve and index through, instead of
-     * building a second one over `repo`. A second instance carries its own
-     * query cache that writes through the first never invalidate, so content
-     * indexed elsewhere stays invisible for the cache TTL.
-     */
-    service?: RagService;
-    topK?: number;
-    threshold?: number;
-    cacheTtl?: number;
-    enableExpansion?: boolean;
-  };
-
-  /** Memory configuration */
-  memory?: {
-    /**
-     * Storage for extracted facts and summaries. Defaults to an in-memory
-     * store, which forgets everything when the process exits — pass a
-     * persistent repo for memory that is actually long-term.
-     */
-    repo?: LongTermMemoryRepo;
-    summarizationTrigger?: {
-      minMessages?: number;
-      maxMessages?: number;
-      minTimeSpan?: number;
-    };
-    factExtraction?: {
-      /** Extracted facts below this confidence (0-1) are dropped. Default 0.7. */
-      minConfidence?: number;
-    };
-  };
-
-  /** Knowledge graph configuration */
-  knowledge?: {
-    /** Storage for graph nodes and edges. Defaults to an in-memory store. */
-    repo?: KnowledgeGraphRepo;
-  };
-
-  /** Planning configuration */
-  planning?: {
-    enablePlanning?: boolean;
-    /**
-     * Minimum query length (characters) before a query is planned when the
-     * caller does not pass `usePlan` itself. Default 0: plan every query.
-     */
-    planningThreshold?: number;
-  };
-
-  /** Observability configuration */
-  observability?: {
-    enableTracing?: boolean;
-    /** Probability (0-1) that a query's trace is recorded. Default 1. */
-    traceSampleRate?: number;
-  };
-
-  /** LLM for summarization/fact extraction */
-  llm?: {
-    model: string;
-    provider: string;
-    complete: (prompt: string) => Promise<string>;
-  };
-}
-
-/**
- * Query result with context.
- */
-export interface QueryResult {
-  /** Answer text */
-  answer: string;
-
-  /** Relevant retrieved chunks */
-  context: RetrievalHit[];
-
-  /** Facts used in answer */
-  facts: ExtractedFact[];
-
-  /** Related entities from knowledge graph */
-  related: Array<{ entity: string; relation: string }>;
-
-  /** Execution plan (if planning was used) */
-  plan?: ExecutionPlan;
-
-  /** Trace ID for observability */
-  traceId?: string;
-
-  /** Generation timestamp */
-  timestamp: number;
-
-  /** Generation latency (ms) */
-  latencyMs: number;
-}
-
-/**
- * Streaming query result.
- */
-export interface StreamingQueryResult {
-  /** Stream of answer chunks */
-  stream: AsyncGenerator<StreamChunk>;
-
-  /** Final result (available after stream completes) */
-  result: Promise<QueryResult>;
-}
-
-/**
- * Service statistics.
- */
-export interface ServiceStats {
-  /** RAG statistics */
-  rag: {
-    totalRetrievals: number;
-    cacheHitRate: number;
-    avgLatencyMs: number;
-  };
-
-  /** Memory statistics */
-  memory: {
-    totalFacts: number;
-    totalSummaries: number;
-    avgFreshness: number;
-  };
-
-  /** Knowledge graph statistics */
-  knowledge: {
-    totalNodes: number;
-    totalEdges: number;
-    connectedComponents: number;
-  };
-
-  /** Planning statistics */
-  planning: {
-    plansCreated: number;
-    plansExecuted: number;
-    avgStepsPerPlan: number;
-  };
-
-  /** Observability statistics */
-  observability: {
-    activeTraces: number;
-    totalSpans: number;
-  };
-}
-
-/**
- * Grounding for a question, without an answer. See `AiService.retrieve`.
- */
-export interface RetrieveResult {
-  /** Retrieved passages, best first. */
-  context: RetrievalHit[];
-  /** Remembered facts that bear on the question, most relevant first. */
-  facts: ExtractedFact[];
-  /** Knowledge-graph entities the question mentions, and their neighbours. */
-  related: Array<{ entity: string; relation: string }>;
-}
-
-/**
- * Main AI service interface.
- */
-export interface AiService {
-  /**
-   * Initialize the service.
-   */
-  initialize(): Promise<void>;
-
-  /**
-   * Query the AI with streaming response.
-   */
-  queryStream(
-    companyId: string,
-    query: string,
-    options?: {
-      topK?: number;
-      threshold?: number;
-      usePlan?: boolean;
-      includeRelated?: boolean;
-    },
-  ): StreamingQueryResult;
-
-  /**
-   * Query the AI (non-streaming).
-   */
-  query(
-    companyId: string,
-    query: string,
-    options?: {
-      topK?: number;
-      threshold?: number;
-      usePlan?: boolean;
-      includeRelated?: boolean;
-    },
-  ): Promise<QueryResult>;
-
-  /**
-   * Assemble the grounding for a question — retrieved passages (after query
-   * expansion, when enabled), relevant remembered facts and knowledge-graph
-   * entities — without generating an answer.
-   *
-   * For callers that already own a model, such as an agent loop that should
-   * compose its own reply: `query` would spend a second model call on an
-   * answer the caller discards.
-   */
-  retrieve(
-    companyId: string,
-    query: string,
-    options?: {
-      topK?: number;
-      threshold?: number;
-      /** Include remembered facts. Default true; empty when memory is off. */
-      includeFacts?: boolean;
-      maxFacts?: number;
-      /** Include knowledge-graph entities. Default true; empty when the graph is off. */
-      includeRelated?: boolean;
-      maxRelated?: number;
-    },
-  ): Promise<RetrieveResult>;
-
-  /**
-   * Index content for retrieval.
-   */
-  index(input: IndexSourceInput): Promise<number>;
-
-  /**
-   * Extract facts from text.
-   */
-  extractFacts(companyId: string, sourceId: string, text: string): Promise<ExtractedFact[]>;
-
-  /**
-   * Retrieve relevant facts.
-   */
-  retrieveFacts(
-    companyId: string,
-    query: string,
-    options?: {
-      maxResults?: number;
-      types?: string[];
-    },
-  ): ExtractedFact[];
-
-  /**
-   * Create conversation summary.
-   */
-  summarize(
-    companyId: string,
-    sourceId: string,
-    conversation: string,
-    context?: {
-      title?: string;
-      messageCount?: number;
-      conversationStart?: number;
-      conversationEnd?: number;
-    },
-  ): Promise<ConversationSummary>;
-
-  /**
-   * Query knowledge graph.
-   */
-  queryKnowledge(
-    companyId: string,
-    query: string,
-    options?: { maxResults?: number; maxDepth?: number },
-  ): GraphQueryResult;
-
-  /**
-   * Find path between entities.
-   */
-  findEntityPath(
-    companyId: string,
-    fromEntity: string,
-    toEntity: string,
-    maxHops?: number,
-  ): { path: string[]; edges: unknown[] } | null;
-
-  /**
-   * Run retrieval evaluation over a caller-supplied, labelled query set.
-   */
-  evaluate(dataset: EvalQuery[]): Promise<AggregatedMetrics>;
-
-  /**
-   * Get service statistics.
-   */
-  getStats(companyId?: string): ServiceStats;
-
-  /**
-   * Shutdown the service.
-   */
-  shutdown(): Promise<void>;
-
-  /**
-   * Get underlying RAG service (for advanced usage).
-   */
-  getRagService(): RagService | null;
-
-  /**
-   * Get tracer (for observability).
-   */
-  getTracer(): Tracer | null;
-}
-
-const FACT_TYPES: ReadonlySet<FactType> = new Set<FactType>([
-  'preference',
-  'status',
-  'decision',
-  'relationship',
-  'event',
-  'metric',
-  'procedure',
-  'custom',
-]);
-
-/**
- * Turn a model's fact-extraction reply into stored facts.
- *
- * The reply is untrusted shape: anything that is not an object with a
- * non-empty `fact` string and a finite `confidence` is dropped rather than
- * stored as a malformed row. An unknown `type` is kept as `custom`, and only
- * string entities survive. Fields are copied explicitly so a reply cannot
- * inject keys such as `id` or `companyId`.
- */
-function toExtractedFacts(
-  parsed: unknown,
-  ctx: { companyId: string; sourceId: string },
-): ExtractedFact[] {
-  if (!Array.isArray(parsed)) return [];
-  const now = Date.now();
-  const facts: ExtractedFact[] = [];
-  for (const item of parsed) {
-    if (typeof item !== 'object' || item === null) continue;
-    const raw = item as Record<string, unknown>;
-    if (typeof raw.fact !== 'string' || raw.fact.trim().length === 0) continue;
-    if (typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence)) continue;
-    const type =
-      typeof raw.type === 'string' && FACT_TYPES.has(raw.type as FactType)
-        ? (raw.type as FactType)
-        : 'custom';
-    const entities = Array.isArray(raw.entities)
-      ? raw.entities.filter((e): e is string => typeof e === 'string' && e.trim().length > 0)
-      : [];
-    facts.push({
-      id: `fact_${now}_${Math.random().toString(36).slice(2)}`,
-      companyId: ctx.companyId,
-      sourceId: ctx.sourceId,
-      fact: raw.fact.trim(),
-      type,
-      confidence: Math.min(1, Math.max(0, raw.confidence)),
-      entities,
-      observedAt: now,
-      extractedAt: now,
-      accessCount: 0,
-      lastAccessedAt: now,
-    });
-  }
-  return facts;
-}
 
 /**
  * Most query variants (the original plus expansions) retrieved per question.
@@ -619,50 +235,6 @@ Respond with JSON array:
   }
 
   /**
-   * Generate the answer for a query from its retrieved context.
-   *
-   * Grounding rules are stated to the model explicitly: answer from the
-   * supplied context, and say so when the context does not cover the
-   * question. That is what keeps a retrieval-backed answer honest — the
-   * alternative (letting the model fill gaps silently) is how a RAG system
-   * starts inventing citations.
-   *
-   * With no LLM configured there is nothing that can write prose. The
-   * service returns a plainly-labelled digest rather than dressing a
-   * string-concatenation up as a generated answer.
-   */
-  async function generateAnswer(query: string, hits: RetrievalHit[]): Promise<string> {
-    const llm = config.llm;
-    if (!llm) {
-      const digest =
-        hits.length > 0
-          ? hits.map((h, i) => `[${i + 1}] ${h.contentText}`).join('\n')
-          : '(no matching context found)';
-      return `No language model is configured, so this is the retrieved context rather than a generated answer:\n${digest}`;
-    }
-
-    const context =
-      hits.length > 0
-        ? hits
-            .map((h, i) => `[${i + 1}] (source: ${h.sourceType}/${h.sourceId})\n${h.contentText}`)
-            .join('\n\n')
-        : '(no matching context was retrieved)';
-
-    return llm.complete(
-      [
-        'Answer the question using only the context below.',
-        'If the context does not contain the answer, say so plainly instead of guessing.',
-        'Cite the bracketed context numbers you relied on.',
-        '',
-        'Context:',
-        context,
-        '',
-        `Question: ${query}`,
-      ].join('\n'),
-    );
-  }
-
-  /**
    * Retrieve passages for a question, expanding the query first when
    * expansion is enabled. Shared by `queryStream` and `retrieve` so the two
    * cannot drift on how grounding is gathered.
@@ -838,7 +410,7 @@ Respond with JSON array:
           const generateSpan = startSpan('query.generate', 'client');
           let answer: string;
           try {
-            answer = await generateAnswer(query, hits);
+            answer = await generateAnswer(config.llm, query, hits);
           } finally {
             endSpan(generateSpan, 'client');
           }

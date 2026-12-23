@@ -41,7 +41,12 @@ export {
   makeOpenAICompatStream,
   type OpenAICompatAdapterOptions,
 } from './adapters/openai-compat.js';
-export { createEmbedText, type EmbedAdapter, type EmbedTextFn } from './embed.js';
+export {
+  createEmbedText,
+  EmbeddingError,
+  type EmbedAdapter,
+  type EmbedTextFn,
+} from './embed.js';
 export {
   makeOllamaEmbedAdapter,
   type OllamaEmbedAdapterOptions,

@@ -255,6 +255,8 @@ export interface LocalGgufApi {
     scanFolder(id: string): Promise<{ addedCount: number; removedCount: number }>;
     setSystemPrompt(id: string, prompt: string | null): Promise<LocalModel>;
     setChatTemplate(id: string, template: string | null): Promise<LocalModel>;
+    /** The tuning saved for a model, or null when all of it is automatic. */
+    getAdvancedParams(id: string): Promise<AdvancedParams | null>;
     setAdvancedParams(id: string, params: Partial<AdvancedParams>): Promise<AdvancedParams>;
     /**
      * Clear the user's advanced-params override for `id`, then return the

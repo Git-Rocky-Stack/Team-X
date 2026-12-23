@@ -10,14 +10,12 @@ export {
   chunkText,
   semanticChunk,
   analyzeTextForChunking,
-  detectContentType,
-  detectBoundaries,
   createTokenCounter,
   type SemanticChunkOptions,
   type Chunk,
-  type ContentType,
   type TokenCounter,
 } from './chunker-v2.js';
+export { detectBoundaries, detectContentType, type ContentType } from './chunk-boundaries.js';
 
 // V1 chunker (backward compatible)
 export { chunkText as chunkTextV1, type ChunkOptions as ChunkOptionsV1 } from './chunker.js';

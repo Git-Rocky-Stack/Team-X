@@ -235,9 +235,10 @@ describe('createTracer — W3C trace-context propagation', () => {
 
   it('propagateTrace adds the carrier to a request only inside a trace', () => {
     const tracer = createTracer({ name: 't' });
-    expect(propagateTrace({ headers: { a: '1' } }, tracer)).toEqual({ headers: { a: '1' } });
+    const request: { headers?: Record<string, string> } = { headers: { a: '1' } };
+    expect(propagateTrace(request, tracer)).toEqual({ headers: { a: '1' } });
     tracer.startSpan('outbound');
-    const req = propagateTrace({ headers: { a: '1' } }, tracer);
+    const req = propagateTrace(request, tracer);
     expect(req.headers?.a).toBe('1');
     expect(req.headers?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/);
   });

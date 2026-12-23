@@ -34,23 +34,25 @@ export interface CostBreakdown {
   outputUsd: number;
 }
 
-interface ModelPrice {
+interface TokenRates {
   in: number;
   out: number;
-  /**
-   * Cache READ rate (per 1k tokens). Anthropic standard ephemeral cache
-   * is 0.10x of `in`. Optional so providers without cache pricing keep
-   * their pre-C3 entries valid.
-   */
+  /** Cache READ rate (per 1k tokens). Falls back to `in` when absent. */
   cachedIn?: number;
-  /**
-   * Cache WRITE rate (per 1k tokens). Anthropic standard ephemeral cache
-   * is 1.25x of `in`. Optional for the same reason as `cachedIn`.
-   */
+  /** Cache WRITE rate (per 1k tokens). Falls back to `in` when absent. */
   cacheWrite?: number;
 }
 
-interface PricingTable {
+/** Rates for the whole request once its prompt is longer than `abovePromptTokens`. */
+interface PriceTier extends TokenRates {
+  abovePromptTokens: number;
+}
+
+interface ModelPrice extends TokenRates {
+  tiers?: PriceTier[];
+}
+
+export interface PricingTable {
   version: string;
   currency: string;
   unit: string;
@@ -58,21 +60,36 @@ interface PricingTable {
   models: Record<string, ModelPrice>;
 }
 
-const pricing = pricingData as PricingTable;
+const shippedPricing = pricingData as PricingTable;
+
+/** A release date at the end of a model id: `-20251001` or `-2024-07-18`. */
+const DATE_SUFFIX = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+function exactPrice(
+  modelId: string,
+  models: PricingTable['models'],
+): { price: ModelPrice; matched: string } | null {
+  return Object.hasOwn(models, modelId)
+    ? { price: models[modelId] as ModelPrice, matched: modelId }
+    : null;
+}
 
 /**
- * Resolve a model id against the pricing table, with wildcard fallback.
+ * Resolve a model id against the pricing table:
  *
- * 1. Exact match wins (`'claude-opus-4-6'` → that entry).
- * 2. Otherwise, walk wildcard entries (`'ollama/*'`) and return the first
- *    whose prefix (everything before the `*`) matches the model id.
- * 3. Return null if nothing matches.
+ * 1. Its exact entry.
+ * 2. For a dated id, the entry without the date. Only a date is cut off, so an
+ *    unknown model is never priced as one with a similar name.
+ * 3. The first wildcard entry (`ollama/*`) whose prefix matches.
  */
-function lookupPrice(modelId: string): { price: ModelPrice; matched: string } | null {
-  const exact = pricing.models[modelId];
-  if (exact) return { price: exact, matched: modelId };
+function lookupPrice(
+  modelId: string,
+  { models }: PricingTable,
+): { price: ModelPrice; matched: string } | null {
+  const named = exactPrice(modelId, models) ?? exactPrice(modelId.replace(DATE_SUFFIX, ''), models);
+  if (named) return named;
 
-  for (const [key, price] of Object.entries(pricing.models)) {
+  for (const [key, price] of Object.entries(models)) {
     if (!key.includes('*')) continue;
     const prefix = key.slice(0, key.indexOf('*'));
     if (modelId.startsWith(prefix)) {
@@ -80,6 +97,19 @@ function lookupPrice(modelId: string): { price: ModelPrice; matched: string } | 
     }
   }
   return null;
+}
+
+/** The rates for a prompt of this length: the highest tier it passes, else the base price. */
+function ratesFor(price: ModelPrice, promptLength: number): TokenRates {
+  let rates: TokenRates = price;
+  let threshold = -1;
+  for (const tier of price.tiers ?? []) {
+    if (promptLength > tier.abovePromptTokens && tier.abovePromptTokens > threshold) {
+      rates = tier;
+      threshold = tier.abovePromptTokens;
+    }
+  }
+  return rates;
 }
 
 /**
@@ -105,6 +135,11 @@ export interface CostInput {
   completionTokens: number;
   cachedInputTokens?: number;
   cacheWriteTokens?: number;
+  /**
+   * Prompt length of the largest request, when the counts add up several. A
+   * price tier depends on each request, not on their sum.
+   */
+  longestPromptTokens?: number;
 }
 
 const ZERO_BREAKDOWN: CostBreakdown = {
@@ -114,74 +149,63 @@ const ZERO_BREAKDOWN: CostBreakdown = {
   outputUsd: 0,
 };
 
-/**
- * Compute the USD cost of a single LLM call given its model id and token
- * counts. Pricing is per 1k tokens (matching the upstream provider docs).
- *
- * Defensive on inputs: negative token counts are clamped to zero so an
- * upstream bug never produces a negative cost. Missing cache rates degrade
- * gracefully — for a model whose `cachedIn` / `cacheWrite` are absent in
- * `pricing.json`, those token components are silently priced at the
- * model's base `in` rate (caller is presumed to have set the cache
- * counts to zero anyway in that case; defaulting to `in` keeps the
- * arithmetic monotonic even if a misconfiguration sneaks through).
- *
- * Two call shapes are supported:
- *
- *   calcCostUsd(modelId, promptTokens, completionTokens)         // legacy
- *   calcCostUsd(modelId, { promptTokens, completionTokens, ... }) // C3
- *
- * The legacy form keeps every pre-C3 caller compiling without a coordinated
- * rewrite. The new object form is required for any caller threading
- * Anthropic prompt-caching token counts through to attribution.
- */
-export function calcCostUsd(
+/** Prices one LLM call: `(model, promptTokens, completionTokens)`, or `(model, tokens)` with cache counts. */
+export type CostFunction = (
   modelId: string,
   promptTokensOrInput: number | CostInput,
   completionTokens?: number,
-): CostResult {
-  const input: CostInput =
-    typeof promptTokensOrInput === 'number'
-      ? {
-          promptTokens: promptTokensOrInput,
-          completionTokens: completionTokens ?? 0,
-        }
-      : promptTokensOrInput;
+) => CostResult;
 
-  const freshInTokens = Math.max(0, input.promptTokens);
-  const outTokens = Math.max(0, input.completionTokens);
-  const cachedInTokens = Math.max(0, input.cachedInputTokens ?? 0);
-  const cacheWriteTokens = Math.max(0, input.cacheWriteTokens ?? 0);
+/**
+ * Build a calculator over a pricing table.
+ *
+ * Negative token counts are clamped to zero, so a provider bug never produces
+ * a negative cost. Cache tokens without a rate of their own pay the `in` rate:
+ * a missing rate may overstate a cost but never hides one.
+ */
+export function createCostCalculator(table: PricingTable): CostFunction {
+  return (modelId, promptTokensOrInput, completionTokens) => {
+    const input: CostInput =
+      typeof promptTokensOrInput === 'number'
+        ? { promptTokens: promptTokensOrInput, completionTokens: completionTokens ?? 0 }
+        : promptTokensOrInput;
 
-  const hit = lookupPrice(modelId);
-  if (!hit) {
-    return { usd: 0, known: false, matchedModel: null, breakdown: { ...ZERO_BREAKDOWN } };
-  }
+    const freshInTokens = Math.max(0, input.promptTokens);
+    const outTokens = Math.max(0, input.completionTokens);
+    const cachedInTokens = Math.max(0, input.cachedInputTokens ?? 0);
+    const cacheWriteTokens = Math.max(0, input.cacheWriteTokens ?? 0);
 
-  const inRate = hit.price.in;
-  const outRate = hit.price.out;
-  // Fall back to base input rate when cache rates are absent from the
-  // pricing entry. The caller is presumed to be passing zero cache tokens
-  // for those models, but defaulting to `in` rather than zero keeps the
-  // arithmetic safe under any misconfiguration.
-  const cachedInRate = hit.price.cachedIn ?? inRate;
-  const cacheWriteRate = hit.price.cacheWrite ?? inRate;
+    const hit = lookupPrice(modelId, table);
+    if (!hit) {
+      return { usd: 0, known: false, matchedModel: null, breakdown: { ...ZERO_BREAKDOWN } };
+    }
 
-  const freshInputUsd = (freshInTokens / 1000) * inRate;
-  const cachedInputUsd = (cachedInTokens / 1000) * cachedInRate;
-  const cacheWriteUsd = (cacheWriteTokens / 1000) * cacheWriteRate;
-  const outputUsd = (outTokens / 1000) * outRate;
-  const usd = freshInputUsd + cachedInputUsd + cacheWriteUsd + outputUsd;
-
-  return {
-    usd,
-    known: true,
-    matchedModel: hit.matched,
-    breakdown: { freshInputUsd, cachedInputUsd, cacheWriteUsd, outputUsd },
+    const promptLength =
+      input.longestPromptTokens ?? freshInTokens + cachedInTokens + cacheWriteTokens;
+    const rates = ratesFor(hit.price, promptLength);
+    const breakdown: CostBreakdown = {
+      freshInputUsd: (freshInTokens / 1000) * rates.in,
+      cachedInputUsd: (cachedInTokens / 1000) * (rates.cachedIn ?? rates.in),
+      cacheWriteUsd: (cacheWriteTokens / 1000) * (rates.cacheWrite ?? rates.in),
+      outputUsd: (outTokens / 1000) * rates.out,
+    };
+    return {
+      usd:
+        breakdown.freshInputUsd +
+        breakdown.cachedInputUsd +
+        breakdown.cacheWriteUsd +
+        breakdown.outputUsd,
+      known: true,
+      matchedModel: hit.matched,
+      breakdown,
+    };
   };
 }
 
+/** Prices one LLM call with the table Team-X ships. */
+export const calcCostUsd: CostFunction = createCostCalculator(shippedPricing);
+
 /** The pricing table this calculator is using. Exposed for diagnostics. */
 export function getPricingVersion(): string {
-  return pricing.version;
+  return shippedPricing.version;
 }

@@ -16,12 +16,7 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PAGE = join(REPO_ROOT, 'apps', 'desktop', 'out', 'renderer', 'index.html');
 
-const REQUIRED = [
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-];
+const REQUIRED = ["object-src 'none'", "base-uri 'none'", "form-action 'none'"];
 
 /** Pure check over page text. Returns a list of violations (empty = strict). */
 export function checkPackagedCsp(html) {

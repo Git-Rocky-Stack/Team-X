@@ -26,6 +26,8 @@ import { semanticChunk, chunkText as semanticChunkText } from './chunker-v2.js';
 import { chunkText as fixedChunkText, splitToMaxChars } from './chunker.js';
 
 const CHARS_PER_TOKEN = 4;
+/** In unicode mode a complete pair is one code point, so only half a pair matches. */
+const LONE_SURROGATE = /\p{Surrogate}/u;
 const SEED = Number(process.env.FC_SEED ?? 20261008);
 const RUNS = Number(process.env.FC_RUNS ?? 200);
 
@@ -227,7 +229,7 @@ describe('fixed-window chunker — text integrity', () => {
         fc.integer({ min: 0, max: 50 }),
         (n, maxChars, overlap) => {
           for (const piece of splitToMaxChars('🙂a'.repeat(n), maxChars, overlap)) {
-            expect(piece.isWellFormed()).toBe(true);
+            expect(piece).not.toMatch(LONE_SURROGATE);
           }
         },
       ),
@@ -238,7 +240,7 @@ describe('fixed-window chunker — text integrity', () => {
   it('never cuts a surrogate pair (emoji, astral CJK) in half', () => {
     fc.assert(
       fc.property(anyDocument, fixedOptions, (text, opts) => {
-        for (const chunk of fixedChunkText(text, opts)) expect(chunk.isWellFormed()).toBe(true);
+        for (const chunk of fixedChunkText(text, opts)) expect(chunk).not.toMatch(LONE_SURROGATE);
       }),
       params,
     );
@@ -308,7 +310,7 @@ describe('semantic chunker — properties', () => {
     await fc.assert(
       fc.asyncProperty(anyDocument, semanticOptions, async (text, opts) => {
         for (const chunk of await semanticChunkText(text, opts)) {
-          expect(chunk.isWellFormed()).toBe(true);
+          expect(chunk).not.toMatch(LONE_SURROGATE);
         }
       }),
       params,

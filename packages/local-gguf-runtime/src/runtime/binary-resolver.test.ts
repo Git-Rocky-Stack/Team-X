@@ -60,10 +60,10 @@ describe('resolveBinaryPath', () => {
       throw new Error('expected throw');
     } catch (e) {
       expect(e).toBeInstanceOf(BinaryResolverError);
-      expect((e as BinaryResolverError).error.kind).toBe('binary-not-found');
-      expect((e as BinaryResolverError).error.path).toBe(
-        '/app/resources/llama-server/linux-x64/rocm/server',
-      );
+      expect((e as BinaryResolverError).error).toMatchObject({
+        kind: 'binary-not-found',
+        path: '/app/resources/llama-server/linux-x64/rocm/server',
+      });
     }
   });
 

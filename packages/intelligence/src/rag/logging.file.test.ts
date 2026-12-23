@@ -23,7 +23,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { StructuredLogger } from './logging.js';
+import { type RetrievalLogEntry, StructuredLogger } from './logging.js';
 
 let dir: string;
 
@@ -43,19 +43,34 @@ function readLines(path: string): Array<Record<string, unknown>> {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+type RetrievalEntry = Parameters<StructuredLogger['logRetrieval']>[0];
+
+function retrieval(overrides: Partial<RetrievalEntry> = {}): RetrievalEntry {
+  return { event: 'retrieval_completed', companyId: 'c1', data: {}, metadata: {}, ...overrides };
+}
+
+/** Entry number `n`, long enough that a few of them fill a small log. */
+function paddedRetrieval(n: number): RetrievalEntry {
+  return retrieval({ data: { resultCount: n, cacheKey: 'x'.repeat(20) } });
+}
+
+function resultCounts(path: string): unknown[] {
+  return readLines(path).map((line) => (line.data as RetrievalLogEntry['data']).resultCount);
+}
+
 describe('StructuredLogger file sink', () => {
   it('appends each entry to the configured file as one JSON line', () => {
     const path = join(dir, 'rag.log');
     const logger = new StructuredLogger({ console: false, file: { path } });
 
-    logger.logRetrieval({ event: 'retrieval', data: { query: 'alpha' } });
-    logger.logRetrieval({ event: 'retrieval', data: { query: 'beta' } });
+    logger.logRetrieval(retrieval({ queryText: 'alpha' }));
+    logger.logRetrieval(retrieval({ queryText: 'beta' }));
 
     const lines = readLines(path);
     expect(lines).toHaveLength(2);
-    expect(lines[0]?.event).toBe('retrieval');
-    expect((lines[0]?.data as { query: string }).query).toBe('alpha');
-    expect((lines[1]?.data as { query: string }).query).toBe('beta');
+    expect(lines[0]?.event).toBe('retrieval_completed');
+    expect(lines[0]?.queryText).toBe('alpha');
+    expect(lines[1]?.queryText).toBe('beta');
   });
 
   it('writes entries the level filter admits and drops the rest', () => {
@@ -65,11 +80,11 @@ describe('StructuredLogger file sink', () => {
     // `logRetrieval` derives the level from the event name: anything
     // containing "failed" is an error, everything else is info. At
     // minLevel 'warn' only the former reaches any sink.
-    logger.logRetrieval({ event: 'retrieval-failed', data: {} });
-    logger.logRetrieval({ event: 'retrieval', data: {} });
+    logger.logRetrieval(retrieval({ event: 'retrieval_failed' }));
+    logger.logRetrieval(retrieval());
 
     const events = readLines(path).map((l) => l.event);
-    expect(events).toEqual(['retrieval-failed']);
+    expect(events).toEqual(['retrieval_failed']);
   });
 
   it('rotates the file once it exceeds maxSize', () => {
@@ -80,7 +95,7 @@ describe('StructuredLogger file sink', () => {
     });
 
     for (let i = 0; i < 40; i++) {
-      logger.logRetrieval({ event: 'retrieval', data: { i, pad: 'x'.repeat(40) } });
+      logger.logRetrieval(paddedRetrieval(i));
     }
 
     const rotated = readdirSync(dir).filter((f) => f.startsWith('rag.log.'));
@@ -97,7 +112,7 @@ describe('StructuredLogger file sink', () => {
     });
 
     for (let i = 0; i < 60; i++) {
-      logger.logRetrieval({ event: 'retrieval', data: { i, pad: 'y'.repeat(40) } });
+      logger.logRetrieval(paddedRetrieval(i));
     }
 
     const rotated = readdirSync(dir).filter((f) => f.startsWith('rag.log.'));
@@ -114,14 +129,13 @@ describe('StructuredLogger file sink', () => {
     });
 
     for (let i = 0; i < 20; i++) {
-      logger.logRetrieval({ event: 'retrieval', data: { i, pad: 'z'.repeat(40) } });
+      logger.logRetrieval(paddedRetrieval(i));
     }
 
     expect(readdirSync(dir)).toEqual(['rag.log']);
     expect(statSync(path).size).toBeLessThanOrEqual(200);
     // The entry that triggered the last truncation is still there.
-    const last = readLines(path).at(-1);
-    expect((last?.data as { i: number }).i).toBe(19);
+    expect(resultCounts(path).at(-1)).toBe(19);
   });
 
   it('keeps writing when a rotation fails, and retries it next time', () => {
@@ -140,22 +154,20 @@ describe('StructuredLogger file sink', () => {
       file: { path, maxSize: 100, maxFiles: 1 },
     });
     for (let i = 0; i < 10; i++) {
-      logger.logRetrieval({ event: 'retrieval', data: { i, pad: 'w'.repeat(40) } });
+      logger.logRetrieval(paddedRetrieval(i));
     }
 
     // Every entry landed in the live file despite the failing rotations,
     // and the failure was reported once, not once per line.
-    expect(readLines(path).map((l) => (l.data as { i: number }).i)).toEqual([
-      0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-    ]);
+    expect(resultCounts(path)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(warn).toHaveBeenCalledTimes(1);
 
     // Once the obstruction clears, the next write rotates normally.
     rmSync(blocker, { recursive: true, force: true });
-    logger.logRetrieval({ event: 'retrieval', data: { i: 10 } });
+    logger.logRetrieval(paddedRetrieval(10));
 
     expect(statSync(blocker).isFile()).toBe(true);
-    expect(readLines(path).map((l) => (l.data as { i: number }).i)).toEqual([10]);
+    expect(resultCounts(path)).toEqual([10]);
   });
 
   it('never throws when the log file cannot be written', () => {
@@ -163,7 +175,7 @@ describe('StructuredLogger file sink', () => {
     const logger = new StructuredLogger({ console: false, file: { path: dir } });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    expect(() => logger.logRetrieval({ event: 'retrieval', data: {} })).not.toThrow();
+    expect(() => logger.logRetrieval(retrieval())).not.toThrow();
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('[rag-logging] file sink disabled'),
       expect.any(String),
@@ -172,7 +184,7 @@ describe('StructuredLogger file sink', () => {
 
   it('does not create a file when no file sink is configured', () => {
     const logger = new StructuredLogger({ console: false });
-    logger.logRetrieval({ event: 'retrieval', data: {} });
+    logger.logRetrieval(retrieval());
 
     expect(readdirSync(dir)).toHaveLength(0);
   });
@@ -182,9 +194,9 @@ describe('StructuredLogger file sink', () => {
     writeFileSync(path, `${JSON.stringify({ event: 'pre-existing' })}\n`, 'utf8');
 
     const logger = new StructuredLogger({ console: false, file: { path } });
-    logger.logRetrieval({ event: 'retrieval', data: {} });
+    logger.logRetrieval(retrieval());
 
     const events = readLines(path).map((l) => l.event);
-    expect(events).toEqual(['pre-existing', 'retrieval']);
+    expect(events).toEqual(['pre-existing', 'retrieval_completed']);
   });
 });

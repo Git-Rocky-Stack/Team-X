@@ -10,11 +10,8 @@
     "./pricing.json": "./src/pricing.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run"
-  },
-  "dependencies": {
-    "@team-x/shared-types": "workspace:*"
   },
   "devDependencies": {
     "typescript": "5.5.4",

@@ -7,7 +7,8 @@
  *   1. Resolves the tool by name (`unknown_tool` on miss).
  *   2. Validates raw args against the tool's zod schema (`invalid_args`
  *      on miss — the loop treats this as a recoverable malformed call).
- *   3. Races `execute()` against a timeout (`timeout` on expiry).
+ *   3. Races `execute()` against a timeout (`timeout` on expiry) and the run's
+ *      own signal, whether or not the tool listens to it.
  *   4. Catches any throw (`threw` with stringified message).
  *
  * All four failure modes are returned as typed discriminated-union
@@ -17,6 +18,7 @@
  * Phase 5 — M31 — T1.
  */
 
+import { raceAbort } from './race-abort.js';
 import type { Tool, ToolContext } from './types.js';
 
 export interface ToolRegistry {
@@ -102,7 +104,7 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
       };
 
       try {
-        const result = await tool.execute(parsed.data, ctx);
+        const result = await raceAbort(tool.execute(parsed.data, ctx), localController.signal);
         if (localController.signal.aborted && !invokeArgs.signal.aborted) {
           // Local abort without outer abort = timeout.
           return { kind: 'timeout' };

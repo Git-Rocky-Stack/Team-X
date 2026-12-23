@@ -159,35 +159,35 @@ describe('parseVulkaninfo', () => {
   it('parses a single discrete GPU block', () => {
     const out = parseVulkaninfo(SINGLE_GPU_RAW);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].name).toBe('NVIDIA GeForce GTX TITAN X');
-    expect(out.devices[0].backend).toBe('vulkan');
+    expect(out.devices[0]?.name).toBe('NVIDIA GeForce GTX TITAN X');
+    expect(out.devices[0]?.backend).toBe('vulkan');
   });
 
   it('parses the real dual-TITAN fixture — returns 2 devices', () => {
     const out = parseVulkaninfo(DUAL_TITAN_RAW);
     expect(out.devices).toHaveLength(2);
-    expect(out.devices[0].name).toBe('NVIDIA GeForce GTX TITAN X');
-    expect(out.devices[1].name).toBe('NVIDIA GeForce GTX TITAN X');
+    expect(out.devices[0]?.name).toBe('NVIDIA GeForce GTX TITAN X');
+    expect(out.devices[1]?.name).toBe('NVIDIA GeForce GTX TITAN X');
     // UUIDs distinguish the two physical cards
-    expect(out.devices[0].uuid).toBe('4056aaf7-ba2a-a8f5-1bcb-5db6fd91ca8f');
-    expect(out.devices[1].uuid).toBe('90b5d104-c751-0f3d-a02c-71711408661f');
+    expect(out.devices[0]?.uuid).toBe('4056aaf7-ba2a-a8f5-1bcb-5db6fd91ca8f');
+    expect(out.devices[1]?.uuid).toBe('90b5d104-c751-0f3d-a02c-71711408661f');
   });
 
   it('populates optional fields from the real fixture', () => {
     const out = parseVulkaninfo(SINGLE_GPU_RAW);
     const dev = out.devices[0];
-    expect(dev.vendorId).toBe('0x10de');
-    expect(dev.deviceId).toBe('0x17c2');
-    expect(dev.deviceType).toBe('PHYSICAL_DEVICE_TYPE_DISCRETE_GPU');
-    expect(dev.driverInfo).toBe('582.28');
-    expect(dev.apiVersion).toBe('1.4.312');
+    expect(dev?.vendorId).toBe('0x10de');
+    expect(dev?.deviceId).toBe('0x17c2');
+    expect(dev?.deviceType).toBe('PHYSICAL_DEVICE_TYPE_DISCRETE_GPU');
+    expect(dev?.driverInfo).toBe('582.28');
+    expect(dev?.apiVersion).toBe('1.4.312');
   });
 
   it('handles CRLF line endings (vulkaninfo on Windows — the primary target)', () => {
     const out = parseVulkaninfo(DUAL_TITAN_RAW.replace(/\n/g, '\r\n'));
     expect(out.devices).toHaveLength(2);
-    expect(out.devices[0].name).toBe('NVIDIA GeForce GTX TITAN X');
-    expect(out.devices[1].uuid).toBe('90b5d104-c751-0f3d-a02c-71711408661f');
+    expect(out.devices[0]?.name).toBe('NVIDIA GeForce GTX TITAN X');
+    expect(out.devices[1]?.uuid).toBe('90b5d104-c751-0f3d-a02c-71711408661f');
   });
 
   it('extracts deviceUUID and not driverUUID when both are present', () => {
@@ -202,7 +202,7 @@ describe('parseVulkaninfo', () => {
     ].join('\n');
     const out = parseVulkaninfo(raw);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].uuid).toBe('4056aaf7-ba2a-a8f5-1bcb-5db6fd91ca8f');
+    expect(out.devices[0]?.uuid).toBe('4056aaf7-ba2a-a8f5-1bcb-5db6fd91ca8f');
   });
 
   it('filters out software renderers (llvmpipe)', () => {
@@ -213,7 +213,7 @@ describe('parseVulkaninfo', () => {
   it('keeps discrete GPU and drops software renderer in mixed output', () => {
     const out = parseVulkaninfo(MIXED_RAW);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].name).toBe('NVIDIA GeForce RTX 4090');
+    expect(out.devices[0]?.name).toBe('NVIDIA GeForce RTX 4090');
   });
 
   it('returns empty devices on empty input', () => {

@@ -59,12 +59,14 @@ export const BUDGETS = [
   { name: 'renderer font', glob: 'renderer/assets/*.woff2', mode: 'each', maxBytes: 100 * KB },
   { name: 'renderer total', glob: 'renderer/**', mode: 'total', maxBytes: 2300 * KB },
   // Unminified on purpose (readable crash stacks); see electron.vite.config.ts.
+  // Raised from 2750/575 KB with the move to AI SDK 7 (2026-12-23): `ai` and the
+  // `@ai-sdk/*` providers are 2.1 MB of it. The file is read from disk, once.
   {
     name: 'main process',
     glob: 'main/index.js',
     mode: 'each',
-    maxBytes: 2750 * KB,
-    maxGzipBytes: 575 * KB,
+    maxBytes: 4900 * KB,
+    maxGzipBytes: 970 * KB,
   },
   { name: 'preload', glob: 'preload/index.cjs', mode: 'each', maxBytes: 36 * KB },
 ];

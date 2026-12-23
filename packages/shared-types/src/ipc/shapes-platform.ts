@@ -3,6 +3,7 @@
  * providers, vault, backup, attachments, audit log, updater, RAG management.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { CostStatus } from '../budgets.js';
 import type { ActorKind } from '../entities.js';
 import type { PrivacyTier, ProviderKind } from '../providers.js';
 
@@ -26,6 +27,8 @@ export interface TelemetryCompanyStatsResponse {
   totalRuns: number;
   totalTokens: number;
   totalCostUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
   avgLatencyMs: number;
   totalToolCalls: number;
 }
@@ -46,6 +49,8 @@ export interface TelemetryDailyUsageRow {
   completionTokens: number;
   totalTokens: number;
   costUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
 }
 
 export interface TelemetryEmployeeStatsRequest {
@@ -59,6 +64,8 @@ export interface TelemetryEmployeeStatsRow {
   totalTokens: number;
   avgLatencyMs: number;
   costUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
   totalToolCalls: number;
 }
 
@@ -82,6 +89,8 @@ export interface TelemetryRecentRunRow {
   promptTokens: number;
   completionTokens: number;
   costUsd: string;
+  /** `unknown` means the model had no price: show that, not $0. */
+  costStatus: CostStatus;
   toolCallsCount: number;
   startedAt: number;
   endedAt: number | null;
@@ -102,6 +111,8 @@ export interface TelemetryCostBreakdownRow {
   totalRuns: number;
   totalTokens: number;
   costUsd: string;
+  /** Runs in this row whose price is unknown, so `costUsd` leaves them out. */
+  unpricedRuns: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -560,10 +571,14 @@ export interface RagStatsResponse {
   enabled: boolean;
 }
 
-/** Result of wiping + re-indexing every eligible source for a company. */
+/** Result of re-indexing every eligible source for a company. */
 export interface RagRebuildAllResponse {
-  /** Count of sources scheduled for re-embedding. */
+  /** Count of sources that were indexed again. */
   scheduled: number;
+  /** Count of sources that could not be; what was indexed for them before is kept. */
+  failed: number;
+  /** Why the last of them failed, in words to show; null when none did. */
+  failureReason: string | null;
 }
 
 /** Result of wiping every embedding for a company (no re-index). */

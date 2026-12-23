@@ -11,7 +11,7 @@
     "./gpu-probe/parsers": "./src/gpu-probe/parsers.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run"
   },
   "dependencies": {

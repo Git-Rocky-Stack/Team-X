@@ -72,14 +72,14 @@ describe('parseSystemProfiler', () => {
   it('parses an Apple M2 Max GPU entry', () => {
     const out = parseSystemProfiler(M2_MAX_RAW);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].name).toBe('Apple M2 Max');
-    expect(out.devices[0].backend).toBe('metal');
-    expect(out.devices[0].metalSupport).toBe('Metal 3');
+    expect(out.devices[0]?.name).toBe('Apple M2 Max');
+    expect(out.devices[0]?.backend).toBe('metal');
+    expect(out.devices[0]?.metalSupport).toBe('Metal 3');
   });
 
   it('sets vramMb to 0 for unified memory, which probeMetal fills in', () => {
     const out = parseSystemProfiler(M2_MAX_RAW);
-    expect(out.devices[0].vramMb).toBe(0);
+    expect(out.devices[0]?.vramMb).toBe(0);
   });
 
   it('reads the VRAM lines an Intel Mac prints', () => {
@@ -89,7 +89,7 @@ describe('parseSystemProfiler', () => {
 
   it('extracts the GPU core count (drives the Metal n_gpu_layers heuristic)', () => {
     const out = parseSystemProfiler(M2_MAX_RAW);
-    expect(out.devices[0].coreCount).toBe(38);
+    expect(out.devices[0]?.coreCount).toBe(38);
   });
 
   it('ignores entries with Type: Display (not Type: GPU)', () => {
@@ -100,7 +100,7 @@ describe('parseSystemProfiler', () => {
   it('keeps GPU entry and skips Display entry in mixed output', () => {
     const out = parseSystemProfiler(GPU_AND_DISPLAY_RAW);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].name).toBe('Apple M2 Max');
+    expect(out.devices[0]?.name).toBe('Apple M2 Max');
   });
 
   it('returns empty devices on empty input', () => {
@@ -124,7 +124,7 @@ describe('probeMetal', () => {
     const result = await probeMetal(deps);
     expect(result.available).toBe(true);
     expect(result.devices).toHaveLength(1);
-    expect(result.devices[0].metalSupport).toBe('Metal 3');
+    expect(result.devices[0]?.metalSupport).toBe('Metal 3');
   });
 
   it('gives Apple Silicon the share of unified memory the GPU may use', async () => {

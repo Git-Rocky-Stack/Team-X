@@ -3,6 +3,7 @@
  * and authority.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { BudgetLedgerEntry, BudgetOverview, BudgetPolicy } from '../budgets.js';
 import type {
   ApprovalItem,
   ArtifactRecord,
@@ -10,9 +11,6 @@ import type {
   AuthorityRequest,
   AutonomyBenchmarkReport,
   AutonomyDoctorReport,
-  BudgetLedgerEntry,
-  BudgetOverview,
-  BudgetPolicy,
   ChatMessage,
   Company,
   CompanyCloudLinkStatus,
@@ -132,8 +130,10 @@ import type {
   ReconnectCloudWorkspaceRequest,
   ResolveThreadRequest,
   ResolveThreadResponse,
+  RestoreCompanyRequest,
   ReviewApprovalItemRequest,
   RevokeOperatorInviteRequest,
+  RoleSummary,
   RunAgentImprovementRequest,
   RunAutonomyBenchmarkRequest,
   RunAutonomyDoctorRequest,
@@ -180,6 +180,11 @@ export interface IpcContractWorkspace {
     // biome-ignore lint/suspicious/noConfusingVoidType: idiomatic for this contract
     response: void;
   };
+  'companies.restore': {
+    request: RestoreCompanyRequest;
+    // biome-ignore lint/suspicious/noConfusingVoidType: idiomatic for this contract
+    response: void;
+  };
   'companies.create': {
     request: CompaniesCreateRequest;
     response: CompaniesCreateResponse;
@@ -196,6 +201,10 @@ export interface IpcContractWorkspace {
     request: CompaniesDeleteRequest;
     // biome-ignore lint/suspicious/noConfusingVoidType: idiomatic for this contract
     response: void;
+  };
+  'roles.list': {
+    request: Record<string, never>;
+    response: RoleSummary[];
   };
   'employees.list': {
     request: ListEmployeesRequest;
