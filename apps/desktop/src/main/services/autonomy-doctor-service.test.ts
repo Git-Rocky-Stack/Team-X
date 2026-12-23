@@ -54,6 +54,7 @@ function makeBudgetOverview(overrides: Partial<BudgetOverview> = {}): BudgetOver
     warningCount: 0,
     exceededCount: 0,
     pendingApprovalCount: 0,
+    unpricedRunCount: 0,
     providerMix: [],
     policySummaries: [],
     ...overrides,
@@ -240,5 +241,27 @@ describe('autonomy doctor service', () => {
         'budget-blockers.exceeded',
       ]),
     );
+  });
+
+  it('reports a check that throws and still runs the others', async () => {
+    const service = createAutonomyDoctorService({
+      now: () => NOW,
+      dbDiagnostics: { quickCheck: () => 'ok', hasTable: () => true },
+      backupService: { list: () => Promise.reject(new Error('The folder is locked.')) },
+      runtimeProfilesService: { list: () => [makeProfile()] },
+      runtimeOperationsService: { snapshot: () => makeSnapshot() },
+      mcpServersRepo: { listByCompany: () => [] },
+      providersService: { list: () => [makeProvider()], isConfigured: async () => true },
+      budgetGovernanceService: { getOverview: () => makeBudgetOverview() },
+      secretsStore: { getApiKey: async () => 'secret' },
+      pathExists: () => true,
+    });
+
+    const report = await service.run({ companyId: 'company-1' });
+
+    expect(report.totals).toEqual({ ok: 10, warning: 0, blocked: 1, findingCount: 1 });
+    expect(report.checks.find((check) => check.id === 'backup-posture')?.findings).toMatchObject([
+      { title: 'This check could not run', detail: 'The folder is locked.' },
+    ]);
   });
 });

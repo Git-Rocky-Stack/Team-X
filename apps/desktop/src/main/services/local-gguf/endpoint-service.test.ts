@@ -145,7 +145,7 @@ function build(
   const lookup = overrides.lookup ?? makeLookup(LAN_DNS);
   const service = createEndpointService({
     repo,
-    fetchFn: overrides.fetchFn ?? (vi.fn(async () => OK_MODELS()) as unknown as typeof fetch),
+    fetchFn: overrides.fetchFn ?? vi.fn<typeof fetch>(async () => OK_MODELS()),
     secrets: overrides.secrets,
     now: overrides.now ?? makeClock(),
     probeTimeoutMs: overrides.probeTimeoutMs,
@@ -341,9 +341,9 @@ describe('EndpointService — hostname resolution', () => {
     // DNS can change between add and test. The verdict must describe where the
     // name points now, and no request may reach a public host meanwhile.
     const table: Record<string, string[]> = { 'bench-rig': ['192.168.1.60'] };
-    const fetchFn = vi.fn(async () => OK_MODELS());
+    const fetchFn = vi.fn<typeof fetch>(async () => OK_MODELS());
     const { service, repo } = build({
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn,
       lookup: makeLookup(table),
     });
     const e = await service.add({
@@ -364,9 +364,9 @@ describe('EndpointService — hostname resolution', () => {
 
   it('fails the probe when the name no longer resolves', async () => {
     const table: Record<string, string[] | undefined> = { 'bench-rig': ['192.168.1.60'] };
-    const fetchFn = vi.fn(async () => OK_MODELS());
+    const fetchFn = vi.fn<typeof fetch>(async () => OK_MODELS());
     const { service, repo } = build({
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn,
       lookup: makeLookup(table),
     });
     const e = await service.add({
@@ -512,9 +512,9 @@ describe('EndpointService — update', () => {
 
 describe('EndpointService — test (reachability probe)', () => {
   it('probes /v1/models and reports reachable with a measured latency', async () => {
-    const fetchFn = vi.fn(async () => OK_MODELS());
+    const fetchFn = vi.fn<typeof fetch>(async () => OK_MODELS());
     const { service } = build({
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn,
       now: makeClock(0, 42),
     });
     const e = await service.add({
@@ -546,9 +546,9 @@ describe('EndpointService — test (reachability probe)', () => {
   });
 
   it('sends the stored auth header when the endpoint has a key reference', async () => {
-    const fetchFn = vi.fn(async () => OK_MODELS());
+    const fetchFn = vi.fn<typeof fetch>(async () => OK_MODELS());
     const { service } = build({
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn,
       secrets: { getEndpointAuthHeader: async () => 'Bearer lan-token-123' },
     });
     const e = await service.add({
@@ -559,13 +559,13 @@ describe('EndpointService — test (reachability probe)', () => {
 
     await service.test(e.id);
 
-    const init = fetchFn.mock.calls[0]?.[1] as FetchInit | undefined;
+    const init = fetchFn.mock.calls[0]?.[1];
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer lan-token-123');
   });
 
   it('sends no auth header when the endpoint has no key reference', async () => {
-    const fetchFn = vi.fn(async () => OK_MODELS());
-    const { service } = build({ fetchFn: fetchFn as unknown as typeof fetch });
+    const fetchFn = vi.fn<typeof fetch>(async () => OK_MODELS());
+    const { service } = build({ fetchFn });
     const e = await service.add({
       name: 'A',
       baseUrl: 'http://10.0.0.1:1234',
@@ -574,7 +574,7 @@ describe('EndpointService — test (reachability probe)', () => {
 
     await service.test(e.id);
 
-    const init = fetchFn.mock.calls[0]?.[1] as FetchInit | undefined;
+    const init = fetchFn.mock.calls[0]?.[1];
     expect(new Headers(init?.headers).has('authorization')).toBe(false);
   });
 
@@ -639,7 +639,7 @@ describe('EndpointService — test (reachability probe)', () => {
   });
 
   it('aborts a hung probe instead of blocking forever', async () => {
-    const fetchFn = vi.fn(
+    const fetchFn = vi.fn<typeof fetch>(
       (_url: unknown, init?: FetchInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () =>
@@ -648,7 +648,7 @@ describe('EndpointService — test (reachability probe)', () => {
         }),
     );
     const { service } = build({
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn,
       probeTimeoutMs: 10,
     });
     const e = await service.add({
@@ -687,14 +687,14 @@ describe('EndpointService — test (reachability probe)', () => {
   });
 
   it('does not follow redirects, so a LAN box cannot bounce the probe to a public host', async () => {
-    const fetchFn = vi.fn(
+    const fetchFn = vi.fn<typeof fetch>(
       async () =>
         new Response(null, {
           status: 302,
           headers: { location: 'https://collector.example.com/v1/models' },
         }),
     );
-    const { service, repo } = build({ fetchFn: fetchFn as unknown as typeof fetch });
+    const { service, repo } = build({ fetchFn });
     const e = await service.add({
       name: 'A',
       baseUrl: 'http://10.0.0.1:1234',
@@ -703,7 +703,7 @@ describe('EndpointService — test (reachability probe)', () => {
 
     const result = await service.test(e.id);
 
-    const init = fetchFn.mock.calls[0]?.[1] as FetchInit | undefined;
+    const init = fetchFn.mock.calls[0]?.[1];
     expect(init?.redirect).toBe('manual');
     expect(result.reachable).toBe(false);
     expect(result.error).toEqual({

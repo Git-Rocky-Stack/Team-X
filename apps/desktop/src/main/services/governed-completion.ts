@@ -11,10 +11,10 @@
  * files an approval on its own — the agent turn it serves does that.
  */
 
-import { type ProviderStreamFn, streamAgent } from '@team-x/provider-router';
+import { type ProviderStreamFn, type StreamUsage, streamAgent } from '@team-x/provider-router';
 
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
-import type { CostCalculator } from '../orchestrator/run-agent.js';
+import { type CostCalculator, billReportedUsage } from '../orchestrator/turn-bill.js';
 
 export interface GovernedCompletionAccounting {
   runsRepo: {
@@ -73,10 +73,7 @@ export async function runGovernedCompletion(
 
   const startedAt = now();
   let text = '';
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let cachedInputTokens: number | undefined;
-  let cacheWriteTokens: number | undefined;
+  let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
   let streamError: unknown = null;
   try {
     for await (const chunk of streamAgent({
@@ -91,10 +88,7 @@ export async function runGovernedCompletion(
       if (chunk.kind === 'delta') {
         text += chunk.delta;
       } else if (chunk.kind === 'done') {
-        promptTokens = chunk.usage.promptTokens;
-        completionTokens = chunk.usage.completionTokens;
-        cachedInputTokens = chunk.usage.cachedInputTokens;
-        cacheWriteTokens = chunk.usage.cacheWriteTokens;
+        usage = chunk.usage;
       }
     }
   } catch (err) {
@@ -106,19 +100,15 @@ export async function runGovernedCompletion(
     // provider that billed tokens before failing still spent the budget.
     accounting.runsRepo.finish(runId, {
       status: streamError ? 'error' : 'success',
-      promptTokens,
-      completionTokens,
-      cacheReadTokens: cachedInputTokens ?? 0,
-      cacheWriteTokens: cacheWriteTokens ?? 0,
+      ...billReportedUsage(
+        {
+          calcCost: accounting.calcCost,
+          provider: resolved.providerName,
+          model: resolved.model,
+        },
+        usage,
+      ),
       latencyMs: Math.max(0, now() - startedAt),
-      costUsd: accounting.calcCost({
-        provider: resolved.providerName,
-        model: resolved.model,
-        promptTokens,
-        completionTokens,
-        ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-        ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-      }),
       ...(streamError
         ? { error: streamError instanceof Error ? streamError.message : String(streamError) }
         : {}),

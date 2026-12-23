@@ -29,7 +29,7 @@ import { messages as messagesTable } from '../db/schema.js';
 import { buildRagHandlers } from '../ipc/rag-handlers.js';
 import { createContextAssemblerService } from '../services/context-assembler-service.js';
 import { createContextPackerService } from '../services/context-packer-service.js';
-import { createEmbeddingRefusalReporter } from '../services/embedding-refusal-reporter.js';
+import { createEmbeddingFailureReporter } from '../services/embedding-failure-reporter.js';
 import { buildEmbedAdapter, makeFakeEmbedAdapter } from '../services/provider-factory.js';
 import { createRagIndexer } from '../services/rag-indexer.js';
 import { rebuildCompanyRagSources } from '../services/rag-rebuild.js';
@@ -52,6 +52,7 @@ export interface RagAndContextDeps
       | 'employeesRepo'
       | 'projectsRepo'
       | 'goalsRepo'
+      | 'routinesRepo'
       | 'vaultRepo'
     >,
     Pick<
@@ -77,6 +78,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     employeesRepo,
     projectsRepo,
     goalsRepo,
+    routinesRepo,
     vaultRepo,
     testMode,
     secretsStore,
@@ -180,9 +182,9 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
   }
 
   const ragService: RagService | null = await buildRagService();
-  // A Settings → Privacy refusal of the embedding provider degrades RAG
-  // (no semantic search, indexing paused) instead of failing chat turns.
-  const reportEmbeddingRefusal = createEmbeddingRefusalReporter();
+  // A failed embedding degrades RAG (no semantic search, indexing paused)
+  // instead of failing chat turns.
+  const reportEmbeddingFailure = createEmbeddingFailureReporter();
   if (ragService !== null) {
     console.log('[rag] service ready — RAG-enhanced prompts active');
   } else {
@@ -210,7 +212,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
       : createRetrievalOrchestrator({
           vectorRetrieve: (input) => ragService.retrieve(input),
           onVectorRetrievalError: (companyId, err) =>
-            reportEmbeddingRefusal(`retrieval for company ${companyId}`, err),
+            reportEmbeddingFailure(`retrieval for company ${companyId}`, err),
           listTickets: (companyId) => ticketsRepo.listByCompany(companyId),
           listGoals: (companyId) => goalsRepo.listByCompany(companyId),
           listProjects: (companyId) => projectsRepo.listByCompany(companyId),
@@ -264,6 +266,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     runCheckpointService,
     approvalInboxService: runtime.approvalInboxServiceInstance ?? undefined,
     routineService: runtime.routineServiceInstance ?? undefined,
+    routinesRepo,
     artifactService,
     retrieveEvidence:
       retrievalOrchestrator === null
@@ -282,7 +285,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     countTokens: (text) => Math.ceil(text.length / 4),
   });
 
-  return { ragService, reportEmbeddingRefusal, contextAssemblerService, contextPackerService };
+  return { ragService, reportEmbeddingFailure, contextAssemblerService, contextPackerService };
 }
 
 export interface RagIndexerDeps
@@ -292,7 +295,7 @@ export interface RagIndexerDeps
     >,
     Pick<PlatformServices, 'bus'>,
     Pick<GovernanceServices, 'ticketsRepo'>,
-    Pick<RagAndContext, 'ragService' | 'reportEmbeddingRefusal'> {
+    Pick<RagAndContext, 'ragService' | 'reportEmbeddingFailure'> {
   db: TeamXDb;
 }
 
@@ -301,7 +304,7 @@ export function startRagIndexer(deps: RagIndexerDeps): void {
     db,
     bus,
     ragService,
-    reportEmbeddingRefusal,
+    reportEmbeddingFailure,
     threadsRepo,
     meetingsRepo,
     ticketsRepo,
@@ -348,7 +351,7 @@ export function startRagIndexer(deps: RagIndexerDeps): void {
     isEnabled: () => ragService !== null,
     logger: {
       error: (msg, err) => {
-        if (reportEmbeddingRefusal('indexing', err)) return;
+        if (reportEmbeddingFailure('indexing', err)) return;
         console.error('[rag-indexer]', msg, err);
       },
     },
@@ -394,28 +397,27 @@ export function registerRagIpcHandlers(deps: RagIpcDeps): void {
   // `IpcHandlers` DI surface just for this one callsite. The three
   // channel strings are in `REQUEST_CHANNELS` so `unregisterIpc()` will
   // strip them on shutdown alongside every other channel.
+  const listIndexedSourceIds = (companyId: string): string[] => [
+    ...new Set(embeddingsRepo.listByCompany(companyId).map((row) => row.sourceId)),
+  ];
   const ragHandlers = buildRagHandlers({
     embeddingsRepo,
     isRagEnabled: () => ragService !== null,
     deleteAllForCompany: (companyId: string) => {
-      // The embeddings repo exposes `deleteBySource(sourceId)` but no
-      // bulk-by-company helper. Iterate the distinct source-ids for
-      // this company and sum the per-source delete counts — one write
-      // per source keeps the surface area tiny and avoids growing the
-      // repo just for this caller.
-      const rows = embeddingsRepo.listByCompany(companyId);
-      const uniqueSourceIds = new Set(rows.map((r) => r.sourceId));
-      let deleted = 0;
-      for (const sourceId of uniqueSourceIds) {
-        deleted += embeddingsRepo.deleteBySource(sourceId);
-      }
-      return deleted;
+      // Through the service when there is one, so that a source being
+      // indexed again right now is not stored after the delete.
+      const store = ragService ?? embeddingsRepo;
+      return listIndexedSourceIds(companyId).reduce(
+        (deleted, sourceId) => deleted + store.deleteBySource(sourceId),
+        0,
+      );
     },
     rebuildSources: async (companyId: string) => {
-      if (ragService === null) return 0;
-      const result = await rebuildCompanyRagSources({
+      if (ragService === null) return { scheduled: 0, failed: 0, failureReason: null };
+      return rebuildCompanyRagSources({
         companyId,
-        service: { indexSource: (input) => ragService.indexSource(input) },
+        service: ragService,
+        listIndexedSourceIds,
         threadsRepo: {
           listByCompany: (cid) => threadsRepo.listByCompany(cid),
         },
@@ -425,24 +427,15 @@ export function registerRagIpcHandlers(deps: RagIpcDeps): void {
         meetingsRepo: {
           listByCompany: (cid) => meetingsRepo.listByCompany(cid),
         },
-        ticketsRepo: {
-          listByCompany: (cid) => ticketsRepo.listByCompany(cid),
-        },
-        goalsRepo: {
-          listByCompany: (cid) => goalsRepo.listByCompany(cid),
-        },
-        projectsRepo: {
-          listByCompany: (cid) => projectsRepo.listByCompany(cid),
-        },
-        vaultRepo: {
-          listByCompany: (cid) => vaultRepo.listByCompany(cid),
-        },
+        ticketsRepo,
+        goalsRepo,
+        projectsRepo,
+        vaultRepo,
         logger: {
           error: (msg, err) => console.error(msg, err),
           warn: (msg) => console.warn(msg),
         },
       });
-      return result.scheduled;
     },
   });
   ipcMain.handle('rag.stats', (_evt, companyId: string) => ragHandlers.stats(companyId));

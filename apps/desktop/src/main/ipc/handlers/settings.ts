@@ -38,7 +38,6 @@ import { pickStrategy } from '../../services/runtime-strategy.js';
 
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
-import { HUMAN_USER_ID } from './deps.js';
 import {
   assertTelemetryRecentRunsLimit,
   assertTelemetryRunKind,
@@ -86,7 +85,7 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
     providersService,
     settingsRepo,
     copilotAnalyzerService,
-    bus,
+    emitUserAuditEvent,
     getHardwareProfile,
   } = ctx;
   return {
@@ -516,27 +515,11 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
       const changedKeys = COPILOT_CATEGORIES.filter(
         (category) => before[category] !== result.weights[category],
       );
-      if (bus) {
-        try {
-          bus.emit<CopilotWeightsChangedPayload>({
-            type: 'copilot.weights.changed',
-            companyId: req.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              weights: result.weights,
-              changedKeys,
-              changedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error('[ipc] settings.setCopilotWeights: bus emit failed (weights saved):', err);
-        }
-      } else {
-        console.warn(
-          '[ipc] settings.setCopilotWeights: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent<CopilotWeightsChangedPayload>('copilot.weights.changed', req.companyId, {
+        weights: result.weights,
+        changedKeys,
+        changedAt: Date.now(),
+      });
       return result;
     },
 

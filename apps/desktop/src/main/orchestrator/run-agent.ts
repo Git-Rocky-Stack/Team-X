@@ -53,6 +53,7 @@ import type {
   TokenDeltaPayload,
   ToolCalledPayload,
   WorkCompletedPayload,
+  WorkFailedPayload,
   WorkStartedPayload,
 } from '@team-x/shared-types';
 import { generateTraceId } from '@team-x/shared-types';
@@ -67,6 +68,15 @@ import {
   getProviderRetryBackoffMs,
   isTransientFetchFailure,
 } from './transient-errors.js';
+import { AppClosingError } from './turn-abort.js';
+import {
+  type CostCalculator,
+  NOTHING_BILLED,
+  type TurnBill,
+  billInterruptedCall,
+  billReportedUsage,
+} from './turn-bill.js';
+import { type CompletedToolResult, composeInterruptedReply, composeReply } from './turn-replies.js';
 
 /**
  * Minimal structural shape runAgent needs from the messages repo. The
@@ -83,29 +93,6 @@ export interface RunsRepoLike {
   start(input: StartRunInput): string;
   finish(id: string, input: FinishRunInput): void;
 }
-
-/**
- * Cost calculator. Returns a decimal string ready to drop into the
- * `runs.costUsd` column. Receives the model id + token counts; provider
- * id is supplied separately for callers that route by both. The real
- * implementation in T31 wraps `@team-x/telemetry-core`'s `calcCostUsd`,
- * which returns `{ usd: number, … }` — the wrapper formats the number
- * to a string at the boundary so all internal storage stays decimal.
- *
- * Cache token fields (C3, audit 2026-05-07): when an Anthropic call
- * returns prompt-cache stats, callers thread `cachedInputTokens` and
- * `cacheWriteTokens` through so the cost calc applies the correct
- * per-rate column. Both default to undefined (= zero) for non-cached
- * providers.
- */
-export type CostCalculator = (args: {
-  provider: string;
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  cachedInputTokens?: number;
-  cacheWriteTokens?: number;
-}) => string;
 
 export interface RunAgentDeps {
   bus: EventBus;
@@ -215,122 +202,31 @@ const DEFAULT_RUN_IDLE_TIMEOUT_MS = 45_000;
 const PROVIDER_TIMED_OUT_MESSAGE = 'provider timed out before completing reply';
 const PROVIDER_STALLED_MESSAGE = 'provider stream stalled before completing reply';
 
-interface CompletedToolResult {
-  toolCallId: string;
-  toolName: string;
-  result: unknown;
-}
-
 function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
   if (!Number.isFinite(value) || value === undefined) return fallback;
   return Math.max(1, Math.round(value));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+/** Waits before the next attempt. A stop ends the wait, and the next attempt then sees it. */
+async function waitUnlessAborted(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }
 
-/**
- * H15 (audit 2026-05-07): default chat path tool-result size cap.
- *
- * Mirrors `safeStringify`'s 8000-char cap in `packages/intelligence/src/loop/loop.ts:506`
- * so the same trust-boundary protection applies whether a tool result reaches the
- * user via the agentic loop OR the default chat path. Without this, a chatty
- * tool — or a hostile MCP server returning a multi-megabyte string in
- * `result.message` — would write an unbounded payload straight into the
- * `messages.content` SQLite row and into the renderer's message bubble.
- *
- * The cap is on the OUTBOUND user-visible string, not on the tool-result
- * envelope, because:
- *   1. The envelope carries metadata (toolName, toolCallId, success, …)
- *      that is small and well-typed. Capping it would corrupt downstream
- *      consumers.
- *   2. Capping at the projection site means the truncation marker is
- *      visible to the user — they see exactly what they got — rather than
- *      a silent truncation inside an opaque object.
- *
- * Truncation marker matches `safeStringify`'s "…[truncated]" suffix so logs
- * and UI render the same idiom across both paths.
- */
-export const MAX_TOOL_RESULT_REPLY_CHARS = 8000;
-export const TOOL_RESULT_TRUNCATION_MARKER = '…[truncated]';
-
-/**
- * Match `safeStringify`'s contract exactly: when content > max, return
- * `slice(0, max) + marker` (final length = max + marker.length). The
- * marker is a *tag* — not part of the content budget — so the helper
- * never silently elides characters or produces a marker-only output
- * when `max` is smaller than the marker.
- */
-export function capToolResultString(
-  value: string,
-  max: number = MAX_TOOL_RESULT_REPLY_CHARS,
-): {
-  text: string;
-  truncated: boolean;
-} {
-  if (value.length <= max) return { text: value, truncated: false };
-  return {
-    text: `${value.slice(0, Math.max(0, max))}${TOOL_RESULT_TRUNCATION_MARKER}`,
-    truncated: true,
-  };
-}
-
-function synthesizeToolOnlyReply(toolResults: CompletedToolResult[]): string | null {
-  for (let i = toolResults.length - 1; i >= 0; i--) {
-    const entry = toolResults[i];
-    if (!entry || !isRecord(entry.result) || entry.result.success !== true) continue;
-
-    if (typeof entry.result.message === 'string' && entry.result.message.trim().length > 0) {
-      // H15 (audit 2026-05-07): cap the user-visible reply text before it
-      // is written to `messages.content` and emitted to the renderer.
-      const capped = capToolResultString(entry.result.message.trim());
-      if (capped.truncated) {
-        console.warn(
-          `[runAgent] H15: tool-result message from "${entry.toolName}" exceeded ` +
-            `${MAX_TOOL_RESULT_REPLY_CHARS} chars; truncated for user-visible reply.`,
-        );
-      }
-      return capped.text;
-    }
-
-    if (entry.toolName === 'send_message_to_colleague') {
-      // H15 (audit 2026-05-07): recipientName is also tool-controlled — a
-      // misbehaving send_message_to_colleague tool could return a runaway
-      // string here and balloon the assistant reply via templating. Cap it.
-      const rawRecipient =
-        typeof entry.result.recipientName === 'string' &&
-        entry.result.recipientName.trim().length > 0
-          ? entry.result.recipientName.trim()
-          : 'the colleague';
-      const cappedRecipient = capToolResultString(rawRecipient);
-      if (cappedRecipient.truncated) {
-        console.warn(
-          `[runAgent] H15: tool-result recipientName from "${entry.toolName}" exceeded ` +
-            `${MAX_TOOL_RESULT_REPLY_CHARS} chars; truncated for user-visible reply.`,
-        );
-      }
-      return `I sent the message to ${cappedRecipient.text}.`;
-    }
-  }
-
-  return null;
-}
-
-function buildInterruptedReplyContent(buffer: string, reason: 'stalled' | 'timed out'): string {
-  const trimmed = buffer.trimEnd();
-  const notice =
-    reason === 'stalled'
-      ? "I couldn't finish that reply because the provider stalled. Please retry."
-      : "I couldn't finish that reply because the provider timed out. Please retry.";
-
-  if (trimmed.length > 0) {
-    return `${trimmed}\n\n${notice}`;
-  }
-
-  return reason === 'stalled'
-    ? "I couldn't complete that reply because the provider stalled."
-    : "I couldn't complete that reply because the provider timed out.";
+function countChars(messages: StreamMessage[]): number {
+  return messages.reduce(
+    (sum, { content }) =>
+      sum + (typeof content === 'string' ? content : JSON.stringify(content)).length,
+    0,
+  );
 }
 
 export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promise<RunAgentResult> {
@@ -393,7 +289,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   const startTime = now();
   let buffer = '';
   let usage: StreamUsage | null = null;
+  let cutShort = false;
   let toolCallsCount = 0;
+  let lengthAfterLastTool = 0;
   const toolResults: CompletedToolResult[] = [];
 
   // ---------------------------------------------------------------------
@@ -472,7 +370,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     const abortWithKind = (kind: 'external' | 'timeout' | 'idle-timeout') => {
       if (streamController.signal.aborted) return;
       abortKind = kind;
-      streamController.abort();
+      streamController.abort(kind === 'external' ? input.signal?.reason : undefined);
     };
 
     const externalAbortListener = () => {
@@ -571,8 +469,10 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
             toolName: chunk.toolName,
             result: chunk.result,
           });
+          lengthAfterLastTool = buffer.length;
         } else if (chunk.kind === 'done') {
           usage = chunk.usage;
+          cutShort = chunk.cutShort === true;
         }
       }
       // Stream drained without throwing — clear any prior attempt's
@@ -601,9 +501,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         // HTTP 429 uses Retry-After when present, exponential
         // backoff (1s, 2s, 4s, … capped at 30s) otherwise.
         const backoffMs = getProviderRetryBackoffMs(err, attempt);
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, backoffMs);
-        });
+        await waitUnlessAborted(backoffMs, input.signal);
         continue;
       }
       break;
@@ -631,316 +529,133 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     }
   }
 
+  const latencyMs = Math.max(0, now() - startTime);
+  const pricedModel = {
+    calcCost: deps.calcCost,
+    provider: input.providerName,
+    model: input.model,
+  };
+
+  /** Closes the run row with what the turn cost, however it ended. */
+  const closeRun = (status: FinishRunInput['status'], error?: string): TurnBill => {
+    let bill = NOTHING_BILLED;
+    if (usage) bill = billReportedUsage(pricedModel, usage);
+    else if (chunkSeen) {
+      bill = billInterruptedCall(pricedModel, {
+        sentChars: input.system.length + countChars(input.messages),
+        receivedChars: buffer.length,
+      });
+    }
+    deps.runs.finish(runId, {
+      status,
+      ...bill,
+      latencyMs,
+      toolCallsCount,
+      ...(error === undefined ? {} : { error }),
+    });
+    void deps.budgetGovernance?.recordRunSpend(runId).catch((err) => {
+      console.warn('[runAgent] budget recordRunSpend failed:', err);
+    });
+    return bill;
+  };
+
+  const reportFailure = (status: 'error' | 'cancelled', message: string): void => {
+    closeRun(status, message);
+    deps.bus.emit<WorkFailedPayload>({
+      type: 'work.failed',
+      companyId: input.companyId,
+      actorId: 'orchestrator',
+      actorKind: 'orchestrator',
+      payload: {
+        threadId: input.threadId,
+        employeeId: input.employeeId,
+        messageId,
+        error: message,
+      },
+      traceId,
+    });
+  };
+
   if (lastErr !== null) {
-    // 5a. Provider failure path. Close the run row with the error,
-    //     emit work.failed (NOT work.completed), then re-throw so the
-    //     work-queue caller's enqueue Promise rejects.
-    const latencyMs = Math.max(0, now() - startTime);
     const timedOut = lastAbortKind === 'timeout' || lastAbortKind === 'idle-timeout';
     const aborted =
       lastAbortKind === 'external' ||
       (!timedOut && (input.signal?.aborted === true || isAbortError(lastErr)));
-    const transientExhausted =
-      !timedOut && !aborted && !chunkSeen && isTransientFetchFailure(lastErr);
-    const message = timedOut
-      ? lastAbortKind === 'idle-timeout'
-        ? PROVIDER_STALLED_MESSAGE
-        : PROVIDER_TIMED_OUT_MESSAGE
-      : aborted
-        ? 'Run canceled by user'
-        : transientExhausted
-          ? PROVIDER_CONNECTION_DROPPED_MESSAGE
-          : lastErr instanceof Error
-            ? lastErr.message
-            : String(lastErr);
 
     if (timedOut) {
+      const stalled = lastAbortKind === 'idle-timeout';
+      const message = stalled ? PROVIDER_STALLED_MESSAGE : PROVIDER_TIMED_OUT_MESSAGE;
       deps.messages.updateContent(
         messageId,
-        buildInterruptedReplyContent(
-          buffer,
-          lastAbortKind === 'idle-timeout' ? 'stalled' : 'timed out',
-        ),
+        composeInterruptedReply(buffer, stalled ? 'stalled' : 'timed out'),
       );
+      reportFailure('error', message);
+      throw new Error(message);
     }
-
-    deps.runs.finish(runId, {
-      status: aborted ? 'cancelled' : 'error',
-      promptTokens: 0,
-      completionTokens: 0,
-      latencyMs,
-      costUsd: '0',
-      toolCallsCount,
-      error: message,
-    });
-    deps.bus.emit({
-      type: 'work.failed',
-      companyId: input.companyId,
-      actorId: 'orchestrator',
-      actorKind: 'orchestrator',
-      payload: {
-        threadId: input.threadId,
-        employeeId: input.employeeId,
-        messageId,
-        error: message,
-      },
-      traceId,
-    });
-    throw timedOut
-      ? new Error(message)
-      : transientExhausted
-        ? new Error(message, { cause: lastErr })
-        : lastErr;
+    if (aborted) {
+      const closing = input.signal?.reason instanceof AppClosingError ? input.signal.reason : null;
+      if (closing) {
+        deps.messages.updateContent(messageId, composeInterruptedReply(buffer, 'app closed'));
+      }
+      reportFailure('cancelled', closing?.message ?? 'Run canceled by user');
+      throw closing ?? lastErr;
+    }
+    if (!chunkSeen && isTransientFetchFailure(lastErr)) {
+      reportFailure('error', PROVIDER_CONNECTION_DROPPED_MESSAGE);
+      throw new Error(PROVIDER_CONNECTION_DROPPED_MESSAGE, { cause: lastErr });
+    }
+    reportFailure('error', lastErr instanceof Error ? lastErr.message : String(lastErr));
+    throw lastErr;
   }
 
-  // 5b. Success path. A provider that closes the stream without ever
-  //     emitting a `done` chunk is a contract violation — surface it
-  //     loudly via the same error path so telemetry stays consistent.
+  // A provider that closes the stream without a `done` chunk broke its contract.
   if (usage === null) {
-    const latencyMs = Math.max(0, now() - startTime);
     const message = 'provider stream ended without a usage record';
-    deps.runs.finish(runId, {
-      status: 'error',
-      promptTokens: 0,
-      completionTokens: 0,
-      latencyMs,
-      costUsd: '0',
-      toolCallsCount,
-      error: message,
-    });
-    deps.bus.emit({
-      type: 'work.failed',
-      companyId: input.companyId,
-      actorId: 'orchestrator',
-      actorKind: 'orchestrator',
-      payload: {
-        threadId: input.threadId,
-        employeeId: input.employeeId,
-        messageId,
-        error: message,
-      },
-      traceId,
-    });
+    reportFailure('error', message);
     throw new Error(message);
   }
 
-  if (buffer.trim().length === 0) {
-    const toolOnlyReply = synthesizeToolOnlyReply(toolResults);
-    if (toolOnlyReply !== null && usage !== null) {
-      deps.messages.updateContent(messageId, toolOnlyReply);
-      const latencyMs = Math.max(0, now() - startTime);
-      const cacheReadTokens = usage.cachedInputTokens ?? 0;
-      const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
-      const costUsd = deps.calcCost({
-        provider: input.providerName,
-        model: input.model,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        cachedInputTokens: cacheReadTokens,
-        cacheWriteTokens,
-      });
-
-      deps.runs.finish(runId, {
-        status: 'success',
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        cacheReadTokens,
-        cacheWriteTokens,
-        latencyMs,
-        costUsd,
-        toolCallsCount,
-      });
-
-      if (deps.budgetGovernance) {
-        void deps.budgetGovernance.recordRunSpend(runId).catch((err) => {
-          console.warn('[runAgent] budget recordRunSpend failed:', err);
-        });
-      }
-
-      deps.bus.emit<WorkCompletedPayload>({
-        type: 'work.completed',
-        companyId: input.companyId,
-        actorId: 'orchestrator',
-        actorKind: 'orchestrator',
-        payload: {
-          threadId: input.threadId,
-          messageId,
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-          latencyMs,
-          costUsd: Number(costUsd),
-        },
-        traceId,
-      });
-
-      return {
-        runId,
-        messageId,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        cacheReadTokens,
-        cacheWriteTokens,
-        latencyMs,
-        costUsd,
-        traceId,
-      };
-    }
-
-    // Tools were executed but the SDK didn't surface result details (e.g.,
-    // send_message_to_colleague via Vercel AI SDK's internal tool loop).
-    // Treat as success with a generic acknowledgment — the tool side-effects
-    // (message sent, event emitted) already happened.
-    if (toolCallsCount > 0 && usage !== null) {
-      const genericMessage = "Done. I've taken care of that.";
-      deps.messages.updateContent(messageId, genericMessage);
-      const latencyMs = Math.max(0, now() - startTime);
-      const cacheReadTokens = usage.cachedInputTokens ?? 0;
-      const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
-      const costUsd = deps.calcCost({
-        provider: input.providerName,
-        model: input.model,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        cachedInputTokens: cacheReadTokens,
-        cacheWriteTokens,
-      });
-
-      deps.runs.finish(runId, {
-        status: 'success',
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        cacheReadTokens,
-        cacheWriteTokens,
-        latencyMs,
-        costUsd,
-        toolCallsCount,
-      });
-
-      if (deps.budgetGovernance) {
-        void deps.budgetGovernance.recordRunSpend(runId).catch((err) => {
-          console.warn('[runAgent] budget recordRunSpend failed:', err);
-        });
-      }
-
-      deps.bus.emit<WorkCompletedPayload>({
-        type: 'work.completed',
-        companyId: input.companyId,
-        actorId: 'orchestrator',
-        actorKind: 'orchestrator',
-        payload: {
-          threadId: input.threadId,
-          messageId,
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-          latencyMs,
-          costUsd: Number(costUsd),
-        },
-        traceId,
-      });
-
-      return {
-        runId,
-        messageId,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        cacheReadTokens,
-        cacheWriteTokens,
-        latencyMs,
-        costUsd,
-        traceId,
-      };
-    }
-
-    const latencyMs = Math.max(0, now() - startTime);
-    const message = 'provider stream completed without assistant text';
-    deps.messages.updateContent(
-      messageId,
-      "I couldn't complete that reply. Provider returned no assistant text.",
-    );
-    deps.runs.finish(runId, {
-      status: 'error',
-      promptTokens: usage.promptTokens,
-      completionTokens: usage.completionTokens,
-      latencyMs,
-      costUsd: '0',
-      toolCallsCount,
-      error: message,
-    });
-    deps.bus.emit({
-      type: 'work.failed',
-      companyId: input.companyId,
-      actorId: 'orchestrator',
-      actorKind: 'orchestrator',
-      payload: {
-        threadId: input.threadId,
-        employeeId: input.employeeId,
-        messageId,
-        error: message,
-      },
-      traceId,
-    });
-    throw new Error(message);
-  }
-
-  const latencyMs = Math.max(0, now() - startTime);
-  const cacheReadTokens = usage.cachedInputTokens ?? 0;
-  const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
-  const costUsd = deps.calcCost({
-    provider: input.providerName,
-    model: input.model,
-    promptTokens: usage.promptTokens,
-    completionTokens: usage.completionTokens,
-    cachedInputTokens: cacheReadTokens,
-    cacheWriteTokens,
-  });
-
-  deps.runs.finish(runId, {
-    status: 'success',
-    promptTokens: usage.promptTokens,
-    completionTokens: usage.completionTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
-    latencyMs,
-    costUsd,
+  const reply = composeReply({
+    text: buffer,
+    textAfterTools: buffer.slice(lengthAfterLastTool),
+    toolResults,
     toolCallsCount,
+    cutShort,
   });
-
-  if (deps.budgetGovernance) {
-    void deps.budgetGovernance.recordRunSpend(runId).catch((err) => {
-      console.warn('[runAgent] budget recordRunSpend failed:', err);
-    });
+  if (reply.content !== buffer) deps.messages.updateContent(messageId, reply.content);
+  if (reply.error !== null) {
+    reportFailure('error', reply.error);
+    throw new Error(reply.error);
   }
 
-  // 6. Final completion event with the full telemetry payload. The
-  //    `costUsd` field on `WorkCompletedPayload` is a number (matches
-  //    DashboardEvent dispatch shape); we keep the string copy on the
-  //    runs row for sub-cent precision in the DB.
-  const completedPayload: WorkCompletedPayload = {
-    threadId: input.threadId,
-    messageId,
-    promptTokens: usage.promptTokens,
-    completionTokens: usage.completionTokens,
-    latencyMs,
-    costUsd: Number(costUsd),
-  };
+  const bill = closeRun('success');
+  // The event carries the cost as a number; the run row keeps the exact string.
   deps.bus.emit<WorkCompletedPayload>({
     type: 'work.completed',
     companyId: input.companyId,
     actorId: 'orchestrator',
     actorKind: 'orchestrator',
-    payload: completedPayload,
+    payload: {
+      threadId: input.threadId,
+      employeeId: input.employeeId,
+      messageId,
+      promptTokens: bill.promptTokens,
+      completionTokens: bill.completionTokens,
+      latencyMs,
+      costUsd: Number(bill.costUsd),
+    },
     traceId,
   });
 
   return {
     runId,
     messageId,
-    promptTokens: usage.promptTokens,
-    completionTokens: usage.completionTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
+    promptTokens: bill.promptTokens,
+    completionTokens: bill.completionTokens,
+    cacheReadTokens: bill.cacheReadTokens ?? 0,
+    cacheWriteTokens: bill.cacheWriteTokens ?? 0,
     latencyMs,
-    costUsd,
+    costUsd: bill.costUsd,
     traceId,
   };
 }

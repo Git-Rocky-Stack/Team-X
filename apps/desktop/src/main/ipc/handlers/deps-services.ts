@@ -142,6 +142,10 @@ export interface IpcVaultService {
   list(companyId: string): VaultFile[];
   get(fileId: string): VaultFile | null;
   stats(companyId: string): { fileCount: number; totalBytes: number };
+  /** Move everything a workspace keeps on disk to the folder of its new slug. */
+  moveWorkspaceFolder(fromSlug: string, toSlug: string): Promise<void>;
+  /** Delete everything a workspace keeps on disk. */
+  removeWorkspaceFolder(slug: string): Promise<void>;
 }
 
 /** Narrow audit-repo surface the IPC handlers need. */

@@ -33,13 +33,14 @@ import { createThreadsRepo } from '../db/repos/threads.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { createEventBus } from './event-bus.js';
+import { runAgent } from './run-agent.js';
+import { AppClosingError } from './turn-abort.js';
+import type { CostCalculator } from './turn-bill.js';
 import {
-  type CostCalculator,
   MAX_TOOL_RESULT_REPLY_CHARS,
   TOOL_RESULT_TRUNCATION_MARKER,
   capToolResultString,
-  runAgent,
-} from './run-agent.js';
+} from './turn-replies.js';
 
 interface Fixture {
   ctx: TestDbHandle;
@@ -388,6 +389,31 @@ describe('runAgent', () => {
       expect(f.messages.listByThread(f.threadId)[0]?.content).toBe('abc');
     });
 
+    it('names the employee when the work is done, with or without text', async () => {
+      const usage: StreamUsage = { promptTokens: 1, completionTokens: 1 };
+      const toolOnly: ProviderStreamFn = async function* () {
+        yield { toolCall: { toolCallId: 't', toolName: 'note', args: {} } };
+        yield { done: true, usage };
+      };
+      for (const provider of [fakeProvider(['hi'], usage), toolOnly]) {
+        await runAgent(f, {
+          companyId: f.companyId,
+          threadId: f.threadId,
+          employeeId: f.employeeId,
+          system: 's',
+          messages: [],
+          provider,
+          providerName: 'p',
+          model: 'm',
+        });
+      }
+      const completed = f.seen.filter((event) => event.type === 'work.completed');
+      expect(completed.map((e) => (e.payload as WorkCompletedPayload).employeeId)).toEqual([
+        f.employeeId,
+        f.employeeId,
+      ]);
+    });
+
     it('emits work.started before any token.delta', async () => {
       const order: string[] = [];
       f.bus.subscribe((e) => order.push(e.type));
@@ -571,9 +597,8 @@ describe('runAgent', () => {
       expect(types).toContain('work.failed');
       expect(types).not.toContain('work.completed');
 
-      // Cost calculator must NOT be called on the error path — there
-      // were no usage tokens to charge for.
-      expect(f.costCalls).toHaveLength(0);
+      // The provider answered before it failed, so the turn was billed.
+      expect(f.runs.listByEmployee(f.employeeId)[0]?.costStatus).toBe('estimated');
     });
 
     it('a stream that ends without `done` is treated as a contract violation', async () => {
@@ -654,7 +679,7 @@ describe('runAgent', () => {
         messageId: messages[0]?.id,
         error: expect.stringMatching(/without assistant text/),
       });
-      expect(f.costCalls).toHaveLength(0);
+      expect(runRows[0]).toMatchObject({ costUsd: '0.110000', costStatus: 'known' });
     });
 
     it('non-Error throws are coerced to a string in the error field', async () => {
@@ -742,7 +767,7 @@ describe('runAgent', () => {
 
       const messages = f.messages.listByThread(f.threadId);
       expect(messages[0]?.content).toBe('partial');
-      expect(f.costCalls).toHaveLength(0);
+      expect(runRows[0]?.costStatus).toBe('estimated');
     });
 
     it('a stalled provider stream is aborted, closes the run, and preserves partial text with a retry note', async () => {
@@ -792,7 +817,7 @@ describe('runAgent', () => {
       const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.failed']);
       expect(events.map((e) => e.type)).not.toContain('work.completed');
-      expect(f.costCalls).toHaveLength(0);
+      expect(runRows[0]?.costStatus).toBe('estimated');
     });
 
     it('does not classify quiet first-token latency as a stalled provider stream', async () => {
@@ -959,6 +984,136 @@ describe('runAgent', () => {
 
       const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'tool.called', 'work.completed']);
+    });
+  });
+
+  describe('what a turn costs and says when it does not end normally', () => {
+    const recordRunSpend = vi.fn(async (_runId: string) => undefined);
+
+    beforeEach(() => recordRunSpend.mockClear());
+
+    function run(provider: ProviderStreamFn, extra: { signal?: AbortSignal } = {}) {
+      return runAgent(
+        { ...f, budgetGovernance: { recordRunSpend } },
+        {
+          companyId: f.companyId,
+          threadId: f.threadId,
+          employeeId: f.employeeId,
+          system: 'x'.repeat(400),
+          messages: [{ role: 'user', content: 'y'.repeat(400) }],
+          provider,
+          providerName: 'p',
+          model: 'm',
+          ...extra,
+        },
+      );
+    }
+
+    const lastRun = () => f.runs.listByEmployee(f.employeeId)[0];
+    const lastText = () => f.messages.listByThread(f.threadId).at(-1)?.content;
+
+    it('estimates a broken-off turn from its text and enters it in the budget', async () => {
+      await expect(
+        run(async function* () {
+          yield { delta: 'z'.repeat(40) };
+          throw new Error('server fell over');
+        }),
+      ).rejects.toThrow('server fell over');
+
+      expect(lastRun()).toMatchObject({
+        status: 'error',
+        promptTokens: 200,
+        completionTokens: 10,
+        costStatus: 'estimated',
+      });
+      expect(recordRunSpend).toHaveBeenCalledExactlyOnceWith(lastRun()?.id);
+    });
+
+    it('charges nothing when the provider never answered', async () => {
+      await expect(
+        run(async function* () {
+          yield* [];
+          throw new Error('wrong key');
+        }),
+      ).rejects.toThrow('wrong key');
+      expect(lastRun()).toMatchObject({ promptTokens: 0, costUsd: '0', costStatus: 'known' });
+    });
+
+    it('takes the price the provider names, even a price of 0', async () => {
+      const usage = { promptTokens: 5, completionTokens: 5, longestPromptTokens: 5, costUsd: 0 };
+      await run(fakeProvider(['ok'], usage));
+      expect(f.costCalls.at(-1)).toMatchObject(usage);
+      expect(lastRun()?.costStatus).toBe('known');
+    });
+
+    it('stores a reply that reached its length limit, and says so', async () => {
+      await run(async function* () {
+        yield { delta: 'First half' };
+        yield { done: true, cutShort: true, usage: { promptTokens: 1, completionTokens: 1 } };
+      });
+      expect(lastRun()?.status).toBe('success');
+      expect(lastText()).toBe(
+        "First half\n\nI couldn't finish that reply because it reached its length limit. Ask me to continue.",
+      );
+    });
+
+    it('says what failed instead of claiming the work is done', async () => {
+      await run(async function* () {
+        yield { toolCall: { toolCallId: 't', toolName: 'create_ticket', args: {} } };
+        yield {
+          toolResult: {
+            toolCallId: 't',
+            toolName: 'create_ticket',
+            result: { success: false, error: 'The title is missing.' },
+          },
+        };
+        yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+      });
+      expect(lastText()).toBe(
+        'I couldn\'t finish this. The tool "create ticket" failed: The title is missing.',
+      );
+    });
+
+    it('says that the app closed, and keeps the text so far', async () => {
+      const controller = new AbortController();
+      const turn = run(
+        async function* ({ signal }) {
+          yield { delta: 'Half' };
+          controller.abort(new AppClosingError());
+          signal?.throwIfAborted();
+        },
+        { signal: controller.signal },
+      );
+      await expect(turn).rejects.toThrow(AppClosingError);
+      expect(lastRun()?.status).toBe('cancelled');
+      expect(lastText()).toBe(
+        'Half\n\nThe app closed before I finished this reply. Please ask again.',
+      );
+    });
+
+    it('stops while it waits to try again', async () => {
+      const controller = new AbortController();
+      const turn = run(
+        async function* () {
+          yield* [];
+          setTimeout(() => controller.abort(), 5);
+          throw Object.assign(new Error('HTTP 429'), { retryAfter: 30 });
+        },
+        { signal: controller.signal },
+      );
+      await expect(turn).rejects.toThrow();
+      expect(lastRun()).toMatchObject({ status: 'cancelled', error: 'Run canceled by user' });
+    }, 2_000);
+
+    it('tries again when the provider hangs up before it answers', async () => {
+      let attempts = 0;
+      await run(async function* () {
+        attempts++;
+        if (attempts === 1) throw new Error('The connection closed before the reply was complete.');
+        yield { delta: 'ok' };
+        yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+      });
+      expect(attempts).toBe(2);
     });
   });
 

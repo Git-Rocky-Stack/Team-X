@@ -12,27 +12,29 @@ import type {
 import {
   type StreamContentPart,
   type StreamMessage,
+  type StreamUsage,
   type ToolSpec,
   buildProviderTools,
   streamAgent,
 } from '@team-x/provider-router';
 import { SYSTEM_COPILOT_ROLE_ID } from '@team-x/shared-types';
 
-import { HUMAN_USER_ID } from '../ipc/handlers.js';
+import { parseStringArray } from '../db/json-columns.js';
+import { createAgenticLoopService } from '../services/agentic-loop-service.js';
 import {
   type AgenticLoopService,
   budgetsFromAgenticSettings,
-  createAgenticLoopService,
-} from '../services/agentic-loop-service.js';
+} from '../services/agentic-loop-types.js';
 import { buildCopilotToolRegistry } from '../services/agentic-tools-copilot.js';
+import { buildWriteSideTools } from '../services/agentic-tools-write.js';
+import { createAgenticTools } from '../services/agentic-tools.js';
+import type { EnhancedAiService } from '../services/enhanced-ai.js';
 import {
+  PLANNER_DEFAULTS,
   type WriteSideCompleteFn,
   type WriteSideOrchestrator,
   type WriteSideWorkloadProvider,
-  buildWriteSideTools,
-} from '../services/agentic-tools-write.js';
-import { createAgenticTools } from '../services/agentic-tools.js';
-import type { EnhancedAiService } from '../services/enhanced-ai.js';
+} from '../services/planner-tools/deps.js';
 import type { RoleLoader } from '../services/role-loader.js';
 import { createTestAgenticCompleteFn } from '../services/test-agentic-provider.js';
 import { createTestToolsForEmployee } from '../services/test-agentic-tools.js';
@@ -182,14 +184,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
       const employeeWithRole = { ...employee, roleId };
 
       if (testMode) {
-        // Canned tool set — no repo access, deterministic envelopes
-        // per tool. Level-gated mirror of the production composition,
-        // so E2E specs that pass an explicit employeeId (M32 T3) get
-        // the same write-side subset they'd get in production. T6
-        // threads `roleId` through so the test composer's copilot
-        // branch (`createTestToolsForEmployee` in
-        // `test-agentic-tools.ts`) picks up `query_copilot_insights`
-        // when the actor is the system-copilot pseudo-employee.
+        // The same set of tools with canned answers, for the E2E runs.
         return createTestToolsForEmployee({ companyId, employee: employeeWithRole });
       }
 
@@ -227,12 +222,6 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         );
         return [...readSide, ...copilotTools];
       }
-
-      // ─── Write-side composition (M32 T3) — every non-copilot actor
-      // Write-side tools are level-gated by `buildWriteSideTools` per
-      // Phase 5 §7.1: decompose for Officer/Senior-Mgmt/Management/
-      // system-agent, delegate+review for Management/Supervisor/Lead/
-      // system-agent. ICs receive an empty write-side array.
 
       // Workload provider — every signal is a real repo lookup:
       // open-ticket count here, in-meeting and completion-history in the
@@ -277,10 +266,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         inMeeting: (employeeId) => {
           try {
             const active = meetingsRepo.getActive(companyId);
-            if (!active) return false;
-            const attendees = JSON.parse(active.attendeesJson) as unknown;
-            if (!Array.isArray(attendees)) return false;
-            return attendees.some((a) => a === employeeId);
+            return parseStringArray(active?.attendeesJson).includes(employeeId);
           } catch {
             return false;
           }
@@ -302,87 +288,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         },
       };
 
-      // Write-side orchestrator seam. Delegation is not complete when a
-      // ticket row is merely assigned: the assignee needs a ticket thread
-      // message and an actual queued reply turn. Keep that bridge here,
-      // where threads/messages/orchestrator are all in scope.
       const writeOrchestrator: WriteSideOrchestrator = {
-        queueDelegatedTicket: async (args) => {
-          if (!runtime.orchestrator) {
-            throw new Error(
-              '[agentic-loop] orchestrator is unavailable for delegated ticket pickup',
-            );
-          }
-
-          const ticket = ticketsRepo.getById(args.ticketId);
-          if (!ticket || ticket.companyId !== args.companyId) {
-            throw new Error(
-              `[agentic-loop] delegated ticket "${args.ticketId}" is not available in company "${args.companyId}"`,
-            );
-          }
-
-          const assignee = employeesRepo.getById(args.employeeId);
-          if (!assignee || assignee.companyId !== args.companyId) {
-            throw new Error(
-              `[agentic-loop] delegated assignee "${args.employeeId}" is not available in company "${args.companyId}"`,
-            );
-          }
-
-          let threadId = ticket.threadId;
-          if (!threadId) {
-            threadId = threadsRepo.create({
-              companyId: args.companyId,
-              kind: 'ticket',
-              subject: ticket.title,
-              createdBy: args.actorId,
-            });
-            ticketsRepo.setThreadId(args.ticketId, threadId);
-          }
-
-          const ensureMember = (memberId: string, memberKind: 'user' | 'employee'): void => {
-            const members = threadsRepo.listMembers(threadId);
-            const alreadyMember = members.some(
-              (member) => member.memberId === memberId && member.memberKind === memberKind,
-            );
-            if (!alreadyMember) {
-              threadsRepo.addMember({ threadId, memberId, memberKind });
-            }
-          };
-
-          ensureMember(HUMAN_USER_ID, 'user');
-          ensureMember(args.employeeId, 'employee');
-          if (args.actorKind === 'employee' && args.actorId !== args.employeeId) {
-            ensureMember(args.actorId, 'employee');
-          }
-
-          const actorRow =
-            args.actorKind === 'employee' ? employeesRepo.getById(args.actorId) : null;
-          const actorLabel = actorRow?.name ?? args.actorId;
-          const description = ticket.description.trim();
-          const triggerMessageId = messagesRepo.append({
-            threadId,
-            authorId: args.actorId,
-            authorKind: args.actorKind === 'user' ? 'user' : 'employee',
-            isAgentInitiated: args.actorKind !== 'user',
-            content: `Delegated by ${actorLabel}: **${ticket.title}**\n\n${description.length > 0 ? description : '(no description)'}\n\nBegin work now. Reply with your assessment, concrete next action, blockers, and expected handoff.`,
-          });
-
-          runtime.orchestrator
-            .enqueueAgentReply({
-              threadId,
-              employeeId: args.employeeId,
-              triggerMessageId,
-            })
-            .catch((err: unknown) => {
-              console.error(
-                `[agentic-loop] delegated ticket pickup failed for ticket=${args.ticketId}:`,
-                err,
-              );
-            });
-
-          return { threadId, triggerMessageId };
-        },
-        isCompanyPaused: (cid) => runtime.orchestrator?.isCompanyPaused(cid) ?? false,
         canResolveProvider: async (employeeId) => {
           const emp = employeesRepo.getById(employeeId);
           if (!emp) return false;
@@ -419,10 +325,8 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
           providerFactory: resolved.stream,
           system: req.system,
           messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+          signal: req.signal,
         })) {
-          if (req.signal.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
-          }
           if (chunk.kind === 'delta') {
             text += chunk.delta;
           }
@@ -434,7 +338,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         return { text };
       };
 
-      const writeSide = buildWriteSideTools(employee, {
+      const writeSide = buildWriteSideTools({
         companyId,
         actorId: employee.id,
         actorKind: 'employee',
@@ -449,20 +353,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         providerComplete: writeProviderComplete,
         workload,
         roleLookup: roleLoader,
-        // T7 — settings-repo-backed planner guardrails replace the
-        // static PLANNER_DEFAULTS fallback. Every write-side tool call
-        // now reads the user's current planner settings live.
-        // `loadDenominator` and `pastPerformanceCeilingMs` are internal
-        // scoring constants (not user-facing settings), so they stay at
-        // their PLANNER_DEFAULTS values.
-        getPlanner: () => {
-          const p = settingsRepo.getPlanner();
-          return {
-            ...p,
-            loadDenominator: 5,
-            pastPerformanceCeilingMs: 172_800_000,
-          };
-        },
+        getPlanner: () => ({ ...PLANNER_DEFAULTS, ...settingsRepo.getPlanner() }),
       });
 
       return [...readSide, ...writeSide];
@@ -486,14 +377,13 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
       //   1. Translate the loop's structured `LoopMessage[]` (which
       //      carries assistant tool-call parts and tool-result parts
       //      for the round-trip) into provider-router `StreamMessage[]`
-      //      with structured content. The provider router casts
-      //      these to Vercel AI SDK `CoreMessage` shape internally.
+      //      with structured content. The provider router turns
+      //      these into the AI SDK's own message shape.
       //
       //   2. Convert the loop's tool descriptors (JSON Schema) into
-      //      Vercel AI SDK CoreTool records via `buildProviderTools`,
-      //      using a NO-OP execute callback (see comment below). The
-      //      SDK emits `tool-call` events without auto-running them
-      //      — the loop dispatches via its zod-validated registry so
+      //      AI SDK tools via `buildProviderTools`, without `execute`:
+      //      the SDK reports the calls and does not run them. The
+      //      loop dispatches via its zod-validated registry so
       //      typed failure modes (invalid_args / timeout / threw) and
       //      the <observation> trust-fence stay in one place.
       //
@@ -511,10 +401,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
       const { providerName, model, stream } = resolved;
       const complete: LoopCompleteFn = async ({ system, messages, tools, signal }) => {
         let text = '';
-        let promptTokens = 0;
-        let completionTokens = 0;
-        let cachedInputTokens: number | undefined;
-        let cacheWriteTokens: number | undefined;
+        let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
         const collectedToolCalls: LoopProviderToolCall[] = [];
 
         // Translate structured LoopMessage[] → StreamMessage[].
@@ -522,34 +409,17 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
           if (typeof m.content === 'string') {
             return { role: m.role, content: m.content } as StreamMessage;
           }
-          // Structured assistant or tool message — pass parts through
-          // verbatim. The Anthropic adapter casts to CoreMessage[]
-          // and the structured content matches CoreMessage's shape.
+          // Structured assistant or tool message: pass its parts through.
           return {
             role: m.role,
             content: m.content as StreamContentPart[],
           } as StreamMessage;
         });
 
-        // Build the provider's tool surface. We use a NO-OP execute
-        // callback that throws — the SDK emits the tool-call event on
-        // `fullStream` BEFORE it would invoke execute, and we abort
-        // the stream after the model's first turn anyway via
-        // maxSteps:1 (the adapter's default). The throw in execute
-        // is belt-and-suspenders: if the SDK ever did invoke it,
-        // the error is captured and surfaced as a tool-call to the
-        // loop's registry instead of leaking provider state.
         const toolSpecs: ToolSpec[] = tools.map((td) => ({
           name: td.name,
           description: td.description,
           inputSchema: td.jsonSchema,
-          execute: (async (_args: unknown) => {
-            // Loop dispatches tools via its registry; SDK execute is
-            // never reached when maxSteps === 1.
-            throw new Error(
-              '[agentic-loop] provider attempted to execute tool — loop should dispatch instead.',
-            );
-          }) as ToolSpec['execute'],
         }));
         const providerTools = toolSpecs.length > 0 ? buildProviderTools(toolSpecs) : undefined;
 
@@ -564,9 +434,6 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
           maxSteps: 1,
           signal,
         })) {
-          if (signal.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
-          }
           if (chunk.kind === 'delta') {
             text += chunk.delta;
           } else if (chunk.kind === 'tool-call') {
@@ -576,40 +443,18 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
               args: chunk.args,
             });
           } else if (chunk.kind === 'done') {
-            promptTokens = chunk.usage.promptTokens;
-            completionTokens = chunk.usage.completionTokens;
-            // C3 — Anthropic prompt-caching token counts surface here
-            // when caching is enabled at the adapter. Both fields are
-            // optional; a non-Anthropic provider (or Anthropic with
-            // cache disabled) leaves them undefined.
-            cachedInputTokens = chunk.usage.cachedInputTokens;
-            cacheWriteTokens = chunk.usage.cacheWriteTokens;
+            usage = chunk.usage;
           }
           // tool-result events are not produced (no execute) — ignore.
         }
 
-        // C3 — compute real cost per iteration so the loop's
-        // `LoopBudgetUsed.costUsd` accumulator and the agentic-loop
-        // service's run row reflect cache-aware spend. The wrapper
-        // returns a decimal string for storage; we parse to a number
-        // here because the LoopProviderCompletion.costUsd field is
-        // a numeric per-iteration accumulator.
-        const costUsdString = calcCost({
-          provider: providerName,
-          model,
-          promptTokens,
-          completionTokens,
-          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-          ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-        });
-
         const completion: LoopProviderCompletion = {
           text,
           toolCalls: collectedToolCalls,
-          usage: { promptTokens, completionTokens },
+          usage: { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens },
           provider: providerName,
           model,
-          costUsd: Number(costUsdString),
+          costUsd: Number(calcCost({ provider: providerName, model, ...usage })),
         };
         return completion;
       };

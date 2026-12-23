@@ -30,7 +30,7 @@ import { createRunCheckpointService } from '../services/run-checkpoint-service.j
 import { createThreadDigestService } from '../services/thread-digest-service.js';
 
 import { createEventBus } from './event-bus.js';
-import type { CostCalculator } from './run-agent.js';
+import type { CostCalculator } from './turn-bill.js';
 
 import {
   type Orchestrator,
@@ -1809,39 +1809,38 @@ describe('buildOrchestrator', () => {
       expect(checkpoints[0]?.nextAction).toMatch(/Adjust the budget policy/i);
     });
 
-    it('writes an approval-blocked checkpoint when budget approval is pending', async () => {
+    it('keeps a turn queued while its budget approval is pending, with one checkpoint', async () => {
       const runCheckpointService = createRunCheckpointService({
         runCheckpointsRepo: f.runCheckpointsRepo,
       });
       const seeded = seedResumeCheckpoint(runCheckpointService, f, 'stopped', 8);
+      let approved = false;
       const orchestrator = buildDefaultOrchestrator(f, {
         runCheckpointService,
         budgetGovernance: {
           assertExecutionAllowed: async () => ({
-            allowed: false,
+            allowed: approved,
             policy: { id: 'budget-policy-1' },
             reason: 'Budget approval required for company scope company-1.',
             approvalItem: {
               id: 'approval-1',
-              status: 'pending',
+              status: approved ? 'approved' : 'pending',
             },
           }),
           recordRunSpend: async () => {
             /* no-op stub */
           },
         },
-        resolveProvider: async () => {
-          throw new Error('provider should not run');
-        },
       });
 
-      await expect(
-        orchestrator.enqueueChat({
-          threadId: f.threadId,
-          employeeId: f.employeeId,
-          userMessageId: f.userMessageId,
-        }),
-      ).rejects.toThrow(/Budget approval required/i);
+      const reply = orchestrator.enqueueChat({
+        threadId: f.threadId,
+        employeeId: f.employeeId,
+        userMessageId: f.userMessageId,
+      });
+      await waitForDispatchCycle();
+      orchestrator.retryHeldTurns();
+      await waitForDispatchCycle();
 
       expect(f.systemPromptCalls).toHaveLength(0);
       expect(f.providerCalls).toHaveLength(0);
@@ -1851,6 +1850,10 @@ describe('buildOrchestrator', () => {
         companyId: f.companyId,
         threadId: f.threadId,
       });
+      expect(checkpoints.map((entry) => entry.checkpointKind)).toEqual([
+        'approval-blocked',
+        'stopped',
+      ]);
       expect(checkpoints[0]).toEqual(
         expect.objectContaining({
           checkpointKind: 'approval-blocked',
@@ -1869,6 +1872,11 @@ describe('buildOrchestrator', () => {
         }),
       );
       expect(checkpoints[0]?.nextAction).toMatch(/pending budget approval/i);
+
+      approved = true;
+      orchestrator.retryHeldTurns();
+      await reply;
+      expect(f.runsRepo.listByEmployee(f.employeeId)).toHaveLength(1);
     });
 
     it('writes a timeout checkpoint when the provider stalls mid-turn', async () => {

@@ -9,7 +9,7 @@
  *   5. `delegate_subtask` escalation trigger on threshold.
  *   6. Role-fit extraction from a mock employee title (no `capabilities` key).
  *   7. JSON-safe envelope round-trip (no Date / Buffer / Drizzle rows).
- *   8. `buildWriteSideTools` composer — level-gated subsets.
+ *   8. `buildWriteSideTools`: which tools there are.
  *   9. `delegate_subtask` fallback chain selects next available employee.
  *  10. `review_deliverable` rejects unfinished tickets.
  *  11. `review_deliverable` reject path with planId emits `task.escalated` on threshold.
@@ -21,32 +21,39 @@
  */
 
 import type { ToolContext } from '@team-x/intelligence';
-import type { Capability, EmployeeLevel, RoleSpec } from '@team-x/shared-types';
+import type { Capability, RoleSpec } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
+import { buildWriteSideTools } from './agentic-tools-write.js';
+import {
+  type DecomposedPlan,
+  buildDecomposeProjectTool,
+} from './planner-tools/decompose-project.js';
+import {
+  type DelegationResult,
+  buildDelegateSubtaskTool,
+} from './planner-tools/delegate-subtask.js';
 import {
   type AgenticToolsWriteDeps,
-  type DecomposedPlan,
-  type DelegationResult,
   type EscalationTracker,
   PLANNER_DEFAULTS,
   type PlannerSettings,
-  type ReviewResult,
-  SCORING_WEIGHTS,
-  type ScorerEmployee,
-  type SubtaskHint,
   type WriteSideEventBus,
   type WriteSideOrchestrator,
   type WriteSideWorkloadProvider,
-  buildDecomposeProjectTool,
-  buildDelegateSubtaskTool,
-  buildReviewDeliverableTool,
-  buildWriteSideTools,
-  computeRoleFit,
   createInMemoryEscalationTracker,
-  defaultPlanner,
+} from './planner-tools/deps.js';
+import {
+  type ReviewResult,
+  buildReviewDeliverableTool,
+} from './planner-tools/review-deliverable.js';
+import {
+  SCORING_WEIGHTS,
+  type ScorerEmployee,
+  type SubtaskHint,
+  computeRoleFit,
   scoreEmployee,
-} from './agentic-tools-write.js';
+} from './planner-tools/scoring.js';
 
 // ---------------------------------------------------------------------------
 // Shared fakes.
@@ -86,6 +93,29 @@ interface FakeBusCall {
   payload: unknown;
 }
 
+interface PendingRow {
+  id: string;
+  companyId: string;
+  planId: string;
+  subtaskTitle: string;
+  description: string;
+  priority: string;
+  assigneeId: string;
+  assigneeName: string;
+  parentProjectId: string | null;
+  fallbackUsed: number;
+  attemptCount: number;
+  score: number;
+  roleFit: number;
+  loadRatio: number;
+  availability: number;
+  pastPerformance: number;
+  reporterId: string;
+  reporterKind: string;
+  status: 'pending' | 'approved' | 'rejected';
+  ticketId: string | null;
+}
+
 interface MakeDepsOpts {
   companyId?: string;
   actorId?: string;
@@ -106,6 +136,7 @@ function makeDeps(opts: MakeDepsOpts = {}): {
   ticketsByCo: Map<string, FakeTicket[]>;
   links: Array<{ projectId: string; ticketId: string }>;
   ids: { next: number };
+  pendingDelegationRows: PendingRow[];
 } {
   const companyId = opts.companyId ?? 'co-1';
   const actorId = opts.actorId ?? 'emp-actor';
@@ -190,28 +221,6 @@ function makeDeps(opts: MakeDepsOpts = {}): {
   // C4 (audit 2026-05-07) — `delegate_subtask` writes here instead of
   // calling `ticketsRepo.create()` directly. The fake mirrors the
   // production `pendingDelegationsRepo` interface.
-  type PendingRow = {
-    id: string;
-    companyId: string;
-    planId: string;
-    subtaskTitle: string;
-    description: string;
-    priority: string;
-    assigneeId: string;
-    assigneeName: string;
-    parentProjectId: string | null;
-    fallbackUsed: number;
-    attemptCount: number;
-    score: number;
-    roleFit: number;
-    loadRatio: number;
-    availability: number;
-    pastPerformance: number;
-    reporterId: string;
-    reporterKind: string;
-    status: 'pending' | 'approved' | 'rejected';
-    ticketId: string | null;
-  };
   const pendingDelegationRows: PendingRow[] = [];
   let pendingIdCounter = 0;
   const pendingDelegationsRepo = {
@@ -281,11 +290,6 @@ function makeDeps(opts: MakeDepsOpts = {}): {
   };
 
   const orchestrator: WriteSideOrchestrator = {
-    queueDelegatedTicket: vi.fn(async (args) => ({
-      threadId: `thread-${args.ticketId}`,
-      triggerMessageId: `msg-${args.ticketId}`,
-    })),
-    isCompanyPaused: () => false,
     canResolveProvider: vi.fn(async () => true),
   };
 
@@ -297,7 +301,7 @@ function makeDeps(opts: MakeDepsOpts = {}): {
     avgCompletionMs: opts.workload?.avgCompletionMs ?? (() => null),
   };
 
-  const planner: PlannerSettings = { ...defaultPlanner(), ...(opts.planner ?? {}) };
+  const planner: PlannerSettings = { ...PLANNER_DEFAULTS, ...(opts.planner ?? {}) };
 
   let ticker = 1_000;
   const deps: AgenticToolsWriteDeps = {
@@ -604,7 +608,7 @@ describe('decompose_project', () => {
     expect(result.subtasks.length).toBe(5);
     expect(result.truncated).toBe(true);
     expect(busCalls.length).toBe(1);
-    expect(busCalls[0].type).toBe('plan.proposed');
+    expect(busCalls[0]?.type).toBe('plan.proposed');
   });
 
   it('rejects requests at or above planner_max_depth', async () => {
@@ -773,7 +777,7 @@ describe('delegate_subtask', () => {
     // ticket.created + ticket.assigned + task.delegated.
     // Post-C4 expectation: tool writes a pending_delegations row,
     // emits ONLY task.delegation_pending with the score breakdown,
-    // and never touches ticketsRepo / orchestrator.queueDelegatedTicket.
+    // and never touches ticketsRepo.
     const { deps, busCalls, pendingDelegationRows } = setup();
     const tool = buildDelegateSubtaskTool(deps);
     const result = (await tool.execute(
@@ -798,7 +802,6 @@ describe('delegate_subtask', () => {
     expect(pendingDelegationRows[0]?.status).toBe('pending');
     // The tool never queues the assignee directly anymore — that
     // happens inside the inbox service on operator approve.
-    expect(deps.orchestrator.queueDelegatedTicket).not.toHaveBeenCalled();
     // Bus emits exactly one pending event with the score breakdown.
     expect(busCalls.map((c) => c.type)).toEqual(['task.delegation_pending']);
     const pending = busCalls[0]?.payload as Record<string, unknown>;
@@ -858,7 +861,6 @@ describe('delegate_subtask', () => {
     expect(result.fallbackUsed).toBe(true);
     expect(result.attemptCount).toBe(2);
     // C4 — the tool no longer queues immediately.
-    expect(deps.orchestrator.queueDelegatedTicket).not.toHaveBeenCalled();
     // Pending row reflects the fallback selection.
     expect(pendingDelegationRows).toHaveLength(1);
     expect(pendingDelegationRows[0]?.assigneeId).toBe('e2');
@@ -992,8 +994,7 @@ describe('review_deliverable', () => {
       ],
       planner: { escalationThreshold: 3 },
     });
-    deps.escalationTracker = tracker;
-    const tool = buildReviewDeliverableTool(deps);
+    const tool = buildReviewDeliverableTool({ ...deps, escalationTracker: tracker });
     const result = (await tool.execute(
       { ticketId: 't-done', action: 'reject', planId: 'p-x' },
       makeCtx(),
@@ -1003,33 +1004,13 @@ describe('review_deliverable', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 8. buildWriteSideTools — composer level gating.
-// ---------------------------------------------------------------------------
-
-describe('buildWriteSideTools — composer', () => {
-  function depsFor(_level: string) {
-    return makeDeps().deps;
-  }
-
-  it('returns all three tools for every level', () => {
-    const expected = ['decompose_project', 'delegate_subtask', 'review_deliverable'];
-    const levels: EmployeeLevel[] = [
-      'officer',
-      'senior-management',
-      'management',
-      'supervisor',
-      'lead',
-      'ic',
-      'system',
-    ];
-    for (const level of levels) {
-      const tools = buildWriteSideTools({ level }, depsFor(level));
-      expect(
-        tools.map((t) => t.name),
-        `level=${level}`,
-      ).toEqual(expected);
-    }
+describe('buildWriteSideTools', () => {
+  it('returns all three tools, whoever the employee is', () => {
+    expect(buildWriteSideTools(makeDeps().deps).map((tool) => tool.name)).toEqual([
+      'decompose_project',
+      'delegate_subtask',
+      'review_deliverable',
+    ]);
   });
 });
 

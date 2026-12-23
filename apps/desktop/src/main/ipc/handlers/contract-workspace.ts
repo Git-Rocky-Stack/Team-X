@@ -77,6 +77,7 @@ import type {
   ListBudgetPoliciesRequest,
   ListCompanyTemplatesRequest,
   ListCompanyTemplatesResponse,
+  ListEmployeesRequest,
   ListEventsRequest,
   ListEventsResponse,
   ListExtensionsRequest,
@@ -104,9 +105,11 @@ import type {
   RemoveSkillRequest,
   ResolveThreadRequest,
   ResolveThreadResponse,
+  RestoreCompanyRequest,
   ReviewApprovalItemRequest,
   ReviewAuthorityRequestRequest,
   RevokeOperatorInviteRequest,
+  RoleSummary,
   Routine,
   RoutineRun,
   RunAgentImprovementRequest,
@@ -168,6 +171,9 @@ export interface IpcHandlersWorkspace {
    */
   companiesArchive(req: ArchiveCompanyRequest): Promise<void>;
 
+  /** `companies.restore`: undo `companies.archive`. Does nothing when the workspace is live. */
+  companiesRestore(req: RestoreCompanyRequest): Promise<void>;
+
   /**
    * `companies.create` — create a new company AND seed its two system
    * pseudo-employees (`system-agent` + `system-copilot`) atomically
@@ -221,13 +227,15 @@ export interface IpcHandlersWorkspace {
    */
   companiesDelete(req: CompaniesDeleteRequest): Promise<void>;
 
+  /** `roles.list`: every role someone can be hired into, from the loaded role pack. */
+  rolesList(): Promise<RoleSummary[]>;
   /**
    * `employees.list` — return every employee in a given company,
    * mapped from the raw DB row to the public `Employee` shape from
    * shared-types. The renderer uses this to drive the dashboard cards
    * + the chat drawer's recipient list.
    */
-  employeesList(req: { companyId: string }): Promise<Employee[]>;
+  employeesList(req: ListEmployeesRequest): Promise<Employee[]>;
   /** `operators.list` — return the operator access entries for a company. */
   operatorsList(req: ListOperatorsRequest): Promise<OperatorAccessEntry[]>;
   /** `operators.readiness` — return sharing posture and readiness for a company. */

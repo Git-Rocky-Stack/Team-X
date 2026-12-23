@@ -319,7 +319,7 @@ describe('event bus (integration with events repo)', () => {
   it('emit propagates traceId to repo.append, the returned event, and replaySince', () => {
     const bus = createEventBus({ repo });
     const traceId = '0123456789abcdef0123456789abcdef';
-    const subscriber = vi.fn<[DashboardEvent], void>();
+    const subscriber = vi.fn<(event: DashboardEvent) => void>();
     bus.subscribe(subscriber);
 
     const event = bus.emit({
@@ -389,6 +389,7 @@ function makeFakeRepo(): FakeRepo {
         actorKind: input.actorKind,
         eventType: input.eventType,
         payloadJson: JSON.stringify(input.payload),
+        traceId: input.traceId ?? null,
         createdAt,
       });
       return { id, createdAt };

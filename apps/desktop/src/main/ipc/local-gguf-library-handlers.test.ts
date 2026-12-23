@@ -45,6 +45,7 @@ function makeFakeLibrary() {
     scanFolder: { addedCount: 2, removedCount: 1 },
     setSystemPrompt: { id: 'm4' } as unknown as LocalModel,
     setChatTemplate: { id: 'm5' } as unknown as LocalModel,
+    getAdvancedParams: { modelId: 'm8' } as unknown as AdvancedParams,
     setAdvancedParams: { modelId: 'm6' } as unknown as AdvancedParams,
     resetAdvanced: { modelId: 'm7' } as unknown as AdvancedParams,
   };
@@ -60,8 +61,10 @@ function makeFakeLibrary() {
     scanFolder: vi.fn().mockResolvedValue(sentinels.scanFolder),
     setSystemPrompt: vi.fn().mockResolvedValue(sentinels.setSystemPrompt),
     setChatTemplate: vi.fn().mockResolvedValue(sentinels.setChatTemplate),
+    getAdvancedParams: vi.fn().mockResolvedValue(sentinels.getAdvancedParams),
     setAdvancedParams: vi.fn().mockResolvedValue(sentinels.setAdvancedParams),
     resetAdvanced: vi.fn().mockResolvedValue(sentinels.resetAdvanced),
+    start: vi.fn().mockResolvedValue(undefined),
     dispose: vi.fn().mockResolvedValue(undefined),
   } satisfies Record<keyof LibraryService, ReturnType<typeof vi.fn>>;
   return { library: library as unknown as LibraryService, mocks: library, sentinels };
@@ -73,7 +76,7 @@ describe('localGguf library IPC handlers (Phase 3 - LibraryService delegations)'
     const { library } = makeFakeLibrary();
     registerLocalGgufLibraryHandlers(f.ipc, { library });
     expect(f.channels().sort()).toEqual([...LOCAL_GGUF_LIBRARY_CHANNELS].sort());
-    expect(f.channels()).toHaveLength(13);
+    expect(f.channels()).toHaveLength(LOCAL_GGUF_LIBRARY_CHANNELS.length);
   });
 
   it('localGguf.library.list -> library.list() and returns its result', async () => {
@@ -189,6 +192,15 @@ describe('localGguf library IPC handlers (Phase 3 - LibraryService delegations)'
     const result = await f.invoke('localGguf.library.setAdvancedParams', 'm', params);
     expect(mocks.setAdvancedParams).toHaveBeenCalledWith('m', params);
     expect(result).toBe(sentinels.setAdvancedParams);
+  });
+
+  it('localGguf.library.getAdvancedParams returns what the library has saved', async () => {
+    const f = makeFakeIpc();
+    const { library, mocks, sentinels } = makeFakeLibrary();
+    registerLocalGgufLibraryHandlers(f.ipc, { library });
+    const result = await f.invoke('localGguf.library.getAdvancedParams', 'm');
+    expect(mocks.getAdvancedParams).toHaveBeenCalledWith('m');
+    expect(result).toBe(sentinels.getAdvancedParams);
   });
 
   it('localGguf.library.resetAdvanced -> library.resetAdvanced(id) and returns its result', async () => {

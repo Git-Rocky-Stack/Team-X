@@ -147,7 +147,7 @@ interface LlamaTimings {
  * split across two reads. The parser keeps a buffer and only emits complete
  * records.
  */
-export function createSseParser(): (text: string) => Record<string, unknown>[] {
+function createSseParser(): (text: string) => Record<string, unknown>[] {
   let buffer = '';
   return (text: string) => {
     buffer += text;

@@ -55,10 +55,16 @@ import type {
   InsertEndpointInput,
   UpdateEndpointConfigInput,
 } from '../../db/repos/local-model-endpoints.js';
-import type { EndpointTestResult } from '../../ipc/local-gguf-endpoint-handlers.js';
 
 import { createLocalNetworkFetch } from './local-network-fetch.js';
 import { nonLocalHostReason } from './local-network.js';
+
+/** Result of a localGguf.endpoint.test reachability probe. */
+export interface EndpointTestResult {
+  reachable: boolean;
+  latencyMs?: number;
+  error?: LocalGgufError;
+}
 
 /** Default probe budget. Long enough for a cold LAN server, short enough to feel live. */
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
@@ -142,7 +148,7 @@ export class EndpointServiceError extends Error {
 
 // Host classification lives in ./local-network.ts; re-exported for callers
 // that import it from here.
-export { classifyHost, isLocalNetworkAddress, nonLocalHostReason } from './local-network.js';
+export { isLocalNetworkAddress, nonLocalHostReason } from './local-network.js';
 
 /**
  * Parse a candidate endpoint URL and check its scheme.

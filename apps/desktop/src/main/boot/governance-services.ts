@@ -39,11 +39,13 @@ import { createRuntimeAuditNormalizer } from '../services/runtime-audit-normaliz
 import { createRuntimeOperationsService } from '../services/runtime-operations-service.js';
 import { createRuntimeProfilesService } from '../services/runtime-profiles-service.js';
 import { createRuntimeSessionService } from '../services/runtime-session-service.js';
+import { findStaff, isStaff } from '../services/staff.js';
 import { ensureSystemAgent, ensureSystemCopilot } from '../services/system-agent-bootstrap.js';
 
 import type { PlatformServices } from './platform-services.js';
 import type { Repositories } from './repositories.js';
 import { runtime } from './runtime-state.js';
+import { startScheduledWork } from './scheduled-work.js';
 
 export type RoutineTicketCreator = (
   input: RoutineServiceCreateTicketInput,
@@ -61,6 +63,7 @@ export interface GovernanceServicesDeps
       | 'budgetsRepo'
       | 'runsRepo'
       | 'routinesRepo'
+      | 'scheduleItemsRepo'
       | 'threadsRepo'
       | 'messagesRepo'
       | 'authorityRepo'
@@ -73,7 +76,12 @@ export interface GovernanceServicesDeps
     >,
     Pick<
       PlatformServices,
-      'bus' | 'artifactService' | 'operatorAccessService' | 'skillsService' | 'secretsStore'
+      | 'bus'
+      | 'artifactService'
+      | 'operatorAccessService'
+      | 'skillsService'
+      | 'secretsStore'
+      | 'interruptedRunIds'
     > {
   db: TeamXDb;
   /** Live read: the creator is assigned once the IPC handlers exist. */
@@ -110,6 +118,7 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     operatorAccessService,
     skillsService,
     secretsStore,
+    interruptedRunIds,
     getRoutineTicketCreator,
     getRoleLoader,
   } = deps;
@@ -139,18 +148,21 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     ticketCheckoutsRepo,
   });
 
-  // Proactive execution bridge: wake agents when routines complete or
-  // tickets are assigned, then let the heartbeat loop process due work.
+  // Records who is woken by a routine, a ticket or the schedule. The heartbeat
+  // starts once the orchestrator runs.
   const agentWakeupRequestsRepo = createAgentWakeupRequestsRepo(db);
   runtime.heartbeatServiceInstance = createHeartbeatService({
     agentWakeupRequestsRepo,
     employeesRepo,
     bus,
+    startScheduledWork: (request) => {
+      if (!runtime.orchestrator) throw new Error('The orchestrator is not running');
+      startScheduledWork({ ...deps, ticketsRepo, orchestrator: runtime.orchestrator }, request);
+    },
   });
   const agentWakeupQueueInstance = createAgentWakeupQueue({
     heartbeatService: runtime.heartbeatServiceInstance,
   });
-  runtime.heartbeatServiceInstance.start(60 * 1000);
   const ticketsRepo = createTicketsRepo(db, agentWakeupQueueInstance);
   // C4 (audit 2026-05-07) — write-side amber gate holding table.
   const pendingDelegationsRepo = createPendingDelegationsRepo(db);
@@ -166,11 +178,21 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     operatorId: operatorAccessService.getLocalOwnerId(),
     orchestrator: {
       pauseCompany: async (companyId) => {
-        if (!runtime.orchestrator) return;
-        await runtime.orchestrator.pauseCompany(companyId);
+        if (!runtime.orchestrator) throw new Error('[budgets] the orchestrator is not running');
+        // Not awaited: that waits for running turns, and one of them may be asking.
+        void runtime.orchestrator.pauseCompany(companyId, 'budget');
       },
+      resumeCompany: (companyId) => runtime.orchestrator?.resumeCompany(companyId, 'budget'),
+      isPausedForBudget: (companyId) =>
+        runtime.orchestrator?.isCompanyPaused(companyId, 'budget') ?? false,
+      retryHeldTurns: () => runtime.orchestrator?.retryHeldTurns(),
     },
   });
+  for (const runId of interruptedRunIds) {
+    void runtime.budgetGovernanceServiceInstance.recordRunSpend(runId).catch((err: unknown) => {
+      console.error(`[budgets] could not record the spend of interrupted run ${runId}:`, err);
+    });
+  }
   const externalRuntimeAdapters = createExternalRuntimeAdapters({
     secretsStore,
     userDataDir: userDataDir(),
@@ -180,14 +202,9 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     budgetAdmissionGate: runtime.budgetGovernanceServiceInstance,
   });
   /**
-   * C4 (audit 2026-05-07) — shared "materialize delegated ticket"
-   * helper. Both the approval-inbox-service (on operator approve) and
-   * the agentic-loop write-side orchestrator seam use this to
-   * provision a thread for the assigned ticket, emit the kickoff
-   * message, and enqueue the assignee's first reply turn. Lazily
-   * reads the mutable `runtime.orchestrator` so it's safe to declare
-   * here (before `runtime.orchestrator = buildOrchestrator(...)` runs
-   * in a later boot phase).
+   * Starts the work on a delegated ticket you approved: gives it a thread,
+   * posts the hand-over there and queues the assignee's first reply. The
+   * orchestrator is built in a later boot phase, so it is read when needed.
    */
   const materializeDelegatedTicket = async (args: {
     ticketId: string;
@@ -205,7 +222,7 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
         `[delegation] delegated ticket "${args.ticketId}" is not available in company "${args.companyId}"`,
       );
     }
-    const assignee = employeesRepo.getById(args.employeeId);
+    const assignee = findStaff(employeesRepo, args.employeeId);
     if (!assignee || assignee.companyId !== args.companyId) {
       throw new Error(
         `[delegation] delegated assignee "${args.employeeId}" is not available in company "${args.companyId}"`,
@@ -275,6 +292,8 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     pendingDelegationsRepo,
     ticketsRepo,
     projectsRepo,
+    employeesRepo,
+    routinesRepo,
     bus,
     orchestrator: {
       queueDelegatedTicket: materializeDelegatedTicket,
@@ -330,6 +349,8 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     },
     exportRootDir: join(userDataDir(), 'portability'),
     appVersion: app.getVersion(),
+    roleLookup: { getSpec: (roleId) => getRoleLoader().getSpec(roleId) },
+    runInTransaction: (work) => db.transaction(work),
   });
 
   return {
@@ -362,7 +383,7 @@ function ensureDefaultRuntimeProfileBindings(args: {
     if (!profile) continue;
 
     for (const employee of args.employeesRepo.listVisibleByCompany(company.id)) {
-      if (employee.status === 'archived' || employee.status === 'fired') continue;
+      if (!isStaff(employee)) continue;
       if (args.runtimeProfilesRepo.getBinding(company.id, employee.id)) continue;
       args.runtimeProfilesRepo.upsertBinding({
         companyId: company.id,

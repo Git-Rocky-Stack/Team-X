@@ -8,16 +8,16 @@
  *   4. `registerCopilotIpcHandlers`  — the `copilot.*` channels (T5/T6).
  */
 
-import { streamAgent } from '@team-x/provider-router';
+import { type StreamUsage, streamAgent } from '@team-x/provider-router';
 import { ipcMain } from 'electron';
 
 import { buildCopilotHandlers } from '../ipc/copilot-handlers.js';
-import type { AgenticLoopService } from '../services/agentic-loop-service.js';
-import {
-  type CopilotAnalyzerCompleteFn,
-  type CopilotAnalyzerService,
-  createCopilotAnalyzerService,
-} from '../services/copilot-analyzer-service.js';
+import type { AgenticLoopService } from '../services/agentic-loop-types.js';
+import { createCopilotAnalyzerService } from '../services/copilot-analyzer-service.js';
+import type {
+  CopilotAnalyzerCompleteFn,
+  CopilotAnalyzerService,
+} from '../services/copilot-analyzer-types.js';
 import { createCopilotEventTrigger } from '../services/copilot-event-trigger.js';
 import {
   type CopilotEventWindow,
@@ -117,8 +117,8 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
     copilotInsightsRepo: {
       listActive: (filter) => copilotInsightsRepo.listActive(filter),
       upsertWithDedup: (draft, ctx) => copilotInsightsRepo.upsertWithDedup(draft, ctx),
-      expireStale: (now) => copilotInsightsRepo.expireStale(now),
-      listStale: (now) => copilotInsightsRepo.listStale(now),
+      expireStale: (now, companyId) => copilotInsightsRepo.expireStale(now, companyId),
+      listStale: (now, companyId) => copilotInsightsRepo.listStale(now, companyId),
     },
     copilotEventWindow: {
       snapshot: (cid) => copilotEventWindow.snapshot(cid),
@@ -168,46 +168,24 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
       const { providerName, model, stream } = resolved;
       const complete: CopilotAnalyzerCompleteFn = async ({ system, user, signal }) => {
         let text = '';
-        let promptTokens = 0;
-        let completionTokens = 0;
-        let cachedInputTokens: number | undefined;
-        let cacheWriteTokens: number | undefined;
+        let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
         for await (const chunk of streamAgent({
           providerFactory: stream,
           system,
           messages: [{ role: 'user', content: user }],
+          signal,
         })) {
-          if (signal.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
-          }
           if (chunk.kind === 'delta') {
             text += chunk.delta;
           } else if (chunk.kind === 'done') {
-            promptTokens = chunk.usage.promptTokens;
-            completionTokens = chunk.usage.completionTokens;
-            // C3 — Anthropic prompt-caching surfaces these when the
-            // adapter has cache control on. Copilot ticks share their
-            // system prompt across iterations so caching pays off
-            // quickly here.
-            cachedInputTokens = chunk.usage.cachedInputTokens;
-            cacheWriteTokens = chunk.usage.cacheWriteTokens;
+            usage = chunk.usage;
           }
         }
-        // C3 — real cost-per-call so the copilot run row attributes
-        // spend correctly.
-        const costUsdString = calcCost({
-          provider: providerName,
-          model,
-          promptTokens,
-          completionTokens,
-          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-          ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-        });
         return {
           text,
-          promptTokens,
-          completionTokens,
-          costUsd: Number(costUsdString),
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          costUsd: Number(calcCost({ provider: providerName, model, ...usage })),
           provider: providerName,
           model,
         };

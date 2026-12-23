@@ -451,10 +451,11 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
             id === 'V-design-spec'
               ? {
                   id,
-                  companyId: 'co-1',
-                  title: 'API design spec',
-                  contentText: 'Authoritative vault file design spec for the API surface.',
-                  createdAt: 1,
+                  originalName: 'API design spec',
+                  mimeType: 'text/markdown',
+                  sizeBytes: 57,
+                  extractedText: 'Authoritative vault file design spec for the API surface.',
+                  tagsJson: '[]',
                   updatedAt: Date.UTC(2026, 3, 21, 10, 0, 0),
                 }
               : null,
@@ -636,10 +637,11 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
             id === 'V-1'
               ? {
                   id,
-                  companyId: 'co-1',
-                  title: 'CMO onboarding plan',
-                  contentText: 'Vault file: CMO onboarding plan with concrete steps',
-                  createdAt: 1,
+                  originalName: 'CMO onboarding plan',
+                  mimeType: 'text/markdown',
+                  sizeBytes: 51,
+                  extractedText: 'Vault file: CMO onboarding plan with concrete steps',
+                  tagsJson: '[]',
                   updatedAt: Date.UTC(2026, 3, 20, 10, 0, 0),
                 }
               : null,

@@ -29,278 +29,36 @@
  *       and the bus emit itself is wrapped in try/catch here too so
  *       a DB write failure on the audit row never fails the user's
  *       command.
- *
- * Phase 5 — M30 T4.
  */
 
-import type {
-  IntentClassifier,
-  IntentName,
-  IntentResult,
-  NluContext,
-  ResolvedEntity,
-  SlotFiller,
+import {
+  DESTRUCTIVE_INTENTS,
+  INTENT_NAMES,
+  type IntentName,
+  type IntentResult,
+  type ResolvedEntity,
 } from '@team-x/intelligence';
-import { DESTRUCTIVE_INTENTS, INTENT_NAMES } from '@team-x/intelligence';
-import type { CommandExecutedPayload, DashboardEvent } from '@team-x/shared-types';
 import { nanoid } from 'nanoid';
 
-import type { CommandHistoryRepo } from '../db/repos/command-history.js';
-
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
-
-export interface PendingParse {
-  intent: IntentName;
-  /** Partial entity map — may be empty for clarification pending a pick. */
-  entities: Record<string, string>;
-  rawText: string;
-  /** ISO-8601 UTC timestamp of the classify-then-fill pipeline run. */
-  classifiedAt: string;
-}
-
-export type ParseResult =
-  | {
-      kind: 'ready';
-      intent: IntentName;
-      entities: Record<string, string>;
-      summary?: string;
-    }
-  | {
-      kind: 'needs_clarification';
-      missing: string;
-      prompt: string;
-      options?: string[];
-      pending: PendingParse;
-    }
-  | {
-      kind: 'needs_confirmation';
-      intent: IntentName;
-      entities: Record<string, string>;
-      summary: string;
-      pending: PendingParse;
-    };
-
-export interface ExecuteRequest {
-  intent: IntentName;
-  entities: Record<string, string>;
-  /** Required-true for destructive intents (fire, close, reopen, end, promote). */
-  confirmed?: boolean;
-  /**
-   * Bypass confirmation gate entirely (M32 T5 — M33 Copilot prep).
-   * Trusted callers (Copilot Conversations thread continuation) set
-   * this to skip the write-side gate without a confirm dialog.
-   */
-  skipConfirmation?: boolean;
-  companyId: string;
-  /** Defaults to 'user' (Rocky). Flows into `command.executed.actorId`. */
-  actorId?: string;
-  /** Original user text — optional but preserved in history for replay / audit. */
-  rawText?: string;
-}
-
-export type ExecuteResult =
-  | {
-      kind: 'ok';
-      intent: IntentName;
-      resultId?: string | number;
-      summary: string;
-      /**
-       * Agentic-loop run id for the `complex_request` intent (M31 T4).
-       *
-       * Populated only when the dispatcher started an agentic loop via
-       * `CommandHandlers.agenticLoopStart`. Undefined for every other
-       * intent. Mirrored structurally on `IpcExecuteResult` in
-       * `@team-x/shared-types` so the renderer can subscribe to live
-       * `agent.step` events and jump to the system-agent thread on
-       * completion.
-       */
-      runId?: string;
-      /**
-       * System-agent DM thread id paired with `runId`. Same gating
-       * conditions apply — only populated for `complex_request`.
-       */
-      threadId?: string;
-    }
-  | { kind: 'needs_confirmation'; summary: string; gateKind?: 'destructive' | 'write-side' }
-  | {
-      kind: 'error';
-      code: 'missing_entity' | 'destructive_not_confirmed' | 'handler_error' | 'unknown_intent';
-      message: string;
-    };
-
-export interface CommandHistoryEntry {
-  id: string;
-  text: string;
-  intent: IntentName;
-  entities: Record<string, string>;
-  executedAt: string;
-  outcome: 'ok' | 'error';
-  resultId?: string | number;
-  companyId: string;
-  actorId: string;
-}
-
-export interface SuggestItem {
-  text: string;
-  intent?: IntentName;
-}
-
-// ---------------------------------------------------------------------------
-// Handler map — the seam to the existing IPC handler functions registered
-// in `apps/desktop/src/main/ipc/handlers/`. We type each method exactly
-// as the handler's argument + return contract so the dispatcher below is
-// fully type-checked.
-// ---------------------------------------------------------------------------
-
-/**
- * Handler dependencies. Every method matches the existing signature of
- * the corresponding registered IPC handler in `createIpcHandlers`.
- *
- * NOTE: `employeesFire`, `employeesPromote`, and `orgchart.get` are not
- * registered as IPC handlers in the current codebase. The plan lists
- * them under T4, but per the "match the handler, not the table" rule in
- * the task prompt, we expose them as optional dependencies: if the main
- * process later registers them, wiring them in costs one line in the
- * composition root; until then, `fire_employee` / `promote_employee`
- * dispatches return `{ kind: 'error', code: 'handler_error' }` with a
- * clear message. See commit body for the full deviation log.
- */
-export interface CommandHandlers {
-  employeesList(req: { companyId: string }): Promise<
-    { id: string; name: string; title?: string; status?: string }[]
-  >;
-  employeesCreate(req: {
-    companyId: string;
-    roleId: string;
-    name: string;
-    managerId?: string;
-  }): Promise<{ employeeId: string }>;
-
-  /** Not yet registered — optional. Dispatcher guards for this and emits `handler_error` if absent. */
-  employeesFire?(req: { employeeId: string }): Promise<void>;
-  /** Not yet registered — optional. */
-  employeesPromote?(req: { employeeId: string; roleId: string; newLevel: string }): Promise<void>;
-
-  /**
-   * Start the agentic loop for a `complex_request` intent (M31 T4).
-   *
-   * Wired by the composition root to `AgenticLoopService.start()`.
-   * Kept optional so existing tests (and any host that hasn't built an
-   * `AgenticLoopService` yet) still typecheck — the dispatcher guards
-   * for absence and returns `handler_error` with a clear message,
-   * mirroring the `employeesFire` / `employeesPromote` pattern above.
-   *
-   * Returns synchronously with `{ runId, threadId }`; the loop runs
-   * in the background on the main process, streaming `agent.step`
-   * events over the bus. Callers flow `runId`/`threadId` back to the
-   * renderer via `ExecuteResult`.
-   */
-  agenticLoopStart?(req: {
-    companyId: string;
-    text: string;
-    actorId?: string;
-  }): Promise<{ runId: string; threadId: string }>;
-
-  ticketsAssign(req: { ticketId: string; assigneeId: string }): Promise<void>;
-  ticketsCreate(req: {
-    companyId: string;
-    title: string;
-    description?: string;
-    priority?: string;
-    assigneeId?: string;
-  }): Promise<{ ticketId: string }>;
-  ticketsClose(req: { ticketId: string }): Promise<void>;
-  ticketsReopen(req: { ticketId: string }): Promise<void>;
-
-  projectsCreate(req: {
-    companyId: string;
-    title: string;
-    description?: string;
-  }): Promise<{ projectId: string }>;
-
-  goalsCreate(req: {
-    companyId: string;
-    title: string;
-    description?: string;
-    targetDate?: number | null;
-  }): Promise<{ goalId: string }>;
-
-  meetingsCall(req: {
-    companyId: string;
-    chairId: string;
-    attendeeIds: string[];
-    agenda: string;
-  }): Promise<{ meetingId: string; threadId: string }>;
-  meetingsEnd(req: { meetingId: string }): Promise<unknown>;
-
-  vaultSearch(req: {
-    companyId: string;
-    query: string;
-  }): Promise<Array<{ id?: string; originalName?: string; rank?: number }>>;
-}
-
-// ---------------------------------------------------------------------------
-// Event bus seam
-// ---------------------------------------------------------------------------
-
-export interface CommandEventBus {
-  emit<T>(input: {
-    type: 'command.executed';
-    companyId: string;
-    actorId: string;
-    actorKind: 'user' | 'employee' | 'system';
-    payload: T;
-  }): DashboardEvent<T>;
-}
-
-// ---------------------------------------------------------------------------
-// Entity resolver seam — only the methods CommandService actually needs
-// for its parse pipeline. Keeps deps narrow for testing.
-// ---------------------------------------------------------------------------
-
-export interface CommandEntityResolver {
-  resolveEmployee(name: string, companyId: string): Promise<ResolvedEntity<unknown>>;
-  resolveTicket(ref: string, companyId: string): Promise<ResolvedEntity<unknown>>;
-  resolveVaultFile(query: string, companyId: string): Promise<ResolvedEntity<unknown>>;
-  resolveRole(query: string): Promise<ResolvedEntity<unknown>>;
-  resolveMeeting(query: string, companyId: string): Promise<ResolvedEntity<unknown>>;
-  resolveActiveMeeting(companyId: string): Promise<ResolvedEntity<unknown>>;
-}
-
-// ---------------------------------------------------------------------------
-// Dependencies & factory
-// ---------------------------------------------------------------------------
-
-export interface CommandServiceDeps {
-  classifier: IntentClassifier;
-  resolver: CommandEntityResolver;
-  slotFiller: SlotFiller;
-  handlers: CommandHandlers;
-  historyRepo: CommandHistoryRepo;
-  bus: CommandEventBus;
-  /** Default company id when `parse`/`suggest` is called without context. */
-  defaultCompanyId?: string;
-  /** Override timestamp for deterministic tests. */
-  now?: () => Date;
-  /** Override id factory for deterministic tests. */
-  newId?: () => string;
-  /** Optional logger — falls back to console. */
-  logger?: {
-    error: (msg: string, err: unknown) => void;
-    info?: (msg: string, ...args: unknown[]) => void;
-  };
-}
-
-export interface CommandService {
-  parse(text: string, context: NluContext): Promise<ParseResult>;
-  execute(req: ExecuteRequest): Promise<ExecuteResult>;
-  history(limit?: number, companyId?: string): Promise<CommandHistoryEntry[]>;
-  suggest(partial: string, context: NluContext): Promise<SuggestItem[]>;
-  /** Lifecycle hook called from the composition root before orchestrator drain. */
-  stop(): void;
-}
+import { dispatch, missingRequiredEntity } from './command-dispatch.js';
+import { rowToEntry, writeHistoryAndEvent } from './command-history.js';
+import {
+  confirmationSummary,
+  lookUpNames,
+  namesFromResolved,
+  readySummary,
+  withTitle,
+} from './command-summaries.js';
+import {
+  COMMAND_HISTORY_CAP,
+  type CommandHistoryEntry,
+  type CommandService,
+  type CommandServiceDeps,
+  type ExecuteResult,
+  type ParseResult,
+  type PendingParse,
+  type SuggestItem,
+} from './command-types.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -312,9 +70,6 @@ export interface CommandService {
 // elevated confidence threshold in `intent-classifier.ts:finalize()`.
 // De-duplicated as part of audit 2026-05-07 H7 — single source of truth.
 
-/** Max history rows retained per company (FIFO). */
-export const COMMAND_HISTORY_CAP = 20;
-
 /**
  * Keyword pattern for write-side agentic requests (M32 T5).
  *
@@ -325,7 +80,7 @@ export const COMMAND_HISTORY_CAP = 20;
  *
  * Exported for unit-test access.
  */
-export const WRITE_SIDE_KEYWORDS =
+const WRITE_SIDE_KEYWORDS =
   /\b(decompos|break\s+down|split\s+into|delegat|assign\s+\w*\s*ticket|create\s+ticket|review\s+deliverable|plan\s+task|file\s+ticket)/i;
 
 export function isWriteSideRequest(rawText: string): boolean {
@@ -345,6 +100,7 @@ interface OptionalEntityResolutionSpec {
   prompt: string;
 }
 
+/** All of these name an employee; the prompts for one that is not found say so. */
 const OPTIONAL_ENTITY_RESOLUTIONS: Partial<
   Record<IntentName, readonly OptionalEntityResolutionSpec[]>
 > = {
@@ -378,7 +134,7 @@ const SUGGESTIONS: readonly SuggestItem[] = Object.freeze([
   { text: 'Promote someone to lead', intent: 'promote_employee' },
   { text: 'File a bug ticket', intent: 'create_ticket' },
   { text: 'Assign the last ticket', intent: 'assign_ticket' },
-  { text: 'Close ticket #', intent: 'close_ticket' },
+  { text: 'Close ticket "Title"', intent: 'close_ticket' },
   { text: 'Reopen a ticket', intent: 'reopen_ticket' },
   { text: 'Start a project', intent: 'create_project' },
   { text: 'Set a goal', intent: 'create_goal' },
@@ -486,11 +242,13 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
       }
       const meetingQuery = ec.meetingQuery;
       if (typeof meetingQuery === 'string' && meetingQuery.trim().length > 0) {
-        resolved.meetingQuery = await safe(() =>
-          deps.resolver.resolveMeeting(meetingQuery, companyId),
+        resolved.meetingQuery = withTitle(
+          await safe(() => deps.resolver.resolveMeeting(meetingQuery, companyId)),
         );
       } else if (normalizedIntentResult.intent === 'end_meeting') {
-        resolved.meetingQuery = await safe(() => deps.resolver.resolveActiveMeeting(companyId));
+        resolved.meetingQuery = withTitle(
+          await safe(() => deps.resolver.resolveActiveMeeting(companyId)),
+        );
       }
 
       const fillResult = deps.slotFiller.fill(normalizedIntentResult, resolved);
@@ -520,7 +278,11 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
             kind: 'ready',
             intent: fillResult.intent,
             entities: optionalResolution.entities,
-            summary: buildReadySummary(fillResult.intent, optionalResolution.entities),
+            summary: readySummary(
+              fillResult.intent,
+              optionalResolution.entities,
+              namesFromResolved(resolved),
+            ),
           };
         }
         case 'needs_clarification':
@@ -578,12 +340,15 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
         };
       }
 
+      // Looked up before anything runs: someone who was just fired is no longer in the list.
+      const names = await lookUpNames(req.companyId, req.entities, deps.handlers, deps.resolver);
+
       // Gate 2 — destructive intents require explicit confirm.
       if (DESTRUCTIVE_INTENTS.has(req.intent) && req.confirmed !== true) {
         return {
           kind: 'needs_confirmation',
           gateKind: 'destructive',
-          summary: buildDestructiveSummary(req.intent, req.entities),
+          summary: confirmationSummary(req.intent, req.entities, names),
         };
       }
 
@@ -628,7 +393,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
       let runId: string | undefined;
       let threadId: string | undefined;
       try {
-        const dispatched = await dispatch(req, deps.handlers);
+        const dispatched = await dispatch(req, deps.handlers, names);
         resultId = dispatched.resultId;
         summary = dispatched.summary;
         runId = dispatched.runId;
@@ -716,370 +481,6 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
 }
 
 // ---------------------------------------------------------------------------
-// Required-entity table. Mirrors `REQUIRED_SLOTS` in slot-filler but uses
-// the canonical post-resolution keys (`roleId`, `employeeId`, etc.) that
-// the renderer hands us in `execute`. This is the same seam the plan
-// doc calls out in T3 step 1.
-// ---------------------------------------------------------------------------
-
-const EXECUTE_REQUIRED: Record<IntentName, readonly string[]> = {
-  hire_employee: ['roleId'],
-  fire_employee: ['employeeId'],
-  promote_employee: ['employeeId', 'newLevel'],
-  assign_ticket: ['ticketId', 'employeeId'],
-  create_ticket: ['title'],
-  close_ticket: ['ticketId'],
-  reopen_ticket: ['ticketId'],
-  create_project: ['name'],
-  create_goal: ['title'],
-  call_meeting: ['agenda'],
-  end_meeting: ['meetingId'],
-  check_status: [],
-  show_view: ['view'],
-  search_vault: ['query'],
-  complex_request: [],
-};
-
-function missingRequiredEntity(
-  intent: IntentName,
-  entities: Record<string, string>,
-): string | null {
-  const required = EXECUTE_REQUIRED[intent] ?? [];
-  for (const key of required) {
-    const v = entities[key];
-    if (typeof v !== 'string' || v.trim().length === 0) {
-      return key;
-    }
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------
-// Dispatch table — the one place we map a (validated) intent + entity
-// bag onto an existing IPC handler call. Each branch must return
-// `{ resultId, summary }` so `execute()` can shape an ExecuteResult.
-// ---------------------------------------------------------------------------
-
-interface DispatchOutcome {
-  resultId?: string | number;
-  summary: string;
-  /**
-   * Agentic-loop run id. Populated only by the `complex_request`
-   * branch (M31 T4) — every other dispatcher branch leaves it
-   * undefined. `execute()` propagates it to the `ok` ExecuteResult
-   * and to the audit event payload so the palette can subscribe to
-   * live steps and the Audit view can deep-link to the Copilot
-   * thread.
-   */
-  runId?: string;
-  /** System-agent DM thread id paired with `runId`. Same gating. */
-  threadId?: string;
-}
-
-async function dispatch(req: ExecuteRequest, h: CommandHandlers): Promise<DispatchOutcome> {
-  // Strongly-typed entity access. `missingRequiredEntity` already gated
-  // every required slot in `execute()`, so these reads are safe — but
-  // TS's `noUncheckedIndexedAccess` doesn't know that, and we prefer an
-  // explicit helper to `!` non-null assertions scattered across every
-  // branch.
-  const e = req.entities;
-  const need = (k: string): string => {
-    const v = e[k];
-    if (typeof v !== 'string' || v.trim().length === 0) {
-      // Unreachable under the `execute()` contract but defensive.
-      throw new Error(`missing required entity: ${k}`);
-    }
-    return v;
-  };
-
-  switch (req.intent) {
-    case 'hire_employee': {
-      // Generate a placeholder name. The `employees.create` IPC handler
-      // requires `name`, but the palette flow only captures `roleId`
-      // today. A sensible default is the role title — users can rename
-      // in the employee card UI. M31 can add a name field to the
-      // palette form for richer hire flows.
-      const name = e.name?.trim() || defaultEmployeeName();
-      const res = await h.employeesCreate({
-        companyId: req.companyId,
-        roleId: need('roleId'),
-        name,
-        managerId: e.managerId || undefined,
-      });
-      return { resultId: res.employeeId, summary: `Completed: hired ${name}` };
-    }
-
-    case 'fire_employee': {
-      if (!h.employeesFire) {
-        throw new Error(
-          'employees.fire IPC handler is not registered — wire it in `createIpcHandlers` first',
-        );
-      }
-      const employeeId = need('employeeId');
-      await h.employeesFire({ employeeId });
-      return { summary: `Completed: fired employee ${employeeId}` };
-    }
-
-    case 'promote_employee': {
-      if (!h.employeesPromote) {
-        throw new Error(
-          'employees.promote IPC handler is not registered — wire it in `createIpcHandlers` first',
-        );
-      }
-      const employeeId = need('employeeId');
-      const newLevel = need('newLevel');
-      await h.employeesPromote({
-        employeeId,
-        roleId: e.roleId ?? newLevel,
-        newLevel,
-      });
-      return { summary: `Completed: promoted employee to ${newLevel}` };
-    }
-
-    case 'assign_ticket': {
-      const ticketId = need('ticketId');
-      const employeeId = need('employeeId');
-      await h.ticketsAssign({ ticketId, assigneeId: employeeId });
-      return { summary: `Completed: assigned ticket ${ticketId}` };
-    }
-
-    case 'create_ticket': {
-      const title = need('title');
-      const res = await h.ticketsCreate({
-        companyId: req.companyId,
-        title,
-        description: e.description,
-        priority: e.priority,
-        assigneeId: e.assigneeId,
-      });
-      return { resultId: res.ticketId, summary: `Completed: filed ticket ${title}` };
-    }
-
-    case 'close_ticket': {
-      const ticketId = need('ticketId');
-      await h.ticketsClose({ ticketId });
-      return { summary: `Completed: closed ticket ${ticketId}` };
-    }
-
-    case 'reopen_ticket': {
-      const ticketId = need('ticketId');
-      await h.ticketsReopen({ ticketId });
-      return { summary: `Completed: reopened ticket ${ticketId}` };
-    }
-
-    case 'create_project': {
-      const name = need('name');
-      const res = await h.projectsCreate({
-        companyId: req.companyId,
-        title: name,
-        description: e.description,
-      });
-      return { resultId: res.projectId, summary: `Completed: started project ${name}` };
-    }
-
-    case 'create_goal': {
-      const title = need('title');
-      const targetDate = e.targetDate ? Number(e.targetDate) || null : null;
-      const res = await h.goalsCreate({
-        companyId: req.companyId,
-        title,
-        description: e.description,
-        targetDate,
-      });
-      return { resultId: res.goalId, summary: `Completed: created goal ${title}` };
-    }
-
-    case 'call_meeting': {
-      // meetings.call requires chairId + attendeeIds — the palette flow
-      // only captures an agenda string in M30, so we default the chair
-      // to the first active employee and attendees to that same one.
-      // The Meetings UI in T6 can override via an attendee picker.
-      const agenda = need('agenda');
-      const employees = await h.employeesList({ companyId: req.companyId });
-      const active = employees.filter((emp) => (emp.status ?? 'active') === 'active');
-      if (active.length === 0) {
-        throw new Error('There are no active employees. Hire someone before calling a meeting.');
-      }
-      const firstActive = active[0];
-      if (!firstActive) {
-        throw new Error('No active employees');
-      }
-      const chairId = e.chairId?.trim() || firstActive.id;
-      const attendeeIds = e.attendeeIds
-        ?.split(',')
-        .map((s) => s.trim())
-        .filter(Boolean) ?? [chairId];
-      const res = await h.meetingsCall({
-        companyId: req.companyId,
-        chairId,
-        attendeeIds,
-        agenda,
-      });
-      return { resultId: res.meetingId, summary: `Completed: called meeting ${agenda}` };
-    }
-
-    case 'end_meeting': {
-      const meetingId = need('meetingId');
-      await h.meetingsEnd({ meetingId });
-      return { summary: `Completed: ended meeting ${meetingId}` };
-    }
-
-    case 'check_status': {
-      const employees = await h.employeesList({ companyId: req.companyId });
-      const n = employees.length;
-      const activeCount = employees.filter((emp) => (emp.status ?? 'active') === 'active').length;
-      return {
-        summary: `${n} employee${n === 1 ? '' : 's'} on the team (${activeCount} active).`,
-      };
-    }
-
-    case 'show_view': {
-      // Pure navigation hint — the renderer consumes `summary` + the
-      // returned entities to route. No backend call in M30.
-      const view = need('view');
-      return { summary: `Navigate to ${view}` };
-    }
-
-    case 'search_vault': {
-      const query = need('query');
-      const hits = await h.vaultSearch({
-        companyId: req.companyId,
-        query,
-      });
-      const top = hits.slice(0, 5);
-      if (top.length === 0) {
-        return { summary: `No vault matches for "${query}"` };
-      }
-      const names = top.map((r) => r.originalName ?? r.id ?? 'unknown').join(', ');
-      return {
-        summary: `Top ${top.length} vault match${top.length === 1 ? '' : 'es'}: ${names}`,
-      };
-    }
-
-    case 'complex_request': {
-      // M31 T4 — route to the agentic loop. `agenticLoopStart` is
-      // optional on the dispatch seam so existing tests (and any
-      // partial composition root) still typecheck; absence here is a
-      // hard-configuration bug, not a runtime-user bug, so we throw
-      // and let `execute()`'s try/catch shape a typed `handler_error`
-      // result + append an audit row. Same pattern as
-      // `fire_employee` / `promote_employee` above.
-      const start = h.agenticLoopStart;
-      if (!start) {
-        throw new Error('agentic loop not wired — AgenticLoopService missing from CommandHandlers');
-      }
-      const actorId = req.actorId?.trim() || 'user';
-      const text = req.rawText ?? '';
-      const { runId, threadId } = await start({
-        companyId: req.companyId,
-        text,
-        actorId,
-      });
-      return {
-        // resultId carries the runId so the Audit view and the command
-        // history list can show a stable reference without needing to
-        // know about the runId/threadId shape. runId/threadId are also
-        // passed through explicitly below for richer renderers.
-        resultId: runId,
-        summary: 'Delegated: started agentic execution and the step log is streaming live',
-        runId,
-        threadId,
-      };
-    }
-
-    default: {
-      // Exhaustiveness guard — if someone adds a new IntentName this
-      // will force them to extend the dispatch table.
-      const _exhaustive: never = req.intent;
-      throw new Error(`unhandled intent: ${String(_exhaustive)}`);
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Audit helpers
-// ---------------------------------------------------------------------------
-
-interface WriteHistoryArgs {
-  deps: CommandServiceDeps;
-  newId: () => string;
-  now: () => Date;
-  companyId: string;
-  actorId: string;
-  rawText: string;
-  intent: IntentName;
-  entities: Record<string, string>;
-  outcome: 'ok' | 'error';
-  resultId?: string | number;
-  durationMs: number;
-  logger: { error: (m: string, e: unknown) => void };
-  /**
-   * Agentic-loop cross-refs (M31 T4). Only populated for the
-   * `complex_request` intent; every other intent leaves these
-   * undefined. Propagated into `CommandExecutedPayload` so the Audit
-   * view can deep-link palette invocations to their Copilot threads.
-   */
-  runId?: string;
-  threadId?: string;
-}
-
-async function writeHistoryAndEvent(args: WriteHistoryArgs): Promise<void> {
-  const { deps, newId, now, logger } = args;
-  const id = newId();
-  const executedAt = now().toISOString();
-  const resultIdStr = args.resultId === undefined ? null : String(args.resultId);
-
-  // 1. Persist row (best-effort — a DB failure must not flip a
-  //    successful execute into an error for the user).
-  try {
-    deps.historyRepo.append({
-      id,
-      companyId: args.companyId,
-      actorId: args.actorId,
-      text: args.rawText,
-      intent: args.intent,
-      entitiesJson: JSON.stringify(args.entities ?? {}),
-      executedAt,
-      outcome: args.outcome,
-      resultId: resultIdStr,
-    });
-    deps.historyRepo.trim(args.companyId, COMMAND_HISTORY_CAP);
-  } catch (err) {
-    logger.error('history persist failed', err);
-  }
-
-  // 2. Emit event. The event bus itself isolates listener exceptions
-  //    (M29 learning), but the initial `emit` call may still throw on
-  //    a DB write failure — wrap it so the command flow stays intact.
-  try {
-    const payload: CommandExecutedPayload = {
-      companyId: args.companyId,
-      actorId: args.actorId,
-      intent: args.intent,
-      entities: args.entities ?? {},
-      rawText: args.rawText,
-      outcome: args.outcome,
-      resultId: args.resultId,
-      durationMs: args.durationMs,
-      // Exact-omit semantics — attaching `runId: undefined` would
-      // break a strict JSON round-trip on the bus (undefined keys
-      // serialize to `null`). Only emit when set.
-      ...(args.runId !== undefined ? { runId: args.runId } : {}),
-      ...(args.threadId !== undefined ? { threadId: args.threadId } : {}),
-    };
-    deps.bus.emit<CommandExecutedPayload>({
-      type: 'command.executed',
-      companyId: args.companyId,
-      actorId: args.actorId,
-      actorKind: 'user',
-      payload,
-    });
-  } catch (err) {
-    logger.error('command.executed emit failed', err);
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Shape helpers
 // ---------------------------------------------------------------------------
 
@@ -1114,14 +515,14 @@ function applyOptionalEntityResolutions(args: {
       return {
         kind: 'needs_clarification',
         missing: spec.entityKey,
-        prompt: `I couldn't find anyone matching '${raw.trim()}'. ${spec.prompt}`,
+        prompt: `I couldn't find an employee matching "${raw.trim()}". ${spec.prompt}`,
       };
     }
     if (resolution.kind === 'ambiguous') {
       return {
         kind: 'needs_clarification',
         missing: spec.entityKey,
-        prompt: `Multiple matches for '${raw.trim()}'. Which one?`,
+        prompt: `Multiple matches for "${raw.trim()}". Which one?`,
         options: resolution.candidates
           .slice(0, 5)
           .map((candidate) => stringifyEntityOption(candidate)),
@@ -1158,85 +559,6 @@ function entityIdFromValue(value: unknown): string {
   return String(value);
 }
 
-function rowToEntry(row: {
-  id: string;
-  companyId: string;
-  actorId: string;
-  text: string;
-  intent: string;
-  entitiesJson: string;
-  executedAt: string;
-  outcome: string;
-  resultId: string | null;
-}): CommandHistoryEntry {
-  let entities: Record<string, string> = {};
-  try {
-    const parsed = JSON.parse(row.entitiesJson);
-    if (parsed && typeof parsed === 'object') {
-      entities = Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, String(v)]));
-    }
-  } catch {
-    // Swallow — a malformed row is a historical bug, not a fatal
-    // error. Return an empty entities map so the UI can still render.
-    entities = {};
-  }
-  return {
-    id: row.id,
-    text: row.text,
-    intent: row.intent as IntentName,
-    entities,
-    executedAt: row.executedAt,
-    outcome: row.outcome === 'ok' ? 'ok' : 'error',
-    resultId: row.resultId ?? undefined,
-    companyId: row.companyId,
-    actorId: row.actorId,
-  };
-}
-
-function buildReadySummary(intent: IntentName, entities: Record<string, string>): string {
-  switch (intent) {
-    case 'hire_employee':
-      return `Hire role ${entities.roleId}`;
-    case 'assign_ticket':
-      return `Assign ticket ${entities.ticketId} to ${entities.employeeId}`;
-    case 'create_ticket':
-      return `File ticket: ${entities.title}`;
-    case 'reopen_ticket':
-      return `Reopen ticket ${entities.ticketId}`;
-    case 'create_project':
-      return `Start project: ${entities.name}`;
-    case 'create_goal':
-      return `Set goal: ${entities.title}`;
-    case 'call_meeting':
-      return `Call meeting: ${entities.agenda}`;
-    case 'check_status':
-      return 'Check team status';
-    case 'show_view':
-      return `Show view: ${entities.view}`;
-    case 'search_vault':
-      return `Search vault: ${entities.query}`;
-    case 'complex_request':
-      return 'Delegate to the Copilot Agent';
-    default:
-      return intent;
-  }
-}
-
-function buildDestructiveSummary(intent: IntentName, entities: Record<string, string>): string {
-  switch (intent) {
-    case 'fire_employee':
-      return `Fire employee ${entities.employeeId}?`;
-    case 'close_ticket':
-      return `Close ticket ${entities.ticketId}?`;
-    case 'end_meeting':
-      return `End meeting ${entities.meetingId}?`;
-    case 'promote_employee':
-      return `Promote employee ${entities.employeeId} to ${entities.newLevel}?`;
-    default:
-      return `Confirm ${intent}?`;
-  }
-}
-
 /**
  * Flatten classifier entities to a `Record<string, string>`. The T1
  * classifier already emits strings, but defence-in-depth against a
@@ -1249,15 +571,6 @@ function flattenPartial(entities: Record<string, string>): Record<string, string
     if (typeof v === 'string' && v.length > 0) out[k] = v;
   }
   return out;
-}
-
-/**
- * Default-name placeholder for `hire_employee` dispatches that lack
- * an explicit name entity. Uses a short random suffix so a batch of
- * "hire a senior backend engineer" commands doesn't collide on title.
- */
-function defaultEmployeeName(): string {
-  return `New Hire ${nanoid(6)}`;
 }
 
 /**

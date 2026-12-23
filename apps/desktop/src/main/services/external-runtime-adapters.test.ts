@@ -533,7 +533,7 @@ describe('external runtime adapters', () => {
         expect(chunk).toBeDefined();
       }
     };
-    await expect(drainRuntime()).rejects.toThrow(/already checked out/);
+    await expect(drainRuntime()).rejects.toThrow('Someone else is already working on this ticket.');
 
     expect(spawnFn).not.toHaveBeenCalled();
     expect(runtimeSessionService.heartbeat).toHaveBeenCalledWith(

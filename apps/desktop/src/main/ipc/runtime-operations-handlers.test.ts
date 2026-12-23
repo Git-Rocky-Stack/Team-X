@@ -238,6 +238,7 @@ describe('runtime operations IPC handlers', () => {
       recommendations: [],
       createdTicketIds: [],
       skippedExistingTicketIds: [],
+      dedupedCauseHashes: [],
     };
     const agentImprovementService = {
       list: vi.fn(() => snapshot),

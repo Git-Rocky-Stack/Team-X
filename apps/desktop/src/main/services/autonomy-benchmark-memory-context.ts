@@ -20,7 +20,7 @@ import type * as schema from '../db/schema.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 
 import { createArtifactService } from './artifact-service.js';
-import type { AutonomyBenchmarkScenarioContext } from './autonomy-benchmark-service.js';
+import type { AutonomyBenchmarkScenarioContext } from './autonomy-benchmark-harness.js';
 import { createRuntimeAuditNormalizer } from './runtime-audit-normalizer-service.js';
 import { createRuntimeOperationsService } from './runtime-operations-service.js';
 import { createRuntimeSessionService } from './runtime-session-service.js';

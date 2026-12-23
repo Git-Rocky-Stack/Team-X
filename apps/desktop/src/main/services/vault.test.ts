@@ -3,7 +3,7 @@
  *
  * Covers the invariant: every successful `store` / `remove` MUST emit
  * the matching `vault.file_created` / `vault.file_deleted` event AFTER
- * the DB mutation, so the renderer's `useVaultEventSync` subscriber
+ * the DB mutation, so the renderer's event subscriber
  * can safely assume the referenced row exists (or is gone) at the
  * moment of fan-out. See `docs/plans/2026-04-13-vault-backup-regression-findings.md`
  * for the root-cause analysis this test set was introduced to prevent
@@ -28,6 +28,7 @@ import type {
   UpdateFileVaultInput,
 } from '../db/repos/vault.js';
 import type { EmitInput, EventBus, EventListener } from '../orchestrator/event-bus.js';
+import { present } from '../test-utils/present.js';
 
 import {
   VaultPathTraversalError,
@@ -118,6 +119,11 @@ function makeFakeRepo(options: { throwOnCreate?: boolean; throwOnDelete?: boolea
       if (options.throwOnDelete) throw new Error('db delete failed');
       rows.delete(id);
     },
+    isPathInUse(companyId: string, vaultPath: string): boolean {
+      return [...rows.values()].some(
+        (row) => row.companyId === companyId && row.vaultPath === vaultPath,
+      );
+    },
     search() {
       return [];
     },
@@ -177,8 +183,10 @@ describe('vault service — bus emit on store()', () => {
       actorId: 'rocky',
       actorKind: 'user',
     });
-    expect((created[0].payload as { fileId: string }).fileId).toBe(id);
-    expect((created[0].payload as { originalName: string }).originalName).toBe('source.md');
+    expect((present(created[0]).payload as { fileId: string }).fileId).toBe(id);
+    expect((present(created[0]).payload as { originalName: string }).originalName).toBe(
+      'source.md',
+    );
   });
 
   it('emits payload with sha256, mimeType, and sizeBytes populated', async () => {
@@ -262,7 +270,7 @@ describe('vault service — bus emit on remove()', () => {
       companyId: 'co_1',
       actorKind: 'user',
     });
-    expect((deleted[0].payload as { fileId: string }).fileId).toBe(id);
+    expect((present(deleted[0]).payload as { fileId: string }).fileId).toBe(id);
   });
 
   it("uses the row's original uploadedBy as the actorId", async () => {

@@ -7,7 +7,24 @@ import type {
 } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { MessageRow } from '../db/repos/messages.js';
+import { makeCompanyRow, makeEmployeeRow } from '../test-utils/rows.js';
+
 import { createContextAssemblerService } from './context-assembler-service.js';
+import type { RetrievalEvidencePack } from './retrieval-orchestrator.js';
+
+/** A message somebody wrote in `thread-1`, without tool calls. */
+function makeMessageRow(
+  row: Pick<MessageRow, 'id' | 'authorId' | 'authorKind' | 'content' | 'createdAt'>,
+): MessageRow {
+  return {
+    threadId: 'thread-1',
+    toolCallsJson: null,
+    parentId: null,
+    isAgentInitiated: false,
+    ...row,
+  };
+}
 
 describe('context assembler service', () => {
   it('assembles recent turns, operational blocks, and retrieval evidence for one thread', async () => {
@@ -42,13 +59,17 @@ describe('context assembler service', () => {
     const approval: ApprovalItem = {
       id: 'approval-1',
       companyId: 'company-1',
-      kind: 'budget_exception',
+      kind: 'budget-exception',
       summary: 'Needs extra spend to finish launch support',
       status: 'pending',
-      subjectRefKind: 'ticket',
-      subjectRefId: 'ticket-1',
+      priority: 'high',
+      requestedByOperatorId: null,
+      requestedByEmployeeId: 'employee-1',
+      subjectRefKind: 'budget-policy',
+      subjectRefId: 'budget-policy-1',
+      payload: null,
       createdAt: 13,
-      updatedAt: 13,
+      resolvedAt: null,
       latestDecision: null,
     };
     const routineRun: RoutineRun = {
@@ -56,58 +77,66 @@ describe('context assembler service', () => {
       companyId: 'company-1',
       routineId: 'routine-1',
       ticketId: 'ticket-1',
-      status: 'completed',
+      status: 'success',
       reason: 'scheduled',
+      workKind: 'ticket',
+      scheduledFor: 14,
+      startedAt: 14,
+      finishedAt: 15,
       message: 'Launch review generated a status report.',
       errorMessage: null,
-      runId: 'run-2',
-      createdAt: 14,
-      updatedAt: 15,
     };
     const artifact: ArtifactRecord = {
       id: 'artifact-1',
       companyId: 'company-1',
       title: 'Launch Report',
-      kind: 'report',
-      outcomeKind: 'deliverable',
+      kind: 'ticket-output',
+      outcomeKind: 'report-generated',
       status: 'ready',
       summary: 'A concise report for the launch checkpoint.',
+      sourceKind: 'routine-run',
+      sourceRefId: 'routine-run-1',
       uri: 'vault://artifact-1',
-      threadId: 'thread-1',
       ticketId: 'ticket-1',
+      fileId: null,
       approvalItemId: 'approval-1',
+      approvalDecisionId: null,
+      preview: null,
+      createdByEmployeeId: 'employee-1',
+      createdByRoutineId: 'routine-1',
+      approvedByOperatorId: null,
       createdAt: 16,
       updatedAt: 16,
     };
-    const retrieveEvidence = vi.fn(async () => ({
-      queries: ['launch plan'],
-      entries: [
-        {
-          sourceType: 'ticket',
-          sourceId: 'ticket-77',
-          chunkIndex: 0,
-          contentText: 'Ticket 77 captures the original launch plan milestones.',
-          score: 0.91,
-          reasons: ['vector:launch plan'],
-        },
-      ],
-    }));
+    const retrieveEvidence = vi.fn(
+      async (): Promise<RetrievalEvidencePack> => ({
+        queries: ['launch plan'],
+        entries: [
+          {
+            sourceType: 'ticket',
+            sourceId: 'ticket-77',
+            chunkIndex: 0,
+            contentText: 'Ticket 77 captures the original launch plan milestones.',
+            score: 0.91,
+            reasons: ['vector:launch plan'],
+          },
+        ],
+      }),
+    );
 
     const service = createContextAssemblerService({
       companiesRepo: {
-        getById: vi.fn(() => ({
-          id: 'company-1',
-          name: 'Alpha',
-          slug: 'alpha',
-          settingsJson: JSON.stringify({
-            mission: 'Launch Team-X cleanly.',
-            hq: 'Remote',
+        getById: vi.fn(() =>
+          makeCompanyRow({
+            id: 'company-1',
+            name: 'Alpha',
+            slug: 'alpha',
+            settingsJson: JSON.stringify({
+              mission: 'Launch Team-X cleanly.',
+              hq: 'Remote',
+            }),
           }),
-          icon: null,
-          theme: 'mission-red',
-          status: 'running',
-          createdAt: 1,
-        })),
+        ),
       },
       threadsRepo: {
         getById: vi.fn(() => ({
@@ -123,30 +152,27 @@ describe('context assembler service', () => {
       },
       messagesRepo: {
         listByThread: vi.fn(() => [
-          {
+          makeMessageRow({
             id: 'message-1',
-            threadId: 'thread-1',
             authorId: 'rocky',
             authorKind: 'user',
             content: 'Please finish the launch plan.',
             createdAt: 3,
-          },
-          {
+          }),
+          makeMessageRow({
             id: 'message-2',
-            threadId: 'thread-1',
             authorId: 'employee-1',
             authorKind: 'employee',
             content: "I couldn't complete that reply. Provider returned no assistant text.",
             createdAt: 4,
-          },
-          {
+          }),
+          makeMessageRow({
             id: 'message-3',
-            threadId: 'thread-1',
             authorId: 'employee-1',
             authorKind: 'employee',
             content: 'I drafted the launch plan and need approval.',
             createdAt: 5,
-          },
+          }),
         ]),
       },
       ticketsRepo: {
@@ -156,15 +182,20 @@ describe('context assembler service', () => {
           title: 'Launch Plan',
           description: 'Finalize the launch plan and publish it.',
           priority: 'high',
-          status: 'in_progress',
+          status: 'in-progress',
           assigneeId: 'employee-1',
-          createdBy: 'rocky',
+          reporterId: 'rocky',
+          reporterKind: 'user',
           threadId: 'thread-1',
+          goalId: null,
+          parentTicketId: null,
           labelsJson: JSON.stringify(['launch', 'marketing']),
+          dependenciesJson: '[]',
           slaHours: null,
           dueAt: null,
           createdAt: 6,
           updatedAt: 6,
+          closedAt: null,
         })),
         getByThreadId: vi.fn(() => null),
       },
@@ -176,9 +207,10 @@ describe('context assembler service', () => {
             goalId: 'goal-1',
             title: 'Launch Readiness',
             description: 'Everything required for the public launch.',
-            status: 'in_progress',
+            status: 'active',
             priority: 'high',
             leadId: 'employee-2',
+            targetDate: null,
             createdAt: 7,
             updatedAt: 7,
           },
@@ -193,6 +225,7 @@ describe('context assembler service', () => {
           description: 'Coordinate launch deliverables.',
           status: 'active',
           progressPct: 72,
+          targetDate: null,
           createdAt: 8,
           updatedAt: 8,
         })),
@@ -209,6 +242,7 @@ describe('context assembler service', () => {
       routineService: {
         listRuns: vi.fn(() => [routineRun]),
       },
+      routinesRepo: { getById: vi.fn(() => ({ name: 'Morning triage' })) },
       artifactService: {
         list: vi.fn(() => [artifact]),
       },
@@ -246,6 +280,17 @@ describe('context assembler service', () => {
         'retrieval',
       ]),
     );
+    const titles = Object.fromEntries(result.blocks.map((block) => [block.kind, block.title]));
+    expect(titles).toMatchObject({
+      ticket: 'Ticket Launch Plan',
+      routine: 'Routine Run Morning triage',
+      retrieval: 'Retrieved ticket',
+    });
+    // The model still needs the id to act on the ticket.
+    expect(result.blocks.find((block) => block.kind === 'ticket')?.body).toContain('Id: ticket-1');
+    expect(result.blocks.find((block) => block.kind === 'project')?.body).toContain(
+      'linked to current ticket "Launch Plan"',
+    );
     expect(result.retrievalQueries).toEqual(['launch plan']);
     expect(retrieveEvidence).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -262,18 +307,24 @@ describe('context assembler service', () => {
   });
 
   it('includes assigned project and goal context for a direct employee chat', async () => {
+    const iris = makeEmployeeRow({
+      id: 'iris',
+      companyId: 'company-1',
+      roleId: 'role_ceo',
+      level: 'officer',
+      name: 'Iris Kovač',
+      title: 'CEO',
+    });
     const service = createContextAssemblerService({
       companiesRepo: {
-        getById: vi.fn(() => ({
-          id: 'company-1',
-          name: 'Alpha',
-          slug: 'alpha',
-          settingsJson: JSON.stringify({ mission: 'Reach durable revenue.' }),
-          icon: null,
-          theme: 'mission-red',
-          status: 'running',
-          createdAt: 1,
-        })),
+        getById: vi.fn(() =>
+          makeCompanyRow({
+            id: 'company-1',
+            name: 'Alpha',
+            slug: 'alpha',
+            settingsJson: JSON.stringify({ mission: 'Reach durable revenue.' }),
+          }),
+        ),
       },
       threadsRepo: {
         getById: vi.fn(() => ({
@@ -289,59 +340,18 @@ describe('context assembler service', () => {
       },
       messagesRepo: {
         listByThread: vi.fn(() => [
-          {
+          makeMessageRow({
             id: 'message-1',
-            threadId: 'thread-1',
             authorId: 'rocky',
             authorKind: 'user',
             content: 'Review the projects area regarding MRR goals.',
             createdAt: 3,
-          },
+          }),
         ]),
       },
       employeesRepo: {
-        getById: vi.fn((id: string) =>
-          id === 'iris'
-            ? {
-                id: 'iris',
-                companyId: 'company-1',
-                rolePackId: 'strategia-official',
-                roleId: 'role_ceo',
-                roleMdSha: 'sha',
-                level: 'officer',
-                name: 'Iris Kovač',
-                title: 'CEO',
-                status: 'idle',
-                modelPref: null,
-                providerPref: null,
-                toolsAllowedJson: '[]',
-                toolsDeniedJson: '[]',
-                avatar: null,
-                isSystem: false,
-                createdAt: 1,
-              }
-            : null,
-        ),
-        listVisibleByCompany: vi.fn(() => [
-          {
-            id: 'iris',
-            companyId: 'company-1',
-            rolePackId: 'strategia-official',
-            roleId: 'role_ceo',
-            roleMdSha: 'sha',
-            level: 'officer',
-            name: 'Iris Kovač',
-            title: 'CEO',
-            status: 'idle',
-            modelPref: null,
-            providerPref: null,
-            toolsAllowedJson: '[]',
-            toolsDeniedJson: '[]',
-            avatar: null,
-            isSystem: false,
-            createdAt: 1,
-          },
-        ]),
+        getById: vi.fn((id: string) => (id === 'iris' ? iris : null)),
+        listVisibleByCompany: vi.fn(() => [iris]),
       },
       ticketsRepo: {
         getById: vi.fn(() => null),
@@ -442,5 +452,56 @@ describe('context assembler service', () => {
     expect(rosterBlock?.body).toContain('id: iris');
     expect(goalBlock?.body).toContain('Raise MRR to $50K');
     expect(goalBlock?.body).toContain('Progress: 35%');
+  });
+
+  it('keeps the rest of the context when the search for evidence fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const service = createContextAssemblerService({
+      companiesRepo: { getById: () => makeCompanyRow({ id: 'company-1', name: 'Alpha' }) },
+      threadsRepo: {
+        getById: () => ({
+          id: 'thread-1',
+          companyId: 'company-1',
+          kind: 'dm',
+          subject: null,
+          createdBy: 'human',
+          createdAt: 1,
+          lastMessageAt: 1,
+          ticketId: null,
+        }),
+      },
+      messagesRepo: {
+        listByThread: () => [
+          makeMessageRow({
+            id: 'message-1',
+            authorId: 'human',
+            authorKind: 'user',
+            content: 'What is blocking the launch?',
+            createdAt: 1,
+          }),
+        ],
+      },
+      ticketsRepo: { getById: () => null, getByThreadId: () => null },
+      projectsRepo: { listByCompany: () => [], listTickets: () => [] },
+      goalsRepo: { getById: () => null },
+      threadDigestService: { getLatest: () => null },
+      runCheckpointService: { getLatest: () => null },
+      retrieveEvidence: async () => {
+        throw new Error('database is locked');
+      },
+    });
+
+    const result = await service.assembleThreadContext({
+      companyId: 'company-1',
+      threadId: 'thread-1',
+    });
+
+    expect(result.recentTurns.map((turn) => turn.messageId)).toEqual(['message-1']);
+    expect(result.blocks.map((block) => block.kind)).toEqual(['company']);
+    expect(result.retrievalQueries).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('retrieval failed'),
+      expect.any(Error),
+    );
   });
 });

@@ -9,7 +9,7 @@
  * - Uses existing orchestrator.enqueueChat for actual dispatch
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MockedObject, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCompaniesRepo } from '../db/repos/companies.js';
 import { createEmployeesRepo } from '../db/repos/employees.js';
@@ -20,7 +20,11 @@ import type { TestDbHandle } from '../db/test-helpers.js';
 import { makeTestDb } from '../db/test-helpers.js';
 
 import { createEventBus } from './event-bus.js';
-import { createProactiveDispatcher } from './proactive-dispatch.js';
+import {
+  type ProactiveDispatcherDeps,
+  type ProactiveEnqueueResult,
+  createProactiveDispatcher,
+} from './proactive-dispatch.js';
 
 interface Fixture {
   ctx: TestDbHandle;
@@ -32,25 +36,13 @@ interface Fixture {
   companyId: string;
   employeeId: string;
   systemAgentId: string;
-  orchestratorMock: {
-    enqueueChat(args: {
-      threadId: string;
-      employeeId: string;
-      userMessageId: string;
-    }): Promise<void>;
-    isCompanyPaused(companyId: string): boolean;
-  };
-  budgetGovernanceMock: {
-    assertExecutionAllowed(args: {
-      companyId: string;
-      employeeId?: string | null;
-      executionKind: 'agentic' | 'routine' | 'copilot';
-    }): Promise<{
-      allowed: boolean;
-      policy: { id: string } | null;
-      reason: string | null;
-    }>;
-  };
+  orchestratorMock: MockedObject<ProactiveDispatcherDeps['orchestrator']>;
+  budgetGovernanceMock: MockedObject<NonNullable<ProactiveDispatcherDeps['budgetGovernance']>>;
+}
+
+function expectQueued(result: ProactiveEnqueueResult) {
+  if (!result.success) throw new Error(`the work was refused: ${result.error}`);
+  return result;
 }
 
 async function buildFixture(): Promise<Fixture> {
@@ -89,9 +81,6 @@ async function buildFixture(): Promise<Fixture> {
     isSystem: true,
   });
 
-  const enqueueChatSpy = vi.fn().mockResolvedValue(undefined);
-  const isCompanyPausedSpy = vi.fn().mockReturnValue(false);
-
   const budgetGovernanceMock = {
     assertExecutionAllowed: vi.fn().mockResolvedValue({
       allowed: true,
@@ -111,8 +100,8 @@ async function buildFixture(): Promise<Fixture> {
     employeeId,
     systemAgentId,
     orchestratorMock: {
-      enqueueChat: enqueueChatSpy,
-      isCompanyPaused: isCompanyPausedSpy,
+      enqueueChat: vi.fn().mockResolvedValue(undefined),
+      isCompanyPaused: vi.fn().mockReturnValue(false),
     },
     budgetGovernanceMock,
   };
@@ -141,13 +130,15 @@ describe('createProactiveDispatcher', () => {
         budgetGovernance: f.budgetGovernanceMock,
       });
 
-      const result = await dispatcher.enqueueProactive({
-        companyId: f.companyId,
-        employeeId: f.systemAgentId,
-        trigger: 'goal_decompose',
-        triggerId: 'goal-123',
-        sourceGoalId: 'goal-123',
-      });
+      const result = expectQueued(
+        await dispatcher.enqueueProactive({
+          companyId: f.companyId,
+          employeeId: f.systemAgentId,
+          trigger: 'goal_decompose',
+          triggerId: 'goal-123',
+          sourceGoalId: 'goal-123',
+        }),
+      );
 
       expect(result).toEqual({
         success: true,
@@ -245,26 +236,30 @@ describe('createProactiveDispatcher', () => {
       });
 
       // Test goal_decompose trigger
-      const goalResult = await dispatcher.enqueueProactive({
-        companyId: f.companyId,
-        employeeId: f.systemAgentId,
-        trigger: 'goal_decompose',
-        triggerId: 'goal-123',
-        sourceGoalId: 'goal-123',
-      });
+      const goalResult = expectQueued(
+        await dispatcher.enqueueProactive({
+          companyId: f.companyId,
+          employeeId: f.systemAgentId,
+          trigger: 'goal_decompose',
+          triggerId: 'goal-123',
+          sourceGoalId: 'goal-123',
+        }),
+      );
 
       const goalMessages = f.messagesRepo.listByThread(goalResult.threadId);
       expect(goalMessages[0]?.content).toContain('Decompose goal');
       expect(goalMessages[0]?.content).toContain('goal-123');
 
       // Test work_scan trigger
-      const ticketResult = await dispatcher.enqueueProactive({
-        companyId: f.companyId,
-        employeeId: f.systemAgentId,
-        trigger: 'work_scan',
-        triggerId: 'ticket-456',
-        sourceTicketId: 'ticket-456',
-      });
+      const ticketResult = expectQueued(
+        await dispatcher.enqueueProactive({
+          companyId: f.companyId,
+          employeeId: f.systemAgentId,
+          trigger: 'work_scan',
+          triggerId: 'ticket-456',
+          sourceTicketId: 'ticket-456',
+        }),
+      );
 
       const ticketMessages = f.messagesRepo.listByThread(ticketResult.threadId);
       expect(ticketMessages[0]?.content).toContain('Work on ticket');
@@ -539,12 +534,14 @@ describe('createProactiveDispatcher', () => {
         budgetGovernance: f.budgetGovernanceMock,
       });
 
-      const result = await dispatcher.enqueueProactive({
-        companyId: f.companyId,
-        employeeId: f.systemAgentId,
-        trigger: 'background_monitor',
-        triggerId: 'monitor-123',
-      });
+      const result = expectQueued(
+        await dispatcher.enqueueProactive({
+          companyId: f.companyId,
+          employeeId: f.systemAgentId,
+          trigger: 'background_monitor',
+          triggerId: 'monitor-123',
+        }),
+      );
 
       expect(result.success).toBe(true);
 

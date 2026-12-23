@@ -3,6 +3,13 @@
  * requests.
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import {
+  optionalChoice,
+  optionalId,
+  optionalJsonObject,
+  optionalTitle,
+  required,
+} from './arguments.js';
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
 import {
@@ -13,6 +20,8 @@ import {
   rowToExtensionSummary,
   skillSourceKindFromUrl,
 } from './mappers.js';
+
+const MCP_TRANSPORTS = ['stdio', 'sse'] as const;
 
 export type ExtensionsHandlers = Pick<
   IpcHandlers,
@@ -155,7 +164,20 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
       }
     },
 
-    async mcpAddServer({ companyId, name, transport, configJson }) {
+    async mcpAddServer(req) {
+      const channel = 'mcp.addServer';
+      const companyId = optionalId(req.companyId, channel, 'companyId') ?? null;
+      const name = required(optionalTitle(req.name, channel, 'name'), channel, 'name');
+      const transport = required(
+        optionalChoice(req.transport, MCP_TRANSPORTS, channel, 'transport'),
+        channel,
+        'transport',
+      );
+      const configJson = required(
+        optionalJsonObject(req.configJson, channel, 'configJson'),
+        channel,
+        'configJson',
+      );
       const serverId = mcpServersRepo.create({
         companyId,
         name,

@@ -10,6 +10,7 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
       totalRuns: 0,
       totalTokens: 0,
       totalCostUsd: '0',
+      unpricedRuns: 0,
       avgLatencyMs: 0,
       totalToolCalls: 0,
     })),

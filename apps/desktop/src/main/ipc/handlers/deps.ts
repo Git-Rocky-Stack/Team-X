@@ -14,12 +14,14 @@ import type {
   SendChatRequest,
   SendChatResponse,
   TelemetryRunKind,
+  TestProviderConnectionResponse,
 } from '@team-x/shared-types';
 
 import type { CompanyRow, UpdateCompanyInput } from '../../db/repos/companies.js';
 import type {
   CreateEmployeeInput,
   EmployeeRow,
+  ListEmployeesOptions,
   PromoteEmployeeInput,
   UpdateEmployeeProfileInput,
 } from '../../db/repos/employees.js';
@@ -147,6 +149,8 @@ export interface IpcCompaniesRepo {
    * analyzer tick cannot observe a stale buffer after the row flips.
    */
   archive(id: string): void;
+  /** Make an archived company live again. Leaves any other company alone. */
+  restore(id: string): void;
   /**
    * Update mutable fields — only keys present in `patch` get written;
    * empty patch is a SQL no-op. Phase 5.6 M-C step e — backs the
@@ -174,7 +178,7 @@ export interface IpcEmployeesRepo {
    * `employees.list` to hide the framework-internal `system-agent`
    * pseudo-employee from the renderer.
    */
-  listVisibleByCompany(companyId: string): EmployeeRow[];
+  listVisibleByCompany(companyId: string, options?: ListEmployeesOptions): EmployeeRow[];
   getById(id: string): EmployeeRow | null;
   /**
    * Look up the system pseudo-employee for a company + roleId, or null
@@ -182,7 +186,8 @@ export interface IpcEmployeesRepo {
    */
   findSystemByRoleId(companyId: string, roleId: string): EmployeeRow | null;
   create(input: CreateEmployeeInput): string;
-  delete(id: string): void;
+  /** Mark as fired and hand back open work; the row and its name stay. */
+  fire(id: string): void;
   /**
    * Atomic role swap — backs the `employees.promote` IPC handler.
    * Phase 5.6 M-C step d (audit row 2.19). Updates the role-bound
@@ -268,6 +273,7 @@ export interface IpcAgentWakeupRequestsRepo {
     scheduledFor?: number;
     context?: unknown;
   }): string;
+  getById(id: string): { status: string } | null;
   cancel(id: string): void;
 }
 
@@ -345,6 +351,7 @@ export interface IpcOrchestrator {
  */
 export interface IpcRoleLookup {
   getSpec(roleId: string): RoleSpec | null;
+  listRoles(): RoleSpec[];
 }
 
 // ---------------------------------------------------------------------------
@@ -460,6 +467,8 @@ export interface IpcHandlerDeps {
   authorityRepo?: IpcAuthorityRepo;
   authorityResolver?: AuthorityResolverService;
   providersService: IpcProvidersService;
+  /** Ask a provider for a real answer. Never rejects: a refusal is the result. */
+  probeProvider: (providerId: string) => Promise<TestProviderConnectionResponse>;
   /**
    * Proactive trigger service — goal decomposition and background work scanning.
    * Optional in the deps type, but every `proactive.*` handler throws

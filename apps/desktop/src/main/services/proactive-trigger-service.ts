@@ -28,6 +28,8 @@ import type {
   ExtensionsAutonomyMode,
 } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
+
 // ---------------------------------------------------------------------------
 // Public interfaces
 // ---------------------------------------------------------------------------
@@ -244,23 +246,6 @@ export function createProactiveTriggerService(
   }
 
   /**
-   * Parse a company's settings JSON. A malformed or non-object column reads
-   * as empty rather than throwing — the opt-out then falls back to the
-   * default (enabled) and the next toggle rewrites a well-formed object.
-   */
-  function readCompanySettings(row: { settingsJson: string }): Record<string, unknown> {
-    try {
-      const parsed: unknown = JSON.parse(row.settingsJson);
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
-    } catch (err) {
-      logger.warn('[proactive] company settings JSON is malformed; treating as empty', err);
-      return {};
-    }
-  }
-
-  /**
    * Check if proactive is enabled for a company.
    * Returns true if the global master flag is on AND the company has not
    * persisted an explicit opt-out (`settings.proactiveEnabled === false`).
@@ -270,7 +255,7 @@ export function createProactiveTriggerService(
     if (!settings.enabled) return false;
     const row = deps.companiesRepo.getById(companyId);
     if (!row) return true;
-    return readCompanySettings(row).proactiveEnabled !== false;
+    return parseRecord(row.settingsJson)?.proactiveEnabled !== false;
   }
 
   /**
@@ -285,7 +270,7 @@ export function createProactiveTriggerService(
       throw new Error(`[proactive] setEnabled: company "${companyId}" not found`);
     }
     deps.companiesRepo.update(companyId, {
-      settings: { ...readCompanySettings(row), proactiveEnabled: enabled },
+      settings: { ...parseRecord(row.settingsJson), proactiveEnabled: enabled },
     });
 
     try {
@@ -539,14 +524,15 @@ Use the decompose_project tool to generate the proposal.`;
         if (ticket.reporterKind === 'employee' && ticket.reporterId) {
           const authority = deps.authorityResolver.resolveEmployee(companyId, ticket.reporterId);
 
-          // Check if proactive_work capability is allowed
-          const proactiveCapability = authority.entries.find(
-            (entry: { resourceKind: string; resourceId: string; permission: string }) =>
+          // A denial wins over an allowance, whichever of the two is more specific.
+          const isDenied = authority.entries.some(
+            (entry) =>
               entry.resourceKind === 'capability' &&
-              (entry.resourceId === 'proactive_work' || entry.resourceId === '*'),
+              (entry.resourceId === 'proactive_work' || entry.resourceId === '*') &&
+              entry.permission === 'deny',
           );
 
-          if (proactiveCapability?.permission === 'deny') {
+          if (isDenied) {
             try {
               deps.bus.emit({
                 type: 'proactive.blocked',
@@ -556,7 +542,7 @@ Use the decompose_project tool to generate the proposal.`;
                 payload: {
                   triggerId: ticket.id,
                   reason: 'authority',
-                  explanation: `Employee "${ticket.reporterId}" lacks authority for proactive work`,
+                  explanation: 'The employee who filed this ticket may not start proactive work.',
                   autonomyMode: settings.autonomyMode,
                   blockedAt: now(),
                 },

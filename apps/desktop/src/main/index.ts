@@ -80,7 +80,7 @@ import { bootProviderRouting } from './boot/provider-routing.js';
 import { bootRagAndContext, registerRagIpcHandlers, startRagIndexer } from './boot/rag.js';
 import { createRepositories } from './boot/repositories.js';
 import { runtime } from './boot/runtime-state.js';
-import { registerGracefulShutdown } from './boot/shutdown.js';
+import { claimSingleInstance, registerGracefulShutdown } from './boot/shutdown.js';
 import {
   registerNativeDialogIpcHandlers,
   registerPaperclipIpcHandlers,
@@ -105,7 +105,11 @@ import { attachSpellcheckContextMenu } from './spellcheck-context-menu.js';
 
 ensureWindowsProcessEnvironment();
 
-const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+// Test and development mode weaken signature checks and choose the page to load.
+// An installed app must not take either from its environment.
+if (app.isPackaged) Reflect.deleteProperty(process.env, 'NODE_ENV');
+
+const isDev = !app.isPackaged;
 
 /** The only page this app runs: the dev server under `pnpm dev`, else the built file. */
 const DEV_SERVER_URL = isDev ? process.env.ELECTRON_RENDERER_URL : undefined;
@@ -187,6 +191,14 @@ async function createWindow(): Promise<void> {
 }
 
 configureStableUserDataPath(app, { logger: console });
+// After the profile path is set: the lock belongs to that directory.
+claimSingleInstance(() => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
 
 // ---- Renderer trust boundary (audit 2026-10-07 P0-3) ------------------------
 // Installed before anything registers an IPC handler or opens a window, so
@@ -218,7 +230,7 @@ app
     // keychain if the keychain has no anthropic key yet. No-op in packaged
     // builds and whenever the .env file is absent. See env-key-bootstrap.ts
     // for the full list of security invariants this function enforces.
-    await bootstrapEnvKeys();
+    await bootstrapEnvKeys({ isDev });
 
     // ---- 5. Build services + orchestrator + IPC ----------------------------
     const db = getDb();

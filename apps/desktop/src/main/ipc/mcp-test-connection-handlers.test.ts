@@ -64,6 +64,7 @@ vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
 
 import { type McpHostDeps, createMcpHost } from '../services/mcp-host.js';
 import { type McpExecutableAllowlist, isInside } from '../services/mcp-security.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
 
 import { createIpcHandlers } from './handlers.js';
 
@@ -92,45 +93,20 @@ function makeAllowlist(entries?: { command: string; sha256?: string }[]): McpExe
   return { entries: () => list };
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: test stand-in for deps this handler never touches
-const unused: any = null;
-
 /** The real handler over a real MCP host. `hostDeps` picks which gates are wired. */
 function buildHandlers(hostDeps: Pick<McpHostDeps, 'userDataDir' | 'executableAllowlist'>) {
   const mcpHost = createMcpHost({
     mcpServersRepo: { listEnabled: () => [], updateHealth: () => undefined } as never,
     toolCallsRepo: { create: () => 'tc-1' } as never,
     bus: { emit: () => undefined, subscribe: () => undefined } as never,
+    isLocalOnly: () => false,
     ...hostDeps,
   });
-  return createIpcHandlers({
-    mcpHost,
-    companiesRepo: unused,
-    employeesRepo: unused,
-    threadsRepo: unused,
-    messagesRepo: unused,
-    ticketsRepo: unused,
-    ticketAttachmentsRepo: unused,
-    goalsRepo: unused,
-    projectsRepo: unused,
-    scheduleItemsRepo: unused,
-    meetingsRepo: unused,
-    orgEdgesRepo: unused,
-    runsRepo: unused,
-    eventsRepo: unused,
-    orchestrator: unused,
-    meetingService: unused,
-    roleLookup: unused,
-    mcpServersRepo: unused,
-    providersService: unused,
-    secretsStore: unused,
-    settingsRepo: unused,
-    vaultService: unused,
-    backupService: unused,
-    auditRepo: unused,
-    updaterService: unused,
-    getHardwareProfile: () => unused,
-  });
+  return createIpcHandlers(
+    makeHandlerDeps({
+      mcpHost,
+    }),
+  );
 }
 
 function expectNothingSpawned(): void {

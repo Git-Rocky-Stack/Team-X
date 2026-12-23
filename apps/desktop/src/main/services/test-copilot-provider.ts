@@ -40,7 +40,7 @@ import type {
   CopilotAnalyzerCompleteFn,
   CopilotAnalyzerCompleteRequest,
   CopilotAnalyzerCompleteResult,
-} from './copilot-analyzer-service.js';
+} from './copilot-analyzer-types.js';
 
 /** Sentinel prefix the user prompt may carry to steer the script. */
 export const TEST_COPILOT_SENTINEL = '__ECHO_COPILOT__:';
@@ -78,7 +78,7 @@ export const FIXTURE_COPILOT_EMPTY: Readonly<CopilotAnalyzerCompleteResult> = Ob
  * `inlineDynamicImports` collapsing the entire main tree into a single
  * file.
  */
-export const CANNED_COPILOT_TABLE: Readonly<Record<string, string>> = Object.freeze({
+const CANNED_COPILOT_TABLE: Readonly<Record<string, string>> = Object.freeze({
   // Phase 6 — M38 T7. Cost-only feedback-loop E2E fixture. The spec
   // sets copilot categories to `['cost']`, which makes the analyzer
   // prompt include `Allowed categories: cost`. This entry must appear

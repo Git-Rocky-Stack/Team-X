@@ -47,6 +47,8 @@ import { createVaultRepo } from '../db/repos/vault.js';
 import { createAuthorityResolverService } from '../services/authority-resolver-service.js';
 import { createExtensionsRegistryService } from '../services/extensions-registry-service.js';
 
+import { priceKnowledge } from './cost.js';
+
 export type Repositories = ReturnType<typeof createRepositories>;
 
 export function createRepositories(db: TeamXDb) {
@@ -60,7 +62,7 @@ export function createRepositories(db: TeamXDb) {
   const budgetsRepo = createBudgetsRepo(db);
   const threadsRepo = createThreadsRepo(db);
   const messagesRepo = createMessagesRepo(db);
-  const runsRepo = createRunsRepo(db);
+  const runsRepo = createRunsRepo(db, priceKnowledge);
   const eventsRepo = createEventsRepo(db);
   const auditRepo = createAuditRepo(db);
   const artifactsRepo = createArtifactsRepo(db);

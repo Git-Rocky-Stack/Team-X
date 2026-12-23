@@ -1,37 +1,31 @@
 /**
- * Meeting service — lifecycle management for the meeting primitive.
+ * Meeting service: calling a meeting, speaking in it and ending it.
  *
- * Composes the orchestrator (pause/drain/resume), event bus, and repos
- * to implement the full meeting flow:
+ *   1. callMeeting: pause the company, open the meeting with its conversation
+ *      and agenda, and let everybody speak once (see `meeting-rounds.ts`).
+ *   2. interject: the operator says something, and everybody speaks once more.
+ *   3. endMeeting: ask the chair's model for a summary and action items (see
+ *      `meeting-minutes.ts`), create tickets for the items, resume the company.
+ *      Without a usable model the minutes are the transcript.
  *
- *   1. callMeeting — pause the company, create meeting+thread, chair speaks first.
- *   2. nextTurn — dispatch the next attendee's turn (round-robin).
- *   3. interject — the operator sends a mid-meeting message, then triggers the
- *      next scheduled speaker.
- *   4. endMeeting — ask the chair's model for a summary + action items
- *      (see `meeting-minutes.ts`), create tickets for the items, resume the
- *      company. Without a usable model the minutes are the transcript.
- *
- * Turn state is ephemeral (in-memory). Only the meeting row, thread, and
- * messages are persisted. This matches the design doc: "Turn state tracked
- * in orchestrator memory (not DB — ephemeral)."
- *
- * The meeting primitive is architecturally clean because the orchestrator
- * is the ONLY scheduler (invariant #2). When pauseCompany runs, nothing
- * new dispatches for that company — zero race conditions.
+ * Everything a meeting needs is in its row and its thread, so it goes on after a
+ * restart. While it runs, its pause keeps every other turn of the company queued.
  */
 
-import type { MeetingActionItem, MeetingMode } from '@team-x/shared-types';
+import type { MeetingActionItem, MeetingMode, TicketCreatedPayload } from '@team-x/shared-types';
 
+import { parseStringArray } from '../db/json-columns.js';
 import type { CreateMeetingInput, MeetingRow } from '../db/repos/meetings.js';
-import type { AppendMessageInput } from '../db/repos/messages.js';
+import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { CreateTicketInput } from '../db/repos/tickets.js';
 import { LOCAL_OWNER_OPERATOR_ID } from '../services/operator-access-service.js';
+import { findStaff } from '../services/staff.js';
 
+import type { Orchestrator, OrchestratorEmployeesRepo } from './contracts.js';
 import type { EventBus } from './event-bus.js';
 import { type MeetingMinutesModelDeps, generateMeetingMinutes } from './meeting-minutes.js';
-
-import type { Orchestrator, OrchestratorEmployeesRepo, OrchestratorMessagesRepo } from './index.js';
+import { createMeetingRounds } from './meeting-rounds.js';
+import { buildTranscript } from './meeting-transcript.js';
 
 // ---------------------------------------------------------------------------
 // Repo shapes — narrowed interfaces the service actually uses
@@ -63,19 +57,8 @@ export interface MeetingServiceThreadsRepo {
 
 export interface MeetingServiceMessagesRepo {
   append(input: AppendMessageInput): string;
+  listByThread(threadId: string): MessageRow[];
 }
-
-// ---------------------------------------------------------------------------
-// Turn state (ephemeral, per active meeting)
-// ---------------------------------------------------------------------------
-
-interface TurnState {
-  attendees: string[];
-  currentIndex: number;
-  mode: MeetingMode;
-}
-
-const activeTurnState = new Map<string, TurnState>();
 
 /**
  * Meetings whose end is in progress. `endMeeting` awaits the chair's minutes
@@ -83,6 +66,9 @@ const activeTurnState = new Map<string, TurnState>();
  * end, or an interjection, from slipping into that window.
  */
 const endingMeetings = new Set<string>();
+
+/** Companies where a meeting is being called and still waits for running turns. */
+const callingCompanies = new Set<string>();
 
 // ---------------------------------------------------------------------------
 // Service options
@@ -153,6 +139,15 @@ export function createMeetingService(opts: MeetingServiceOptions) {
     },
   } = opts;
 
+  const rounds = createMeetingRounds({
+    orchestrator,
+    bus,
+    meetingsRepo,
+    messagesRepo,
+    employeesRepo,
+    logger,
+  });
+
   /**
    * Run the chair-model minutes call; null (after one log line) on any
    * failure so `endMeeting` falls back to the transcript-only minutes.
@@ -199,165 +194,101 @@ export function createMeetingService(opts: MeetingServiceOptions) {
       .join('\n');
   }
 
+  function emitTicketCreated(meeting: MeetingRow, ticketId: string, item: MeetingActionItem): void {
+    bus.emit<TicketCreatedPayload>({
+      type: 'ticket.created',
+      companyId: meeting.companyId,
+      actorId: humanUserId,
+      actorKind: 'user',
+      payload: {
+        ticketId,
+        companyId: meeting.companyId,
+        title: item.title,
+        assigneeId: item.assigneeId ?? null,
+        createdAt: Date.now(),
+      },
+    });
+  }
+
+  /** The chair first, then everybody else who was asked. Only people who work here can come. */
+  function invitedStaff({ companyId, chairId, attendeeIds }: CallMeetingArgs): string[] {
+    const ids = [...new Set([chairId, ...attendeeIds])];
+    for (const id of ids) {
+      const employee = findStaff(employeesRepo, id);
+      if (!employee || employee.isSystem || employee.companyId !== companyId) {
+        throw new Error('Somebody you invited no longer works here. Choose the attendees again.');
+      }
+    }
+    return ids;
+  }
+
+  function openMeeting(args: CallMeetingArgs, attendees: string[]): CallMeetingResult {
+    const { companyId, chairId, agenda, mode = 'round-robin' } = args;
+    const threadId = threadsRepo.create({
+      companyId,
+      kind: 'meeting',
+      subject: agenda || 'Meeting',
+      createdBy: humanUserId,
+    });
+    threadsRepo.addMember({ threadId, memberId: humanUserId, memberKind: 'user' });
+    for (const memberId of attendees) {
+      const roleInThread = memberId === chairId ? 'chair' : 'attendee';
+      threadsRepo.addMember({ threadId, memberId, memberKind: 'employee', roleInThread });
+    }
+
+    const meetingId = meetingsRepo.create({
+      companyId,
+      threadId,
+      chairId,
+      agenda,
+      mode,
+      attendeesJson: JSON.stringify(attendees),
+    });
+    const messageId = messagesRepo.append({
+      threadId,
+      authorId: 'system',
+      authorKind: 'system',
+      content: `**Meeting Agenda**\n\n${agenda || 'None given.'}`,
+    });
+
+    bus.emit({
+      type: 'meeting.started',
+      companyId,
+      actorId: humanUserId,
+      actorKind: 'user',
+      payload: { meetingId, threadId, chairId, attendees, agenda },
+    });
+    rounds.start(meetingId, { kind: 'opening', messageId });
+    return { meetingId, threadId };
+  }
+
   return {
     /**
-     * Start a meeting:
-     *   1. Pause the company (drain in-flight work).
-     *   2. Create a meeting thread (kind='meeting').
-     *   3. Add all attendees + the operator as thread members.
-     *   4. Create the meeting row.
-     *   5. Post the agenda as the first system message.
-     *   6. Initialize turn state.
-     *   7. Emit 'meeting.started' event.
-     *   8. Enqueue the chair's first turn.
+     * Start a meeting: pause the company, wait for its running turns, then open
+     * the meeting. The first round goes on after this returns.
      */
     async callMeeting(args: CallMeetingArgs): Promise<CallMeetingResult> {
-      const { companyId, chairId, attendeeIds, agenda, mode = 'round-robin' } = args;
-
-      // Validate: chair must be in attendees
-      const allAttendees = attendeeIds.includes(chairId) ? attendeeIds : [chairId, ...attendeeIds];
-
-      // 1. Pause the company — blocks new non-meeting work, drains in-flight.
-      await orchestrator.pauseCompany(companyId);
-
-      // 2. Create meeting thread.
-      const threadId = threadsRepo.create({
-        companyId,
-        kind: 'meeting',
-        subject: agenda || 'Meeting',
-        createdBy: humanUserId,
-      });
-
-      // 3. Add members.
-      threadsRepo.addMember({
-        threadId,
-        memberId: humanUserId,
-        memberKind: 'user',
-      });
-      for (const empId of allAttendees) {
-        const role = empId === chairId ? 'chair' : 'attendee';
-        threadsRepo.addMember({
-          threadId,
-          memberId: empId,
-          memberKind: 'employee',
-          roleInThread: role,
-        });
+      const { companyId } = args;
+      const attendees = invitedStaff(args);
+      if (callingCompanies.has(companyId) || meetingsRepo.getActive(companyId)) {
+        throw new Error('A meeting is already running. End it before you call another one.');
       }
-
-      // 4. Create meeting row.
-      const meetingId = meetingsRepo.create({
-        companyId,
-        threadId,
-        chairId,
-        agenda,
-        mode,
-        attendeesJson: JSON.stringify(allAttendees),
-      });
-
-      // 5. Post agenda as system message.
-      if (agenda) {
-        messagesRepo.append({
-          threadId,
-          authorId: 'system',
-          authorKind: 'system',
-          content: `**Meeting Agenda**\n\n${agenda}`,
-        });
+      callingCompanies.add(companyId);
+      try {
+        // Waits for the turns that are already running.
+        await orchestrator.pauseCompany(companyId, 'meeting');
+        return openMeeting(args, attendees);
+      } catch (err) {
+        orchestrator.resumeCompany(companyId, 'meeting');
+        throw err;
+      } finally {
+        callingCompanies.delete(companyId);
       }
-
-      // 6. Initialize turn state — chair is first.
-      const chairIndex = allAttendees.indexOf(chairId);
-      activeTurnState.set(meetingId, {
-        attendees: allAttendees,
-        currentIndex: chairIndex >= 0 ? chairIndex : 0,
-        mode,
-      });
-
-      // 7. Emit event.
-      bus.emit({
-        type: 'meeting.started',
-        companyId,
-        actorId: humanUserId,
-        actorKind: 'user',
-        payload: {
-          meetingId,
-          threadId,
-          chairId,
-          attendees: allAttendees,
-          agenda,
-        },
-      });
-
-      // 8. Enqueue the chair's opening turn.
-      // The chair's turn runs through the normal orchestrator pipeline but
-      // on the meeting thread. Since the company is "paused" for normal
-      // work, we temporarily un-gate this specific enqueue by routing
-      // through a direct agent run. We resume company dispatch ONLY after
-      // meeting end — but meeting turns bypass the company gate because
-      // they're meeting-internal work.
-      //
-      // Implementation: we use enqueueChat directly — the pauseCompany
-      // gate in the orchestrator checks `pausedCompanies` set, but
-      // meeting-thread turns need to flow. We handle this by having
-      // endMeeting resume the company. The turns themselves happen via
-      // explicit nextTurn() calls that post a user-context message then
-      // enqueue a response — these are meeting-controlled, not
-      // orchestrator-dispatched background work.
-
-      return { meetingId, threadId };
     },
 
     /**
-     * Dispatch the next turn in round-robin order. Posts a framing
-     * message (e.g. "It's [Name]'s turn to speak") then enqueues
-     * the employee's agent reply on the meeting thread.
-     *
-     * Returns the employee id of who's speaking, or null if the
-     * meeting is not active.
-     */
-    async nextTurn(meetingId: string): Promise<string | null> {
-      const meeting = meetingsRepo.getById(meetingId);
-      if (!meeting || meeting.status !== 'active') return null;
-
-      const state = activeTurnState.get(meetingId);
-      if (!state) return null;
-
-      const employeeId = state.attendees[state.currentIndex];
-      if (!employeeId) return null;
-
-      const employee = employeesRepo.getById(employeeId);
-      const name = employee?.name ?? 'Unknown';
-
-      // Post a system prompt for the turn.
-      const turnMsgId = messagesRepo.append({
-        threadId: meeting.threadId,
-        authorId: 'system',
-        authorKind: 'system',
-        content: `*It's ${name}'s turn to speak.*`,
-      });
-
-      // Emit turn event.
-      bus.emit({
-        type: 'meeting.turn',
-        companyId: meeting.companyId,
-        actorId: employeeId,
-        actorKind: 'employee',
-        payload: {
-          meetingId,
-          threadId: meeting.threadId,
-          employeeId,
-          messageId: turnMsgId,
-        },
-      });
-
-      // Advance round-robin.
-      state.currentIndex = (state.currentIndex + 1) % state.attendees.length;
-
-      return employeeId;
-    },
-
-    /**
-     * The operator interjects mid-meeting. Posts the message, emits an event,
-     * then optionally triggers the next turn.
+     * The operator interjects mid-meeting: posts the message, and starts a round
+     * in which everybody answers it.
      */
     interject(meetingId: string, content: string): InterjectResult {
       const meeting = meetingsRepo.getById(meetingId);
@@ -386,20 +317,20 @@ export function createMeetingService(opts: MeetingServiceOptions) {
           messageId,
         },
       });
+      rounds.start(meetingId, { kind: 'interjection', messageId });
 
       return { messageId };
     },
 
     /**
      * End a meeting:
-     *   1. Build the transcript of all non-system messages.
+     *   1. Stop the running round and build the transcript.
      *   2. Ask the chair's model for a summary + action items. Any failure
      *      falls back to transcript-only minutes — never fails the end.
      *   3. Create tickets for action items.
      *   4. Update meeting row with minutes + action items.
-     *   5. Emit 'meeting.ended' event.
-     *   6. Resume the company orchestrator.
-     *   7. Clean up turn state.
+     *   5. Resume the company orchestrator.
+     *   6. Emit 'meeting.ended' event.
      */
     async endMeeting(meetingId: string): Promise<EndMeetingResult> {
       const meeting = meetingsRepo.getById(meetingId);
@@ -411,25 +342,17 @@ export function createMeetingService(opts: MeetingServiceOptions) {
       }
       endingMeetings.add(meetingId);
       try {
-        // 1. Transcript of all non-system messages — the minutes' Discussion
+        // 1. Nobody speaks any more. The transcript is the minutes' Discussion
         // section and the input to the chair's summary.
-        const messages = (messagesRepo as unknown as OrchestratorMessagesRepo).listByThread(
-          meeting.threadId,
-        );
-        const transcript = messages
-          .filter((m) => m.authorKind !== 'system')
-          .map((m) => {
-            const emp = employeesRepo.getById(m.authorId);
-            // The human operator reads the minutes, so they are "You" (no
-            // user-editable operator display name exists to use instead).
-            const speaker = emp ? emp.name : m.authorKind === 'user' ? 'You' : m.authorId;
-            return `**${speaker}:** ${m.content}`;
-          })
-          .join('\n\n');
+        await rounds.stop(meetingId);
+        const transcript = buildTranscript(messagesRepo.listByThread(meeting.threadId), {
+          employees: employeesRepo,
+          human: 'You',
+        });
 
         // 2. Chair summary + action items. Skipped for an empty meeting
         // (nothing to summarize) or when no model deps are wired.
-        const attendeeIds = parseAttendeeIds(meeting.attendeesJson);
+        const attendeeIds = parseStringArray(meeting.attendeesJson);
         const generated =
           transcript.length > 0 && minutes
             ? await generateMinutesOrNull(meeting, attendeeIds, transcript)
@@ -451,7 +374,7 @@ export function createMeetingService(opts: MeetingServiceOptions) {
               : `${header}\n\n${discussion}`;
 
         // 3. Create tickets for any action items. One bad row must not fail
-        // the meeting end (the company is still paused until step 6), so each
+        // the meeting end (the company is still paused until step 5), so each
         // insert is isolated and a failure is logged and skipped.
         const ticketIds: string[] = [];
         for (const item of actionItems) {
@@ -466,6 +389,7 @@ export function createMeetingService(opts: MeetingServiceOptions) {
               assigneeId: item.assigneeId ?? null,
             });
             ticketIds.push(ticketId);
+            emitTicketCreated(meeting, ticketId, item);
           } catch (err) {
             logger.warn(`could not create a ticket for action item "${item.title}"`, err);
           }
@@ -477,7 +401,10 @@ export function createMeetingService(opts: MeetingServiceOptions) {
           actionItemsJson: JSON.stringify(actionItems),
         });
 
-        // 5. Emit event.
+        // 5. Resume the company.
+        orchestrator.resumeCompany(meeting.companyId, 'meeting');
+
+        // 6. Emit event.
         bus.emit({
           type: 'meeting.ended',
           companyId: meeting.companyId,
@@ -492,31 +419,18 @@ export function createMeetingService(opts: MeetingServiceOptions) {
           },
         });
 
-        // 6. Resume the company.
-        orchestrator.resumeCompany(meeting.companyId);
-
-        // 7. Clean up turn state.
-        activeTurnState.delete(meetingId);
-
         return { minutesMd, actionItems, ticketIds };
       } finally {
         endingMeetings.delete(meetingId);
       }
     },
 
+    /** Resolves when everybody has spoken in the rounds asked for so far. */
+    roundsSettled: (meetingId: string): Promise<void> => rounds.settled(meetingId),
+
     /** Get the active meeting for a company (convenience accessor). */
     getActive(companyId: string): MeetingRow | null {
       return meetingsRepo.getActive(companyId);
     },
   };
-}
-
-/** Attendee ids from the meeting row; a malformed column yields no attendees. */
-function parseAttendeeIds(attendeesJson: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(attendeesJson);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
 }

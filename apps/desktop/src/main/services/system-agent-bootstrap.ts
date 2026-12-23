@@ -129,18 +129,12 @@ export interface EnsureSystemEmployeeArgs<TRunResult> {
   roleLookup: BootstrapRoleLookup;
 }
 
-/** @deprecated — legacy alias kept for M31 callers. Use `EnsureSystemEmployeeArgs`. */
-export type EnsureSystemAgentArgs<TRunResult> = EnsureSystemEmployeeArgs<TRunResult>;
-
 export interface EnsureSystemEmployeeResult {
   /** The employee id of the ensured system pseudo-employee. Stable across boots. */
   employeeId: string;
   /** `true` if a new row was inserted, `false` if the existing row was found. */
   created: boolean;
 }
-
-/** @deprecated — legacy alias kept for M31 callers. Use `EnsureSystemEmployeeResult`. */
-export type EnsureSystemAgentResult = EnsureSystemEmployeeResult;
 
 /**
  * Shared internal — idempotent upsert of a single `is_system = 1` row

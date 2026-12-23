@@ -1,65 +1,14 @@
 /**
- * Provider factory — turns a (`providerId` + `model`) pair, or a whole
- * `EmployeeRow`, into a concrete `ProviderStreamFn` that the
- * orchestrator can drive.
+ * Turns a provider and a model, or a whole employee, into a stream the
+ * orchestrator can run. This is the only file in the main process that builds
+ * adapters from the provider router, so the enabled switch, the stored key and
+ * the privacy tier are checked in one place.
  *
- * This is the seam where the desktop main process binds three previously
- * independent layers together for the first time:
- *
- *   - the in-memory provider router (`@team-x/provider-router`),
- *   - the on-disk providers registry (`providers` table via
- *     `ProvidersService`),
- *   - the OS keychain (`SecretsStore`).
- *
- * Layered for testability:
- *
- *   1. `createProviderFactory({ providersService, secretsStore, companiesRepo })`
- *      is a PURE factory. The factory accepts injected services rather
- *      than reaching for module-level singletons, so the unit suite can
- *      hand-roll fakes that never touch the DB or the keychain. The
- *      `secretsStore` and `companiesRepo` parameters are typed against
- *      narrow interfaces for the same reason — tests don't need to satisfy
- *      either full runtime service surface.
- *
- *   2. `getProviderFactory()` is a thin runtime wrapper that
- *      constructs the process-wide instance against
- *      `getProvidersService()` + `new SecretsStore()`. Lazy so the
- *      test suite never accidentally pulls keytar into the bundle.
- *      Symmetric with `getProvidersService()` — same pattern, same
- *      reset hook for tests that need a fresh process-wide instance.
- *
- * Phase 1 selection rules:
- *
- *   `resolveForEmployee(employee)` walks an ordered candidate list:
- *
- *     1. `employee.providerPref` (if set)
- *     2. `DEFAULT_ANTHROPIC_ID` ('anthropic')
- *     3. `DEFAULT_OLLAMA_LOCAL_ID` ('ollama-local')
- *
- *   The first candidate that exists in the `providers` table AND passes
- *   `isConfigured()` wins. `isConfigured` returns `true` for any local
- *   provider unconditionally and for cloud providers only when an API
- *   key is present in the keychain — so a fresh install with no keys
- *   silently lands on Ollama, which is exactly the demo path.
- *
- *   Model selection: `employee.modelPref` if set, else the per-kind
- *   Phase 1 default (`DEFAULT_MODEL_BY_KIND`). Phase 2 lifts this into
- *   the model_registry table populated from a versioned manifest; the
- *   constant lives next to its consumer for now to keep the seam
- *   visible.
- *
- * Phase 1 explicitly does NOT consult `role.md` frontmatter
- * (`preferred_providers`, `preferred_model_tier`). That lookup belongs
- * inside the `resolveSystemPrompt` path where role.md is already
- * parsed, and keeping this factory free of disk I/O means the test
- * surface is minimal and the failure modes don't pull in the role-pack
- * loader.
- *
- * Architectural invariant: this file is the ONLY place in the desktop
- * main process that constructs adapters from the provider router. All
- * runtime call sites (the orchestrator, the IPC handler that previews
- * a provider, future "test connection" UI) consume `getProviderFactory`
- * — never `makeAnthropicStream` / `makeOllamaStream` directly.
+ * An employee without a provider that is ready gets the workspace's default,
+ * then Anthropic, then the local Ollama: a fresh install without a key runs
+ * locally. The model is the employee's, else the provider's, else the one in
+ * `DEFAULT_MODEL_BY_KIND`. What a role file prefers is not read here; the
+ * system prompt is built where role files are parsed.
  */
 
 import {
@@ -87,18 +36,14 @@ import {
   exceedsPrivacyTier as exceedsTier,
 } from '@team-x/shared-types';
 
-import { getDb } from '../db/client.js';
-import { createCompaniesRepo } from '../db/repos/companies.js';
+import { parseCompanySettings } from '../db/json-columns.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
-import { createSettingsRepo } from '../db/repos/settings.js';
 
 import {
   DEFAULT_ANTHROPIC_ID,
   DEFAULT_OLLAMA_LOCAL_ID,
   type ProvidersService,
-  getProvidersService,
 } from './providers.js';
-import { SecretsStore } from './secrets.js';
 
 /**
  * The model for an employee or provider without one of its own: the small, fast
@@ -117,6 +62,25 @@ export const DEFAULT_MODEL_BY_KIND: Partial<Record<ProviderKind, string>> = {
   fireworks: 'accounts/fireworks/models/glm-5p3-flash',
   // custom-openai has no default — the caller must always specify a model
   // because the target endpoint's model catalog is unknown.
+};
+
+type KeyedStreamMaker = (options: {
+  apiKey: string;
+  model: string;
+  baseURL?: string;
+}) => ProviderStreamFn;
+
+/** Every kind that is reached with an API key. */
+const KEYED_STREAMS: Partial<Record<ProviderKind, KeyedStreamMaker>> = {
+  anthropic: makeAnthropicStream,
+  openai: makeOpenAIStream,
+  google: makeGoogleStream,
+  groq: makeGroqStream,
+  openrouter: makeOpenRouterStream,
+  together: makeTogetherStream,
+  fireworks: makeFireworksStream,
+  'custom-openai': ({ baseURL = '', ...options }) =>
+    makeOpenAICompatStream({ ...options, baseURL }),
 };
 
 // -----------------------------------------------------------------------------
@@ -255,14 +219,13 @@ export interface ProviderFactoryDeps {
 export interface ProviderFactory {
   /**
    * Construct a `ResolvedProvider` for an explicit (`providerId`,
-   * `model`) pair. Used by IPC paths that need to test a specific
-   * provider — the future Settings tab's "Test connection" button is
-   * the canonical caller. Throws if:
+   * `model`) pair, for a caller that names the provider: "Test connection"
+   * in the settings and Enhanced AI. Throws if:
    *
    *   - the provider id does not exist in the registry,
    *   - the provider is disabled,
    *   - the provider is unconfigured (cloud + no key in keychain),
-   *   - the provider kind has no Phase 1 adapter,
+   *   - the provider kind has no adapter,
    *   - the provider's privacy tier exceeds `getMaxPrivacyTier()`
    *     (`PrivacyTierViolationError`).
    */
@@ -270,7 +233,7 @@ export interface ProviderFactory {
 
   /**
    * Resolve the best provider + model for the given employee. Honors
-   * `employee.providerPref` first, then falls back through the Phase 1
+   * `employee.providerPref` first, then falls back through the
    * default order. Implements the `ResolveProvider` contract from
    * `orchestrator/index.ts` so it can be passed straight to
    * `buildOrchestrator`. The privacy tier is checked against the RESOLVED
@@ -307,118 +270,25 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
   }
 
   /**
-   * Resolve a `ProviderConfig` row to a bound `ProviderStreamFn`.
-   * Centralizes the kind→adapter dispatch + the apiKey lookup so both
-   * `create` and `resolveForEmployee` go through one code path.
-   *
-   * The cloud branch performs the keychain read INSIDE the build step
-   * rather than upstream, so the apiKey never escapes this function and
-   * never lands in the wider `ResolvedProvider` shape that gets logged
-   * by upstream telemetry.
+   * The bound stream of a provider. The key is read here, and nowhere earlier, so
+   * it never reaches the `ResolvedProvider` that telemetry logs.
    */
   async function buildStream(provider: ProviderConfig, model: string): Promise<ProviderStreamFn> {
-    switch (provider.kind) {
-      case 'anthropic': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] Anthropic provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        const opts: { apiKey: string; model: string; baseURL?: string } = { apiKey, model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeAnthropicStream(opts);
-      }
-      case 'ollama': {
-        const opts: { model: string; baseURL?: string } = { model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeOllamaStream(opts);
-      }
-      case 'openai': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] OpenAI provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        const opts: { apiKey: string; model: string; baseURL?: string } = { apiKey, model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeOpenAIStream(opts);
-      }
-      case 'google': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] Google provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        const opts: { apiKey: string; model: string; baseURL?: string } = { apiKey, model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeGoogleStream(opts);
-      }
-      case 'groq': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] Groq provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        const opts: { apiKey: string; model: string; baseURL?: string } = { apiKey, model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeGroqStream(opts);
-      }
-      case 'openrouter': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] OpenRouter provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        return makeOpenRouterStream({ apiKey, model });
-      }
-      case 'together': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] Together provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        const opts: { apiKey: string; model: string; baseURL?: string } = { apiKey, model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeTogetherStream(opts);
-      }
-      case 'fireworks': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] Fireworks provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        const opts: { apiKey: string; model: string; baseURL?: string } = { apiKey, model };
-        if (provider.baseUrl !== undefined) opts.baseURL = provider.baseUrl;
-        return makeFireworksStream(opts);
-      }
-      case 'custom-openai': {
-        const apiKey = await secretsStore.getApiKey(provider.id);
-        if (apiKey === null || apiKey.length === 0) {
-          throw new Error(
-            `[provider-factory] OpenAI-compatible provider "${provider.id}" has no API key in the keychain`,
-          );
-        }
-        if (provider.baseUrl === undefined || provider.baseUrl.trim() === '') {
-          throw new Error(
-            `[provider-factory] OpenAI-compatible provider "${provider.id}" requires a baseUrl`,
-          );
-        }
-        return makeOpenAICompatStream({ apiKey, model, baseURL: provider.baseUrl });
-      }
-      default:
-        throw new Error(`[provider-factory] provider kind "${provider.kind}" is not supported`);
+    const { baseUrl: baseURL, kind } = provider;
+    if (kind === 'ollama') return makeOllamaStream({ model, ...(baseURL ? { baseURL } : {}) });
+
+    const makeStream = KEYED_STREAMS[kind];
+    if (!makeStream) throw new Error(`[provider-factory] ${provider.name} is not supported.`);
+    const apiKey = await secretsStore.getApiKey(provider.id);
+    if (!apiKey) throw new Error(`[provider-factory] ${provider.name} has no API key.`);
+    if (kind === 'custom-openai' && !baseURL?.trim()) {
+      throw new Error(`[provider-factory] ${provider.name} has no server address.`);
     }
+    return makeStream({ apiKey, model, ...(baseURL ? { baseURL } : {}) });
   }
 
   /**
-   * Walk the Phase 1 candidate list and return the first provider that
+   * Walk the candidate list and return the first provider that
    * exists AND passes `isConfigured()`. Dedupes the list so the same
    * id never gets checked twice when the employee's preferred id
    * happens to coincide with one of the defaults.
@@ -440,18 +310,9 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     // Check company default provider if companyId is provided
     if (typeof companyId === 'string') {
       const company = companiesRepo.getById(companyId);
-      if (company) {
-        try {
-          const settings = JSON.parse(company.settingsJson || '{}');
-          if (
-            typeof settings.defaultProviderId === 'string' &&
-            settings.defaultProviderId.length > 0
-          ) {
-            candidates.push(settings.defaultProviderId);
-          }
-        } catch {
-          // Invalid settings JSON, skip company default
-        }
+      const { defaultProviderId } = parseCompanySettings(company?.settingsJson);
+      if (typeof defaultProviderId === 'string' && defaultProviderId.length > 0) {
+        candidates.push(defaultProviderId);
       }
     }
     // Explicit choices (employee, company default) are returned even when the
@@ -488,12 +349,8 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
   }
 
   /**
-   * Pick a model id for the resolved provider. Prefers
-   * `employee.modelPref` when set; otherwise falls back to the
-   * per-kind Phase 1 default. The throw covers the (currently
-   * unreachable) case where a future provider kind is added to the
-   * registry without an entry in `DEFAULT_MODEL_BY_KIND` — better to
-   * fail loudly here than to call `streamText` with an empty model id.
+   * The model to run: the one asked for, else the provider's own default, else
+   * the default of its kind. A custom server has no default of its kind.
    */
   function defaultModelFor(provider: ProviderConfig, override?: string | null): string {
     if (typeof override === 'string' && override.length > 0) return override;
@@ -502,7 +359,9 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     }
     const fallback = DEFAULT_MODEL_BY_KIND[provider.kind];
     if (fallback === undefined) {
-      throw new Error(`[provider-factory] no default model for provider kind "${provider.kind}"`);
+      throw new Error(
+        `[provider-factory] ${provider.name} has no default model. Name one in its settings.`,
+      );
     }
     return fallback;
   }
@@ -535,44 +394,6 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
   }
 
   return { create, resolveForEmployee };
-}
-
-// -----------------------------------------------------------------------------
-// Runtime singleton — same lazy + reset pattern as providers service.
-// -----------------------------------------------------------------------------
-
-let _factory: ProviderFactory | null = null;
-
-/**
- * Return the process-wide provider factory, constructing it lazily
- * against `getProvidersService()` + a fresh `SecretsStore` on first
- * call. The runtime instance is what `main/index.ts` (T36) wires into
- * `buildOrchestrator`'s `resolveProvider` slot.
- */
-export function getProviderFactory(): ProviderFactory {
-  if (_factory === null) {
-    const settingsRepo = createSettingsRepo(getDb());
-    _factory = createProviderFactory({
-      providersService: getProvidersService(),
-      secretsStore: new SecretsStore(),
-      companiesRepo: createCompaniesRepo(getDb()),
-      // The default construction must enforce Settings → Privacy: a caller
-      // reaching for the singleton would otherwise bypass the tier entirely.
-      getMaxPrivacyTier: () =>
-        settingsRepo.get<PrivacyTier>('max_privacy_tier', 'proprietary-cloud'),
-    });
-  }
-  return _factory;
-}
-
-/**
- * Reset the module-level singleton. **Test-only** — exported so
- * integration tests that construct multiple factories against
- * different DBs in the same process can clean up between cases.
- * Production code must never call this.
- */
-export function __resetProviderFactoryForTests(): void {
-  _factory = null;
 }
 
 // -----------------------------------------------------------------------------

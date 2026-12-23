@@ -6,6 +6,9 @@ import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { CreateProjectInput, ProjectRow, UpdateProjectInput } from '../db/repos/projects.js';
 import type { CreateThreadInput, ThreadMemberRow } from '../db/repos/threads.js';
 import type { CreateTicketInput, TicketRow, UpdateTicketInput } from '../db/repos/tickets.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+import { makeRoleSpec } from '../test-utils/role-spec.js';
+import { makeEmployeeRow } from '../test-utils/rows.js';
 
 import type {
   IpcEmployeesRepo,
@@ -14,7 +17,9 @@ import type {
   IpcMessagesRepo,
   IpcOrchestrator,
   IpcProjectsRepo,
+  IpcRoleLookup,
   IpcThreadsRepo,
+  IpcTicketAttachmentsRepo,
   IpcTicketsRepo,
 } from './handlers.js';
 import { createIpcHandlers } from './handlers.js';
@@ -185,6 +190,9 @@ class FakeProjectsRepo implements IpcProjectsRepo {
 
 class FakeGoalsRepo implements IpcGoalsRepo {
   rows: GoalRow[] = [];
+  seed(...ids: string[]): void {
+    this.rows.push(...ids.map((id) => ({ id, companyId: COMPANY_ID }) as GoalRow));
+  }
   private seq = 0;
   recalcCalls: string[] = [];
 
@@ -231,54 +239,40 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
   nextCreateThrow: Error | null = null;
 
   seed(employeeId: string, companyId: string, name = 'Engineer'): void {
-    this.rows.push({
-      id: employeeId,
-      companyId,
-      roleId: 'senior-fullstack-engineer',
-      name,
-      title: 'Senior Fullstack Engineer',
-      level: 'ic',
-      modelPref: 'ollama-local',
-      providerPref: 'ollama-local',
-      status: 'idle',
-      isSystem: 0,
-      toolsAllowedJson: '[]',
-      toolsDeniedJson: '[]',
-      roleMdSha: 'deadbeef',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    } as EmployeeRow);
+    this.rows.push(
+      makeEmployeeRow({
+        id: employeeId,
+        companyId,
+        name,
+        modelPref: 'ollama-local',
+        providerPref: 'ollama-local',
+      }),
+    );
   }
   /**
-   * Seed a framework-internal pseudo-employee (`isSystem=1`). Used by the
+   * Seed a framework-internal pseudo-employee (`isSystem`). Used by the
    * FOLLOWUP-P1-extended `employees.fire` refuse-test — the IPC handler's
    * last-line-of-defense must reject system rows even when the caller
    * gets past the hire-dialog filter.
    */
   seedSystem(employeeId: string, companyId: string, roleId = 'system-agent'): void {
-    this.rows.push({
-      id: employeeId,
-      companyId,
-      roleId,
-      name: 'System Agent',
-      title: 'System Agent',
-      level: 'system',
-      modelPref: null,
-      providerPref: null,
-      status: 'idle',
-      isSystem: 1,
-      toolsAllowedJson: '[]',
-      toolsDeniedJson: '[]',
-      roleMdSha: 'deadbeef',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    } as EmployeeRow);
+    this.rows.push(
+      makeEmployeeRow({
+        id: employeeId,
+        companyId,
+        roleId,
+        name: 'System Agent',
+        title: 'System Agent',
+        level: 'system',
+        isSystem: true,
+      }),
+    );
   }
   listByCompany(_companyId: string): EmployeeRow[] {
     return this.rows;
   }
   listVisibleByCompany(_companyId: string): EmployeeRow[] {
-    return this.rows.filter((r) => r.isSystem === 0);
+    return this.rows.filter((r) => !r.isSystem);
   }
   getById(id: string): EmployeeRow | null {
     return this.rows.find((r) => r.id === id) ?? null;
@@ -312,28 +306,25 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
     // collide with `emp-*` ids produced by `seed(...)` in the step-f
     // cross-cutting sweep test.
     const id = `hire-${this.seq}`;
-    this.rows.push({
-      id,
-      companyId: input.companyId,
-      roleId: input.roleId,
-      name: input.name,
-      title: input.title,
-      level: input.level,
-      modelPref: null,
-      providerPref: null,
-      status: 'idle',
-      isSystem: 0,
-      toolsAllowedJson: JSON.stringify(input.toolsAllowed ?? []),
-      toolsDeniedJson: JSON.stringify(input.toolsDenied ?? []),
-      roleMdSha: input.roleMdSha,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    } as EmployeeRow);
+    this.rows.push(
+      makeEmployeeRow({
+        id,
+        companyId: input.companyId,
+        rolePackId: input.rolePackId,
+        roleId: input.roleId,
+        name: input.name,
+        title: input.title,
+        level: input.level,
+        toolsAllowedJson: JSON.stringify(input.toolsAllowed ?? []),
+        toolsDeniedJson: JSON.stringify(input.toolsDenied ?? []),
+        roleMdSha: input.roleMdSha,
+      }),
+    );
     return id;
   }
-  /** Working `delete` for the FOLLOWUP-P1-extended `employee.fired` tests. */
-  delete(id: string): void {
-    this.rows = this.rows.filter((r) => r.id !== id);
+  fire(id: string): void {
+    const row = this.getById(id);
+    if (row) row.status = 'fired';
   }
   promote(_input: never): void {
     throw new Error('unused by invariant-11 tests');
@@ -347,7 +338,7 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
  * pushes a row; `detachByFile` removes the `(ticketId, fileId)` pair;
  * `listByTicket` returns matching rows newest-first.
  */
-class FakeTicketAttachmentsRepo {
+class FakeTicketAttachmentsRepo implements IpcTicketAttachmentsRepo {
   rows: Array<{
     id: string;
     ticketId: string;
@@ -386,31 +377,25 @@ class FakeTicketAttachmentsRepo {
  * and a canned `system-agent` role (level: 'system') so the handler's
  * framework-internal-role refusal path stays exercisable.
  */
-function makeFakeRoleLookup() {
-  const specs: Record<string, unknown> = {
-    'senior-fullstack-engineer': {
-      sha256: 'deadbeef',
-      frontmatter: {
-        id: 'senior-fullstack-engineer',
-        level: 'ic',
-        name: 'Senior Fullstack Engineer',
-        tools_allowed: ['read', 'edit'],
-        tools_denied: ['shell'],
-      },
+function makeFakeRoleLookup(): IpcRoleLookup {
+  const engineer = makeRoleSpec(
+    {
+      id: 'senior-fullstack-engineer',
+      level: 'ic',
+      name: 'Senior Fullstack Engineer',
+      tools_allowed: ['read', 'edit'],
+      tools_denied: ['shell'],
     },
-    'system-agent': {
-      sha256: 'systemsha',
-      frontmatter: {
-        id: 'system-agent',
-        level: 'system',
-        name: 'System Agent',
-      },
-    },
-  };
+    { sha256: 'deadbeef' },
+  );
+  const systemAgent = makeRoleSpec(
+    { id: 'system-agent', level: 'system', name: 'System Agent' },
+    { sha256: 'systemsha' },
+  );
+  const specs = [engineer, systemAgent];
   return {
-    getSpec(roleId: string): unknown {
-      return specs[roleId] ?? null;
-    },
+    getSpec: (roleId) => specs.find((spec) => spec.frontmatter.id === roleId) ?? null,
+    listRoles: () => [engineer],
   };
 }
 
@@ -502,6 +487,12 @@ class FakeOrchestrator implements IpcOrchestrator {
   }): Promise<void> {
     this.enqueueCalls.push(args);
   }
+  stopThread(_threadId: string): boolean {
+    throw new Error('unused by invariant-11 tests');
+  }
+  updateConcurrency(_args: { slots?: number; providerCaps?: Record<string, number> }): void {
+    throw new Error('unused by invariant-11 tests');
+  }
 }
 
 interface BusEmitArgs {
@@ -545,7 +536,6 @@ interface HarnessOpts {
 }
 
 function buildHarness(opts?: HarnessOpts) {
-  const noop = {} as Record<string, unknown>;
   const ticketsRepo = new FakeTicketsRepo();
   const projectsRepo = new FakeProjectsRepo();
   const goalsRepo = new FakeGoalsRepo();
@@ -554,40 +544,28 @@ function buildHarness(opts?: HarnessOpts) {
   const messagesRepo = new FakeMessagesRepo();
   const orchestrator = new FakeOrchestrator();
   // FOLLOWUP-P1-extended — real fakes for `ticketAttachmentsRepo` + `roleLookup`
-  // replacing the step-f `noop as never` stubs so employees.create /
+  // instead of stand-ins so employees.create /
   // employees.fire / tickets.attachFile / tickets.detachFile handler bodies
   // resolve cleanly without touching production role-pack files.
   const ticketAttachmentsRepo = new FakeTicketAttachmentsRepo();
   const roleLookup = makeFakeRoleLookup();
   const bus = makeBusMock();
 
-  const handlers = createIpcHandlers({
-    companiesRepo: noop as never,
-    employeesRepo: employeesRepo as unknown as never,
-    threadsRepo: threadsRepo as unknown as never,
-    messagesRepo: messagesRepo as unknown as never,
-    ticketsRepo: ticketsRepo as unknown as never,
-    ticketAttachmentsRepo: ticketAttachmentsRepo as unknown as never,
-    goalsRepo: goalsRepo as unknown as never,
-    projectsRepo: projectsRepo as unknown as never,
-    meetingsRepo: noop as never,
-    runsRepo: noop as never,
-    eventsRepo: noop as never,
-    orchestrator: orchestrator as unknown as never,
-    meetingService: noop as never,
-    roleLookup: roleLookup as unknown as never,
-    mcpHost: noop as never,
-    mcpServersRepo: noop as never,
-    providersService: noop as never,
-    secretsStore: noop as never,
-    settingsRepo: noop as never,
-    vaultService: noop as never,
-    backupService: noop as never,
-    auditRepo: noop as never,
-    updaterService: noop as never,
-    bus: opts?.omitBus ? undefined : bus.bus,
-    getHardwareProfile: () => ({ cpuCores: 4, ramGb: 16, gpuName: null, gpuVramGb: null }),
-  });
+  const handlers = createIpcHandlers(
+    makeHandlerDeps({
+      employeesRepo,
+      threadsRepo,
+      messagesRepo,
+      ticketsRepo,
+      ticketAttachmentsRepo,
+      goalsRepo,
+      projectsRepo,
+      orchestrator,
+      roleLookup,
+      vaultService: { get: () => ({ companyId: COMPANY_ID }) } as never,
+      bus: opts?.omitBus ? undefined : bus.bus,
+    }),
+  );
 
   return {
     handlers,
@@ -657,7 +635,7 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       ).resolves.toBeDefined();
       expect(goalsRepo.rows).toHaveLength(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('[ipc] goals.create: bus emit failed'),
+        expect.stringContaining('[ipc] goal.created: bus emit failed'),
         expect.any(Error),
       );
     });
@@ -667,7 +645,7 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       await handlers.goalsCreate({ companyId: COMPANY_ID, title: 'x' });
       expect(goalsRepo.rows).toHaveLength(1);
       expect(consoleWarnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('goals.create: bus dep unwired'),
+        expect.stringContaining('goal.created: bus dep unwired'),
       );
     });
   });
@@ -744,7 +722,8 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
     });
 
     it('emits project.created with goalId threaded through when supplied', async () => {
-      const { handlers, bus } = buildHarness();
+      const { handlers, goalsRepo, bus } = buildHarness();
+      goalsRepo.seed('goal-xyz');
       await handlers.projectsCreate({
         companyId: COMPANY_ID,
         title: 'bound',
@@ -778,11 +757,13 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
 
     it('recalculates old and new goal progress when a project is rebound', async () => {
       const { handlers, goalsRepo } = buildHarness();
+      goalsRepo.seed('goal-old', 'goal-new');
       const { projectId } = await handlers.projectsCreate({
         companyId: COMPANY_ID,
         title: 'bound',
         goalId: 'goal-old',
       });
+      goalsRepo.recalcCalls.length = 0;
 
       await handlers.projectsUpdate({ projectId, goalId: 'goal-new' });
 
@@ -793,6 +774,7 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
   describe('projects.delete', () => {
     it('emits project.deleted with title snapshot + recalcProgress fires when linked to goal', async () => {
       const { handlers, goalsRepo, bus } = buildHarness();
+      goalsRepo.seed('goal-parent');
       const { projectId } = await handlers.projectsCreate({
         companyId: COMPANY_ID,
         title: 'doomed',
@@ -809,7 +791,8 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
 
   describe('projects.linkTicket', () => {
     it('fetches the project to thread companyId into the bus event', async () => {
-      const { handlers, projectsRepo, bus } = buildHarness();
+      const { handlers, projectsRepo, ticketsRepo, bus } = buildHarness();
+      ticketsRepo.rows.push({ id: 'ticket-free', companyId: COMPANY_ID } as TicketRow);
       const { projectId } = await handlers.projectsCreate({
         companyId: COMPANY_ID,
         title: 'p',
@@ -906,12 +889,35 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       await handlers.ticketsUpdate({
         ticketId,
         title: 'new',
-        status: 'in_progress',
+        status: 'in-progress',
         priority: 'high',
       });
       expect(bus.emitted).toHaveLength(1);
       const payload = bus.emitted[0]?.payload as { patchedKeys: string[] };
       expect(payload.patchedKeys).toEqual(['title', 'status', 'priority']);
+    });
+
+    it('says a ticket was closed or reopened when its status is what changed', async () => {
+      const { handlers, bus } = buildHarness();
+      const { ticketId } = await handlers.ticketsCreate({ companyId: COMPANY_ID, title: 'x' });
+      bus.emitted.length = 0;
+      await handlers.ticketsUpdate({ ticketId, status: 'done' });
+      await handlers.ticketsUpdate({ ticketId, status: 'done' });
+      await handlers.ticketsUpdate({ ticketId, status: 'blocked' });
+      expect(bus.emitted.map((e) => e.type)).toEqual([
+        'ticket.closed',
+        'ticket.updated',
+        'ticket.reopened',
+      ]);
+    });
+
+    it('reports the other changes of an update that also closes the ticket', async () => {
+      const { handlers, bus } = buildHarness();
+      const { ticketId } = await handlers.ticketsCreate({ companyId: COMPANY_ID, title: 'x' });
+      bus.emitted.length = 0;
+      await handlers.ticketsUpdate({ ticketId, title: 'new', status: 'done' });
+      expect(bus.emitted.map((e) => e.type)).toEqual(['ticket.updated', 'ticket.closed']);
+      expect(bus.emitted[0]?.payload).toMatchObject({ patchedKeys: ['title'] });
     });
   });
 
@@ -1170,7 +1176,7 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
   });
 
   describe('employees.fire (BUG-010)', () => {
-    it('emits employee.fired with snapshot fields captured BEFORE the delete', async () => {
+    it('emits employee.fired naming the person who was fired', async () => {
       const { handlers, employeesRepo, bus } = buildHarness();
       employeesRepo.seed('emp-fire-1', COMPANY_ID, 'Bob Jones');
       // Force a specific pre-fire snapshot
@@ -1182,7 +1188,7 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       }
 
       await handlers.employeesFire({ employeeId: 'emp-fire-1' });
-      expect(employeesRepo.rows.length).toBe(0); // delete landed
+      expect(employeesRepo.getById('emp-fire-1')?.status).toBe('fired');
       expect(bus.emitted.length).toBe(1);
       const emit = bus.emitted[0];
       expect(emit?.type).toBe('employee.fired');
@@ -1202,18 +1208,18 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       expect(payload.companyId).toBe(COMPANY_ID);
       expect(payload.roleId).toBe('senior-fullstack-engineer');
       expect(payload.level).toBe('ic');
-      expect(payload.name).toBe('Bob Jones'); // snapshot — row is gone now
+      expect(payload.name).toBe('Bob Jones');
       expect(payload.title).toBe('Senior Fullstack Engineer');
       expect(typeof payload.firedAt).toBe('number');
     });
 
-    it('refuses a framework-internal (isSystem) employee — no delete, no emit', async () => {
+    it('refuses a framework-internal (isSystem) employee — no change, no emit', async () => {
       const { handlers, employeesRepo, bus } = buildHarness();
       employeesRepo.seedSystem('sys-agent-1', COMPANY_ID);
       await expect(handlers.employeesFire({ employeeId: 'sys-agent-1' })).rejects.toThrow(
         'framework-internal',
       );
-      expect(employeesRepo.rows.length).toBe(1); // still there
+      expect(employeesRepo.getById('sys-agent-1')?.status).not.toBe('fired');
       expect(bus.emitted.length).toBe(0);
     });
 
@@ -1225,12 +1231,12 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       expect(bus.emitted.length).toBe(0);
     });
 
-    it('swallows a bus.emit throw (row still deleted)', async () => {
+    it('swallows a bus.emit throw (still fired)', async () => {
       const { handlers, employeesRepo, bus } = buildHarness();
       employeesRepo.seed('emp-fire-2', COMPANY_ID, 'Bob');
       bus.setNextEmitThrow(new Error('bus down'));
       await handlers.employeesFire({ employeeId: 'emp-fire-2' });
-      expect(employeesRepo.rows.length).toBe(0);
+      expect(employeesRepo.getById('emp-fire-2')?.status).toBe('fired');
       expect(bus.emitted.length).toBe(1); // throw was swallowed after emit attempt
     });
 
@@ -1238,7 +1244,7 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       const { handlers, employeesRepo } = buildHarness({ omitBus: true });
       employeesRepo.seed('emp-fire-3', COMPANY_ID, 'Bob');
       await handlers.employeesFire({ employeeId: 'emp-fire-3' });
-      expect(employeesRepo.rows.length).toBe(0);
+      expect(employeesRepo.getById('emp-fire-3')?.status).toBe('fired');
     });
   });
 

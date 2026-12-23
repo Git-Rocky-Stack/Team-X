@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createBudgetsRepo } from '../db/repos/budgets.js';
+import { createEmployeesRepo } from '../db/repos/employees.js';
 import { createAuthorityRepo, createExtensionsRepo } from '../db/repos/extensions.js';
 import { createPendingDelegationsRepo } from '../db/repos/pending-delegations.js';
 import { companies, employees } from '../db/schema.js';
@@ -107,6 +108,41 @@ describe('approval inbox service', () => {
         resourceKind: 'path',
       }),
     );
+  });
+
+  it('names whose budget it is, also for items stored with an id', () => {
+    const budgetsRepo = createBudgetsRepo(ctx.db);
+    const service = createApprovalInboxService({
+      budgetsRepo,
+      authorityRepo: createAuthorityRepo(ctx.db),
+      employeesRepo: createEmployeesRepo(ctx.db),
+      routinesRepo: { getById: (id) => (id === 'routine-1' ? { name: 'Morning triage' } : null) },
+    });
+    const scopes = [
+      ['company', 'company-1'],
+      ['employee', 'employee-1'],
+      ['routine', 'routine-1'],
+      ['routine', 'routine-gone'],
+    ];
+    for (const [scopeKind, scopeRefId] of scopes) {
+      budgetsRepo.createApprovalItem({
+        companyId: 'company-1',
+        kind: 'budget-exception',
+        priority: 'high',
+        subjectRefKind: 'budget-policy',
+        subjectRefId: `policy-${scopeRefId}`,
+        summary: `Budget approval required for ${scopeKind} scope ${scopeRefId}.`,
+        payloadJson: JSON.stringify({ scopeKind, scopeRefId }),
+      });
+    }
+
+    const summaries = service.listItems({ companyId: 'company-1' }).map((item) => item.summary);
+    expect(summaries.sort()).toEqual([
+      'Budget approval required for Iris.',
+      'Budget approval required for a deleted routine.',
+      'Budget approval required for the routine "Morning triage".',
+      'Budget approval required for the workspace.',
+    ]);
   });
 
   it('approves authority requests and records the decision trail', async () => {
@@ -222,6 +258,7 @@ describe('approval inbox service — delegation-request (C4)', () => {
       projectsRepo: projectsRepoStub,
       orchestrator: orchestratorStub,
       bus: busStub,
+      employeesRepo: createEmployeesRepo(ctx.db),
     });
 
     return {
@@ -232,6 +269,7 @@ describe('approval inbox service — delegation-request (C4)', () => {
       projectLinks,
       queueCalls,
       busCalls,
+      orchestrator: orchestratorStub,
     };
   }
 
@@ -337,6 +375,42 @@ describe('approval inbox service — delegation-request (C4)', () => {
     // Pending row marked approved with the materialized ticket id.
     expect(pendingRepo.getById(id)?.status).toBe('approved');
     expect(pendingRepo.getById(id)?.ticketId).toBe('tkt-1');
+  });
+
+  it('creates nothing when the assignee was fired in the meantime', async () => {
+    const { service, pendingRepo, ticketCreates } = setupDelegationDeps();
+    const id = makePending(pendingRepo);
+    createEmployeesRepo(ctx.db).fire('employee-1');
+
+    await expect(
+      service.reviewItem({
+        companyId: 'company-1',
+        itemId: id,
+        kind: 'delegation-request',
+        decision: 'approved',
+        operatorId: 'operator-9',
+      }),
+    ).rejects.toThrow('Iris no longer works here. Deny this request');
+    expect(ticketCreates).toHaveLength(0);
+    expect(pendingRepo.getById(id)?.status).toBe('pending');
+  });
+
+  it('names the ticket when the assignee cannot start on it', async () => {
+    const { service, pendingRepo, orchestrator, busCalls } = setupDelegationDeps();
+    orchestrator.queueDelegatedTicket = async () => {
+      throw new Error('the workspace is paused');
+    };
+    await service.reviewItem({
+      companyId: 'company-1',
+      itemId: makePending(pendingRepo),
+      kind: 'delegation-request',
+      decision: 'approved',
+      operatorId: 'operator-9',
+    });
+    expect(busCalls.find((call) => call.type === 'task.escalated')?.payload).toMatchObject({
+      reason:
+        'The ticket "Build login" was created on approval, but Iris could not start on it: the workspace is paused',
+    });
   });
 
   it('emits task.delegation_rejected on deny without creating a ticket', async () => {

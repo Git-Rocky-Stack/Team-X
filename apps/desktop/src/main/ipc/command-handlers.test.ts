@@ -27,8 +27,9 @@ import type {
 } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AgenticLoopRunState, AgenticLoopService } from '../services/agentic-loop-service.js';
-import type { CommandService } from '../services/command-service.js';
+import type { AgenticLoopRunState, AgenticLoopService } from '../services/agentic-loop-types.js';
+import type { CommandService } from '../services/command-types.js';
+import { present } from '../test-utils/present.js';
 
 import { buildCommandHandlers } from './command-handlers.js';
 
@@ -136,6 +137,7 @@ function runStateFixture(overrides: Partial<AgenticLoopRunState> = {}): AgenticL
     completionTokens: 0,
     costUsd: 0,
     toolCallsCount: 0,
+    traceId: 'a'.repeat(32),
     ...overrides,
   };
 }
@@ -218,10 +220,7 @@ describe('buildCommandHandlers', () => {
     // Defense-in-depth: the forwarded context literal must NOT carry
     // `currentView: undefined` or `recentIntents: undefined` keys —
     // the classifier treats key presence as meaningful.
-    const contextArg = (service.parse as ReturnType<typeof vi.fn>).mock.calls[0][1] as Record<
-      string,
-      unknown
-    >;
+    const contextArg = present(vi.mocked(service.parse).mock.calls[0], 'a parse call')[1];
     expect('currentView' in contextArg).toBe(false);
     expect('recentIntents' in contextArg).toBe(false);
   });

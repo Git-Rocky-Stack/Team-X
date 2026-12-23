@@ -13,6 +13,7 @@ import { createAutonomyDoctorService } from '../services/autonomy-doctor-service
 import { createBackupService } from '../services/backup.js';
 import type { CopilotEventWindow } from '../services/copilot-event-window.js';
 import { detectHardware } from '../services/profiler.js';
+import { probeProvider } from '../services/provider-probe.js';
 import type { RoleLoader } from '../services/role-loader.js';
 import { ensureSystemAgent, ensureSystemCopilot } from '../services/system-agent-bootstrap.js';
 import { createUpdaterService } from '../services/updater.js';
@@ -31,7 +32,7 @@ export interface CoreIpcDeps
   extends Repositories,
     PlatformServices,
     GovernanceServices,
-    Pick<ProviderRouting, 'resolveProvider'>,
+    Pick<ProviderRouting, 'resolveProvider' | 'providerFactory'>,
     Pick<RagAndContext, 'contextAssemblerService' | 'contextPackerService'> {
   db: TeamXDb;
   dbHandle: DbHandle;
@@ -50,6 +51,7 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     roleLoader,
     copilotEventWindow,
     resolveProvider,
+    providerFactory,
     contextAssemblerService,
     contextPackerService,
     // Repositories
@@ -136,6 +138,7 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
   const agentImprovementService = createAgentImprovementService({
     ticketsRepo,
     eventsRepo,
+    employeesRepo,
     bus,
   });
 
@@ -211,6 +214,10 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     authorityRepo,
     authorityResolver,
     providersService,
+    probeProvider: async (providerId) =>
+      providerFactory
+        ? probeProvider(providerFactory, providerId)
+        : { ok: false, error: 'Test mode contacts no provider.' },
     secretsStore,
     settingsRepo,
     vaultService,

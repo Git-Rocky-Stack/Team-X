@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   ALLOWED_PERMISSIONS,
+  type GuardableIpc,
+  type HardenableContents,
+  type PermissionSession,
   createTrustedRenderer,
   hardenWebContents,
   installIpcSenderGuard,
@@ -62,20 +65,20 @@ describe('createTrustedRenderer', () => {
 
 describe('installIpcSenderGuard', () => {
   function fakeIpc() {
-    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+    const handlers = new Map<string, Parameters<GuardableIpc['handle']>[1]>();
     const emitter = new EventEmitter();
-    const ipc = {
-      handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
+    const ipc: GuardableIpc = {
+      handle: (channel, fn) => {
         handlers.set(channel, fn);
       },
-      handleOnce: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
+      handleOnce: (channel, fn) => {
         handlers.set(channel, fn);
       },
-      on: (channel: string, fn: (...a: unknown[]) => void) => {
+      on: (channel, fn) => {
         emitter.on(channel, fn);
         return ipc;
       },
-      once: (channel: string, fn: (...a: unknown[]) => void) => {
+      once: (channel, fn) => {
         emitter.once(channel, fn);
         return ipc;
       },
@@ -159,18 +162,19 @@ describe('isSafeExternalUrl', () => {
 describe('hardenWebContents', () => {
   function fakeContents(type = 'window') {
     const emitter = new EventEmitter();
-    let openHandler: ((d: { url: string }) => { action: string }) | null = null;
+    let openHandler: Parameters<HardenableContents['setWindowOpenHandler']>[0] | null = null;
+    const contents: HardenableContents = {
+      getType: () => type,
+      on: (event, fn) => {
+        emitter.on(event, fn as (...args: unknown[]) => void);
+      },
+      setWindowOpenHandler: (fn) => {
+        openHandler = fn;
+      },
+    };
     return {
       emitter,
-      contents: {
-        getType: () => type,
-        on: (event: string, fn: (...a: unknown[]) => void) => {
-          emitter.on(event, fn);
-        },
-        setWindowOpenHandler: (fn: (d: { url: string }) => { action: string }) => {
-          openHandler = fn;
-        },
-      },
+      contents,
       open: (url: string) => openHandler?.({ url }),
     };
   }
@@ -240,18 +244,18 @@ describe('hardenWebContents', () => {
 
 describe('installPermissionPolicy', () => {
   function fakeSession() {
-    let request: ((wc: unknown, p: string, cb: (ok: boolean) => void, d: unknown) => void) | null =
-      null;
-    let check: ((wc: unknown, p: string, origin: string, d: unknown) => boolean) | null = null;
-    return {
-      session: {
-        setPermissionRequestHandler: (fn: typeof request) => {
-          request = fn;
-        },
-        setPermissionCheckHandler: (fn: typeof check) => {
-          check = fn;
-        },
+    let request: Parameters<PermissionSession['setPermissionRequestHandler']>[0] | null = null;
+    let check: Parameters<PermissionSession['setPermissionCheckHandler']>[0] | null = null;
+    const session: PermissionSession = {
+      setPermissionRequestHandler: (fn) => {
+        request = fn;
       },
+      setPermissionCheckHandler: (fn) => {
+        check = fn;
+      },
+    };
+    return {
+      session,
       request: (p: string, url: string) => {
         let granted: boolean | undefined;
         request?.(

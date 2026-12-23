@@ -1,25 +1,20 @@
 /**
  * Boot phase 5h — the role loader, the MCP tool resolver, and the
- * orchestrator itself, followed by the recovery of chat turns a previous
- * session left unanswered.
+ * orchestrator itself, followed by the pauses and the unanswered work of the
+ * previous session, and the heartbeat that starts scheduled work.
  */
 
 import { type ToolSpec, buildProviderTools } from '@team-x/provider-router';
 
 import { userDataDir } from '../db/paths.js';
-import { HUMAN_USER_ID } from '../ipc/handlers.js';
-import type { EventBus } from '../orchestrator/event-bus.js';
-import {
-  type Orchestrator,
-  type ResolveTools,
-  buildOrchestrator,
-  isWorkFailureReported,
-} from '../orchestrator/index.js';
+import { type Orchestrator, type ResolveTools, buildOrchestrator } from '../orchestrator/index.js';
 import { buildChatActionTools } from '../services/chat-action-tools.js';
 import { type RoleLoader, createRoleLoader } from '../services/role-loader.js';
 import { appendExecutionPolicy } from '../services/system-prompt.js';
+import { createToolAccessResolver } from '../services/tool-access.js';
 import { toolRefusal } from '../services/tool-permissions.js';
 
+import { startCompanyPauses } from './company-pauses.js';
 import { calcCost } from './cost.js';
 import type { GovernanceServices } from './governance-services.js';
 import { resolveRolePacksRoot } from './paths.js';
@@ -28,6 +23,9 @@ import type { ProviderRouting } from './provider-routing.js';
 import type { RagAndContext } from './rag.js';
 import type { Repositories } from './repositories.js';
 import { runtime } from './runtime-state.js';
+import { recoverUnansweredWork } from './unanswered-work.js';
+
+const HEARTBEAT_INTERVAL_MS = 60_000;
 
 export function bootRoleLoader(deps: { isDev: boolean }): RoleLoader {
   const { isDev } = deps;
@@ -71,7 +69,9 @@ export interface OrchestratorDeps
       | 'runsRepo'
       | 'companiesRepo'
       | 'threadsRepo'
+      | 'meetingsRepo'
       | 'settingsRepo'
+      | 'getMaxPrivacyTier'
     >,
     Pick<
       PlatformServices,
@@ -83,7 +83,7 @@ export interface OrchestratorDeps
       | 'threadDigestService'
       | 'runCheckpointService'
     >,
-    Pick<GovernanceServices, 'ticketsRepo' | 'runtimeProfilesService'>,
+    Pick<GovernanceServices, 'ticketsRepo' | 'runtimeProfilesService' | 'budgetGovernanceService'>,
     Pick<ProviderRouting, 'resolveProvider' | 'initialSlots' | 'initialProviderCaps'>,
     Pick<RagAndContext, 'contextAssemblerService' | 'contextPackerService'> {
   roleLoader: RoleLoader;
@@ -98,7 +98,9 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     runsRepo,
     companiesRepo,
     threadsRepo,
+    meetingsRepo,
     settingsRepo,
+    getMaxPrivacyTier,
     testMode,
     mcpHost,
     bus,
@@ -108,6 +110,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     runCheckpointService,
     ticketsRepo,
     runtimeProfilesService,
+    budgetGovernanceService,
     resolveProvider,
     initialSlots,
     initialProviderCaps,
@@ -159,7 +162,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
             inputSchema: (t.inputSchema ?? { type: 'object' }) as Record<string, unknown>,
             execute: async (args: Record<string, unknown>) => {
               const serverId = mcpHost.findServerForTool(t.name, company.id);
-              if (!serverId) throw new Error(`No MCP server found for tool: ${t.name}`);
+              if (!serverId) return { success: false, error: `No server offers ${t.name} now.` };
 
               const result = await mcpHost.callTool({
                 companyId: company.id,
@@ -173,8 +176,9 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
                 isPathAllowed: (path) =>
                   authorityResolver.isPathAllowed(company.id, employee.id, path),
               });
+              // Returned, not thrown: a tool that throws ends the turn before the model can read why.
               if (!result.success) {
-                throw new Error(result.error ?? `Tool '${t.name}' failed`);
+                return { success: false, error: result.error ?? `Tool '${t.name}' failed` };
               }
               return result.output;
             },
@@ -192,7 +196,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     bus,
     messagesRepo,
     runsRepo,
-    budgetGovernance: runtime.budgetGovernanceServiceInstance ?? undefined,
+    budgetGovernance: budgetGovernanceService,
     employeesRepo,
     companiesRepo,
     threadsRepo,
@@ -217,6 +221,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
       if (!profile?.enabled) return null;
       return getRuntimeConfigString(profile.config, 'workingDirectory');
     },
+    resolveToolAccess: createToolAccessResolver({ authorityResolver, getMaxPrivacyTier }),
     vaultService,
     contextAssemblerService,
     contextPackerService,
@@ -235,14 +240,16 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     providerCaps: initialProviderCaps,
     userDataDir: userDataDir(),
   });
-  recoverUnansweredDirectMessages({
+  // Before any turn is queued, so a paused workspace holds what is recovered.
+  runtime.companyPausesInstance = startCompanyPauses({
     companiesRepo,
-    threadsRepo,
-    messagesRepo,
-    employeesRepo,
-    orchestrator: runtime.orchestrator,
+    meetingsRepo,
     bus,
+    orchestrator: runtime.orchestrator,
+    budgets: budgetGovernanceService,
   });
+  recoverUnansweredWork({ ...deps, orchestrator: runtime.orchestrator });
+  runtime.heartbeatServiceInstance?.start(HEARTBEAT_INTERVAL_MS);
   return runtime.orchestrator;
 }
 
@@ -254,88 +261,4 @@ function getRuntimeConfigString(
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
-}
-
-function recoverUnansweredDirectMessages(args: {
-  companiesRepo: Repositories['companiesRepo'];
-  threadsRepo: Repositories['threadsRepo'];
-  messagesRepo: Repositories['messagesRepo'];
-  employeesRepo: Repositories['employeesRepo'];
-  orchestrator: Orchestrator;
-  bus: EventBus;
-}): void {
-  for (const company of args.companiesRepo.list()) {
-    if (company.status === 'archived') continue;
-    for (const thread of args.threadsRepo.listByCompany(company.id)) {
-      if (thread.kind !== 'dm') continue;
-      const members = args.threadsRepo.listMembers(thread.id);
-      const hasHuman = members.some(
-        (member) => member.memberKind === 'user' && member.memberId === HUMAN_USER_ID,
-      );
-      if (!hasHuman) continue;
-      const employeeMember = members.find((member) => member.memberKind === 'employee');
-      if (!employeeMember) continue;
-      const employee = args.employeesRepo.getById(employeeMember.memberId);
-      if (
-        !employee ||
-        employee.companyId !== company.id ||
-        employee.status === 'archived' ||
-        employee.status === 'fired'
-      ) {
-        continue;
-      }
-      const rows = args.messagesRepo
-        .listByThread(thread.id)
-        .slice()
-        .sort((a, b) => a.createdAt - b.createdAt);
-      const latest = rows.at(-1);
-      if (
-        !latest ||
-        latest.authorKind !== 'user' ||
-        latest.authorId !== HUMAN_USER_ID ||
-        latest.content.trim().length === 0
-      ) {
-        continue;
-      }
-      void args.orchestrator
-        .enqueueChat({
-          threadId: thread.id,
-          employeeId: employee.id,
-          userMessageId: latest.id,
-        })
-        .catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err);
-          const refreshed = args.messagesRepo.listByThread(thread.id);
-          const trigger = refreshed.find((row) => row.id === latest.id);
-          const alreadyStarted =
-            trigger !== undefined &&
-            refreshed.some(
-              (row) =>
-                row.createdAt >= trigger.createdAt &&
-                row.authorKind === 'employee' &&
-                row.authorId === employee.id,
-            );
-          // The orchestrator already reported a turn it refused before start.
-          if (!alreadyStarted && !isWorkFailureReported(err)) {
-            args.bus.emit({
-              type: 'work.failed',
-              companyId: company.id,
-              actorId: 'orchestrator',
-              actorKind: 'orchestrator',
-              payload: {
-                threadId: thread.id,
-                employeeId: employee.id,
-                messageId: latest.id,
-                error: message,
-              },
-            });
-          }
-          console.error(
-            `[main] recovered chat turn failed for thread=${thread.id} ` +
-              `employee=${employee.id} userMessage=${latest.id}:`,
-            err,
-          );
-        });
-    }
-  }
 }

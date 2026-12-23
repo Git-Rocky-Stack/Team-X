@@ -25,6 +25,7 @@ import type {
   AgentWakeupRequestsRepo,
 } from '../db/repos/agent-wakeup-requests.js';
 import type { EmployeesRepo } from '../db/repos/employees.js';
+import { findStaff } from '../services/staff.js';
 
 import type { EventBus } from './event-bus.js';
 
@@ -57,6 +58,12 @@ export interface HeartbeatServiceDeps {
   agentWakeupRequestsRepo: AgentWakeupRequestsRepo;
   employeesRepo: EmployeesRepo;
   bus: EventBus;
+  /**
+   * Starts the work of a due schedule entry; throwing makes the wakeup retry.
+   * The other triggers only announce themselves: whoever creates a ticket or
+   * finishes a routine has already queued the turn.
+   */
+  startScheduledWork(request: AgentWakeupRequestRow): void;
 }
 
 export interface HeartbeatService {
@@ -111,7 +118,7 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 60 * 1000; // 1 minute
 const MAX_CONCURRENT_PROCESSING = 5;
 
 export function createHeartbeatService(deps: HeartbeatServiceDeps): HeartbeatService {
-  const { agentWakeupRequestsRepo, employeesRepo, bus } = deps;
+  const { agentWakeupRequestsRepo, employeesRepo, bus, startScheduledWork } = deps;
   let processingInterval: NodeJS.Timeout | null = null;
   // Initial-processing kick scheduled by start(); tracked so stop() can clear
   // it. Without this handle a quit within the first second still fires a repo
@@ -130,7 +137,7 @@ export function createHeartbeatService(deps: HeartbeatServiceDeps): HeartbeatSer
     priority?: number;
   }): Promise<string> {
     // Validate agent exists
-    const agent = employeesRepo.getById(input.agentId);
+    const agent = findStaff(employeesRepo, input.agentId);
     if (!agent) {
       throw new Error(`Agent not found: ${input.agentId}`);
     }
@@ -209,7 +216,7 @@ export function createHeartbeatService(deps: HeartbeatServiceDeps): HeartbeatSer
       agentWakeupRequestsRepo.markAsProcessing(request.id);
 
       // Get agent details
-      const agent = employeesRepo.getById(request.agentId);
+      const agent = findStaff(employeesRepo, request.agentId);
       if (!agent) {
         throw new Error(`Agent not found: ${request.agentId}`);
       }
@@ -233,6 +240,8 @@ export function createHeartbeatService(deps: HeartbeatServiceDeps): HeartbeatSer
           context,
         },
       });
+
+      if (request.triggerType === 'schedule') startScheduledWork(request);
 
       // Mark as completed
       agentWakeupRequestsRepo.markAsCompleted(request.id, {

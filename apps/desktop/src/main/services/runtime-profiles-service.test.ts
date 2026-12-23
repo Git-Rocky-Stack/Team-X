@@ -9,6 +9,7 @@ import { createEmployeesRepo } from '../db/repos/employees.js';
 import { createRuntimeProfilesRepo } from '../db/repos/runtime-profiles.js';
 import { companies } from '../db/schema.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { present } from '../test-utils/present.js';
 
 import { createRuntimeProfilesService } from './runtime-profiles-service.js';
 
@@ -113,7 +114,7 @@ describe('runtime profiles service', () => {
       config: { providerId: 'anthropic' },
     });
 
-    const employeeId = employeesRepo.listVisibleByCompany('company-1')[0]?.id;
+    const { id: employeeId } = present(employeesRepo.listVisibleByCompany('company-1')[0]);
     const binding = service.bindEmployee({
       companyId: 'company-1',
       employeeId,
@@ -142,7 +143,7 @@ describe('runtime profiles service', () => {
       name: 'Beta Runtime',
       kind: 'teamx-internal',
     });
-    const employeeId = employeesRepo.listVisibleByCompany('company-1')[0]?.id;
+    const { id: employeeId } = present(employeesRepo.listVisibleByCompany('company-1')[0]);
 
     expect(() =>
       service.bindEmployee({

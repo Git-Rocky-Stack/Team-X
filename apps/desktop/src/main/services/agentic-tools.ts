@@ -32,10 +32,10 @@ import { EVENT_TYPES, type EventType, normalizeLevel } from '@team-x/shared-type
 import { z } from 'zod';
 
 import type { createAuditRepo } from '../db/repos/audit.js';
-import type { createEmployeesRepo } from '../db/repos/employees.js';
+import type { EmployeesRepo } from '../db/repos/employees.js';
 import type { createMeetingsRepo } from '../db/repos/meetings.js';
 import type { createProjectsRepo } from '../db/repos/projects.js';
-import type { createTicketsRepo } from '../db/repos/tickets.js';
+import type { TicketsRepo } from '../db/repos/tickets.js';
 import type { createVaultRepo } from '../db/repos/vault.js';
 
 // ---------------------------------------------------------------------------
@@ -89,8 +89,6 @@ export interface AgenticToolResult<T> {
 // Dependency contract
 // ---------------------------------------------------------------------------
 
-type EmployeesRepo = ReturnType<typeof createEmployeesRepo>;
-type TicketsRepo = ReturnType<typeof createTicketsRepo>;
 type ProjectsRepo = ReturnType<typeof createProjectsRepo>;
 type MeetingsRepo = ReturnType<typeof createMeetingsRepo>;
 type VaultRepo = ReturnType<typeof createVaultRepo>;
@@ -572,5 +570,3 @@ export const AGENTIC_TOOL_NAMES = [
   'query_vault',
   'query_events',
 ] as const;
-
-export type AgenticToolName = (typeof AGENTIC_TOOL_NAMES)[number];

@@ -5,6 +5,8 @@ import { app, dialog } from 'electron';
 import { dbPath } from '../db/paths.js';
 import { type WorkspacePaths, applyPendingRestore } from '../services/backup-restore.js';
 
+import { relaunchAfterExit } from './relaunch.js';
+
 /** Where the live data and the backups are. */
 export function workspacePaths(): WorkspacePaths {
   const userData = app.getPath('userData');
@@ -31,12 +33,10 @@ export async function finishPendingRestore(): Promise<void> {
   }
 }
 
-/** Quits and starts again. An AppImage has to be started from its own file, not its mount. */
+/** Quits and starts again. */
 export function restartApp(): void {
   // An end-to-end test starts the app again itself, so it keeps hold of the process.
-  if (process.env.NODE_ENV !== 'test') {
-    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : undefined);
-  }
+  if (process.env.NODE_ENV !== 'test') relaunchAfterExit();
   // After the reply that asked for this has reached the window.
   setImmediate(() => app.quit());
 }

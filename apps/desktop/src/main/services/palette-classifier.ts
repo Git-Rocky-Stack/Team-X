@@ -72,7 +72,7 @@ export interface ClassifierCompleteDeps<TEmployee extends { id: string }> {
 }
 
 /** A palette submit should not wait longer than this on intent classification. */
-export const CLASSIFIER_TIMEOUT_MS = 15_000;
+const CLASSIFIER_TIMEOUT_MS = 15_000;
 
 /**
  * Build a per-company completer factory. Per-company because the

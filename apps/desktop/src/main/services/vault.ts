@@ -26,6 +26,7 @@ import type {
   VaultFileDeletedPayload,
 } from '@team-x/shared-types';
 
+import { parseStringArray } from '../db/json-columns.js';
 import type {
   CreateFileVaultInput,
   FileVaultRow,
@@ -40,6 +41,7 @@ export interface VaultServiceDeps {
     listByCompany(companyId: string): FileVaultRow[];
     update(id: string, input: UpdateFileVaultInput): void;
     delete(id: string): void;
+    isPathInUse(companyId: string, vaultPath: string): boolean;
     search(
       companyId: string,
       query: string,
@@ -308,12 +310,6 @@ export async function assertInsideVaultReal(vaultDir: string, candidate: string)
 }
 
 function rowToVaultFile(row: FileVaultRow): VaultFile {
-  let tags: string[] = [];
-  try {
-    tags = JSON.parse(row.tagsJson);
-  } catch {
-    tags = [];
-  }
   return {
     id: row.id,
     companyId: row.companyId,
@@ -322,15 +318,34 @@ function rowToVaultFile(row: FileVaultRow): VaultFile {
     mimeType: row.mimeType,
     sizeBytes: row.sizeBytes,
     sha256: row.sha256,
-    tags,
+    tags: parseStringArray(row.tagsJson),
     uploadedBy: row.uploadedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
+const isMissing = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOENT';
+
+async function exists(target: string): Promise<boolean> {
+  try {
+    await fs.access(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createVaultService(deps: VaultServiceDeps) {
   const { vaultRepo, artifactService, companiesBasePath, getCompanySlug, bus } = deps;
+
+  /** The folder of one workspace: a direct child of the base folder, never the base itself. */
+  function getWorkspaceDir(slug: string): string {
+    const base = path.resolve(companiesBasePath);
+    const dir = path.resolve(base, slug);
+    if (path.dirname(dir) !== base) throw new VaultPathTraversalError();
+    return dir;
+  }
 
   function getVaultDir(companyId: string): string {
     const slug = getCompanySlug(companyId);
@@ -567,19 +582,19 @@ export function createVaultService(deps: VaultServiceDeps) {
         await assertInsideVaultReal(vaultDir, absolutePath);
       } catch (err) {
         if (err instanceof VaultPathTraversalError) throw err;
-        // Other realpath failures (ENOENT) fall through — the unlink
-        // try/catch below handles the missing-file case.
+        // Other realpath failures (ENOENT) fall through: a file that is
+        // already gone must not keep its row from going too.
       }
 
-      // Delete from disk (ignore if already gone)
-      try {
-        await fs.unlink(absolutePath);
-      } catch {
-        // File already gone — proceed with DB cleanup
-      }
-
-      // Delete from database (triggers FTS5 cleanup via migration triggers)
+      // The row first: if it cannot go, the file it points to must stay.
       vaultRepo.delete(fileId);
+      if (!vaultRepo.isPathInUse(row.companyId, row.vaultPath)) {
+        try {
+          await fs.unlink(absolutePath);
+        } catch (err) {
+          if (!isMissing(err)) console.error('[vault] file left on disk after its removal:', err);
+        }
+      }
 
       // Fan out AFTER the DB delete so subscribers observing
       // `vault.file_deleted` can safely assume the row is gone. Emit
@@ -639,6 +654,31 @@ export function createVaultService(deps: VaultServiceDeps) {
         fileCount: vaultRepo.count(companyId),
         totalBytes: vaultRepo.totalSize(companyId),
       };
+    },
+
+    /** Move everything a workspace keeps on disk to the folder of its new slug. */
+    async moveWorkspaceFolder(fromSlug: string, toSlug: string): Promise<void> {
+      const from = getWorkspaceDir(fromSlug);
+      const to = getWorkspaceDir(toSlug);
+      if (!(await exists(from))) return;
+      if (await exists(to)) {
+        throw new Error(
+          `[vault] A folder named "${toSlug}" is already there from an earlier workspace. Choose another slug.`,
+        );
+      }
+      try {
+        await fs.rename(from, to);
+      } catch (err) {
+        console.error(`[vault] could not move the folder of "${fromSlug}":`, err);
+        throw new Error(
+          '[vault] The files of this workspace could not be moved. Close any program that has one of them open, then try again.',
+        );
+      }
+    },
+
+    /** Delete everything a workspace keeps on disk. */
+    async removeWorkspaceFolder(slug: string): Promise<void> {
+      await fs.rm(getWorkspaceDir(slug), { recursive: true, force: true, maxRetries: 3 });
     },
   };
 }

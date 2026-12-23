@@ -11,7 +11,7 @@ import type {
 } from '@team-x/shared-types';
 import { RUN_CHECKPOINT_RESUMABLE_KINDS } from '@team-x/shared-types';
 
-export const DEFAULT_CONTEXT_TOKEN_BUDGET = 2200;
+const DEFAULT_CONTEXT_TOKEN_BUDGET = 2200;
 
 const DEFAULT_RECENT_TURN_BUDGET_RATIO = 0.42;
 const DEFAULT_RETRIEVAL_BUDGET_RATIO = 0.18;

@@ -6,7 +6,10 @@
 import { AUTO_THREAD_ID } from '@team-x/shared-types';
 import type { Thread } from '@team-x/shared-types';
 
+import { AppClosingError } from '../../orchestrator/turn-abort.js';
 import { isWorkFailureReported } from '../../orchestrator/work-failure-reports.js';
+import { openDirectThread } from '../../services/direct-thread.js';
+import { isStaff } from '../../services/staff.js';
 
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
@@ -36,15 +39,16 @@ export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
       if (!employee) {
         throw new Error(`[ipc] chat.send: employee not found: ${employeeId}`);
       }
+      if (!isStaff(employee)) {
+        throw new Error(
+          `${employee.name} no longer works here and cannot answer. The earlier messages stay readable.`,
+        );
+      }
 
       // Resolve the thread.
       let resolvedThreadId: string;
       if (threadId === AUTO_THREAD_ID) {
-        resolvedThreadId = threadsRepo.getOrCreateDmThread({
-          companyId: employee.companyId,
-          employeeId,
-          userId: HUMAN_USER_ID,
-        });
+        resolvedThreadId = openDirectThread(ctx, { companyId: employee.companyId, employeeId });
       } else {
         const thread = threadsRepo.getById(threadId);
         if (!thread) {
@@ -99,9 +103,8 @@ export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
           userMessageId: messageId,
         })
         .catch((err: unknown) => {
-          if (isUserCancelledTurnError(err)) {
-            return;
-          }
+          // A message the app closed on is answered after the next start.
+          if (isUserCancelledTurnError(err) || err instanceof AppClosingError) return;
           const message = err instanceof Error ? err.message : String(err);
           const rows = messagesRepo.listByThread(resolvedThreadId);
           const userMessage = rows.find((row) => row.id === messageId);
@@ -169,12 +172,7 @@ export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
       if (!employee) {
         throw new Error(`[ipc] chat.resolveThread: employee not found: ${employeeId}`);
       }
-      const threadId = threadsRepo.getOrCreateDmThread({
-        companyId: employee.companyId,
-        employeeId,
-        userId: HUMAN_USER_ID,
-      });
-      return { threadId };
+      return { threadId: openDirectThread(ctx, { companyId: employee.companyId, employeeId }) };
     },
 
     async chatListThreads({ companyId }) {

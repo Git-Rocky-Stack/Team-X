@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AuditEvent } from '@team-x/shared-types';
+import type { AuditEvent, PrivacyTier } from '@team-x/shared-types';
 
 import {
   serializeCopilotInsightsCsv,
@@ -14,10 +14,19 @@ import {
 } from '../../db/repos/copilot-insights.js';
 import { listOllamaModels } from '../../services/ollama-models.js';
 
+import {
+  optionalChoice,
+  optionalFlag,
+  optionalJsonObject,
+  optionalTitle,
+  required,
+} from './arguments.js';
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID } from './deps.js';
 import { assertCopilotExportRequest } from './mappers.js';
+
+const PRIVACY_TIERS: readonly PrivacyTier[] = ['local', 'open-source-cloud', 'proprietary-cloud'];
 
 export type ProvidersDataHandlers = Pick<
   IpcHandlers,
@@ -48,6 +57,7 @@ export type ProvidersDataHandlers = Pick<
 export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataHandlers {
   const {
     providersService,
+    probeProvider,
     secretsStore,
     vaultService,
     revealInFolder,
@@ -84,11 +94,16 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.kind !== 'string' || req.kind.trim().length === 0) {
         throw new Error('[ipc] providers.add: kind is required');
       }
+      const channel = 'providers.add';
       const config = providersService.add({
         name: req.name,
         kind: req.kind,
-        privacyTier: req.privacyTier,
-        configJson: req.configJson,
+        privacyTier: required(
+          optionalChoice(req.privacyTier, PRIVACY_TIERS, channel, 'privacyTier'),
+          channel,
+          'privacyTier',
+        ),
+        configJson: optionalJsonObject(req.configJson, channel, 'configJson'),
       });
       if (typeof req.apiKey === 'string' && req.apiKey.trim().length > 0) {
         await secretsStore.setApiKey(config.id, req.apiKey.trim());
@@ -100,10 +115,11 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.providerId !== 'string' || req.providerId.length === 0) {
         throw new Error('[ipc] providers.update: providerId is required');
       }
+      const channel = 'providers.update';
       providersService.update(req.providerId, {
-        name: req.name,
-        enabled: req.enabled,
-        configJson: req.configJson,
+        name: optionalTitle(req.name, channel, 'name'),
+        enabled: optionalFlag(req.enabled, channel, 'enabled'),
+        configJson: optionalJsonObject(req.configJson, channel, 'configJson'),
       });
       if (typeof req.apiKey === 'string' && req.apiKey.trim().length > 0) {
         await secretsStore.setApiKey(req.providerId, req.apiKey.trim());
@@ -121,14 +137,15 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.providerId !== 'string' || req.providerId.length === 0) {
         throw new Error('[ipc] providers.testConnection: providerId is required');
       }
-      const isReady = await providersService.isConfigured(req.providerId);
-      if (!isReady) {
-        return { ok: false, error: 'Provider is not configured (missing API key or disabled)' };
+      const config = providersService.get(req.providerId);
+      if (!config) return { ok: false, error: 'This provider no longer exists.' };
+      if (!config.enabled) return { ok: false, error: 'Turn this provider on first.' };
+      if (!(await providersService.isConfigured(req.providerId))) {
+        return { ok: false, error: 'Save an API key first.' };
       }
 
-      // For Ollama, perform a real health check to verify connectivity
-      const config = providersService.get(req.providerId);
-      if (config?.kind === 'ollama') {
+      // Ollama lists its models for free. Asking one to answer could load gigabytes first.
+      if (config.kind === 'ollama') {
         try {
           // Extract host from baseURL (remove /api suffix if present)
           const baseUrl = config.baseUrl ?? 'http://localhost:11434/api';
@@ -146,7 +163,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
         }
       }
 
-      return { ok: true };
+      return probeProvider(req.providerId);
     },
 
     async providersListModels(req) {

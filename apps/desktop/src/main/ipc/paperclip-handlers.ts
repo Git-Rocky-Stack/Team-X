@@ -26,8 +26,8 @@ import { join } from 'node:path';
 
 import type { PaperclipSavePackageResponse } from '@team-x/shared-types';
 
+import type { PaperclipExportBundle } from '../services/paperclip-export-folder.js';
 import type {
-  PaperclipExportBundle,
   PaperclipImportBridgeOptions,
   PaperclipImportBridgePreview,
 } from '../services/paperclip-import-bridge.js';

@@ -35,6 +35,7 @@ export interface PlatformServicesDeps
     Repositories,
     | 'companiesRepo'
     | 'settingsRepo'
+    | 'getMaxPrivacyTier'
     | 'operatorsRepo'
     | 'artifactsRepo'
     | 'threadDigestsRepo'
@@ -60,6 +61,7 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     db,
     companiesRepo,
     settingsRepo,
+    getMaxPrivacyTier,
     operatorsRepo,
     artifactsRepo,
     threadDigestsRepo,
@@ -95,9 +97,9 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
   const runCheckpointService = createRunCheckpointService({
     runCheckpointsRepo,
   });
-  const recoveredInterruptedRuns = runsRepo.recoverInterruptedWorkRuns();
-  if (recoveredInterruptedRuns > 0) {
-    console.warn(`[runs] recovered ${recoveredInterruptedRuns} interrupted work run(s)`);
+  const interruptedRunIds = runsRepo.recoverInterruptedRuns();
+  if (interruptedRunIds.length > 0) {
+    console.warn(`[runs] closed ${interruptedRunIds.length} interrupted run(s)`);
   }
 
   // Seed default settings on first boot (runtime_strategy, privacy tier, caps).
@@ -158,6 +160,7 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     mcpServersRepo,
     toolCallsRepo,
     bus,
+    isLocalOnly: () => getMaxPrivacyTier() === 'local',
     userDataDir: userDataDir(),
     executableAllowlist: createFileAllowlist(mcpAllowlistPath),
   });
@@ -198,5 +201,6 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     mcpHost,
     testMode,
     secretsStore,
+    interruptedRunIds,
   };
 }

@@ -131,6 +131,7 @@ function createFixture(args?: { tickets?: FakeTicketRow[]; events?: FakeEventRow
         return id;
       },
     },
+    employeesRepo: { getById: (id) => (id === 'iris' ? { name: 'Iris Vale' } : null) },
     eventsRepo: {
       listByCompany: (companyId, _cursor, limit) =>
         events.filter((event) => event.companyId === companyId).slice(0, limit),
@@ -142,8 +143,34 @@ function createFixture(args?: { tickets?: FakeTicketRow[]; events?: FakeEventRow
 }
 
 describe('agent improvement service', () => {
+  it('describes the evidence in names, never in ids', () => {
+    const longError = 'x'.repeat(400);
+    const { service, createdTickets } = createFixture({
+      tickets: [
+        makeTicket({ id: 'tk-1', title: 'Ship docs', status: 'blocked' }),
+        makeTicket({ id: 'tk-2', title: 'Old work', status: 'in-progress', updatedAt: 1 }),
+      ],
+      events: [
+        makeEvent({
+          eventType: 'runtime.execution.failed',
+          payloadJson: JSON.stringify({ employeeId: 'nobody-1', error: longError }),
+        }),
+        makeEvent({ id: 'event-9', eventType: 'runtime.session.stale', payloadJson: '{}' }),
+      ],
+    });
+    service.run({ companyId: COMPANY_ID });
+
+    const text = createdTickets.map((ticket) => ticket.description).join('\n');
+    expect(text).toContain('- "Ship docs" is blocked');
+    expect(text).toContain('- "Old work" is in progress');
+    expect(text).toContain(`- Runtime run failed: ${'x'.repeat(200)}...\n`);
+    expect(text).toContain('- Runtime session stopped answering\n');
+    expect(text).not.toMatch(/tk-|event-|nobody-1/);
+  });
+
   it('opens one deduped self-improvement ticket for repeated work failures', () => {
     const { service, createdTickets, bus } = createFixture({
+      tickets: [makeTicket({ title: 'Fix login', threadId: 'thread-1' })],
       events: [
         makeEvent({ id: 'event-2', createdAt: NOW - 2_000 }),
         makeEvent({ id: 'event-1', createdAt: NOW - 1_000 }),
@@ -175,7 +202,9 @@ describe('agent improvement service', () => {
         'agent-improvement:work-failures',
       ]),
     );
-    expect(createdTickets[0]?.description).toContain('event-1');
+    expect(createdTickets[0]?.description).toContain(
+      '- Work failed for Iris Vale on "Fix login": provider stalled',
+    );
     expect(bus.emit).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agent.improvementRun',

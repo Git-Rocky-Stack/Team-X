@@ -273,7 +273,7 @@ function toWire(row: CopilotInsightHandlerRow): CopilotInsight {
   };
 }
 
-export function buildCopilotFeedbackSuggestion(args: {
+function buildCopilotFeedbackSuggestion(args: {
   category: CopilotCategory;
   dismissalsInWindow: number;
   currentWeight: number;

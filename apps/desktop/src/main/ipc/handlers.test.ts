@@ -1,4 +1,4 @@
-import type { RoleSpec } from '@team-x/shared-types';
+import type { RoleFrontmatter, RoleSpec } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CompanyRow, UpdateCompanyInput } from '../db/repos/companies.js';
@@ -12,6 +12,8 @@ import type {
   ThreadRow,
 } from '../db/repos/threads.js';
 import { markWorkFailureReported } from '../orchestrator/work-failure-reports.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+import { makeRoleSpec } from '../test-utils/role-spec.js';
 
 import {
   AUTO_THREAD_ID,
@@ -119,6 +121,9 @@ class FakeCompaniesRepo implements IpcCompaniesRepo {
       (row as { status: string }).status = 'archived';
     }
   }
+  restore(_id: string): void {
+    throw new Error('unused here');
+  }
 
   // IpcCompaniesRepo was widened in Phase 5.6 M-C step e with update +
   // delete. This suite does not exercise those code paths, so the
@@ -179,15 +184,9 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
     return id;
   }
 
-  delete(id: string): void {
+  fire(id: string): void {
     const row = this.byId.get(id);
-    if (!row) return;
-    this.byId.delete(id);
-    const list = this.byCompany.get(row.companyId) ?? [];
-    this.byCompany.set(
-      row.companyId,
-      list.filter((r) => r.id !== id),
-    );
+    if (row) row.status = 'fired';
   }
 
   promote(input: import('../db/repos/employees.js').PromoteEmployeeInput): void {
@@ -376,6 +375,10 @@ class FakeRoleLookup implements IpcRoleLookup {
   getSpec(roleId: string): RoleSpec | null {
     return this.specs.get(roleId) ?? null;
   }
+
+  listRoles(): RoleSpec[] {
+    return [...this.specs.values()];
+  }
 }
 
 class FakeEventBus implements IpcEventBus {
@@ -449,33 +452,17 @@ interface Fixture {
   handlers: ReturnType<typeof createIpcHandlers>;
 }
 
-function makeRoleSpec(overrides: Partial<RoleSpec['frontmatter']> = {}): RoleSpec {
-  return {
-    frontmatter: {
+function makeCeoRole(overrides: Partial<RoleFrontmatter> = {}): RoleSpec {
+  return makeRoleSpec(
+    {
       id: 'chief-executive-officer',
       name: 'Chief Executive Officer',
-      level: 'officer',
-      reports_to: [],
-      manages: [],
-      preferred_model_tier: 'frontier',
-      preferred_providers: ['anthropic'],
-      fallback_providers: ['openai'],
       tools_allowed: ['browse', 'context7'],
       tools_denied: ['shell'],
-      decision_authority: { autonomous: [], escalate: [] },
-      escalates_to: [],
-      kpis: [],
-      output_format: 'markdown',
-      temperature: 0.7,
-      license: 'MIT',
-      author: 'Rocky Stack',
-      version: '1.0.0',
       ...overrides,
     },
-    body: '# Identity\nYou are the CEO.',
-    sourcePath: '/roles/officer/ceo.md',
-    sha256: 'b'.repeat(64),
-  } as RoleSpec;
+    { sha256: 'b'.repeat(64) },
+  );
 }
 
 function buildFixture(): Fixture {
@@ -486,15 +473,17 @@ function buildFixture(): Fixture {
   const orchestrator = new FakeOrchestrator();
   const roleLookup = new FakeRoleLookup();
   const bus = new FakeEventBus();
-  const handlers = createIpcHandlers({
-    companiesRepo: companies,
-    employeesRepo: employees,
-    threadsRepo: threads,
-    messagesRepo: messages,
-    orchestrator,
-    roleLookup,
-    bus,
-  });
+  const handlers = createIpcHandlers(
+    makeHandlerDeps({
+      companiesRepo: companies,
+      employeesRepo: employees,
+      threadsRepo: threads,
+      messagesRepo: messages,
+      orchestrator,
+      roleLookup,
+      bus,
+    }),
+  );
   return { companies, employees, threads, messages, orchestrator, roleLookup, bus, handlers };
 }
 
@@ -585,7 +574,7 @@ describe('IPC: employees.list', () => {
 describe('IPC: employees.create', () => {
   it('creates an employee from a role spec and returns the new id', async () => {
     const fx = buildFixture();
-    fx.roleLookup.putSpec(makeRoleSpec());
+    fx.roleLookup.putSpec(makeCeoRole());
 
     const result = await fx.handlers.employeesCreate({
       companyId: 'co-1',
@@ -609,7 +598,7 @@ describe('IPC: employees.create', () => {
 
   it('trims whitespace from the name', async () => {
     const fx = buildFixture();
-    fx.roleLookup.putSpec(makeRoleSpec());
+    fx.roleLookup.putSpec(makeCeoRole());
 
     await fx.handlers.employeesCreate({
       companyId: 'co-1',
@@ -640,7 +629,7 @@ describe('IPC: employees.create', () => {
 
   it('rejects when name is empty or whitespace', async () => {
     const fx = buildFixture();
-    fx.roleLookup.putSpec(makeRoleSpec());
+    fx.roleLookup.putSpec(makeCeoRole());
     await expect(
       fx.handlers.employeesCreate({
         companyId: 'co-1',
@@ -655,7 +644,7 @@ describe('IPC: employees.create', () => {
   it('refuses to hire a framework-internal role (level: system)', async () => {
     const fx = buildFixture();
     fx.roleLookup.putSpec(
-      makeRoleSpec({ id: 'system-agent', name: 'Team-X Copilot', level: 'system' }),
+      makeCeoRole({ id: 'system-agent', name: 'Team-X Copilot', level: 'system' }),
     );
     await expect(
       fx.handlers.employeesCreate({
@@ -673,11 +662,11 @@ describe('IPC: employees.create', () => {
 // ---------------------------------------------------------------------------
 
 describe('IPC: employees.fire', () => {
-  it('deletes a regular employee by id', async () => {
+  it('marks a regular employee as fired and keeps the row', async () => {
     const fx = buildFixture();
     fx.employees.put(makeEmployeeRow({ id: 'emp-iris', companyId: 'co-1' }));
     await fx.handlers.employeesFire({ employeeId: 'emp-iris' });
-    expect(fx.employees.getById('emp-iris')).toBeNull();
+    expect(fx.employees.getById('emp-iris')?.status).toBe('fired');
   });
 
   it('rejects when employeeId is empty', async () => {
@@ -1019,6 +1008,13 @@ describe('IPC: chat.resolveThread', () => {
 
     expect(first.threadId).toBe('dm-iris-rocky');
     expect(second.threadId).toBe('dm-iris-rocky');
+    expect(fx.bus.emitted).toEqual([
+      expect.objectContaining({
+        type: 'thread.created',
+        companyId: 'co-1',
+        payload: { threadId: 'dm-iris-rocky', employeeId: 'emp-iris' },
+      }),
+    ]);
     expect(fx.threads.getOrCreateCalls).toHaveLength(2);
   });
 

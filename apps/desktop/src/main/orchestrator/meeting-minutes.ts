@@ -18,16 +18,20 @@
  * catches, logs, and falls back. Nothing here mutates meeting state.
  */
 
-import { streamAgent } from '@team-x/provider-router';
+import { type StreamUsage, streamAgent } from '@team-x/provider-router';
 import type { MeetingActionItem, TicketPriority } from '@team-x/shared-types';
 import { generateTraceId } from '@team-x/shared-types';
 import { z } from 'zod';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
-import type { CostCalculator } from './run-agent.js';
-
-import type { BuildOrchestratorOptions, OrchestratorRunsRepo, ResolveProvider } from './index.js';
+import type {
+  BuildOrchestratorOptions,
+  OrchestratorRunsRepo,
+  ResolveProvider,
+} from './contracts.js';
+import { clipTranscript } from './meeting-transcript.js';
+import { type CostCalculator, billReportedUsage } from './turn-bill.js';
 
 /** Model deps for minutes generation — composed from the orchestrator's own seams. */
 export interface MeetingMinutesModelDeps {
@@ -54,13 +58,6 @@ export interface ParsedMeetingMinutes {
 
 const DEFAULT_MINUTES_TIMEOUT_MS = 60_000;
 
-/**
- * Transcript budget sent to the model. Long meetings keep the most recent
- * discussion (where decisions and owners tend to land) and mark the cut,
- * rather than overflowing a small local model's context window.
- */
-const MAX_TRANSCRIPT_CHARS = 24_000;
-
 /** Ticket-flood guard: a runaway reply cannot open more than this many tickets. */
 export const MAX_MEETING_ACTION_ITEMS = 20;
 
@@ -71,7 +68,7 @@ const TICKET_PRIORITIES = [
   'critical',
 ] as const satisfies readonly TicketPriority[];
 
-export const MINUTES_SYSTEM_PROMPT = [
+const MINUTES_SYSTEM_PROMPT = [
   'You are the chair of a company meeting, writing the official minutes.',
   'Reply with ONE JSON object and nothing else, shaped exactly like:',
   '{"summary": string, "actionItems": [{"title": string, "assigneeId"?: string, "priority"?: "low" | "medium" | "high" | "critical"}]}',
@@ -88,10 +85,6 @@ export function buildMinutesUserPrompt(args: {
   attendees: readonly MeetingMinutesAttendee[];
   transcript: string;
 }): string {
-  const transcript =
-    args.transcript.length > MAX_TRANSCRIPT_CHARS
-      ? `[earlier discussion truncated]\n\n${args.transcript.slice(-MAX_TRANSCRIPT_CHARS)}`
-      : args.transcript;
   const attendees = args.attendees.map((a) => `- ${a.name} (${a.title}) — id: ${a.id}`).join('\n');
   return [
     `Agenda: ${args.agenda || '(none)'}`,
@@ -100,7 +93,7 @@ export function buildMinutesUserPrompt(args: {
     attendees,
     '',
     'Transcript:',
-    transcript,
+    clipTranscript(args.transcript),
   ].join('\n');
 }
 
@@ -205,10 +198,7 @@ export async function generateMeetingMinutes(
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_MINUTES_TIMEOUT_MS);
   const startedAt = now();
   let text = '';
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let cachedInputTokens: number | undefined;
-  let cacheWriteTokens: number | undefined;
+  let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
   let streamError: unknown = null;
 
   try {
@@ -237,10 +227,7 @@ export async function generateMeetingMinutes(
       if (chunk.kind === 'delta') {
         text += chunk.delta;
       } else if (chunk.kind === 'done') {
-        promptTokens = chunk.usage.promptTokens;
-        completionTokens = chunk.usage.completionTokens;
-        cachedInputTokens = chunk.usage.cachedInputTokens;
-        cacheWriteTokens = chunk.usage.cacheWriteTokens;
+        usage = chunk.usage;
       }
     }
   } catch (err) {
@@ -251,22 +238,13 @@ export async function generateMeetingMinutes(
 
   // Close the run row and post spend whether or not the stream finished —
   // a provider that billed tokens before erroring still spent the budget.
-  const costUsd = deps.calcCost({
-    provider: resolved.providerName,
-    model: resolved.model,
-    promptTokens,
-    completionTokens,
-    ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-  });
   deps.runsRepo.finish(runId, {
     status: streamError ? 'error' : 'success',
-    promptTokens,
-    completionTokens,
-    cacheReadTokens: cachedInputTokens ?? 0,
-    cacheWriteTokens: cacheWriteTokens ?? 0,
+    ...billReportedUsage(
+      { calcCost: deps.calcCost, provider: resolved.providerName, model: resolved.model },
+      usage,
+    ),
     latencyMs: Math.max(0, now() - startedAt),
-    costUsd,
     ...(streamError
       ? { error: streamError instanceof Error ? streamError.message : String(streamError) }
       : {}),

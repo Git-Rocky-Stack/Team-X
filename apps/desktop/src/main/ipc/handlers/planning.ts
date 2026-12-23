@@ -2,12 +2,27 @@
  * IPC handlers — Goals, projects and meetings.
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
-import type { ChatMessage, Employee } from '@team-x/shared-types';
+import type {
+  ChatMessage,
+  CreateProjectRequest,
+  Employee,
+  GoalStatus,
+  ProjectStatus,
+  UpdateProjectRequest,
+} from '@team-x/shared-types';
 
+import {
+  optionalChoice,
+  optionalId,
+  optionalNumber,
+  optionalText,
+  optionalTime,
+  optionalTitle,
+} from './arguments.js';
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
-import { HUMAN_USER_ID } from './deps.js';
 import {
+  WORK_PRIORITIES,
   rowToChatMessage,
   rowToEmployee,
   rowToGoal,
@@ -36,6 +51,20 @@ export type PlanningHandlers = Pick<
   | 'meetingsGet'
 >;
 
+const GOAL_STATUSES: readonly GoalStatus[] = ['active', 'achieved', 'abandoned'];
+const PROJECT_STATUSES: readonly ProjectStatus[] = ['planning', 'active', 'completed', 'archived'];
+
+/** The optional fields that creating and updating a project share, checked. */
+function readProjectFields(req: CreateProjectRequest | UpdateProjectRequest, channel: string) {
+  return {
+    description: optionalText(req.description, channel, 'description'),
+    goalId: optionalId(req.goalId, channel, 'goalId'),
+    leadId: optionalId(req.leadId, channel, 'leadId'),
+    priority: optionalChoice(req.priority, WORK_PRIORITIES, channel, 'priority'),
+    targetDate: optionalTime(req.targetDate, channel, 'targetDate'),
+  };
+}
+
 export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
   const {
     employeesRepo,
@@ -44,7 +73,8 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
     projectsRepo,
     meetingsRepo,
     meetingService,
-    bus,
+    emitUserAuditEvent,
+    validateLinks,
   } = ctx;
   return {
     // -----------------------------------------------------------------------
@@ -62,33 +92,17 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       const goalId = goalsRepo.create({
         companyId: req.companyId,
         title,
-        description: req.description ?? '',
-        targetDate: req.targetDate ?? null,
+        description: optionalText(req.description, 'goals.create', 'description') ?? '',
+        targetDate: optionalTime(req.targetDate, 'goals.create', 'targetDate') ?? null,
       });
 
-      // Invariant #11 (Phase 5.6 M-C step f): IPC channels that mutate
-      // state must emit a bus event so renderer caches invalidate.
-      // Inline try/catch mirrors companies.create — a bus failure never
-      // cascades into an IPC throw (the row is already durable).
       const createdAt = Date.now();
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'goal.created',
-            companyId: req.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: { goalId, companyId: req.companyId, title, createdAt },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] goals.create: bus emit failed (row still created with id ${goalId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn('[ipc] goals.create: bus dep unwired — renderer caches will NOT invalidate');
-      }
+      emitUserAuditEvent('goal.created', req.companyId, {
+        goalId,
+        companyId: req.companyId,
+        title,
+        createdAt,
+      });
 
       return { goalId };
     },
@@ -115,12 +129,13 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       if (req.status !== undefined) patchedKeys.push('status');
       if (req.progressPct !== undefined) patchedKeys.push('progress');
 
+      const channel = 'goals.update';
       goalsRepo.update(req.goalId, {
-        title: req.title,
-        description: req.description,
-        status: req.status,
-        progressPct: req.progressPct,
-        targetDate: req.targetDate,
+        title: optionalTitle(req.title, channel, 'title'),
+        description: optionalText(req.description, channel, 'description'),
+        status: optionalChoice(req.status, GOAL_STATUSES, channel, 'status'),
+        progressPct: optionalNumber(req.progressPct, channel, 'progressPct', 100) ?? undefined,
+        targetDate: optionalTime(req.targetDate, channel, 'targetDate'),
       });
 
       // Re-read to capture post-write progressPct. DB column is 0..100
@@ -128,32 +143,13 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       // consume a ratio consistently across goal/project/ticket events.
       const updated = goalsRepo.getById(req.goalId);
       const progress = updated ? (updated.progressPct ?? 0) / 100 : 0;
-
-      // Invariant #11.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'goal.updated',
-            companyId: goal.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              goalId: req.goalId,
-              companyId: goal.companyId,
-              patchedKeys,
-              progress,
-              updatedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] goals.update: bus emit failed (row still updated, id=${req.goalId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn('[ipc] goals.update: bus dep unwired — renderer caches will NOT invalidate');
-      }
+      emitUserAuditEvent('goal.updated', goal.companyId, {
+        goalId: req.goalId,
+        companyId: goal.companyId,
+        patchedKeys,
+        progress,
+        updatedAt: Date.now(),
+      });
     },
 
     async goalsList(req) {
@@ -191,31 +187,12 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       const snapshotCompanyId = goal.companyId;
 
       goalsRepo.delete(req.goalId);
-
-      // Invariant #11.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'goal.deleted',
-            companyId: snapshotCompanyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              goalId: req.goalId,
-              companyId: snapshotCompanyId,
-              title: snapshotTitle,
-              deletedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] goals.delete: bus emit failed (row still deleted, id=${req.goalId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn('[ipc] goals.delete: bus dep unwired — renderer caches will NOT invalidate');
-      }
+      emitUserAuditEvent('goal.deleted', snapshotCompanyId, {
+        goalId: req.goalId,
+        companyId: snapshotCompanyId,
+        title: snapshotTitle,
+        deletedAt: Date.now(),
+      });
     },
 
     // -----------------------------------------------------------------------
@@ -230,39 +207,28 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
         throw new Error('[ipc] projects.create: title is required');
       }
       const title = req.title.trim();
-      const goalId = req.goalId ?? null;
+      const fields = readProjectFields(req, 'projects.create');
+      const goalId = fields.goalId ?? null;
+      const leadId = fields.leadId ?? null;
+      validateLinks(req.companyId, { goalId, employeeId: leadId }, 'projects.create');
       const projectId = projectsRepo.create({
         companyId: req.companyId,
         goalId,
         title,
-        description: req.description ?? '',
-        leadId: req.leadId ?? null,
-        priority: req.priority ?? 'medium',
-        targetDate: req.targetDate ?? null,
+        description: fields.description ?? '',
+        leadId,
+        priority: fields.priority ?? 'medium',
+        targetDate: fields.targetDate ?? null,
       });
-
-      // Invariant #11 (Phase 5.6 M-C step f).
+      if (goalId) goalsRepo.recalcProgress(goalId);
       const createdAt = Date.now();
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'project.created',
-            companyId: req.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: { projectId, companyId: req.companyId, title, goalId, createdAt },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] projects.create: bus emit failed (row still created with id ${projectId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] projects.create: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('project.created', req.companyId, {
+        projectId,
+        companyId: req.companyId,
+        title,
+        goalId,
+        createdAt,
+      });
 
       return { projectId };
     },
@@ -289,18 +255,25 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       if (req.priority !== undefined) patchedKeys.push('priority');
       if (req.targetDate !== undefined) patchedKeys.push('targetDate');
 
+      const fields = readProjectFields(req, 'projects.update');
+      validateLinks(
+        project.companyId,
+        {
+          goalId: fields.goalId,
+          // A finished project may keep a lead who was fired since.
+          employeeId: fields.leadId === project.leadId ? null : fields.leadId,
+        },
+        'projects.update',
+      );
+
       const previousGoalId = project.goalId;
       const nextGoalId = req.goalId !== undefined ? req.goalId : previousGoalId;
       const goalBindingChanged = req.goalId !== undefined && req.goalId !== previousGoalId;
 
       projectsRepo.update(req.projectId, {
-        title: req.title,
-        description: req.description,
-        status: req.status,
-        goalId: req.goalId,
-        leadId: req.leadId,
-        priority: req.priority,
-        targetDate: req.targetDate,
+        ...fields,
+        title: optionalTitle(req.title, 'projects.update', 'title'),
+        status: optionalChoice(req.status, PROJECT_STATUSES, 'projects.update', 'status'),
       });
 
       if ((req.status !== undefined || goalBindingChanged) && previousGoalId) {
@@ -309,33 +282,12 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       if (goalBindingChanged && nextGoalId && nextGoalId !== previousGoalId) {
         goalsRepo.recalcProgress(nextGoalId);
       }
-
-      // Invariant #11.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'project.updated',
-            companyId: project.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              projectId: req.projectId,
-              companyId: project.companyId,
-              patchedKeys,
-              updatedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] projects.update: bus emit failed (row still updated, id=${req.projectId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] projects.update: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('project.updated', project.companyId, {
+        projectId: req.projectId,
+        companyId: project.companyId,
+        patchedKeys,
+        updatedAt: Date.now(),
+      });
     },
 
     async projectsList(req) {
@@ -386,33 +338,12 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       if (goalId) {
         goalsRepo.recalcProgress(goalId);
       }
-
-      // Invariant #11.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'project.deleted',
-            companyId: snapshotCompanyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              projectId: req.projectId,
-              companyId: snapshotCompanyId,
-              title: snapshotTitle,
-              deletedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] projects.delete: bus emit failed (row still deleted, id=${req.projectId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] projects.delete: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('project.deleted', snapshotCompanyId, {
+        projectId: req.projectId,
+        companyId: snapshotCompanyId,
+        title: snapshotTitle,
+        deletedAt: Date.now(),
+      });
     },
 
     async projectsLinkTicket(req) {
@@ -429,34 +360,14 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       if (!project) {
         throw new Error(`[ipc] projects.linkTicket: project not found: ${req.projectId}`);
       }
+      validateLinks(project.companyId, { ticketId: req.ticketId }, 'projects.linkTicket');
       projectsRepo.linkTicket(req.projectId, req.ticketId);
-
-      // Invariant #11.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'project.ticketLinked',
-            companyId: project.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              projectId: req.projectId,
-              companyId: project.companyId,
-              ticketId: req.ticketId,
-              linkedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] projects.linkTicket: bus emit failed (link still persisted, project=${req.projectId}, ticket=${req.ticketId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] projects.linkTicket: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('project.ticketLinked', project.companyId, {
+        projectId: req.projectId,
+        companyId: project.companyId,
+        ticketId: req.ticketId,
+        linkedAt: Date.now(),
+      });
     },
 
     async projectsUnlinkTicket(req) {
@@ -471,33 +382,12 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
         throw new Error(`[ipc] projects.unlinkTicket: project not found: ${req.projectId}`);
       }
       projectsRepo.unlinkTicket(req.projectId, req.ticketId);
-
-      // Invariant #11.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'project.ticketUnlinked',
-            companyId: project.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              projectId: req.projectId,
-              companyId: project.companyId,
-              ticketId: req.ticketId,
-              unlinkedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] projects.unlinkTicket: bus emit failed (unlink still persisted, project=${req.projectId}, ticket=${req.ticketId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] projects.unlinkTicket: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('project.ticketUnlinked', project.companyId, {
+        projectId: req.projectId,
+        companyId: project.companyId,
+        ticketId: req.ticketId,
+        unlinkedAt: Date.now(),
+      });
     },
 
     // -----------------------------------------------------------------------
@@ -559,8 +449,9 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       // Fetch thread messages
       let messages: ChatMessage[] = [];
       if (meeting.threadId) {
+        // A reply has a row before it has text.
         const rows = messagesRepo.listByThread(meeting.threadId);
-        messages = rows.map(rowToChatMessage);
+        messages = rows.filter((row) => row.content.trim().length > 0).map(rowToChatMessage);
       }
 
       // Fetch chair employee

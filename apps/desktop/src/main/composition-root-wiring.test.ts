@@ -69,6 +69,11 @@ describe('main/index.ts — privacy tier reaches every provider path', () => {
     expect(calls.length).toBeGreaterThanOrEqual(1);
     for (const call of calls) expect(call).toContain('getMaxPrivacyTier');
   });
+
+  it('holds remote MCP servers to Local Only', () => {
+    const [call] = callArguments('createMcpHost');
+    expect(call).toContain("isLocalOnly: () => getMaxPrivacyTier() === 'local'");
+  });
 });
 
 describe('main/index.ts — Settings → Enhanced AI → Semantic Chunking', () => {
@@ -84,12 +89,12 @@ describe('main/index.ts — Settings → Enhanced AI → Semantic Chunking', () 
   });
 });
 
-describe('main/index.ts — an embedding refusal degrades RAG instead of failing turns', () => {
-  it('lets retrieval and the indexer absorb a Settings → Privacy refusal', () => {
+describe('main/index.ts — a failed embedding degrades RAG instead of failing turns', () => {
+  it('lets retrieval and the indexer absorb it', () => {
     const retrieval = callArguments('createRetrievalOrchestrator');
     expect(retrieval.some((c) => c.includes('onVectorRetrievalError'))).toBe(true);
     const indexer = callArguments('createRagIndexer');
-    expect(indexer.some((c) => c.includes("reportEmbeddingRefusal('indexing'"))).toBe(true);
+    expect(indexer.some((c) => c.includes("reportEmbeddingFailure('indexing'"))).toBe(true);
   });
 });
 
@@ -112,19 +117,6 @@ describe('main/index.ts — auxiliary model calls are scoped and governed', () =
   it('records palette classification spend', () => {
     const palette = callArguments('createClassifierCompleteFor');
     expect(palette.some((c) => c.includes('accounting'))).toBe(true);
-  });
-});
-
-describe('services/provider-factory.ts — the default singleton enforces the tier', () => {
-  it('builds getProviderFactory() with the Settings → Privacy getter', () => {
-    const factorySrc = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'services', 'provider-factory.ts'),
-      'utf8',
-    );
-    const singleton = factorySrc.slice(factorySrc.indexOf('export function getProviderFactory'));
-    expect(singleton.slice(0, singleton.indexOf('return _factory;'))).toContain(
-      "getMaxPrivacyTier: () =>\n        settingsRepo.get<PrivacyTier>('max_privacy_tier'",
-    );
   });
 });
 

@@ -159,6 +159,27 @@ describe('runtime-service', () => {
       expect(svc.getRankedBackends()).toEqual(['vulkan', 'cuda', 'cpu']);
     });
 
+    it('stores nothing when the app closes during the probe', async () => {
+      let finishProbe: (inventory: GpuInventory) => void = () => undefined;
+      const svc = createRuntimeService({
+        settings,
+        resourcesRoot: 'C:/app/resources',
+        binariesVersion: 'b9371',
+        probe: () =>
+          new Promise((resolve) => {
+            finishProbe = resolve;
+          }),
+      });
+      const init = svc.init();
+      svc.dispose();
+      finishProbe(cudaInventory());
+
+      await init;
+
+      expect(settings.updateBackend).not.toHaveBeenCalled();
+      expect(settings.setLlamaBinariesVersion).not.toHaveBeenCalled();
+    });
+
     it('is safe to call twice (idempotent)', async () => {
       const probe = vi.fn().mockResolvedValue(makeInventory());
       const svc = createRuntimeService({

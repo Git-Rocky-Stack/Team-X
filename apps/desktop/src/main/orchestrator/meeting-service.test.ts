@@ -44,6 +44,14 @@ interface Fixture {
   companyId: string;
   ceoId: string;
   ctoId: string;
+  /** What each turn was given to read, in order. */
+  prompts: string[];
+  toolsOffered: unknown[];
+  /** Set it, and no turn may start for this reason. */
+  refusal: string | null;
+  /** The name of somebody whose model fails, or never answers. */
+  failFor: string | null;
+  hangFor: string | null;
 }
 
 /**
@@ -92,6 +100,14 @@ async function buildFixture(
     title: 'CTO',
   });
 
+  const control: Pick<Fixture, 'prompts' | 'toolsOffered' | 'refusal' | 'failFor' | 'hangFor'> = {
+    prompts: [],
+    toolsOffered: [],
+    refusal: null,
+    failFor: null,
+    hangFor: null,
+  };
+
   const orchestrator = buildOrchestrator({
     bus,
     messagesRepo,
@@ -101,10 +117,32 @@ async function buildFixture(
     threadsRepo,
     calcCost: () => '0.001',
     resolveSystemPrompt: async ({ employee }) => `You are ${employee.name}.`,
-    resolveProvider: async () => ({
+    budgetGovernance: {
+      assertExecutionAllowed: async () => ({
+        allowed: control.refusal === null,
+        reason: control.refusal,
+        policy: null,
+        approvalItem: null,
+      }),
+      recordRunSpend: async () => undefined,
+    } as never,
+    resolveTools: async () => ({ tools: { vault_read: {} }, maxSteps: 5 }),
+    resolveProvider: async ({ name }) => ({
       providerName: 'fake',
       model: 'fake-model',
-      stream: makeFakeProvider(['ok'], { promptTokens: 1, completionTokens: 1 }),
+      stream: async function* (input) {
+        control.prompts.push(input.messages.map((message) => message.content).join('\n'));
+        control.toolsOffered.push(input.tools);
+        if (control.failFor === name) throw new Error('model gone');
+        if (control.hangFor === name) {
+          await new Promise((_resolve, reject) => {
+            input.signal?.addEventListener('abort', () => reject(input.signal?.reason));
+          });
+        }
+        yield* makeFakeProvider([`${name} speaks`], { promptTokens: 1, completionTokens: 1 })(
+          input,
+        );
+      },
     }),
     slots: 2,
   });
@@ -124,7 +162,7 @@ async function buildFixture(
     ...(minutes ? minutes({ runsRepo }) : {}),
   });
 
-  return {
+  return Object.assign(control, {
     ctx,
     runsRepo,
     orchestrator,
@@ -140,7 +178,7 @@ async function buildFixture(
     companyId,
     ceoId,
     ctoId,
-  };
+  });
 }
 
 describe('meeting service', () => {
@@ -150,8 +188,8 @@ describe('meeting service', () => {
     f = await buildFixture();
   });
 
-  afterEach(() => {
-    f.orchestrator.resumeCompany(f.companyId); // cleanup
+  afterEach(async () => {
+    await f.orchestrator.shutdown();
     f.ctx.close();
   });
 
@@ -207,34 +245,162 @@ describe('meeting service', () => {
     });
   });
 
-  describe('nextTurn', () => {
-    it('dispatches turns in round-robin order', async () => {
-      const { meetingId } = await f.meetingService.callMeeting({
+  describe('a meeting that cannot start', () => {
+    const call = (attendeeIds = [f.ctoId]) =>
+      f.meetingService.callMeeting({
         companyId: f.companyId,
         chairId: f.ceoId,
-        attendeeIds: [f.ceoId, f.ctoId],
-        agenda: 'Test',
+        attendeeIds,
+        agenda: 'Review',
       });
 
-      // First turn: CEO (chair)
-      const first = await f.meetingService.nextTurn(meetingId);
-      expect(first).toBe(f.ceoId);
+    it('is refused while another one runs or is being called', async () => {
+      const first = call();
+      await expect(call()).rejects.toThrow(/already running/);
+      const { meetingId } = await first;
+      await expect(call()).rejects.toThrow(/already running/);
 
-      // Second turn: CTO
-      const second = await f.meetingService.nextTurn(meetingId);
-      expect(second).toBe(f.ctoId);
-
-      // Third turn: wraps back to CEO
-      const third = await f.meetingService.nextTurn(meetingId);
-      expect(third).toBe(f.ceoId);
-
-      // Turn events emitted
-      const turnEvents = f.events.filter((e) => e.type === 'meeting.turn');
-      expect(turnEvents).toHaveLength(3);
+      expect(f.meetingsRepo.getActive(f.companyId)?.id).toBe(meetingId);
+      expect(f.orchestrator.isCompanyPaused(f.companyId, 'meeting')).toBe(true);
     });
 
-    it('returns null for non-existent meeting', async () => {
-      expect(await f.meetingService.nextTurn('fake-id')).toBeNull();
+    it('is refused when somebody invited no longer works here, before anything is paused', async () => {
+      f.employeesRepo.fire(f.ctoId);
+      await expect(call()).rejects.toThrow(/no longer works here/);
+      await expect(call(['nobody'])).rejects.toThrow(/no longer works here/);
+      expect(f.orchestrator.isCompanyPaused(f.companyId)).toBe(false);
+    });
+
+    it('lets the workspace work again when it fails half way', async () => {
+      vi.spyOn(f.meetingsRepo, 'create').mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+      await expect(call()).rejects.toThrow('disk full');
+      expect(f.orchestrator.isCompanyPaused(f.companyId)).toBe(false);
+      await expect(call()).resolves.toHaveProperty('meetingId');
+    });
+  });
+
+  describe('who speaks', () => {
+    /** What was said in the meeting, by name; notices of the app under "app". */
+    const said = (threadId: string) =>
+      f.messagesRepo
+        .listByThread(threadId)
+        .slice(1)
+        .map((m) => [f.employeesRepo.getById(m.authorId)?.name ?? m.authorKind, m.content]);
+
+    const call = () =>
+      f.meetingService.callMeeting({
+        companyId: f.companyId,
+        chairId: f.ceoId,
+        attendeeIds: [f.ctoId, f.ceoId],
+        agenda: 'Launch date',
+      });
+
+    it('has the chair open with the agenda, then everybody else speak once, then nobody', async () => {
+      const { meetingId, threadId } = await call();
+      await f.meetingService.roundsSettled(meetingId);
+
+      expect(said(threadId)).toEqual([
+        ['Alice', 'Alice speaks'],
+        ['Bob', 'Bob speaks'],
+      ]);
+      const [toChair, toCto] = f.prompts;
+      expect(toChair).toContain('Agenda: Launch date');
+      expect(toChair).toContain('You chair this meeting');
+      expect(toChair).not.toContain('What was said so far');
+      expect(toCto).toContain('**Alice:** Alice speaks');
+      expect(f.toolsOffered).toEqual([undefined, undefined]);
+      // Everything else in the workspace still waits.
+      expect(f.orchestrator.isCompanyPaused(f.companyId, 'meeting')).toBe(true);
+    });
+
+    it('runs one more round for each interjection', async () => {
+      const { meetingId, threadId } = await call();
+      f.meetingService.interject(meetingId, 'What about Friday?');
+      await f.meetingService.roundsSettled(meetingId);
+
+      const speakers = said(threadId).map(([name]) => name);
+      expect(speakers.filter((name) => name === 'Alice')).toHaveLength(2);
+      expect(speakers.filter((name) => name === 'Bob')).toHaveLength(2);
+      expect(f.prompts.at(-1)).toContain('**The person you work for:** What about Friday?');
+      expect(f.prompts.at(-1)).toContain('Respond to the latest words');
+    });
+
+    it('stops at the first turn a rule refuses, and says so in the meeting', async () => {
+      f.refusal = 'This workspace has used up its budget.';
+      const { meetingId, threadId } = await call();
+      await f.meetingService.roundsSettled(meetingId);
+
+      expect(said(threadId)).toEqual([
+        [
+          'system',
+          'This round stopped before Alice could speak. This workspace has used up its budget.',
+        ],
+      ]);
+      expect(f.prompts).toEqual([]);
+
+      f.refusal = null;
+      f.meetingService.interject(meetingId, 'Try again');
+      await f.meetingService.roundsSettled(meetingId);
+      expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
+    });
+
+    it('stops when the workspace is paused for a budget meanwhile', async () => {
+      const { meetingId, threadId } = await call();
+      void f.orchestrator.pauseCompany(f.companyId, 'budget');
+      await f.meetingService.roundsSettled(meetingId);
+      expect(said(threadId).at(-1)).toEqual([
+        'system',
+        expect.stringMatching(/^This round stopped before \w+ could speak\. .*budget/),
+      ]);
+    });
+
+    it('goes on with the others when the model of one attendee fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      f.failFor = 'Alice';
+      const { meetingId, threadId } = await call();
+      await f.meetingService.roundsSettled(meetingId);
+      expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
+    });
+
+    it('goes no further when the person stops the one who is speaking', async () => {
+      f.hangFor = 'Alice';
+      const { meetingId, threadId } = await call();
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(1));
+      f.orchestrator.stopThread(threadId);
+      await f.meetingService.roundsSettled(meetingId);
+      expect(f.prompts).toHaveLength(1);
+      expect(said(threadId).at(-1)?.[1]).toMatch(/You stopped this round/);
+    });
+
+    it('breaks the round off when the meeting ends, and lets the queued work go on', async () => {
+      f.hangFor = 'Alice';
+      const { meetingId, threadId } = await call();
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(1));
+      const waiting = f.threadsRepo.getOrCreateDmThread({
+        companyId: f.companyId,
+        employeeId: f.ctoId,
+        userId: 'user-rocky',
+      });
+      const userMessageId = f.messagesRepo.append({
+        threadId: waiting,
+        authorId: 'user-rocky',
+        authorKind: 'user',
+        content: 'After the meeting, please.',
+      });
+      const answered = f.orchestrator.enqueueChat({
+        threadId: waiting,
+        employeeId: f.ctoId,
+        userMessageId,
+      });
+
+      await f.meetingService.endMeeting(meetingId);
+      await answered;
+
+      expect(f.prompts).toHaveLength(2);
+      expect(said(threadId).filter(([, content]) => content !== '')).toEqual([]);
+      expect(f.messagesRepo.listByThread(waiting).at(-1)?.content).toBe('Bob speaks');
     });
   });
 
@@ -264,7 +430,7 @@ describe('meeting service', () => {
       // thread membership and filed tickets did not match theirs anywhere else.
       const service = createMeetingService({
         orchestrator: f.orchestrator,
-        bus: f.bus,
+        bus: f.orchestrator.bus,
         meetingsRepo: f.meetingsRepo,
         threadsRepo: f.threadsRepo,
         messagesRepo: f.messagesRepo,
@@ -571,6 +737,12 @@ describe('meeting service — model-generated minutes', () => {
     // The existing ticket-creation loop ran for each item.
     expect(result.ticketIds).toHaveLength(2);
     const tickets = f.ticketsRepo.listByCompany(f.companyId);
+    expect(f.events.filter((e) => e.type === 'ticket.created').map((e) => e.payload)).toMatchObject(
+      [
+        { ticketId: result.ticketIds[0], assigneeId: f.ctoId },
+        { ticketId: result.ticketIds[1], assigneeId: null },
+      ],
+    );
     const loadTest = tickets.find((t) => t.title === 'Finish payment flow load test');
     expect(loadTest?.assigneeId).toBe(f.ctoId);
     expect(loadTest?.priority).toBe('high');

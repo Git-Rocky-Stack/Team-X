@@ -64,6 +64,8 @@ function makeFakeAnalyzer(): {
           insightsGenerated: 0,
           insightsMerged: 0,
           insightsExpired: 0,
+          criticalProposed: 0,
+          criticalDowngraded: 0,
           status: 'success',
           errorMessage: null,
         };

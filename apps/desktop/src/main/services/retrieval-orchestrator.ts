@@ -121,13 +121,10 @@ export interface RetrievalOrchestratorDeps {
   /** Options for the reranker integration. `topN` defaults to `RERANKER_DEFAULT_TOP_N`. Audit H10. */
   rerankerOptions?: { topN?: number };
   /**
-   * Decides whether a `vectorRetrieve` failure may be absorbed. Return true
-   * and the call continues WITHOUT vector hits — tickets, goals, projects and
-   * vault files still match lexically — and skips the vector path for its
-   * remaining queries. Return false (or leave unwired) and the error fails
-   * the call, as before. The composition root accepts only a Settings →
-   * Privacy refusal of the embedding provider: that one is a policy, not a
-   * fault, and must not fail every chat turn.
+   * Whether a failed `vectorRetrieve` may be absorbed. True: the call goes on
+   * without vector hits, and tickets, goals, projects and vault files still
+   * match by their words. False, or not wired: the error fails the call. The
+   * app accepts every failed embedding (see `embedding-failure-reporter.ts`).
    */
   onVectorRetrievalError?: (companyId: string, err: unknown) => boolean;
 }

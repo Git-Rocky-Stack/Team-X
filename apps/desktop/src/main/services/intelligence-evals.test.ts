@@ -7,19 +7,20 @@ import type {
   ResolvedEntity,
 } from '@team-x/intelligence';
 import { createSlotFiller } from '@team-x/intelligence';
-import type { DashboardEvent, RoleSpec } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CommandHistoryRepo, CommandHistoryRow } from '../db/repos/command-history.js';
+import { makeRoleSpec } from '../test-utils/role-spec.js';
+import { runTool } from '../test-utils/run-tool.js';
 
 import { buildChatActionTools } from './chat-action-tools.js';
-import {
-  type CommandEntityResolver,
-  type CommandEventBus,
-  type CommandHandlers,
-  type CommandService,
-  createCommandService,
-} from './command-service.js';
+import { createCommandService } from './command-service.js';
+import type {
+  CommandEntityResolver,
+  CommandEventBus,
+  CommandHandlers,
+  CommandService,
+} from './command-types.js';
 import {
   type GoalRetrievalRow,
   type ProjectRetrievalRow,
@@ -74,44 +75,6 @@ async function measureSynthetic<T>(
   };
 }
 
-function makeRoleSpec(
-  overrides: Partial<RoleSpec['frontmatter']> & { sourcePath?: string } = {},
-): RoleSpec {
-  const id = overrides.id ?? 'chief-marketing-officer';
-  const name = overrides.name ?? 'Chief Marketing Officer';
-  const level = overrides.level ?? 'officer';
-  return {
-    frontmatter: {
-      id,
-      name,
-      level,
-      reports_to: [],
-      manages: [],
-      preferred_model_tier: 'high',
-      preferred_providers: [],
-      fallback_providers: [],
-      preferred_context_window: 200000,
-      tools_allowed: [],
-      tools_denied: [],
-      decision_authority: 'final',
-      escalates_to: [],
-      kpis: [],
-      cadences: [],
-      output_format: 'exec_brief',
-      capabilities: [],
-      temperature: 0.4,
-      license: 'MIT',
-      author: 'Strategia-X',
-      version: '1.0.0',
-      ...overrides,
-    },
-    body: '# Role',
-    sourcePath:
-      overrides.sourcePath ?? 'C:/repo/role-packs/strategia-official/roles/officer/cmo.md',
-    sha256: `sha-${id}`,
-  };
-}
-
 function makeHistoryRepo(): CommandHistoryRepo {
   const rows: CommandHistoryRow[] = [];
   return {
@@ -154,23 +117,7 @@ function makeHistoryRepo(): CommandHistoryRepo {
 
 function makeBus(): CommandEventBus {
   return {
-    emit: vi.fn(
-      <T>(input: {
-        type: 'command.executed';
-        companyId: string;
-        actorId: string;
-        actorKind: 'user' | 'employee' | 'system';
-        payload: T;
-      }): DashboardEvent<T> => ({
-        id: 'evt-1',
-        type: input.type,
-        companyId: input.companyId,
-        actorId: input.actorId,
-        actorKind: input.actorKind,
-        payload: input.payload,
-        createdAt: Date.now(),
-      }),
-    ),
+    emit: (input) => ({ id: 'evt-1', ...input, createdAt: Date.now() }),
   };
 }
 
@@ -411,9 +358,13 @@ describe('intelligence eval harness - NLU fixtures', () => {
     const svc = buildCommandService({
       classifier: createTestClassifier(),
       resolver: makeResolver({
-        resolveRole: vi.fn(async () => ({
+        resolveRole: vi.fn<CommandEntityResolver['resolveRole']>(async () => ({
           kind: 'unique',
-          value: makeRoleSpec({ id: 'growth-marketer', name: 'Growth Marketer', level: 'manager' }),
+          value: makeRoleSpec({
+            id: 'growth-marketer',
+            name: 'Growth Marketer',
+            level: 'management',
+          }),
         })),
       }),
     });
@@ -430,7 +381,7 @@ describe('intelligence eval harness - NLU fixtures', () => {
     const svc = buildCommandService({
       classifier: createTestClassifier(),
       resolver: makeResolver({
-        resolveEmployee: vi.fn(async (query: string) => {
+        resolveEmployee: vi.fn<CommandEntityResolver['resolveEmployee']>(async (query: string) => {
           if (query !== 'Jordan Vale') return { kind: 'not_found' };
           return {
             kind: 'unique',
@@ -517,7 +468,7 @@ describe('intelligence eval harness - execution fixtures', () => {
       now: () => 123,
     }).find((tool) => tool.name === 'hire_employee');
 
-    const result = await hireTool?.execute?.({ roleQuery: 'CMO' });
+    const result = await runTool(hireTool, { roleQuery: 'CMO' });
     expect(result).toMatchObject({
       success: true,
       state: 'completed',
@@ -549,7 +500,7 @@ describe('intelligence eval harness - execution fixtures', () => {
       bus: { emit: vi.fn() },
     }).find((tool) => tool.name === 'hire_employee');
 
-    const result = await hireTool?.execute?.({ roleQuery: 'CMO' });
+    const result = await runTool(hireTool, { roleQuery: 'CMO' });
     expect(result).toEqual({
       success: false,
       state: 'blocked',
@@ -787,7 +738,7 @@ describe('intelligence eval harness - latency gates', () => {
       now: () => 123,
     }).find((tool) => tool.name === 'hire_employee');
 
-    const measured = await measureSynthetic(clock, () => hireTool?.execute?.({ roleQuery: 'CMO' }));
+    const measured = await measureSynthetic(clock, () => runTool(hireTool, { roleQuery: 'CMO' }));
 
     expect(measured.result).toMatchObject({
       success: true,

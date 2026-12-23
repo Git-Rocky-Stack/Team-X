@@ -7,6 +7,8 @@ import type {
   PromoteEmployeeInput,
   UpdateEmployeeProfileInput,
 } from '../db/repos/employees.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+import { makeCompanyRow, makeEmployeeRow } from '../test-utils/rows.js';
 
 import type { IpcCompaniesRepo, IpcEmployeesRepo, IpcEventBus } from './handlers.js';
 import { createIpcHandlers } from './handlers.js';
@@ -41,7 +43,7 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
     throw new Error('FakeEmployeesRepo.create: unused by update tests');
   }
 
-  delete(_id: string): void {
+  fire(_id: string): void {
     throw new Error('FakeEmployeesRepo.delete: unused by update tests');
   }
 
@@ -87,6 +89,9 @@ class FakeCompaniesRepo implements IpcCompaniesRepo {
     const row = this.rows.find((r) => r.id === id);
     if (row) (row as { status: string }).status = 'archived';
   }
+  restore(_id: string): void {
+    throw new Error('unused here');
+  }
 
   update(_id: string, _patch: UpdateCompanyInput): void {
     throw new Error('FakeCompaniesRepo.update: unused by update tests');
@@ -121,85 +126,35 @@ function makeBusMock() {
   return { bus, emitted };
 }
 
-function makeCompanyRow(overrides: Partial<CompanyRow> & { id: string }): CompanyRow {
-  return {
-    id: overrides.id,
-    name: 'Strategia-X',
-    slug: 'strategia-x',
-    createdAt: 1_700_000_000_000,
-    settingsJson: '{}',
-    icon: null,
-    theme: 'dark',
-    status: 'running',
-    ...overrides,
-  } as CompanyRow;
-}
-
-function makeEmployeeRow(overrides: Partial<EmployeeRow> & { id: string }): EmployeeRow {
-  return {
-    id: overrides.id,
-    companyId: COMPANY_ID,
-    rolePackId: 'strategia-official',
+function makeCtoRow(overrides: Partial<EmployeeRow>): EmployeeRow {
+  return makeEmployeeRow({
     roleId: 'cto',
-    roleMdSha: 'a'.repeat(64),
     level: 'officer',
     name: 'New Hire X3mMOc',
     title: 'CTO',
-    status: 'idle',
-    modelPref: null,
-    providerPref: null,
-    toolsAllowedJson: '[]',
-    toolsDeniedJson: '[]',
-    avatar: null,
-    isSystem: false,
-    createdAt: 1_700_000_000_000,
     ...overrides,
-  } as EmployeeRow;
+  });
 }
-
-// biome-ignore lint/suspicious/noExplicitAny: test fake for unused deps
-const noop: any = null;
 
 function buildFixture(opts?: { companyStatus?: string; omitBus?: boolean }) {
   const companies = new FakeCompaniesRepo();
   companies.put(makeCompanyRow({ id: COMPANY_ID, status: opts?.companyStatus ?? 'running' }));
   const employees = new FakeEmployeesRepo();
   const bus = makeBusMock();
-  const handlers = createIpcHandlers({
-    companiesRepo: companies,
-    employeesRepo: employees,
-    threadsRepo: noop as never,
-    messagesRepo: noop as never,
-    ticketsRepo: noop as never,
-    ticketAttachmentsRepo: noop as never,
-    goalsRepo: noop as never,
-    projectsRepo: noop as never,
-    meetingsRepo: noop as never,
-    orgEdgesRepo: noop as never,
-    runsRepo: noop as never,
-    eventsRepo: noop as never,
-    orchestrator: noop as never,
-    meetingService: noop as never,
-    roleLookup: noop as never,
-    mcpHost: noop as never,
-    mcpServersRepo: noop as never,
-    providersService: noop as never,
-    secretsStore: noop as never,
-    settingsRepo: noop as never,
-    vaultService: noop as never,
-    backupService: noop as never,
-    auditRepo: noop as never,
-    updaterService: noop as never,
-    bus: opts?.omitBus ? undefined : bus.bus,
-    getHardwareProfile: () => ({}) as never,
-  });
+  const handlers = createIpcHandlers(
+    makeHandlerDeps({
+      companiesRepo: companies,
+      employeesRepo: employees,
+      bus: opts?.omitBus ? undefined : bus.bus,
+    }),
+  );
   return { companies, employees, bus, handlers };
 }
 
 describe('IPC: employees.update', () => {
   it('updates editable profile fields, returns the refreshed row, and emits employee.updated', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'cto-1', modelPref: 'claude-haiku-4-5' }));
+    fx.employees.put(makeCtoRow({ id: 'cto-1', modelPref: 'claude-haiku-4-5' }));
 
     const result = await fx.handlers.employeesUpdate({
       employeeId: 'cto-1',
@@ -247,7 +202,7 @@ describe('IPC: employees.update', () => {
 
   it('rejects blank names before writing', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'cto-1' }));
+    fx.employees.put(makeCtoRow({ id: 'cto-1' }));
 
     await expect(fx.handlers.employeesUpdate({ employeeId: 'cto-1', name: '   ' })).rejects.toThrow(
       /name is required/,
@@ -258,7 +213,7 @@ describe('IPC: employees.update', () => {
 
   it('refuses to edit framework-internal employees', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'sys-1', isSystem: true, level: 'system' }));
+    fx.employees.put(makeCtoRow({ id: 'sys-1', isSystem: true, level: 'system' }));
 
     await expect(
       fx.handlers.employeesUpdate({ employeeId: 'sys-1', name: 'System' }),
@@ -268,7 +223,7 @@ describe('IPC: employees.update', () => {
 
   it('rejects edits against archived companies', async () => {
     const fx = buildFixture({ companyStatus: 'archived' });
-    fx.employees.put(makeEmployeeRow({ id: 'cto-1' }));
+    fx.employees.put(makeCtoRow({ id: 'cto-1' }));
 
     await expect(
       fx.handlers.employeesUpdate({ employeeId: 'cto-1', name: 'Maya Chen' }),

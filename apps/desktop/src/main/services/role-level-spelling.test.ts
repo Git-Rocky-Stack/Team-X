@@ -5,7 +5,7 @@
  * (`RoleLevel`), and every hire path copies `spec.frontmatter.level` onto
  * the employee row verbatim. Every level table on the employee side
  * (`EmployeeLevel`, `LEVEL_RANK`, `HIRE_LEVELS`, the planner approval
- * ladder, the write-side rosters) spells it `senior-management`. These
+ * ladder) spells it `senior-management`. These
  * tests hire the real Senior Management roles through the real hire IPC
  * handler into a real (sql.js) database, then walk each level gate with the
  * row that came back, so they see the string the product actually stores.
@@ -34,18 +34,14 @@ import { createTicketsRepo } from '../db/repos/tickets.js';
 import { createVaultRepo } from '../db/repos/vault.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createIpcHandlers } from '../ipc/handlers.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
 
-import {
-  type AgenticToolsWriteDeps,
-  buildDecomposeProjectTool,
-  buildWriteSideTools,
-  computeRoleFit,
-  defaultPlanner,
-} from './agentic-tools-write.js';
 import { buildQueryEmployeesTool } from './agentic-tools.js';
 import { buildChatActionTools } from './chat-action-tools.js';
+import { buildDecomposeProjectTool } from './planner-tools/decompose-project.js';
+import { type AgenticToolsWriteDeps, PLANNER_DEFAULTS } from './planner-tools/deps.js';
+import { computeRoleFit } from './planner-tools/scoring.js';
 import { createRoleLoader } from './role-loader.js';
-import { createTestToolsForEmployee, createTestWriteSideTools } from './test-agentic-tools.js';
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 // apps/desktop/src/main/services -> repo root is up 5 directories.
@@ -53,9 +49,6 @@ const REAL_ROLES_ROOT = resolve(thisDir, '../../../../..', 'role-packs/strategia
 
 /** The spelling the role-pack format uses for the level under test. */
 const ROLE_PACK_SPELLING = 'senior_management';
-
-// biome-ignore lint/suspicious/noExplicitAny: test stand-in for deps these handlers never touch
-const unused: any = null;
 
 function makeCtx(): ToolContext {
   return { signal: new AbortController().signal, runId: 'level-spelling-run' };
@@ -94,8 +87,6 @@ describe('a hired Senior Management employee clears every level gate', () => {
       pendingDelegationsRepo: createPendingDelegationsRepo(ctx.db),
       bus: { emit: () => undefined },
       orchestrator: {
-        queueDelegatedTicket: async () => ({ threadId: 'unused', triggerMessageId: 'unused' }),
-        isCompanyPaused: () => false,
         canResolveProvider: async () => true,
       },
       // The provider completion is the network boundary: canned, deterministic.
@@ -110,7 +101,7 @@ describe('a hired Senior Management employee clears every level gate', () => {
         avgCompletionMs: () => null,
       },
       roleLookup: roleLoader,
-      getPlanner: () => defaultPlanner(),
+      getPlanner: () => PLANNER_DEFAULTS,
     };
   }
 
@@ -120,35 +111,15 @@ describe('a hired Senior Management employee clears every level gate', () => {
     employeesRepo = createEmployeesRepo(ctx.db);
     orgEdgesRepo = createOrgEdgesRepo(ctx.db);
     companyId = companiesRepo.create({ name: 'Strategia-X', slug: 'strategia-x' });
-    handlers = createIpcHandlers({
-      companiesRepo,
-      employeesRepo,
-      orgEdgesRepo,
-      roleLookup: roleLoader,
-      bus: { emit: () => undefined },
-      threadsRepo: unused,
-      messagesRepo: unused,
-      ticketsRepo: unused,
-      ticketAttachmentsRepo: unused,
-      goalsRepo: unused,
-      projectsRepo: unused,
-      scheduleItemsRepo: unused,
-      meetingsRepo: unused,
-      runsRepo: unused,
-      eventsRepo: unused,
-      orchestrator: unused,
-      meetingService: unused,
-      mcpHost: unused,
-      mcpServersRepo: unused,
-      providersService: unused,
-      secretsStore: unused,
-      settingsRepo: unused,
-      vaultService: unused,
-      backupService: unused,
-      auditRepo: unused,
-      updaterService: unused,
-      getHardwareProfile: () => unused,
-    });
+    handlers = createIpcHandlers(
+      makeHandlerDeps({
+        companiesRepo,
+        employeesRepo,
+        orgEdgesRepo,
+        roleLookup: roleLoader,
+        bus: { emit: () => undefined },
+      }),
+    );
 
     // Guard against vacuous loops: the pack must really ship this level, and
     // the hire path must really store the role-pack spelling on the row.
@@ -179,16 +150,6 @@ describe('a hired Senior Management employee clears every level gate', () => {
         tools.map((tool) => tool.name),
         `role=${vp.roleId} level=${vp.level}`,
       ).toContain('hire_employee');
-    }
-  });
-
-  it('write-side registry: gives a Senior Management employee all three planner tools', () => {
-    for (const vp of vps) {
-      const tools = buildWriteSideTools(vp, writeDeps(vp));
-      expect(
-        tools.map((tool) => tool.name),
-        `role=${vp.roleId} level=${vp.level}`,
-      ).toEqual(['decompose_project', 'delegate_subtask', 'review_deliverable']);
     }
   });
 
@@ -273,28 +234,5 @@ describe('a hired Senior Management employee clears every level gate', () => {
     }
     expect(orgEdgesRepo.getByReport(vp.id)?.managerId).toBe(ceo.id);
     expect(orgEdgesRepo.getByReport(manager.id)?.managerId).toBe(vp.id);
-  });
-
-  it('test-mode composer: mirrors production and offers decompose_project', () => {
-    for (const vp of vps) {
-      const tools = createTestToolsForEmployee({
-        companyId,
-        employee: { id: vp.id, level: vp.level, isSystem: vp.isSystem },
-      });
-      expect(
-        tools.map((tool) => tool.name),
-        `role=${vp.roleId} level=${vp.level}`,
-      ).toContain('decompose_project');
-    }
-  });
-
-  it('test-mode write-side composer: offers decompose_project on its own too', () => {
-    for (const vp of vps) {
-      const tools = createTestWriteSideTools({ id: vp.id, level: vp.level, isSystem: vp.isSystem });
-      expect(
-        tools.map((tool) => tool.name),
-        `role=${vp.roleId} level=${vp.level}`,
-      ).toContain('decompose_project');
-    }
   });
 });

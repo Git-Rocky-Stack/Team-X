@@ -813,8 +813,9 @@ describe('proactive-trigger-service', () => {
         status: 'active',
       });
 
-      // Deny capability for proactive work
+      // Everything is allowed but proactive work: the denial wins, wherever it stands.
       fixture.authorityResolver.setEmployeeAuthority(employeeId, [
+        { resourceKind: 'capability', resourceId: '*', permission: 'allow' },
         {
           resourceKind: 'capability',
           resourceId: 'proactive_work',

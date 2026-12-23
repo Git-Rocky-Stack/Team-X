@@ -5,6 +5,7 @@
 
 import { createProactiveDispatcher } from '../orchestrator/index.js';
 import { createProactiveTriggerService } from '../services/proactive-trigger-service.js';
+import { findStaff } from '../services/staff.js';
 
 import type { GovernanceServices } from './governance-services.js';
 import type { PlatformServices } from './platform-services.js';
@@ -83,7 +84,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
     },
     employeesRepo: {
       getById: (id) => {
-        const row = employeesRepo.getById(id);
+        const row = findStaff(employeesRepo, id);
         if (!row) return null;
         return {
           id: row.id,
@@ -201,7 +202,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
       },
       employeesRepo: {
         getById: (id) => {
-          const row = employeesRepo.getById(id);
+          const row = findStaff(employeesRepo, id);
           if (!row) return null;
           return { id: row.id, companyId: row.companyId, isSystem: row.isSystem ?? false };
         },
