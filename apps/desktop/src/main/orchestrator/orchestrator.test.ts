@@ -31,6 +31,7 @@ import { createThreadDigestService } from '../services/thread-digest-service.js'
 
 import { createEventBus } from './event-bus.js';
 import type { CostCalculator } from './turn-bill.js';
+import { isWorkFailureReported } from './work-failure-reports.js';
 
 import {
   type Orchestrator,
@@ -38,7 +39,6 @@ import {
   type ResolveSystemPrompt,
   type ResolveTools,
   buildOrchestrator,
-  isWorkFailureReported,
 } from './index.js';
 
 interface Fixture {

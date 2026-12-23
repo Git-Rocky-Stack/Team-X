@@ -45,7 +45,6 @@ import {
   type LoopMessage,
   type LoopMessageToolCallPart,
   type LoopProviderCompletion,
-  type LoopProviderToolCall,
   type LoopProviderToolDescriptor,
   type LoopRun,
   type LoopStatus,
@@ -535,13 +534,6 @@ function safeStringify(value: unknown): string {
     return String(value);
   }
 }
-
-// Re-export the formatter so consumers (and tests) can verify exactly the
-// observation shape the loop produces without reaching into internals.
-export { formatObservation as formatToolObservation };
-
-// Re-export the tool-call type alias for ergonomic consumers.
-export type { LoopProviderToolCall };
 
 let _idCounter = 0;
 function defaultIdGen(): string {

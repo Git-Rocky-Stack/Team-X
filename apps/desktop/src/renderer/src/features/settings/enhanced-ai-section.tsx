@@ -37,7 +37,7 @@ export function EnhancedAiSection() {
             <SelectSetting
               id="ai-llm-provider"
               label="Helper provider"
-              hint="Extracts facts, summarizes conversations and widens searches."
+              hint="Extracts facts from conversations and widens searches."
               value={config.llmProvider}
               options={providerOptions}
               onSave={(next) => set('llmProvider', next)}

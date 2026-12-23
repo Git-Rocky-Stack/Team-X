@@ -65,8 +65,6 @@ function renderSection(section: ReactElement) {
         semanticChunkingEnabled: false,
         longTermMemoryEnabled: false,
         knowledgeGraphEnabled: false,
-        tracingEnabled: true,
-        tracingSampleRate: 0.1,
       }),
       setEnhancedAiConfig: save,
     },

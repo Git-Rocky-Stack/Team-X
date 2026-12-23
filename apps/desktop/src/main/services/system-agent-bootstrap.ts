@@ -39,10 +39,7 @@
  *   They are structurally identical — only the role id and display
  *   name differ. Co-locating them keeps the guard-rail checks
  *   (missing spec, wrong level) in one place so a future third system
- *   role inherits the same contract without a copy-paste. Consumers
- *   that need the full predicate-level abstraction use
- *   `isSystemRoleId` in `@team-x/shared-types` — this module is the
- *   low-level *writer*, that predicate is the *reader*.
+ *   role inherits the same contract without a copy-paste.
  */
 
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';

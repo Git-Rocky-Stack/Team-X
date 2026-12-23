@@ -15,7 +15,6 @@ import type { ToolContext } from '@team-x/intelligence';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  AGENTIC_TOOL_NAMES,
   type AgenticToolsDeps,
   MAX_ROWS,
   PAYLOAD_SUMMARY_MAX,
@@ -890,10 +889,17 @@ describe('createAgenticTools factory', () => {
     expect(tools).toHaveLength(6);
   });
 
-  it('returns tools whose names match AGENTIC_TOOL_NAMES', () => {
+  it('returns the six query tools, in order', () => {
     const tools = createAgenticTools(makeFakeDeps());
     const names = tools.map((t) => t.name);
-    expect(names).toEqual([...AGENTIC_TOOL_NAMES]);
+    expect(names).toEqual([
+      'query_employees',
+      'query_tickets',
+      'query_projects',
+      'query_meetings',
+      'query_vault',
+      'query_events',
+    ]);
   });
 
   it('returns tools with unique names (safe for ToolRegistry)', () => {

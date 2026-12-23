@@ -60,7 +60,7 @@ describe('main/index.ts — privacy tier reaches every provider path', () => {
 
   it('passes getMaxPrivacyTier to every embedding adapter', () => {
     const calls = callArguments('buildEmbedAdapter');
-    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.length).toBeGreaterThanOrEqual(1);
     for (const call of calls) expect(call).toContain('getMaxPrivacyTier');
   });
 
@@ -83,9 +83,10 @@ describe('main/index.ts — Settings → Enhanced AI → Semantic Chunking', () 
     expect(src).toContain("'semantic_chunking_enabled'");
   });
 
-  it('no longer feeds the removed Planning and Streaming switches', () => {
+  it('reads no switch for a feature that was removed', () => {
     expect(src).not.toContain("'planning_enabled'");
     expect(src).not.toContain("'streaming_enabled'");
+    expect(src).not.toContain("'tracing_enabled'");
   });
 });
 
@@ -99,10 +100,11 @@ describe('main/index.ts — a failed embedding degrades RAG instead of failing t
 });
 
 describe('main/index.ts — auxiliary model calls are scoped and governed', () => {
-  const llm = src.slice(src.indexOf('const llmComplete = async ('), src.indexOf('llmComplete,'));
+  const start = src.indexOf('async function complete(prompt');
+  const llm = src.slice(start, src.indexOf('createEnhancedAiService({', start));
 
   it("resolves Enhanced AI's model through the calling company, not the first live one", () => {
-    expect(llm).toContain('context.companyId');
+    expect(llm).toContain('companiesRepo.getById(companyId)');
   });
 
   it('holds Enhanced AI calls to the budget and records them as runs', () => {

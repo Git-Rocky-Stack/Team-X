@@ -519,16 +519,6 @@ export interface AuditExportResponse {
 // Updater shapes (Phase 4 — M25)
 // ---------------------------------------------------------------------------
 
-/** Status of the auto-updater lifecycle. */
-export type UpdaterStatus =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'not-available'
-  | 'downloading'
-  | 'downloaded'
-  | 'error';
-
 /** Result of checking for updates. */
 export interface UpdateCheckResult {
   status: 'available' | 'not-available' | 'error';
@@ -540,14 +530,6 @@ export interface UpdateCheckResult {
   releaseDate?: string;
   /** Set when status is 'error'. */
   error?: string;
-}
-
-/** Progress of an update download. */
-export interface UpdateDownloadProgress {
-  percent: number;
-  bytesPerSecond: number;
-  transferred: number;
-  total: number;
 }
 
 /** Result of installing an update. */

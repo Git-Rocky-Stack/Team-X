@@ -62,7 +62,7 @@ import {
   startCopilotEventWindow,
 } from './boot/copilot.js';
 import { buildCoreIpcHandlers } from './boot/core-ipc.js';
-import { bootEnhancedAi, registerEnhancedAiIpcHandlers } from './boot/enhanced-ai.js';
+import { bootEnhancedAi } from './boot/enhanced-ai.js';
 import { type RoutineTicketCreator, bootGovernanceServices } from './boot/governance-services.js';
 import {
   bootLocalGgufNetworkServices,
@@ -334,7 +334,6 @@ app
     registerRagIpcHandlers({ ...core, ...ragContext });
     registerPaperclipIpcHandlers();
     registerPrivateOperatorIpcHandlers(core);
-    registerEnhancedAiIpcHandlers({ enhancedAiService });
     registerNativeDialogIpcHandlers();
     registerCommandIpcHandlers({ commandService });
     registerCopilotIpcHandlers({ ...core, agenticLoopSvc, enhancedAiService });

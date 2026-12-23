@@ -172,8 +172,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
       // Settings → Enhanced AI → Semantic Chunking, read per indexing call:
       // on, documents split on headings, paragraphs and code fences; off,
       // the built-in fixed window. It applies to content indexed from then
-      // on (Rebuild re-chunks the rest). This switch used to reach only
-      // Enhanced AI's own indexer, which nothing in the app calls.
+      // on (Rebuild re-chunks the rest).
       chunk: (content) =>
         settingsRepo.get<boolean>('semantic_chunking_enabled', true)
           ? semanticChunkText(content)
@@ -193,17 +192,16 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
   // H10 (audit 2026-05-07) — wire query expansion + cross-encoder
   // reranker into the retrieval orchestrator. Both were built but
   // unwired; the orchestrator now augments the 3-query baseline with
-  // entity-aware semantic/synonym expansions and reranks the top
+  // semantic and entity-aware expansions and reranks the top
   // composite-scored candidates with a cross-encoder before the
   // dedupe-by-source + token-budget pass.
   //
   // The reranker scores by lexical overlap (no network, no model cost),
   // not a learned cross-encoder; it is labelled preview in
-  // FEATURE_MATURITY.retrievalReranker. A real Cohere/OpenAI rerank API
-  // drops in as `createApiCrossEncoder({ baseURL, apiKey, model })` here
-  // without touching the orchestrator. Same story for HyDE: the QE
-  // service is created without an LLM today (HyDE off).
-  const queryExpansionService = createQueryExpansionService({ hydeEnabled: false });
+  // FEATURE_MATURITY.retrievalReranker. A learned one fits the same
+  // `CrossEncoderScoreFn` without touching the orchestrator. The expansion
+  // service gets no model here, so a chat turn costs no extra model call.
+  const queryExpansionService = createQueryExpansionService();
   const rerankerService = createRerankerService(createLexicalCrossEncoder());
 
   const retrievalOrchestrator =
@@ -221,11 +219,10 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
           getVaultFile: (id) => vaultRepo.getById(id),
           queryExpansion: queryExpansionService,
           // H10 — synthesize per-company entity context from the same
-          // repos the orchestrator already reads. The QE service uses
-          // employee/project/goal names + IDs to substitute names with
-          // IDs in the query text and vice-versa, lifting recall on
-          // queries that mention people/projects by name without
-          // exact-token overlap with the indexed content.
+          // repos the orchestrator already reads. The QE service puts the
+          // ids of employees and projects in place of their names, lifting
+          // recall on queries that mention them by name without exact-token
+          // overlap with the indexed content.
           entityContextProvider: (companyId) => ({
             companyId,
             employees: employeesRepo.listByCompany(companyId).map((e) => ({
@@ -235,20 +232,8 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
             })),
             projects: projectsRepo.listByCompany(companyId).map((p) => ({
               id: p.id,
-              // Schema uses `title` for projects (and goals); `EntityContext.projects[i].name`
-              // is the QE service's field — we map title → name at the seam.
               name: p.title,
               aliases: [],
-            })),
-            goals: goalsRepo.listByCompany(companyId).map((g) => ({
-              id: g.id,
-              name: g.title,
-              aliases: [],
-            })),
-            tickets: ticketsRepo.listByCompany(companyId).map((t) => ({
-              id: t.id,
-              title: t.title,
-              tags: [],
             })),
           }),
           reranker: rerankerService,

@@ -4,9 +4,7 @@
  * for forensic reconstruction.
  *
  * The format matches the W3C Trace Context spec (32 lowercase hex chars,
- * the `trace-id` field of `traceparent`). Keeping the workspace's helper
- * compatible with that spec means future OTel exports can pass the same
- * id through `intelligence/observability/tracing.ts` without translation.
+ * the `trace-id` field of `traceparent`), so an exporter can use the id as is.
  *
  * Producers (one per logical request — generate ONCE at the entry point):
  *   - `apps/desktop/src/main/orchestrator/run-agent.ts` (default chat)
@@ -29,26 +27,19 @@
 
 /**
  * 32-char lowercase hex string. Branded so callers cannot pass an
- * arbitrary string where a `TraceId` is expected — `generateTraceId()`
- * is the only way to mint one inside this package, and `parseTraceId()`
- * is the only way to widen one from the wire/DB.
+ * arbitrary string where a `TraceId` is expected: `generateTraceId()`
+ * is the only way to make one.
  */
 export type TraceId = string & { readonly __brand: 'TraceId' };
 
-/**
- * W3C trace-id regex — 32 lowercase hex chars, NOT all zeros (the spec
- * reserves all-zero as "invalid"). The all-zero check is enforced via a
- * runtime predicate so the regex stays simple.
- */
-const TRACE_ID_RE = /^[0-9a-f]{32}$/;
+/** The spec reserves the all-zero id as invalid. */
 const ALL_ZERO = '0'.repeat(32);
 
 /**
  * Generate a new W3C-format trace ID. Uses `crypto.getRandomValues` when
  * available (Node 19+, Electron, browsers) and falls back to
  * `Math.random()` only when no crypto source is reachable — that fallback
- * is acceptable for our use case (correlation, not authentication) and
- * matches the existing `tracing.ts` idGen behaviour.
+ * is acceptable for our use case (correlation, not authentication).
  */
 export function generateTraceId(): TraceId {
   // Prefer crypto.getRandomValues for entropy. Node's `globalThis.crypto`
@@ -85,19 +76,4 @@ export function generateTraceId(): TraceId {
   }
 
   return hex as TraceId;
-}
-
-/** Type guard — true iff `value` is a valid W3C trace-id string. */
-export function isTraceId(value: unknown): value is TraceId {
-  return typeof value === 'string' && value !== ALL_ZERO && TRACE_ID_RE.test(value);
-}
-
-/**
- * Widen a string from the wire / DB into a TraceId. Returns `null` when
- * the input is not a valid trace-id (length wrong, non-hex chars, all
- * zeros). Use this at trust boundaries (IPC inputs, DB row reads) to
- * avoid silently propagating malformed values.
- */
-export function parseTraceId(value: unknown): TraceId | null {
-  return isTraceId(value) ? value : null;
 }

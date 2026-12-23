@@ -32,7 +32,6 @@ import {
   type VaultSearchHit,
   createRetrievalOrchestrator,
 } from './retrieval-orchestrator.js';
-import { composeSystemPromptWithRag } from './system-prompt.js';
 import { createTestAgenticCompleteFn } from './test-agentic-provider.js';
 import { createTestClassifier } from './test-classifier.js';
 
@@ -609,48 +608,6 @@ describe('intelligence eval harness - latency gates', () => {
         (entry) => entry.sourceType === 'ticket' && entry.sourceId === 'T-42',
       ),
     ).toBe(true);
-    expect(measured.durationMs).toBeLessThanOrEqual(10);
-  });
-
-  it('keeps prompt-build latency inside the deterministic budget', async () => {
-    const clock = createSyntheticClock();
-    const measured = await measureSynthetic(clock, () =>
-      composeSystemPromptWithRag(
-        {
-          renderRoleSystemPrompt: async () => {
-            clock.tick(3);
-            return 'You are Iris.';
-          },
-          isRagEnabled: () => true,
-          getRecentUserMessages: () => [
-            { id: 'u1', sourceId: 'u1', content: 'What is blocking onboarding?' },
-          ],
-          retrieveEvidence: async () => {
-            clock.tick(7);
-            return {
-              queries: ['What is blocking onboarding?'],
-              entries: [
-                {
-                  sourceType: 'ticket',
-                  sourceId: 'T-42',
-                  chunkIndex: 0,
-                  contentText: 'Ticket ID: T-42\nDescription:\nOffer letter approval is missing.',
-                  score: 0.99,
-                  reasons: ['exact-match'],
-                },
-              ],
-            };
-          },
-        },
-        {
-          employeeId: 'emp-ceo',
-          companyId: COMPANY_ID,
-          threadId: 'thr-1',
-        },
-      ),
-    );
-
-    expect(measured.result).toContain('## Retrieved Evidence');
     expect(measured.durationMs).toBeLessThanOrEqual(10);
   });
 

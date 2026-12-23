@@ -307,8 +307,8 @@ type MeetingMode = 'round-robin' | 'chair-directed' | 'freeform';
 | `settings.setExtensions` | `ExtensionsSettings` | — |
 | `settings.getMemory` | — | `MemorySettings` |
 | `settings.setMemory` | `MemorySettings` | — |
-| `settings.getRagConfig` | — | `RagConfig` |
-| `settings.setRagConfig` | `RagConfig` | — |
+| `settings.getRagConfig` | — | `SettingsGetRagConfigResponse` |
+| `settings.setRagConfig` | `SettingsSetRagConfigRequest` | — |
 | `settings.getAgentic` | — | `AgenticSettings` |
 | `settings.setAgentic` | `AgenticSettings` | — |
 | `settings.getPlanner` | — | `PlannerSettings` |

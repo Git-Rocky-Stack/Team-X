@@ -251,7 +251,7 @@ function sanitizeFilename(name: string): string {
  * nothing about the boundary layout.
  *
  * Case handling: Windows is case-insensitive; POSIX is case-sensitive.
- * Mirrors the pattern in `mcp-security.ts` (`pathsEqual` / `isInside`).
+ * Mirrors `pathsEqual` in `mcp-security.ts`.
  */
 export class VaultPathTraversalError extends Error {
   readonly code = 'VAULT_PATH_TRAVERSAL';

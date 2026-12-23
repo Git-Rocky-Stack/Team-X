@@ -84,8 +84,8 @@ export interface RetrievalOrchestratorDeps {
    * Optional query expansion service. When wired together with
    * `entityContextProvider`, the latest user message is run through the
    * intelligence package's `QueryExpansionService` to generate semantic
-   * variations + domain-synonym substitutions + entity-aware substitutions
-   * BEFORE the per-query retrieval loop runs. Expansions are merged with
+   * variations and entity-aware substitutions BEFORE the per-query retrieval
+   * loop runs. Expansions are merged with
    * the base queries from `shapeRetrievalQueries`, deduped, and capped at
    * `MAX_EXPANDED_QUERIES` (8) so total fan-out stays bounded.
    *
@@ -97,11 +97,10 @@ export interface RetrievalOrchestratorDeps {
   queryExpansion?: QueryExpansionService;
   /**
    * Builds the per-company `EntityContext` consumed by the query expansion
-   * service. Wired in the composition root from the company's employees,
-   * projects, goals, and tickets repos. Required if `queryExpansion` is
-   * to actually expand (the QE service uses entity context to produce
-   * ID-substitution and synonym variants); when undefined, the orchestrator
-   * skips expansion entirely. Audit 2026-05-07 H10.
+   * service. Wired in the composition root from the company's employees and
+   * projects. Required if `queryExpansion` is to actually expand (the QE
+   * service uses entity context to put ids in place of names); when
+   * undefined, the orchestrator skips expansion entirely. Audit 2026-05-07 H10.
    */
   entityContextProvider?: (companyId: string) => EntityContext;
   /**
@@ -543,8 +542,8 @@ export function createRetrievalOrchestrator(deps: RetrievalOrchestratorDeps) {
    * (latest message / latest-2 combined / keyword condense). When
    * `queryExpansion` AND `entityContextProvider` are both wired, the
    * latest user message is also run through the intelligence package's
-   * `QueryExpansionService` to produce semantic + synonym + entity
-   * substitution variants. The final list is the union — deduped by
+   * `QueryExpansionService` to produce semantic and entity substitution
+   * variants. The final list is the union — deduped by
    * normalized text and capped at `MAX_EXPANDED_QUERIES` so total
    * vector-retrieval fan-out stays bounded.
    *
@@ -612,9 +611,6 @@ export function createRetrievalOrchestrator(deps: RetrievalOrchestratorDeps) {
           // Synthetic id keyed by sourceType + sourceId + chunkIndex so the
           // reranker's input has a stable handle that matches the source list.
           id: `${entry.sourceType}:${entry.sourceId}:${entry.chunkIndex}`,
-          sourceId: entry.sourceId,
-          sourceType: entry.sourceType,
-          chunkIndex: entry.chunkIndex,
           content: entry.contentText,
           score: entry.score,
         })),

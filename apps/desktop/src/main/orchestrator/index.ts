@@ -580,4 +580,3 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
 
 // Proactive dispatcher helper for proactive work execution
 export { createProactiveDispatcher } from './proactive-dispatch.js';
-export { isWorkFailureReported } from './work-failure-reports.js';

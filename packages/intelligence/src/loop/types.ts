@@ -293,11 +293,6 @@ export interface LoopMessageToolResultPart {
   readonly result: string;
 }
 
-export type LoopMessageContentPart =
-  | LoopMessageTextPart
-  | LoopMessageToolCallPart
-  | LoopMessageToolResultPart;
-
 /**
  * Structured chat history element.
  *
@@ -321,8 +316,6 @@ export type LoopMessage =
       readonly role: 'tool';
       readonly content: ReadonlyArray<LoopMessageToolResultPart>;
     };
-
-export type LoopMessageRole = LoopMessage['role'];
 
 export interface LoopProviderUsage {
   readonly promptTokens: number;

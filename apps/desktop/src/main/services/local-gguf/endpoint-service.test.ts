@@ -21,8 +21,8 @@ import {
   EndpointServiceError,
   type EndpointServiceRepo,
   createEndpointService,
-  isLocalNetworkAddress,
 } from './endpoint-service.js';
+import { isLocalNetworkAddress } from './local-network.js';
 
 /**
  * `RequestInit` / `ResponseInit` are type-only DOM lib identifiers, not runtime

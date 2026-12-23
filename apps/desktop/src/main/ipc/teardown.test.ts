@@ -153,7 +153,7 @@ describe('IPC teardown', () => {
     const unregister = registerEverything(ipc);
     unregister();
 
-    // `index.ts` mounts rag/enhancedAi/command/copilot/paperclip/privateOperator
+    // `index.ts` mounts rag/command/copilot/paperclip/privateOperator
     // inline, and those are legitimately in REQUEST_CHANNELS without being
     // mounted here, so this test cannot assert removed ⊆ handled outright.
     // What it can assert: teardown never removes the same channel twice, which

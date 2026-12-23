@@ -204,8 +204,3 @@ export function createCostCalculator(table: PricingTable): CostFunction {
 
 /** Prices one LLM call with the table Team-X ships. */
 export const calcCostUsd: CostFunction = createCostCalculator(shippedPricing);
-
-/** The pricing table this calculator is using. Exposed for diagnostics. */
-export function getPricingVersion(): string {
-  return shippedPricing.version;
-}

@@ -7,7 +7,6 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./errors": "./src/errors.ts",
     "./gpu-probe/parsers": "./src/gpu-probe/parsers.ts"
   },
   "scripts": {

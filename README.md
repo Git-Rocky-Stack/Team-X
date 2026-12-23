@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml/badge.svg)](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-5%2C670%20passing-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-5%2C560%20passing-brightgreen.svg)](#testing)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
 
 Open-source, privacy-first, local-first desktop app for running AI-agent organizations. You don't manage prompts or pipelines; you run a **company**: hire employees from a curated role library, build an org chart with real hierarchy, set goals, break them into projects, file tickets, schedule future work, watch the team work in real-time, chat with anyone on demand, and pull everyone into an all-hands meeting with one click.
@@ -167,7 +167,7 @@ Team-X/
   apps/desktop/             Electron app
     src/main/               Main process (Node.js + TypeScript)
       db/                   SQLite + Drizzle ORM (40 migrations)
-      ipc/                  Typed IPC handlers (241 channels, 234 open to the renderer)
+      ipc/                  Typed IPC handlers (234 channels, all open to the renderer)
       orchestrator/         Agent scheduler + event bus
       services/             Vault, backup, MCP host, providers, updater,
                             rag-indexer, command-service, agentic-loop,
@@ -235,7 +235,7 @@ Team-X/
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (5,688 tests / 454 files) |
+| Unit tests | Vitest (5,560 tests / 443 files) |
 | E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
@@ -243,7 +243,7 @@ Team-X/
 
 ## Documentation
 
-Team-X includes comprehensive documentation across 142 files:
+Team-X includes comprehensive documentation across 141 files:
 
 ### Getting Started
 - **[Quick Start Guide](docs/user-guide/getting-started/quick-start.md)**: 15-minute setup walkthrough for new users
@@ -332,7 +332,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **5,688 unit tests** across 454 files and **20 Playwright E2E specs** (30 cases):
+Team-X ships with **5,560 unit tests** across 443 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|

@@ -256,14 +256,6 @@ const BOOT_CHANNELS = [
   'privateOperator.plan',
   'privateOperator.snapshot',
 
-  'enhancedAi.stats',
-  'enhancedAi.query',
-  'enhancedAi.indexWithSemanticChunking',
-  'enhancedAi.extractAndStoreFacts',
-  'enhancedAi.queryKnowledge',
-  'enhancedAi.createPlan',
-  'enhancedAi.getStats',
-
   'command.parse',
   'command.execute',
   'command.history',

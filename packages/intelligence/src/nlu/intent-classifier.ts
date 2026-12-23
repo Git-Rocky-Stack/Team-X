@@ -81,8 +81,8 @@ export const DESTRUCTIVE_MIN_CONFIDENCE = 0.8;
 /**
  * Destructive intents — runtime-iterable const tuple form (H6 pattern).
  *
- * The tuple is the source of truth for both `DestructiveIntentName` (compile-time
- * union) and `DESTRUCTIVE_INTENTS` (runtime Set). The four members are the
+ * The tuple is the source of truth for `DESTRUCTIVE_INTENTS` (runtime Set). The
+ * four members are the
  * established system-wide destructive set, previously duplicated in
  * `slot-filler.ts` (needs_confirmation routing) and
  * `command-service.ts` (confirmed:true gate); both now import from here.
@@ -106,8 +106,6 @@ export const DESTRUCTIVE_INTENT_NAMES = [
   'end_meeting',
   'promote_employee',
 ] as const satisfies readonly IntentName[];
-
-export type DestructiveIntentName = (typeof DESTRUCTIVE_INTENT_NAMES)[number];
 
 /**
  * Set form of `DESTRUCTIVE_INTENT_NAMES` for O(1) `has()` lookups in the

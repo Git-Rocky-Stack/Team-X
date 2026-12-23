@@ -4,11 +4,16 @@ import type {
   LoopProviderCompletion,
   Tool,
 } from '@team-x/intelligence';
-import type { ActorKind, DashboardEvent, EventType } from '@team-x/shared-types';
+import {
+  type ActorKind,
+  type DashboardEvent,
+  type EventType,
+  SYSTEM_AGENT_ROLE_ID,
+} from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { SYSTEM_AGENT_ROLE_ID, createAgenticLoopService } from './agentic-loop-service.js';
+import { createAgenticLoopService } from './agentic-loop-service.js';
 import {
   type AgenticLoopEmployeeContext,
   type AgenticLoopEmployeeLookup,

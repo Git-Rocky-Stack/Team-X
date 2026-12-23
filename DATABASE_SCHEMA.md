@@ -932,7 +932,8 @@ Facts extracted from conversations (including completed Copilot exchanges).
 
 ### `memory_summaries`
 
-Conversation summaries.
+Unused. It was made for conversation summaries, which nothing writes or reads. The table stays because
+released versions have it.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|

@@ -392,7 +392,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           {
             term: 'Query expansion',
-            text: 'Also searches for reworded versions of each question. Takes effect after a restart.',
+            text: 'Also searches for reworded versions of each question.',
           },
           {
             term: 'Split at headings',

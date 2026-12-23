@@ -559,14 +559,3 @@ export function createAgenticTools(deps: AgenticToolsDeps): readonly Tool[] {
     buildQueryEventsTool(deps),
   ];
 }
-
-/** Canonical list of tool names exported by this module. Used by T0's role-card
- *  `tools_allowed` validation and T3's service-level allowlist enforcement. */
-export const AGENTIC_TOOL_NAMES = [
-  'query_employees',
-  'query_tickets',
-  'query_projects',
-  'query_meetings',
-  'query_vault',
-  'query_events',
-] as const;

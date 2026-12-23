@@ -50,9 +50,6 @@ export interface SemanticChunkOptions {
 
   /** Respect code blocks (don't split them) */
   preserveCodeBlocks?: boolean;
-
-  /** Respect list item boundaries */
-  preserveListItems?: boolean;
 }
 
 /**
@@ -193,7 +190,6 @@ async function semanticChunkByStructure(
     adaptiveOverlap: true,
     denseOverlapMultiplier: 1.5,
     preserveCodeBlocks: true,
-    preserveListItems: true,
     ...options,
   };
 
@@ -523,93 +519,4 @@ async function chunkMarkdownWithCodeBlocks(
 export async function chunkText(text: string, options?: SemanticChunkOptions): Promise<string[]> {
   const chunks = await semanticChunk(text, options);
   return chunks.map((c) => c.content);
-}
-
-/**
- * Analyze text and return chunking recommendations.
- */
-export async function analyzeTextForChunking(text: string): Promise<{
-  contentType: ContentType;
-  estimatedChunks: number;
-  recommendedOptions: SemanticChunkOptions;
-  detectedFeatures: string[];
-}> {
-  const contentType = detectContentType(text);
-  const counter = createTokenCounter();
-  const totalTokens = counter.count(text);
-
-  // Estimate chunks based on content type
-  let estimatedChunks: number;
-  let recommendedOptions: SemanticChunkOptions;
-
-  switch (contentType) {
-    case 'code':
-      estimatedChunks = Math.ceil(totalTokens / 256); // Smaller chunks for code
-      recommendedOptions = {
-        contentType: 'code',
-        maxTokens: 256,
-        overlapTokens: 32,
-        minChunkTokens: 20,
-        preserveCodeBlocks: true,
-        preserveListItems: false,
-        preserveStructure: false,
-        adaptiveOverlap: false,
-      };
-      break;
-
-    case 'data':
-      estimatedChunks = Math.ceil(totalTokens / 128); // Even smaller for data
-      recommendedOptions = {
-        contentType: 'data',
-        maxTokens: 128,
-        overlapTokens: 16,
-        minChunkTokens: 10,
-        preserveCodeBlocks: false,
-        preserveListItems: false,
-        preserveStructure: false,
-        adaptiveOverlap: false,
-      };
-      break;
-
-    case 'markdown': {
-      // Count code blocks for estimation
-      const codeBlockCount = (text.match(/```/g) || []).length / 2;
-      estimatedChunks = Math.ceil(totalTokens / 512) + codeBlockCount;
-      recommendedOptions = {
-        contentType: 'markdown',
-        maxTokens: 512,
-        overlapTokens: 64,
-        preserveCodeBlocks: true,
-        preserveListItems: true,
-        preserveStructure: true,
-        adaptiveOverlap: true,
-      };
-      break;
-    }
-
-    default:
-      estimatedChunks = Math.ceil(totalTokens / 512);
-      recommendedOptions = {
-        contentType: 'prose',
-        maxTokens: 512,
-        overlapTokens: 64,
-        preserveStructure: true,
-        adaptiveOverlap: true,
-      };
-  }
-
-  // Detect features
-  const features: string[] = [];
-  if (text.includes('```')) features.push('code-blocks');
-  if (text.match(/^#{1,6}\s/m)) features.push('headings');
-  if (text.match(/^\s*[-*+]\s/m)) features.push('lists');
-  if (text.match(/\|.*\|/)) features.push('tables');
-  if (text.match(/^---\n/)) features.push('frontmatter');
-
-  return {
-    contentType,
-    estimatedChunks,
-    recommendedOptions,
-    detectedFeatures: features,
-  };
 }

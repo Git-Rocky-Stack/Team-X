@@ -87,12 +87,12 @@ Team-X/
     role-schema/              Role.md frontmatter parser + template renderer
     provider-router/          LLM provider registry + streaming adapters
     telemetry-core/           Cost calculation math
-    intelligence/             RAG, NLU, agentic loop, Enhanced AI (memory, knowledge graph, planning)
+    intelligence/             RAG, NLU, agentic loop, Enhanced AI (memory, knowledge graph)
     local-gguf-runtime/       GPU probe, llama.cpp lifecycle, LRU pool, GGUF parser, folder watcher
   role-packs/
     strategia-official/       57 curated roles — 55 user + 2 hidden system (the default pack)
   docs/                       Plans, audits, user guide
-  scripts/                    Build helpers, smoke tests
+  scripts/                    Build, signing and audit helpers
 ```
 
 ### Workspace Packages
@@ -103,7 +103,7 @@ Team-X uses pnpm workspaces. The six shared packages under `packages/` are consu
 - **role-schema** — parses `role.md` frontmatter and renders Handlebars-style template variables
 - **provider-router** — registry of LLM provider adapters, enforces privacy tiers + concurrency caps
 - **telemetry-core** — token-to-cost math for supported models
-- **intelligence** — RAG (chunking, embeddings, in-process cosine ranking with an IVF index for large corpora), NLU classifier + entity resolver, the agentic loop, and the Enhanced AI stack (long-term memory, knowledge graph, planning)
+- **intelligence** — RAG (chunking, embeddings, in-process cosine ranking with an IVF index for large corpora), NLU classifier + entity resolver, the agentic loop, and the Enhanced AI stack (long-term memory, knowledge graph)
 - **local-gguf-runtime** — GPU probing, llama.cpp server lifecycle, LRU model pool, GGUF metadata parser, and folder watching behind the Models tab
 
 ---

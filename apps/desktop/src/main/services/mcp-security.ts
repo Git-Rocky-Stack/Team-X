@@ -38,7 +38,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, normalize, resolve as resolvePath, sep } from 'node:path';
+import { join, normalize } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Env scrubbing
@@ -446,22 +446,4 @@ export function validateExecutable(
   }
 
   return { ok: true, resolvedPath: trimmed };
-}
-
-// ---------------------------------------------------------------------------
-// Path-traversal sanity for serverId-derived paths.
-// ---------------------------------------------------------------------------
-
-/**
- * Confirm that `child` resolves to a location strictly inside `parent`.
- * Used as a belt-and-suspenders check after constructing per-server
- * paths from caller-controlled ids.
- */
-export function isInside(parent: string, child: string): boolean {
-  const p = resolvePath(parent);
-  const c = resolvePath(child);
-  if (process.platform === 'win32') {
-    return c.toLowerCase().startsWith(p.toLowerCase() + sep) || c.toLowerCase() === p.toLowerCase();
-  }
-  return c.startsWith(p + sep) || c === p;
 }

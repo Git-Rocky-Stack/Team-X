@@ -9,7 +9,6 @@
  *   5. `validateExecutable` — every reject path: empty, bare-name,
  *      empty allowlist, not-in-allowlist, file-missing, sha256-mismatch.
  *   6. `validateExecutable` — happy path with and without sha256.
- *   7. `isInside` — parent / child relationship for path-traversal sanity.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,7 +24,6 @@ import {
   createFileAllowlist,
   defaultAllowlistPath,
   ensureCwdExists,
-  isInside,
   loadAllowlistFile,
   resolveCwd,
   scrubEnv,
@@ -330,27 +328,5 @@ describe('validateExecutable (C5)', () => {
       expect(out.reason).toBe('sha256-mismatch');
       expect(out.message).toMatch(/sha256/);
     }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// isInside
-// ---------------------------------------------------------------------------
-
-describe('isInside (C5)', () => {
-  it('detects a child path nested under a parent', () => {
-    const parent = tmpRoot;
-    const child = join(tmpRoot, 'sub', 'leaf');
-    expect(isInside(parent, child)).toBe(true);
-  });
-
-  it('detects when a path is not under the parent', () => {
-    expect(isInside(tmpRoot, '/somewhere/else')).toBe(false);
-  });
-
-  it('detects path-traversal escape attempts', () => {
-    const parent = join(tmpRoot, 'parent');
-    const attempt = join(tmpRoot, 'parent', '..', 'sibling');
-    expect(isInside(parent, attempt)).toBe(false);
   });
 });

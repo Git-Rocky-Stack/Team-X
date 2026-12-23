@@ -1,5 +1,3 @@
-import type { ModelTier } from './roles.js';
-
 export type PrivacyTier = 'local' | 'open-source-cloud' | 'proprietary-cloud';
 
 export type ProviderKind =
@@ -22,16 +20,6 @@ export interface ProviderConfig {
   /** Optional provider-level default model used when no employee override is set. */
   defaultModel?: string;
   enabled: boolean;
-}
-
-export interface ModelDescriptor {
-  id: string;
-  providerId: string;
-  tier: ModelTier;
-  contextWindow: number;
-  supportsTools: boolean;
-  costPer1kIn?: number;
-  costPer1kOut?: number;
 }
 
 // ---------------------------------------------------------------------------

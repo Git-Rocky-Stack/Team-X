@@ -70,6 +70,7 @@ import {
   type AgenticCompletedPayload,
   type AgenticFailedPayload,
   type AgenticRunSnapshot,
+  SYSTEM_AGENT_ROLE_ID,
   generateTraceId,
 } from '@team-x/shared-types';
 
@@ -101,14 +102,6 @@ import { waitUntilUnpaused } from './wait-until-unpaused.js';
 // ---------------------------------------------------------------------------
 // Public types
 // ---------------------------------------------------------------------------
-
-/**
- * Canonical system-agent role id. Re-exported from the bootstrap so every
- * consumer of this service uses the same symbol. Kept local to avoid
- * an import cycle with `system-agent-bootstrap.ts`, which consumes
- * `createEmployeesRepo` that consumes schema that consumes… you get it.
- */
-export const SYSTEM_AGENT_ROLE_ID = 'system-agent';
 
 const DEFAULT_THREAD_SUBJECT_PREFIX = 'Copilot: ';
 

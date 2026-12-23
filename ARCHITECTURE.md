@@ -164,7 +164,6 @@ Request/response and event streaming between main and renderer:
 - `command.*`, `copilot.*`, `rag.*`
 - `localGguf.*` (37 channels, registered by the `registerLocalGguf*Handlers` functions)
 - `paperclip.*` (preview + save a converted Paperclip export), `privateOperator.*` (read-only access plan + snapshot)
-- `enhancedAi.*` (7 channels registered in main but not bridged to the renderer)
 
 **Event Channel** (one-way push):
 - `events.dashboard` — Fanned out to all BrowserWindows
@@ -185,24 +184,24 @@ NLU, RAG, and agentic loop capabilities:
 - `slot-filler.ts` — Extract parameters from natural language
 
 **Retrieval-Augmented Generation (RAG):**
-- `embeddings.ts` — Text embedding (Ollama, OpenAI)
-- `chunker.ts` — Split long content into chunks
-- `retriever.ts` — Vector similarity search
+- `chunker.ts`, `chunker-v2.ts`: Split long content into chunks, by size or at headings
+- `cosine-similarity.ts`: Exact vector ranking
+- `query-expansion.ts`, `reranker.ts`: Reworded searches, and a second ranking of what they find
 - `ann-index.ts` — IVF approximate nearest-neighbour index (k-means clusters, no native dependency)
 - `service.ts` — RAG orchestration: exact cosine scan per company, switching to the IVF index once a company holds 4,096 or more vectors
 
-**Enhanced AI (long-term memory, knowledge graph, planning):**
+**Enhanced AI (long-term memory, knowledge graph):**
 - `memory/long-term.ts` — LLM fact extraction with freshness scoring
 - `knowledge/graph.ts` — Cross-thread entity/relationship graph
-- `service/unified.ts` — Composes RAG, query expansion, memory, graph, planning and tracing
-- Desktop wiring: `apps/desktop/src/main/services/enhanced-ai.ts` (created whenever RAG is enabled with an embedding provider). Memory and the graph persist through `db/repos/enhanced-ai-memory.ts` into the four `0037_enhanced_ai_memory` tables (`memory_facts`, `memory_summaries`, `knowledge_nodes`, `knowledge_edges`). The stack grounds Copilot answers via the `search_company_knowledge` tool, and completed `copilot.ask` exchanges feed long-term memory
+- `service/company-knowledge.ts`: Finds passages, facts and related entities for a question, and extracts facts from a conversation
+- Desktop wiring: `apps/desktop/src/main/services/enhanced-ai.ts` (created whenever RAG is enabled with an embedding provider). Memory and the graph persist through `db/repos/enhanced-ai-memory.ts` into three of the `0037_enhanced_ai_memory` tables (`memory_facts`, `knowledge_nodes`, `knowledge_edges`; nothing uses the fourth, `memory_summaries`). The stack grounds Copilot answers via the `search_company_knowledge` tool, and completed `copilot.ask` exchanges feed long-term memory
 
 **Agentic Loop (ReAct):**
 - `loop.ts` — Multi-step reasoning with tools
 - `prompt.ts` — System prompt builder
 - `tool-registry.ts` — Tool discovery and invocation
 
-**Public surface:** `@team-x/intelligence` exports only the stable modules above. `src/public-api.test.ts` pins every exported name, types included, so a change to the surface is a reviewed decision. Retrieval evaluation, prompt versioning and the metrics dashboard live behind `@team-x/intelligence/experimental`. The app imports none of them, and they carry no compatibility promise.
+**Public surface:** `@team-x/intelligence` exports only what the app uses. `src/public-api.test.ts` pins every exported name, types included, so a change to the surface is a reviewed decision.
 
 ### 7. Telemetry & Cost Tracking
 

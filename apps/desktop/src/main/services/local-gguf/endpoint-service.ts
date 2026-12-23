@@ -146,10 +146,6 @@ export class EndpointServiceError extends Error {
   }
 }
 
-// Host classification lives in ./local-network.ts; re-exported for callers
-// that import it from here.
-export { isLocalNetworkAddress, nonLocalHostReason } from './local-network.js';
-
 /**
  * Parse a candidate endpoint URL and check its scheme.
  *

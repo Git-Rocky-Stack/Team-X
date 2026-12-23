@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again if you had it switched on.
 - **MCP servers on the web can use the current protocol** (streamable HTTP),
   with the older one as a fallback.
+- **The query expansion switch applies at once.** It needed a restart before.
 
 ### Added
 
@@ -291,6 +292,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Code that nothing used.** Parts of `@team-x/intelligence` (metrics,
+  prompt versions, retrieval evaluation, streaming, tracing, planning, the
+  retrieval cache and the `experimental` entry point), the adaptive router in
+  `@team-x/provider-router`, seven `enhancedAi.*` channels that no screen could
+  reach, the tracing settings, the old spike scripts and a number of unused
+  helpers and types. What the app uses works as before. Data already saved by
+  long-term memory and the knowledge graph still loads.
 - **The unpublished project site and its Pages workflow.** `docs/site/` was
   a second landing page, styled before the Command Console design system and
   duplicating team-x.app. `.github/workflows/pages.yml` existed to publish it,

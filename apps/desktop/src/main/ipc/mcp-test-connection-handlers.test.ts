@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -63,7 +63,7 @@ vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
 }));
 
 import { type McpHostDeps, createMcpHost } from '../services/mcp-host.js';
-import { type McpExecutableAllowlist, isInside } from '../services/mcp-security.js';
+import type { McpExecutableAllowlist } from '../services/mcp-security.js';
 import { makeHandlerDeps } from '../test-utils/handler-deps.js';
 
 import { createIpcHandlers } from './handlers.js';
@@ -217,7 +217,7 @@ describe('IPC: mcp.testConnection — stdio spawn security gates', () => {
 
       // Cwd: pinned under <userData>/mcp-runtimes/, and created on demand.
       const cwd = spawned?.cwd ?? '';
-      expect(isInside(join(userDataDir, 'mcp-runtimes'), cwd)).toBe(true);
+      expect(dirname(cwd)).toBe(join(userDataDir, 'mcp-runtimes'));
       expect(existsSync(cwd)).toBe(true);
     } finally {
       delete process.env[sentinelKey];
@@ -235,7 +235,7 @@ describe('IPC: mcp.testConnection — stdio spawn security gates', () => {
     expect(stdioTransportCalls).toHaveLength(1);
     const cwd = stdioTransportCalls[0]?.cwd ?? '';
     expect(cwd).not.toBe(tmpRoot);
-    expect(isInside(join(userDataDir, 'mcp-runtimes'), cwd)).toBe(true);
+    expect(dirname(cwd)).toBe(join(userDataDir, 'mcp-runtimes'));
   });
 });
 

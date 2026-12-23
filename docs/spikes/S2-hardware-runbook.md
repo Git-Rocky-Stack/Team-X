@@ -4,6 +4,8 @@
 **Branch:** `spike/v3.3.0-S2-gpu-probe`
 **Status:** awaiting hardware captures
 
+> The spike scripts were removed in December 2026, once the runtime they tested had shipped. To run the probes again, take `scripts/spike-S2/` from git history: `git log --diff-filter=D --oneline -- scripts/spike-S2` names the commit that removed it.
+
 This runbook is the manual step Claude couldn't do on its own. The autonomous
 work — synthetic fixtures, parsers, smoke test, writeup skeleton, runbook —
 has already shipped on this branch. **Your job is to run the commands below

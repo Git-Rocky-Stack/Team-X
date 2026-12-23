@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EmbedTextFn } from './embeddings.js';
 import {
+  type EmbedTextFn,
   type RagEmbeddingRow,
   type RagRepo,
   type RagUpsertInput,

@@ -63,8 +63,3 @@ export function withDashboardLayoutInCompanySettings(
     },
   };
 }
-
-export function visiblePrimaryPanelCount(layout: Partial<DashboardLayoutState> | null): number {
-  const resolved = resolveDashboardLayout(layout);
-  return Number(resolved.agentRuns) + Number(resolved.employeeQueues);
-}

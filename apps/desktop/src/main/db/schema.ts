@@ -1880,7 +1880,7 @@ export const memoryFacts = sqliteTable(
   }),
 );
 
-/** Conversation summaries from long-term memory, stored like `memory_facts`. */
+/** Unused: nothing writes or reads summaries. Kept because released databases have the table. */
 export const memorySummaries = sqliteTable(
   'memory_summaries',
   {

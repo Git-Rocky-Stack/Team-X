@@ -11,20 +11,6 @@ export function useInstalledExtensions(companyId: string | null) {
   });
 }
 
-/**
- * Skill-assignment hooks (this, `useUpsertSkillAssignment`,
- * `useDeleteSkillAssignment`) have no mount yet: per-employee assignment
- * belongs on an employee-scoped surface (the profile dialog), not the
- * workspace-wide Settings → Extensions inventory. Kept for that follow-up.
- */
-export function useSkillAssignments(companyId: string | null) {
-  return useQuery({
-    queryKey: ['skill-assignments', companyId],
-    queryFn: () => ipc.extensions.listSkillAssignments(requireString(companyId, 'companyId')),
-    enabled: companyId !== null && companyId.length > 0,
-  });
-}
-
 export function useAuthorityGrants(companyId: string | null, employeeId?: string | null) {
   return useQuery({
     queryKey: ['authority', companyId, employeeId ?? null],
@@ -128,7 +114,6 @@ export function useInstallLocalSkill(companyId: string | null) {
     onSuccess: () => {
       if (!companyId) return;
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
-      qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
       qc.invalidateQueries({ queryKey: ['approvals', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
@@ -143,7 +128,6 @@ export function useInstallGithubSkill(companyId: string | null) {
     onSuccess: () => {
       if (!companyId) return;
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
-      qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
       qc.invalidateQueries({ queryKey: ['approvals', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
@@ -162,34 +146,9 @@ export function useRemoveSkill(companyId: string | null) {
     onSuccess: () => {
       if (!companyId) return;
       qc.invalidateQueries({ queryKey: ['extensions', companyId] });
-      qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
       qc.invalidateQueries({ queryKey: ['authority', companyId] });
       qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
       qc.invalidateQueries({ queryKey: ['effective-authority', companyId] });
-      qc.invalidateQueries({ queryKey: ['audit'] });
-    },
-  });
-}
-
-export function useUpsertSkillAssignment(companyId: string | null) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ipc.extensions.upsertSkillAssignment,
-    onSuccess: () => {
-      if (!companyId) return;
-      qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
-      qc.invalidateQueries({ queryKey: ['audit'] });
-    },
-  });
-}
-
-export function useDeleteSkillAssignment(companyId: string | null) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (assignmentId: string) => ipc.extensions.deleteSkillAssignment(assignmentId),
-    onSuccess: () => {
-      if (!companyId) return;
-      qc.invalidateQueries({ queryKey: ['skill-assignments', companyId] });
       qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });

@@ -2,35 +2,23 @@
   "$comment": "Source file-size exceptions for scripts/check-file-size.mjs (audit 2026-10-07 P1-7). Production source is capped at 800 lines. Each file here names why it is longer and is capped at its size when listed: it may shrink, never grow, and a cap more than 25 lines above the file must be lowered. Delete an entry once the file is under 800 lines.",
   "files": {
     "apps/desktop/src/main/db/schema.ts": {
-      "maxLines": 1964,
+      "maxLines": 1946,
       "reason": "Declarative: one Drizzle table definition per entity. Splitting by table would scatter the relations drizzle-kit reads from one schema module."
     },
     "apps/desktop/src/preload/api.ts": {
-      "maxLines": 1324,
+      "maxLines": 1317,
       "reason": "Declarative: the CHANNELS table and one window.teamx binding per channel, held in parity by channel-parity.test.ts. Split candidate by the same bounded contexts as shared-types ipc/bridge-*.ts."
     },
     "apps/desktop/src/renderer/src/features/user-guide/guide-content.ts": {
       "maxLines": 1081,
       "reason": "Static content: the User Guide copy (sections, tasks, actions). Data, not logic; the checklist tasks already live apart in guide-tasks.ts."
     },
-    "packages/intelligence/src/knowledge/graph.ts": {
-      "maxLines": 907,
-      "reason": "Experimental API (P2-4): split entity extraction from graph storage and query when it graduates to stable."
-    },
-    "packages/intelligence/src/metrics/dashboard.ts": {
-      "maxLines": 898,
-      "reason": "Experimental API (P2-4): split collection from aggregation and trend analysis when it graduates to stable."
-    },
-    "packages/intelligence/src/observability/tracing.ts": {
-      "maxLines": 865,
-      "reason": "Experimental API (P2-4): split span storage from W3C propagation when it graduates to stable."
-    },
     "packages/shared-types/src/entities.ts": {
-      "maxLines": 1657,
+      "maxLines": 1539,
       "reason": "Declarative: the shared entity type vocabulary, no logic. Split candidate by domain (people, work, extensions, local runtime) like ipc/ when it next grows."
     },
     "packages/shared-types/src/events.ts": {
-      "maxLines": 1568,
+      "maxLines": 1558,
       "reason": "Declarative: the closed EventType list plus one payload interface per event, kept together so the runtime list and the union cannot drift."
     }
   }
