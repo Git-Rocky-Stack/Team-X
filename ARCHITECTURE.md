@@ -46,7 +46,7 @@ Team-X/
 | Layer | Technology |
 |-------|------------|
 | **Desktop Shell** | Electron 44 |
-| **UI Framework** | React 19 + Vite 5 |
+| **UI Framework** | React 19 + Vite 6 |
 | **Styling** | Tailwind CSS 3 |
 | **Database** | SQLite + Drizzle ORM |
 | **State Management** | Zustand + TanStack Query |

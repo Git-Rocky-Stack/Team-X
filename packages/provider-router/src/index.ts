@@ -1,4 +1,3 @@
-export { createRegistry, type ProviderRegistry, type PickOptions } from './registry.js';
 export {
   ADAPTIVE_ROUTE_DATA_SENSITIVITY,
   ADAPTIVE_ROUTE_RISK_LEVELS,
