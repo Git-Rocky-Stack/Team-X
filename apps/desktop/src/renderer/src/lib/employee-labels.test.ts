@@ -8,7 +8,6 @@ describe('employeeStatus', () => {
     expect(employeeStatus('blocked').lamp).toEqual({ label: 'Blocked', tone: 'hold' });
     expect(employeeStatus('error').lamp.tone).toBe('fault');
     expect(employeeStatus('idle')).toMatchObject({ word: 'Idle', idle: true });
-    expect(employeeStatus('anything else').idle).toBe(true);
   });
 });
 

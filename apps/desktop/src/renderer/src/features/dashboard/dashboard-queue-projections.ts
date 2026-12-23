@@ -1,4 +1,4 @@
-import type { Employee, Ticket } from '@team-x/shared-types';
+import type { Employee, EmployeeStatus, Ticket } from '@team-x/shared-types';
 
 import type { EmployeeLiveState } from '../../store/app-store.js';
 
@@ -14,7 +14,7 @@ export interface DashboardQueueRow {
   name: string;
   title: string;
   level: string;
-  liveStatus: 'idle' | 'thinking' | 'blocked' | 'error';
+  liveStatus: EmployeeStatus;
   liveActivity: string | null;
   queuePressure: number;
   counts: DashboardQueueCounts;

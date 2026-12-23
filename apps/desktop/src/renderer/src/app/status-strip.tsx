@@ -1,4 +1,4 @@
-import type { GpuInventory, PrivacyTier } from '@team-x/shared-types';
+import type { GpuInventory } from '@team-x/shared-types';
 import type { ReactNode } from 'react';
 
 import { SystemLamps } from './system-lamps.js';
@@ -7,15 +7,9 @@ import { useGpuInventory, usePoolStatus } from '@/hooks/use-local-gguf.js';
 import { usePrivacySettings } from '@/hooks/use-settings.js';
 import { useUsageToday } from '@/hooks/use-usage-today.js';
 import { formatCompact, plural } from '@/lib/format.js';
+import { PRIVACY_TIER_LABEL } from '@/lib/privacy-tiers.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
-
-/** What each tier allows, in the words the operator chose it by. */
-const PRIVACY_WORD: Record<PrivacyTier, string> = {
-  local: 'Local only',
-  'open-source-cloud': 'Open-weight cloud',
-  'proprietary-cloud': 'Any provider',
-};
 
 /** Installed VRAM on the best backend. Usage is not probed, so none is claimed. */
 function vramReadout(gpu: GpuInventory | undefined): string {
@@ -66,7 +60,7 @@ export function StatusStrip() {
         <Cell label="Tokens" className="hidden xl:flex">
           {formatCompact(usage?.tokens ?? 0)}
         </Cell>
-        <Cell label="Privacy">{privacy ? PRIVACY_WORD[privacy.maxTier] : 'Probing'}</Cell>
+        <Cell label="Privacy">{privacy ? PRIVACY_TIER_LABEL[privacy.maxTier] : 'Probing'}</Cell>
         {privacy && privacy.blockedProviders.length > 0 ? (
           <Cell label="Blocked">{plural(privacy.blockedProviders.length, 'provider')}</Cell>
         ) : null}

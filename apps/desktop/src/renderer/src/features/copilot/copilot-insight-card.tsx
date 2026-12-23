@@ -105,7 +105,7 @@ function InsightAction({
   label: string;
 }) {
   const execute = useCommandExecute();
-  const [question, setQuestion] = useState<string | null>(null);
+  const [question, setQuestion] = useState<{ text: string; destructive: boolean } | null>(null);
   const outcome = execute.data;
   const error = execute.error ?? (outcome?.kind === 'error' ? outcome.message : null);
 
@@ -121,7 +121,11 @@ function InsightAction({
       },
       {
         onSuccess: (result) =>
-          setQuestion(result.kind === 'needs_confirmation' ? result.summary : null),
+          setQuestion(
+            result.kind === 'needs_confirmation'
+              ? { text: result.summary, destructive: result.gateKind !== 'write-side' }
+              : null,
+          ),
       },
     );
   }
@@ -130,14 +134,14 @@ function InsightAction({
     <div className="mt-3 space-y-2">
       {question ? (
         <>
-          <p className="text-body-sm text-hold">{question}</p>
+          <p className="text-body-sm text-hold">{question.text}</p>
           <div className="flex gap-1">
             <Button size="xs" variant="outline" onClick={() => setQuestion(null)}>
               Cancel
             </Button>
             <Button
               size="xs"
-              variant="destructive"
+              variant={question.destructive ? 'destructive' : 'default'}
               disabled={execute.isPending}
               onClick={() => run(true)}
             >

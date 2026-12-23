@@ -1,4 +1,4 @@
-import { normalizeLevel } from '@team-x/shared-types';
+import { type EmployeeStatus, normalizeLevel } from '@team-x/shared-types';
 
 import type { LampTone } from '@/components/console/index.js';
 
@@ -12,12 +12,10 @@ export interface EmployeeStatusReadout {
 }
 
 /** One vocabulary for what an employee is doing, shared by every list that shows it. */
-export function employeeStatus(status: string): EmployeeStatusReadout {
+export function employeeStatus(status: EmployeeStatus): EmployeeStatusReadout {
   switch (status) {
     case 'thinking':
       return { word: 'Thinking', lamp: { label: 'Working', tone: 'live' }, idle: false };
-    case 'meeting':
-      return { word: 'In meeting', lamp: { label: 'Meeting', tone: 'live' }, idle: false };
     case 'blocked':
       return { word: 'Blocked', lamp: { label: 'Blocked', tone: 'hold' }, idle: false };
     case 'error':

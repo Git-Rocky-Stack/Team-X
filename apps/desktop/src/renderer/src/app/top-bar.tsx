@@ -79,7 +79,7 @@ export function TopBar({ onCommandClick }: { onCommandClick: () => void }) {
         <LatchPad
           on={copilotOpen}
           onClick={() => setCopilotOpen(!copilotOpen)}
-          aria-label="Toggle Copilot sidebar (Ctrl+Shift+K)"
+          aria-label="Copilot"
           aria-pressed={copilotOpen}
           title="Copilot (Ctrl Shift K)"
           data-copilot-toolbar-toggle=""

@@ -12,21 +12,22 @@ import { useSettingsDraft } from './use-settings-draft.js';
 import { Lamp, Plate, Tag } from '@/components/console/index.js';
 import { RadioPads } from '@/components/ui/radio-pads.js';
 import { usePrivacySettings, useSetPrivacy } from '@/hooks/use-settings.js';
+import { PRIVACY_TIER_LABEL } from '@/lib/privacy-tiers.js';
 
 const TIERS: { value: PrivacyTier; label: string; hint: string }[] = [
   {
     value: 'local',
-    label: 'Local Only',
+    label: PRIVACY_TIER_LABEL.local,
     hint: 'Only models on this machine, such as Ollama. Nothing leaves it.',
   },
   {
     value: 'open-source-cloud',
-    label: 'Open-Source Cloud',
+    label: PRIVACY_TIER_LABEL['open-source-cloud'],
     hint: 'Local models, and cloud services that run open models, such as Groq or Together AI.',
   },
   {
     value: 'proprietary-cloud',
-    label: 'All Providers',
+    label: PRIVACY_TIER_LABEL['proprietary-cloud'],
     hint: 'No limit. Includes Anthropic, OpenAI and Google.',
   },
 ];

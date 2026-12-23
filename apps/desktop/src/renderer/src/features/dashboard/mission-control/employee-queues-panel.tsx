@@ -2,20 +2,12 @@ import type { DashboardQueueRow } from '../dashboard-queue-projections.js';
 
 import { DashboardPanel, PanelLink } from './panel.js';
 
-import { Glass, Lamp, type LampTone } from '@/components/console/index.js';
+import { Glass, Lamp } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { useTickets } from '@/hooks/use-tickets.js';
+import { employeeStatus } from '@/lib/employee-labels.js';
 import { plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
-
-/** Idle is the resting state, so it carries no lamp: only exceptions light up. */
-const LIVE_LAMP: Partial<
-  Record<DashboardQueueRow['liveStatus'], { label: string; tone: LampTone }>
-> = {
-  thinking: { label: 'Working', tone: 'live' },
-  blocked: { label: 'Blocked', tone: 'hold' },
-  error: { label: 'Error', tone: 'fault' },
-};
 
 /** Ticket load per employee, with whatever they are doing right now. */
 export function EmployeeQueuesPanel({
@@ -72,13 +64,13 @@ export function EmployeeQueuesPanel({
           </thead>
           <tbody>
             {rows.map((row) => {
-              const lamp = LIVE_LAMP[row.liveStatus];
+              const { idle, lamp } = employeeStatus(row.liveStatus);
               return (
                 <tr key={row.employeeId} data-dashboard-queue-row={row.employeeId}>
                   <td className="w-full">
                     <div className="flex items-center gap-2">
                       <span>{row.name}</span>
-                      {lamp ? <Lamp {...lamp} /> : null}
+                      {idle ? null : <Lamp {...lamp} />}
                     </div>
                     <div className="line-clamp-1 text-caption text-muted-foreground">
                       {row.liveActivity ?? row.title}
