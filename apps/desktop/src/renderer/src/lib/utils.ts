@@ -2,42 +2,30 @@ import { type ClassValue, clsx } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
 /*
- * The renderer defines semantic fontSize tokens (tailwind.config.ts) and
- * component text classes (globals.css). Stock tailwind-merge cannot tell a
- * custom text-SIZE from a text-COLOR, so `cn('text-caption', 'text-led-go')`
- * silently dropped the size — the recurring "collapsed token" bug class.
- * Registering every semantic text class in the font-size group gives twMerge
- * correct conflict detection: sizes collapse against sizes, never colors.
+ * Stock tailwind-merge cannot tell a custom text size from a text color, so
+ * `cn('text-caption', 'text-go')` would silently drop the size. Every semantic
+ * text role and radius is registered here so sizes only replace sizes.
  */
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
       'font-size': [
-        // tailwind.config.ts fontSize tokens
-        'text-display',
-        'text-h1',
-        'text-h2',
-        'text-h3',
-        'text-h4',
+        // tailwind.config.ts
+        'text-caption',
+        'text-body-sm',
         'text-body',
         'text-body-strong',
-        'text-body-sm',
-        'text-caption',
-        'text-label',
+        'text-heading',
+        'text-title',
+        // globals.css
+        'text-engrave',
+        'text-silk',
         'text-button',
-        'text-button-sm',
-        'text-menu-item',
-        // globals.css component text classes (carry font-family/transform too)
         'text-code',
         'text-code-sm',
-        'text-eyebrow',
-        'text-eyebrow-sm',
-        'text-menu-label',
-        'text-numeric',
-        'text-numeric-lg',
-        'text-placard',
         'text-shortcut',
       ],
+      rounded: [{ rounded: ['card', 'control', 'tray', 'inset', 'pill'] }],
     },
   },
 });

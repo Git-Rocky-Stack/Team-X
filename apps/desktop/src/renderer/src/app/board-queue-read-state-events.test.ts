@@ -3,9 +3,9 @@
  *
  * Same-document `storage` events never fire (HTML spec), so the writer
  * (BoardMessageQueue) must broadcast read-state changes via this custom
- * event for same-window subscribers (the annunciator rail). These tests
+ * event for same-window subscribers (the system lamps). These tests
  * pin the dispatch contract: event type, detail payload, and the
- * addEventListener round-trip the annunciator relies on.
+ * addEventListener round-trip the system lamps relies on.
  *
  * @vitest-environment jsdom
  */
@@ -60,7 +60,7 @@ describe('notifyBoardQueueReadStateChanged', () => {
     expect(seen).toEqual(['company-a', 'company-b']);
   });
 
-  it('lets a subscriber discriminate by companyId, mirroring the annunciator guard', () => {
+  it('lets a subscriber discriminate by companyId, the way the system lamps do', () => {
     const activeCompanyId = 'company-active';
     const reReads = vi.fn();
     listen((event) => {

@@ -1,0 +1,58 @@
+import { normalizeLevel } from '@team-x/shared-types';
+
+import type { LampTone } from '@/components/console/index.js';
+
+export interface EmployeeStatusReadout {
+  /** Spoken state, used in accessible names. */
+  word: string;
+  /** Stencil lamp for the state. */
+  lamp: { label: string; tone: LampTone };
+  /** Idle is the resting state: lists leave its lamp out rather than repeat it on every row. */
+  idle: boolean;
+}
+
+/** One vocabulary for what an employee is doing, shared by every list that shows it. */
+export function employeeStatus(status: string): EmployeeStatusReadout {
+  switch (status) {
+    case 'thinking':
+      return { word: 'Thinking', lamp: { label: 'Working', tone: 'live' }, idle: false };
+    case 'meeting':
+      return { word: 'In meeting', lamp: { label: 'Meeting', tone: 'live' }, idle: false };
+    case 'blocked':
+      return { word: 'Blocked', lamp: { label: 'Blocked', tone: 'hold' }, idle: false };
+    case 'error':
+      return { word: 'Error', lamp: { label: 'Error', tone: 'fault' }, idle: false };
+    default:
+      return { word: 'Idle', lamp: { label: 'Idle', tone: 'off' }, idle: true };
+  }
+}
+
+/** Seniority bands, most senior first. */
+export const EMPLOYEE_LEVELS = [
+  { value: 'officer', label: 'Officers' },
+  { value: 'senior-management', label: 'Senior management' },
+  { value: 'management', label: 'Management' },
+  { value: 'supervisor', label: 'Supervisors' },
+  { value: 'lead', label: 'Leads' },
+  { value: 'ic', label: 'Individual contributors' },
+] as const;
+
+const OTHER_LEVEL = 'Other';
+
+/** Band an employee belongs to; role packs spell some levels with underscores. */
+export function employeeLevelLabel(level: string): string {
+  const normalized: string = normalizeLevel(level);
+  return EMPLOYEE_LEVELS.find((entry) => entry.value === normalized)?.label ?? OTHER_LEVEL;
+}
+
+/** Employees grouped by band in seniority order. Unknown levels land in a last `Other` group. */
+export function groupByLevel<T extends { level: string }>(
+  employees: readonly T[],
+): { label: string; members: T[] }[] {
+  return [...EMPLOYEE_LEVELS.map((entry) => entry.label), OTHER_LEVEL]
+    .map((label) => ({
+      label,
+      members: employees.filter((employee) => employeeLevelLabel(employee.level) === label),
+    }))
+    .filter((group) => group.members.length > 0);
+}

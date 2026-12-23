@@ -1,7 +1,7 @@
 /**
  * Shared board-queue unread logic — pure-function tests.
  *
- * These rules feed BOTH the BoardMessageQueue panel and the annunciator QUE
+ * These rules feed BOTH the BoardMessageQueue panel and the Queue
  * lamp, so a regression here desyncs the lamp from the panel. Node env: every
  * function under test is pure (no window / localStorage).
  */
