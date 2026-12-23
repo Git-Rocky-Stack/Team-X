@@ -1,189 +1,181 @@
 /**
- * Unit tests for the pure-logic methods of `createBackupService`.
- *
- * The file-I/O paths (`create`, `restore`, `list`) are covered by the
- * `vault-backup.spec.ts` Playwright E2E against a real Electron
- * instance. This file targets `ensurePostRestoreSystemEmployees` —
- * a synchronous callback-driven sweep that has no filesystem side
- * effects and deserves a fast vitest covering the branching paths
- * (all-created, none-created, mixed, per-company throw, empty set).
- *
- * Phase 5 — M33 follow-up F4.
- *
- * Also covers `delete(backupPath)` — added in the Phase 6 follow-up
- * that surfaced "Delete" buttons next to each row of the Settings
- * Backup & Restore card. The safety contract (path-traversal guard)
- * is the load-bearing invariant — these tests exercise it against a
- * real OS temp directory to catch any drift in `path.relative`
- * semantics across Windows / POSIX.
+ * The backup lifecycle against real SQLite files and real folders: what a
+ * backup holds, what a restore leaves behind, and what happens when either
+ * goes wrong part way.
  */
 
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { applyPendingRestore } from './backup-restore.js';
 import { createBackupService } from './backup.js';
 
-describe('BackupService.ensurePostRestoreSystemEmployees', () => {
-  let service: ReturnType<typeof createBackupService>;
+describe('BackupService create and restore', () => {
+  let root: string;
+  let paths: { dbPath: string; companiesBasePath: string; backupsDir: string };
+  let live: Database.Database;
+  const restartApp = vi.fn();
 
-  beforeEach(() => {
-    service = createBackupService({
-      dbPath: '/tmp/does-not-matter.sqlite',
-      companiesBasePath: '/tmp/does-not-matter/companies',
-      backupsDir: '/tmp/does-not-matter/backups',
+  const vaultFile = (name: string) => path.join(paths.companiesBasePath, 'acme', 'vault', name);
+  const titles = (dbPath: string) => {
+    const db = new Database(dbPath, { fileMustExist: true });
+    const rows = db.prepare('select title from notes order by title').all() as { title: string }[];
+    db.close();
+    return rows.map((row) => row.title);
+  };
+  const service = () =>
+    createBackupService({
+      ...paths,
       appVersion: '0.0.0-test',
-      checkpointWal: () => {
-        /* no-op stub */
+      snapshotDatabase: async (destination) => {
+        await live.backup(destination);
       },
+      countCompanies: () => 3,
+      restartApp,
     });
-  });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('returns zero counts when no companies exist', () => {
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => [],
-      ensureSystemForCompany: () => ({ agentCreated: false, copilotCreated: false }),
-    });
-    expect(result.companiesScanned).toBe(0);
-    expect(result.agentsCreated).toBe(0);
-    expect(result.copilotsCreated).toBe(0);
-    expect(result.perCompany).toEqual([]);
-    expect(result.skipped).toEqual([]);
-  });
-
-  it('tallies zero when every ensure reports no new row (current-schema backup)', () => {
-    const ensure = vi.fn(() => ({ agentCreated: false, copilotCreated: false }));
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1', 'c-2', 'c-3'],
-      ensureSystemForCompany: ensure,
-    });
-    expect(ensure).toHaveBeenCalledTimes(3);
-    expect(result.companiesScanned).toBe(3);
-    expect(result.agentsCreated).toBe(0);
-    expect(result.copilotsCreated).toBe(0);
-    expect(result.perCompany).toEqual([
-      { companyId: 'c-1', agentCreated: false, copilotCreated: false },
-      { companyId: 'c-2', agentCreated: false, copilotCreated: false },
-      { companyId: 'c-3', agentCreated: false, copilotCreated: false },
-    ]);
-  });
-
-  it('tallies counts for a pre-M31 backup (every agent + copilot must be created)', () => {
-    const ensure = vi.fn(() => ({ agentCreated: true, copilotCreated: true }));
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1', 'c-2'],
-      ensureSystemForCompany: ensure,
-    });
-    expect(result.companiesScanned).toBe(2);
-    expect(result.agentsCreated).toBe(2);
-    expect(result.copilotsCreated).toBe(2);
-  });
-
-  it('tallies counts for a pre-M33 (but post-M31) backup (agents exist; copilots must be created)', () => {
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1', 'c-2', 'c-3'],
-      // Agent rows already exist from M31; copilot rows are missing.
-      ensureSystemForCompany: () => ({ agentCreated: false, copilotCreated: true }),
-    });
-    expect(result.agentsCreated).toBe(0);
-    expect(result.copilotsCreated).toBe(3);
-  });
-
-  it('handles a mixed cohort (some companies missing one role, others both)', () => {
-    const outcomes: Record<string, { agentCreated: boolean; copilotCreated: boolean }> = {
-      'c-1': { agentCreated: true, copilotCreated: true }, // pre-M31
-      'c-2': { agentCreated: false, copilotCreated: true }, // pre-M33
-      'c-3': { agentCreated: false, copilotCreated: false }, // current
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'team-x-backup-'));
+    paths = {
+      dbPath: path.join(root, 'team-x.sqlite'),
+      companiesBasePath: path.join(root, 'companies'),
+      backupsDir: path.join(root, 'backups'),
     };
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1', 'c-2', 'c-3'],
-      ensureSystemForCompany: (cid) =>
-        outcomes[cid] ?? { agentCreated: false, copilotCreated: false },
-    });
-    expect(result.companiesScanned).toBe(3);
-    expect(result.agentsCreated).toBe(1);
-    expect(result.copilotsCreated).toBe(2);
-    expect(result.skipped).toEqual([]);
+    restartApp.mockReset();
+    live = new Database(paths.dbPath);
+    live.pragma('journal_mode = WAL');
+    live.exec("create table notes (title text); insert into notes values ('kept')");
+    await fs.mkdir(path.dirname(vaultFile('')), { recursive: true });
+    await fs.mkdir(path.join(paths.companiesBasePath, 'acme', 'vault', 'sub'), { recursive: true });
+    await fs.writeFile(vaultFile('plan.md'), 'original');
+    await fs.writeFile(vaultFile('sub/deep.md'), 'deep');
   });
 
-  it('records per-company throws in skipped[] without aborting the sweep', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
-      /* swallow console output in test */
-    });
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1', 'c-broken', 'c-3'],
-      ensureSystemForCompany: (cid) => {
-        if (cid === 'c-broken') {
-          throw new Error('role-loader returned no spec for id "system-agent"');
-        }
-        return { agentCreated: true, copilotCreated: true };
-      },
-    });
-    // Two successes + one skipped.
-    expect(result.companiesScanned).toBe(3);
-    expect(result.agentsCreated).toBe(2);
-    expect(result.copilotsCreated).toBe(2);
-    expect(result.skipped).toEqual([
-      {
-        companyId: 'c-broken',
-        reason: 'role-loader returned no spec for id "system-agent"',
-      },
-    ]);
-    expect(result.perCompany).toHaveLength(2);
-    expect(result.perCompany.map((r) => r.companyId)).toEqual(['c-1', 'c-3']);
-    // Warning logged for operator visibility.
-    expect(warn).toHaveBeenCalledTimes(1);
+  afterEach(async () => {
+    if (live.open) live.close();
+    await fs.rm(root, { recursive: true, force: true });
   });
 
-  it('coerces non-Error throws into a string reason (reason is never empty)', () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {
-      /* swallow console output in test */
-    });
-    const result = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-odd'],
-      ensureSystemForCompany: () => {
-        throw 'raw string throw';
-      },
-    });
-    expect(result.skipped).toEqual([{ companyId: 'c-odd', reason: 'raw string throw' }]);
+  it('copies rows that only the write-ahead log holds', async () => {
+    const { backupPath } = await service().create();
+    expect(titles(path.join(backupPath, 'team-x.sqlite'))).toEqual(['kept']);
   });
 
-  // The `delete(backupPath)` method below has its own describe block —
-  // these idempotency tests stay scoped to the post-restore sweep.
+  it('counts files on disk and workspaces in the database', async () => {
+    const { manifest } = await service().create();
+    expect(manifest).toMatchObject({ companyCount: 3, fileCount: 2 });
+    expect(manifest.totalSizeBytes).toBe(manifest.dbSizeBytes + 'original'.length + 'deep'.length);
+  });
 
-  it('is idempotent — re-running on the same set yields zero-count second pass', () => {
-    let agentExists = false;
-    let copilotExists = false;
-    const ensureOnce = () => {
-      const agentCreated = !agentExists;
-      const copilotCreated = !copilotExists;
-      agentExists = true;
-      copilotExists = true;
-      return { agentCreated, copilotCreated };
-    };
+  it('backs up a workspace that has no files yet', async () => {
+    await fs.rm(paths.companiesBasePath, { recursive: true });
+    expect((await service().create()).manifest.fileCount).toBe(0);
+  });
 
-    const first = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1'],
-      ensureSystemForCompany: ensureOnce,
-    });
-    expect(first.agentsCreated).toBe(1);
-    expect(first.copilotsCreated).toBe(1);
+  it('fails instead of leaving a partial backup in the list', async () => {
+    const backups = service();
+    vi.spyOn(live, 'backup').mockRejectedValue(new Error('disk full'));
+    await expect(backups.create()).rejects.toThrow('disk full');
+    expect(await backups.list()).toEqual([]);
+  });
 
-    const second = service.ensurePostRestoreSystemEmployees({
-      listCompanyIds: () => ['c-1'],
-      ensureSystemForCompany: ensureOnce,
-    });
-    expect(second.agentsCreated).toBe(0);
-    expect(second.copilotsCreated).toBe(0);
-    expect(second.perCompany).toEqual([
-      { companyId: 'c-1', agentCreated: false, copilotCreated: false },
-    ]);
+  it('leaves the running workspace alone until the app restarts', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    live.exec("insert into notes values ('later')");
+
+    await backups.restore(backupPath);
+
+    expect(restartApp).toHaveBeenCalledOnce();
+    expect(live.prepare('select count(*) as n from notes').get()).toEqual({ n: 2 });
+  });
+
+  it('puts the backup in place on the next start', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    live.exec("insert into notes values ('later')");
+    await fs.writeFile(vaultFile('plan.md'), 'changed');
+    await fs.writeFile(vaultFile('new.md'), 'new');
+    await backups.restore(backupPath);
+    live.close();
+
+    expect(await applyPendingRestore(paths)).toBe(true);
+
+    expect(titles(paths.dbPath)).toEqual(['kept']);
+    expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
+    expect(await fs.readFile(vaultFile('sub/deep.md'), 'utf-8')).toBe('deep');
+    await expect(fs.access(vaultFile('new.md'))).rejects.toThrow();
+    expect(await applyPendingRestore(paths)).toBe(false);
+    expect((await fs.readdir(root)).sort()).toEqual(['backups', 'companies', 'team-x.sqlite']);
+    expect(await fs.readdir(path.join(paths.companiesBasePath, 'acme'))).toEqual(['vault']);
+  });
+
+  it('does not mix the old write-ahead log into the restored database', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    live.exec("insert into notes values ('later')");
+    await backups.restore(backupPath);
+    // A crash leaves the log behind; a clean close would have folded it in.
+    const log = await fs.readFile(`${paths.dbPath}-wal`);
+    live.close();
+    await fs.writeFile(`${paths.dbPath}-wal`, log);
+
+    await applyPendingRestore(paths);
+
+    expect(titles(paths.dbPath)).toEqual(['kept']);
+  });
+
+  it('reads older backups that carry their own write-ahead log', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    const copy = path.join(backupPath, 'team-x.sqlite');
+    live.pragma('wal_checkpoint(TRUNCATE)');
+    live.exec("insert into notes values ('in the log')");
+    await fs.copyFile(paths.dbPath, copy);
+    await fs.copyFile(`${paths.dbPath}-wal`, `${copy}-wal`);
+    await backups.restore(backupPath);
+    live.close();
+
+    await applyPendingRestore(paths);
+
+    expect(titles(paths.dbPath)).toEqual(['in the log', 'kept']);
+  });
+
+  it('refuses a folder that is not a backup', async () => {
+    const folder = path.join(root, 'holiday');
+    await fs.mkdir(folder);
+    await expect(service().restore(folder)).rejects.toThrow('not a Team-X backup');
+    expect(restartApp).not.toHaveBeenCalled();
+  });
+
+  it('refuses a backup whose database is not a database', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    await fs.writeFile(path.join(backupPath, 'team-x.sqlite'), 'not a database');
+    await expect(backups.restore(backupPath)).rejects.toThrow('database is damaged');
+    expect(restartApp).not.toHaveBeenCalled();
+  });
+
+  it('keeps everything as it was when the backup turns out to be damaged', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    await backups.restore(backupPath);
+    live.close();
+    const copy = path.join(backupPath, 'team-x.sqlite');
+    const bytes = await fs.readFile(copy);
+    await fs.writeFile(copy, bytes.fill(0xff, 100));
+    await fs.writeFile(vaultFile('plan.md'), 'changed');
+
+    await expect(applyPendingRestore(paths)).rejects.toThrow();
+
+    expect(titles(paths.dbPath)).toEqual(['kept']);
+    expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
+    // One attempt per request: the next start must not trip over it again.
+    expect(await applyPendingRestore(paths)).toBe(false);
   });
 });
 
@@ -205,9 +197,9 @@ describe('BackupService.delete', () => {
       companiesBasePath: path.join(tempRoot, 'companies'),
       backupsDir,
       appVersion: '0.0.0-test',
-      checkpointWal: () => {
-        /* no-op stub */
-      },
+      snapshotDatabase: () => Promise.resolve(),
+      countCompanies: () => 0,
+      restartApp: vi.fn(),
     });
   });
 

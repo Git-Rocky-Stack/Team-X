@@ -5,7 +5,7 @@
  * every service boot step then happens inside `app.whenReady()` so the
  * Electron app and keychain are available before any service touches them:
  *
- *   1. Open + migrate the SQLite database.
+ *   1. Finish a requested restore, then open + migrate the SQLite database.
  *   2. Seed the hardcoded Phase 1 company + employees on first boot.
  *   3. Seed the default providers (`ollama-local`, `anthropic`).
  *   4. Dev-only: import ANTHROPIC_API_KEY from `.env` into keytar.
@@ -72,6 +72,7 @@ import {
 } from './boot/local-gguf.js';
 import { bootOrchestrator, bootRoleLoader } from './boot/orchestrator.js';
 import { resolveMigrationsFolder, resolveRolePacksRoot } from './boot/paths.js';
+import { finishPendingRestore } from './boot/pending-restore.js';
 import { bootPlatformServices } from './boot/platform-services.js';
 import { bootProactiveTrigger } from './boot/proactive.js';
 import { ensureWindowsProcessEnvironment } from './boot/process-env.js';
@@ -144,7 +145,7 @@ async function createWindow(): Promise<void> {
     height: 900,
     minWidth: 1024,
     minHeight: 720,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: '#08090a',
     ...(isDev ? { icon: join(__dirname, '../../build/icon.png') } : {}),
     show: false,
     webPreferences: {
@@ -203,6 +204,7 @@ app
     installPermissionPolicy(session.defaultSession, trustedRenderer);
 
     // ---- 1. Database --------------------------------------------------------
+    await finishPendingRestore();
     const dbHandle = initDb(dbPath());
     runMigrations(dbHandle.db, resolveMigrationsFolder());
     console.log('[db] migrations applied');

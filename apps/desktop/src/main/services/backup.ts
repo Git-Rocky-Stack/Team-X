@@ -1,21 +1,27 @@
 /**
- * Backup service — one-click full backup (SQLite + vault files) to a
- * portable archive, one-click restore, and backup listing.
+ * Backups of the whole app: the SQLite database plus every workspace's vault.
  *
- * Archive format: `.teamx-backup` (actually a zip) containing:
- *   - manifest.json (version, timestamp, company count, file count, total size)
- *   - team-x.sqlite (WAL-checkpointed copy)
- *   - companies/<slug>/vault/** (all vault files, preserving directory structure)
+ * A backup is a plain folder:
+ *   - manifest.json (version, time, counts and sizes)
+ *   - team-x.sqlite (one complete file, no separate log)
+ *   - companies/<slug>/vault/** (vault files, same layout as the live folder)
  *
- * Restore is destructive: it replaces the current DB and vault dirs.
- * The caller (IPC handler) must confirm with the user before invoking.
- *
- * Design invariant: blobs on filesystem, metadata in SQLite. Backup
- * preserves both. Zero file-size cap.
+ * Restoring replaces the live database and vaults. The caller confirms with the
+ * user first.
  */
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+
+import {
+  BACKUP_COMPANIES_DIR,
+  BACKUP_DB_FILE,
+  type WorkspacePaths,
+  orIfMissing,
+  requestRestore,
+} from './backup-restore.js';
+
+const MANIFEST_FILE = 'manifest.json';
 
 export interface BackupManifest {
   version: string;
@@ -35,342 +41,134 @@ export interface BackupEntry {
   manifest: BackupManifest | null;
 }
 
-/**
- * Per-company result of the post-restore system-employee bootstrap
- * (M33 follow-up F4). Either flag is `true` only when a brand-new
- * row was inserted — pre-existing system rows yield `false` on both.
- */
-export interface PostRestoreCompanyResult {
-  companyId: string;
-  agentCreated: boolean;
-  copilotCreated: boolean;
-}
-
-/**
- * Aggregate result of {@link BackupService.ensurePostRestoreSystemEmployees}.
- *
- *  - `companiesScanned` — total companies iterated (matches
- *    `listCompanyIds().length` on success).
- *  - `agentsCreated` — number of `system-agent` rows inserted.
- *    For a post-M31 backup: 0. For a pre-M31 backup: equals
- *    `companiesScanned`.
- *  - `copilotsCreated` — number of `system-copilot` rows inserted.
- *    For a post-M33 backup: 0. For a pre-M33 (but post-M31) backup:
- *    equals `companiesScanned`.
- *  - `perCompany` — breakdown by company id so the caller can log
- *    or surface which rows were repaired. Ordering matches
- *    `listCompanyIds()`.
- *  - `skipped` — entries for companies where `ensureSystemForCompany`
- *    threw. The restore itself is NOT rolled back — a pre-M33 backup
- *    that survives every other step should not be marked invalid by
- *    a single broken system-role seed. Callers log and continue.
- */
-export interface EnsurePostRestoreResult {
-  companiesScanned: number;
-  agentsCreated: number;
-  copilotsCreated: number;
-  perCompany: PostRestoreCompanyResult[];
-  skipped: Array<{ companyId: string; reason: string }>;
-}
-
-/**
- * Callbacks injected by the composition root so the backup service
- * itself stays free of drizzle + role-loader imports. Matches the
- * factory-pattern discipline used elsewhere in the codebase (vault,
- * companies repo, etc.).
- *
- *  - `listCompanyIds` — returns every live company id in the freshly
- *    restored DB. Implementation reads from `companiesRepo.list()`.
- *  - `ensureSystemForCompany` — idempotent per-company bootstrap that
- *    calls `ensureSystemAgent` + `ensureSystemCopilot`. Implementation
- *    lives in `system-agent-bootstrap.ts` and the handler threads it
- *    through from the composition root.
- */
-export interface EnsurePostRestoreArgs {
-  listCompanyIds: () => string[];
-  ensureSystemForCompany: (companyId: string) => {
-    agentCreated: boolean;
-    copilotCreated: boolean;
-  };
-}
-
-export interface BackupServiceDeps {
-  /** Path to the SQLite database file. */
-  dbPath: string;
-  /** Base path for company data (contains vault dirs). */
-  companiesBasePath: string;
-  /** Path to store/find backup archives. */
-  backupsDir: string;
-  /** App version string for manifest. */
+export interface BackupServiceDeps extends WorkspacePaths {
+  /** App version string for the manifest. */
   appVersion: string;
-  /** Function to checkpoint WAL before backup. */
-  checkpointWal: () => void;
+  /** Writes a complete copy of the live database, recent writes included. */
+  snapshotDatabase: (destination: string) => Promise<void>;
+  countCompanies: () => number;
+  /** Restarts the app, which is when a restore takes effect. */
+  restartApp: () => void;
 }
 
-/**
- * Recursively collect all files under a directory, returning relative paths.
- */
-async function collectFiles(dir: string, base?: string): Promise<string[]> {
-  const result: string[] = [];
-  const root = base ?? dir;
+/** Copies one folder and returns what was copied. A folder that does not exist holds nothing. */
+async function copyVault(
+  source: string,
+  destination: string,
+): Promise<{ files: number; bytes: number }> {
+  const entries = await orIfMissing(
+    fs.readdir(source, { recursive: true, withFileTypes: true }),
+    [],
+  );
+  let files = 0;
+  let bytes = 0;
+  for (const entry of entries) {
+    if (entry.isDirectory()) continue;
+    const from = path.join(entry.parentPath, entry.name);
+    const to = path.join(destination, path.relative(source, from));
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.copyFile(from, to);
+    files += 1;
+    bytes += (await fs.stat(to)).size;
+  }
+  return { files, bytes };
+}
+
+/** Null when the manifest is missing or cannot be read. */
+async function readManifest(backupPath: string): Promise<BackupManifest | null> {
   try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        result.push(...(await collectFiles(full, root)));
-      } else {
-        result.push(path.relative(root, full));
-      }
-    }
+    return JSON.parse(await fs.readFile(path.join(backupPath, MANIFEST_FILE), 'utf-8'));
   } catch {
-    // Directory doesn't exist — no files to collect
+    return null;
   }
-  return result;
 }
 
-/**
- * Simple zip-like archive using Node's built-in zlib + tar-like concatenation.
- * Since we can't depend on external zip libraries, we use a JSON manifest +
- * directory copy approach: the "archive" is a directory that gets compressed.
- *
- * For Phase 4 shipping: the backup is a directory containing the manifest,
- * DB copy, and vault files. We tar.gz it if the archiver is available,
- * otherwise fall back to a plain directory copy.
- */
-export function createBackupService(deps: BackupServiceDeps) {
-  const { dbPath, companiesBasePath, backupsDir, appVersion, checkpointWal } = deps;
+const SQLITE_HEADER = 'SQLite format 3\0';
 
-  async function ensureBackupsDir(): Promise<void> {
-    await fs.mkdir(backupsDir, { recursive: true });
+async function isSqliteFile(file: string): Promise<boolean> {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(16), 0, 16, 0);
+    return buffer.toString('latin1', 0, bytesRead) === SQLITE_HEADER;
+  } finally {
+    await handle.close();
   }
+}
+
+export function createBackupService(deps: BackupServiceDeps) {
+  const {
+    companiesBasePath,
+    backupsDir,
+    appVersion,
+    snapshotDatabase,
+    countCompanies,
+    restartApp,
+  } = deps;
 
   return {
     /**
-     * Create a full backup. Returns the path to the backup directory.
-     *
-     * Steps:
-     * 1. Checkpoint WAL so the .sqlite file is complete
-     * 2. Create a timestamped backup directory
-     * 3. Copy the SQLite database
-     * 4. Copy all vault files preserving directory structure
-     * 5. Write manifest.json
+     * Copies the database and every vault file into a new dated folder. A backup
+     * that cannot be finished is removed, so whatever is listed is complete.
      */
     async create(destination?: string): Promise<{ backupPath: string; manifest: BackupManifest }> {
-      await ensureBackupsDir();
+      const createdAt = new Date().toISOString();
+      const backupPath = path.join(
+        destination ?? backupsDir,
+        `backup-${createdAt.replace(/[:.]/g, '-').slice(0, 19)}`,
+      );
+      await fs.mkdir(path.dirname(backupPath), { recursive: true });
+      // Not recursive: a second backup in the same second must not write into the first.
+      await fs.mkdir(backupPath);
 
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const backupName = `backup-${timestamp}`;
-      const backupDir = destination
-        ? path.join(destination, backupName)
-        : path.join(backupsDir, backupName);
-
-      await fs.mkdir(backupDir, { recursive: true });
-
-      // 1. Checkpoint WAL
       try {
-        checkpointWal();
+        const dbCopy = path.join(backupPath, BACKUP_DB_FILE);
+        await snapshotDatabase(dbCopy);
+        const dbSizeBytes = (await fs.stat(dbCopy)).size;
+
+        let fileCount = 0;
+        let vaultBytes = 0;
+        for (const slug of await orIfMissing(fs.readdir(companiesBasePath), [])) {
+          const copied = await copyVault(
+            path.join(companiesBasePath, slug, 'vault'),
+            path.join(backupPath, BACKUP_COMPANIES_DIR, slug, 'vault'),
+          );
+          fileCount += copied.files;
+          vaultBytes += copied.bytes;
+        }
+
+        const manifest: BackupManifest = {
+          version: '1',
+          createdAt,
+          appVersion,
+          companyCount: countCompanies(),
+          fileCount,
+          totalSizeBytes: dbSizeBytes + vaultBytes,
+          dbSizeBytes,
+        };
+        await fs.writeFile(path.join(backupPath, MANIFEST_FILE), JSON.stringify(manifest, null, 2));
+        return { backupPath, manifest };
       } catch (err) {
-        console.warn('[backup] WAL checkpoint failed (proceeding anyway):', err);
+        await fs.rm(backupPath, { recursive: true, force: true });
+        throw err;
       }
-
-      // 2. Copy SQLite database
-      const dbDest = path.join(backupDir, 'team-x.sqlite');
-      await fs.copyFile(dbPath, dbDest);
-      const dbStat = await fs.stat(dbDest);
-
-      // Also copy WAL/SHM if they exist (belt-and-suspenders)
-      for (const ext of ['-wal', '-shm']) {
-        const walPath = dbPath + ext;
-        try {
-          await fs.access(walPath);
-          await fs.copyFile(walPath, dbDest + ext);
-        } catch {
-          // No WAL/SHM — normal after checkpoint
-        }
-      }
-
-      // 3. Copy vault files
-      let fileCount = 0;
-      let totalSize = 0;
-      const vaultDest = path.join(backupDir, 'companies');
-      try {
-        const companySlugs = await fs.readdir(companiesBasePath);
-        for (const slug of companySlugs) {
-          const vaultSrc = path.join(companiesBasePath, slug, 'vault');
-          const vaultTarget = path.join(vaultDest, slug, 'vault');
-          const files = await collectFiles(vaultSrc);
-          for (const relPath of files) {
-            const src = path.join(vaultSrc, relPath);
-            const dest = path.join(vaultTarget, relPath);
-            await fs.mkdir(path.dirname(dest), { recursive: true });
-            await fs.copyFile(src, dest);
-            const stat = await fs.stat(src);
-            totalSize += stat.size;
-            fileCount++;
-          }
-        }
-      } catch {
-        // No companies dir yet — no vault files to backup
-      }
-
-      // 4. Count companies (from directory structure)
-      let companyCount = 0;
-      try {
-        const entries = await fs.readdir(companiesBasePath);
-        companyCount = entries.length;
-      } catch {
-        companyCount = 0;
-      }
-
-      // 5. Write manifest
-      const manifest: BackupManifest = {
-        version: '1',
-        createdAt: new Date().toISOString(),
-        appVersion,
-        companyCount,
-        fileCount,
-        totalSizeBytes: totalSize + dbStat.size,
-        dbSizeBytes: dbStat.size,
-      };
-      await fs.writeFile(path.join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
-
-      return { backupPath: backupDir, manifest };
     },
 
     /**
-     * Restore from a backup directory. DESTRUCTIVE — replaces current DB + vault.
-     *
-     * The caller must stop the orchestrator and close the DB before calling.
+     * Asks for `backupPath` to replace the database and the vaults, then restarts.
+     * The replacing happens on the next start (`backup-restore.ts`), because the
+     * app cannot swap a database it has open.
      */
     async restore(backupPath: string): Promise<BackupManifest> {
-      // Validate manifest
-      const manifestPath = path.join(backupPath, 'manifest.json');
-      const manifestText = await fs.readFile(manifestPath, 'utf-8');
-      const manifest: BackupManifest = JSON.parse(manifestText);
+      const manifest = await readManifest(backupPath);
+      if (manifest === null) throw new Error(`This folder is not a Team-X backup: ${backupPath}`);
 
-      // Validate DB exists in backup
-      const backupDb = path.join(backupPath, 'team-x.sqlite');
-      await fs.access(backupDb);
-
-      // Replace the current database
-      await fs.copyFile(backupDb, dbPath);
-
-      // Copy WAL/SHM if present in backup
-      for (const ext of ['-wal', '-shm']) {
-        const walBackup = backupDb + ext;
-        try {
-          await fs.access(walBackup);
-          await fs.copyFile(walBackup, dbPath + ext);
-        } catch {
-          // Remove stale WAL/SHM from current DB
-          try {
-            await fs.unlink(dbPath + ext);
-          } catch {
-            // Already gone
-          }
-        }
+      if (!(await orIfMissing(isSqliteFile(path.join(backupPath, BACKUP_DB_FILE)), false))) {
+        throw new Error('This backup cannot be restored. The database is damaged or missing.');
       }
 
-      // Restore vault files
-      const backupCompanies = path.join(backupPath, 'companies');
-      try {
-        await fs.access(backupCompanies);
-        const slugs = await fs.readdir(backupCompanies);
-        for (const slug of slugs) {
-          const srcVault = path.join(backupCompanies, slug, 'vault');
-          const destVault = path.join(companiesBasePath, slug, 'vault');
-
-          // Clear existing vault for this company
-          try {
-            await fs.rm(destVault, { recursive: true, force: true });
-          } catch {
-            // Didn't exist
-          }
-
-          // Copy from backup
-          const files = await collectFiles(srcVault);
-          for (const relPath of files) {
-            const src = path.join(srcVault, relPath);
-            const dest = path.join(destVault, relPath);
-            await fs.mkdir(path.dirname(dest), { recursive: true });
-            await fs.copyFile(src, dest);
-          }
-        }
-      } catch {
-        // No companies in backup — nothing to restore
-      }
-
+      await requestRestore(backupsDir, backupPath);
+      restartApp();
       return manifest;
-    },
-
-    /**
-     * Post-restore sweep that bootstraps the two system pseudo-employees
-     * (`system-agent`, `system-copilot`) for every company in the
-     * just-restored DB (M33 follow-up F4).
-     *
-     * Why this exists: the `restore` method above ships-final in Phase 4
-     * and predates both the `is_system` column (M31 migration 0010) AND
-     * the `system-copilot` row (M33 T2). Restoring a pre-M31 backup
-     * leaves no `system-agent` row; restoring a pre-M33 (but post-M31)
-     * backup leaves no `system-copilot` row. Either case strands users
-     * with a subtly broken app — the command palette's agentic loop
-     * and the copilot analyzer silently no-op because their pseudo-
-     * employee seats are empty.
-     *
-     * Execution contract:
-     *
-     *  - MUST be called AFTER `restore()` completes — the DB handle is
-     *    already pointing at the swapped file.
-     *  - Iterates every company id from the injected `listCompanyIds()`
-     *    callback. The handler composes this from `companiesRepo.list()`.
-     *  - For each company, calls `ensureSystemForCompany(companyId)`
-     *    which performs the idempotent `ensureSystemAgent` +
-     *    `ensureSystemCopilot` dual-seed. Both are no-ops when the
-     *    rows already exist — safe to run against a current-schema
-     *    backup (both flags return `false`).
-     *  - A throw from `ensureSystemForCompany` does NOT abort the
-     *    sweep. The failure is recorded in `skipped[]` and the loop
-     *    moves on to the next company. Rationale: a single broken
-     *    role-pack or DB constraint should not take down a
-     *    multi-company restore. Caller logs the `skipped[]` entries
-     *    and surfaces a user-facing warning if non-empty.
-     *
-     * This method is synchronous by design — the ensure functions
-     * themselves run inline against a BaseSQLiteDatabase. Wrapping
-     * in `async` would introduce an unnecessary microtask-boundary
-     * between the restore and the bootstrap on the same event loop turn.
-     */
-    ensurePostRestoreSystemEmployees(args: EnsurePostRestoreArgs): EnsurePostRestoreResult {
-      const { listCompanyIds, ensureSystemForCompany } = args;
-      const perCompany: PostRestoreCompanyResult[] = [];
-      const skipped: Array<{ companyId: string; reason: string }> = [];
-      let agentsCreated = 0;
-      let copilotsCreated = 0;
-
-      const ids = listCompanyIds();
-      for (const companyId of ids) {
-        try {
-          const outcome = ensureSystemForCompany(companyId);
-          perCompany.push({ companyId, ...outcome });
-          if (outcome.agentCreated) agentsCreated += 1;
-          if (outcome.copilotCreated) copilotsCreated += 1;
-        } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err);
-          skipped.push({ companyId, reason });
-          console.warn(
-            `[backup] ensurePostRestoreSystemEmployees: company ${companyId} skipped — ${reason}`,
-          );
-        }
-      }
-
-      return {
-        companiesScanned: ids.length,
-        agentsCreated,
-        copilotsCreated,
-        perCompany,
-        skipped,
-      };
     },
 
     /**
@@ -422,44 +220,23 @@ export function createBackupService(deps: BackupServiceDeps) {
       return { deletedPath: resolved };
     },
 
-    /**
-     * List all backup directories in the backups directory.
-     */
+    /** Every backup in the backups folder, newest first. One without a manifest lists as unreadable. */
     async list(): Promise<BackupEntry[]> {
-      await ensureBackupsDir();
+      const folders = await orIfMissing(fs.readdir(backupsDir, { withFileTypes: true }), []);
       const entries: BackupEntry[] = [];
-
-      try {
-        const dirs = await fs.readdir(backupsDir, { withFileTypes: true });
-        for (const dir of dirs) {
-          if (!dir.isDirectory() || !dir.name.startsWith('backup-')) continue;
-
-          const backupPath = path.join(backupsDir, dir.name);
-          const stat = await fs.stat(backupPath);
-
-          let manifest: BackupManifest | null = null;
-          try {
-            const mText = await fs.readFile(path.join(backupPath, 'manifest.json'), 'utf-8');
-            manifest = JSON.parse(mText);
-          } catch {
-            // No manifest — corrupted backup
-          }
-
-          entries.push({
-            filename: dir.name,
-            path: backupPath,
-            createdAt: manifest?.createdAt ?? stat.mtime.toISOString(),
-            sizeBytes: manifest?.totalSizeBytes ?? 0,
-            manifest,
-          });
-        }
-      } catch {
-        // Backups dir doesn't exist yet
+      for (const folder of folders) {
+        if (!folder.isDirectory() || !folder.name.startsWith('backup-')) continue;
+        const backupPath = path.join(backupsDir, folder.name);
+        const manifest = await readManifest(backupPath);
+        entries.push({
+          filename: folder.name,
+          path: backupPath,
+          createdAt: manifest?.createdAt ?? (await fs.stat(backupPath)).mtime.toISOString(),
+          sizeBytes: manifest?.totalSizeBytes ?? 0,
+          manifest,
+        });
       }
-
-      // Newest first
-      entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      return entries;
+      return entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
   };
 }
