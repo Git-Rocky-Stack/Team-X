@@ -47,7 +47,7 @@ Team-X is a desktop application (Electron + React) that provides an AI-powered w
 - **State Management:** Zustand
 - **Styling:** Tailwind CSS
 - **Charts:** Recharts
-- **Icons:** Lucide React
+- **Icons:** none; every label and state is a word
 - **AI Providers:** Anthropic Claude, OpenAI GPT, Ollama (local LLaMA, Mistral)
 - **Protocol:** MCP (Model Context Protocol) for extensions
 
@@ -740,7 +740,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 - Release notes: docs/user-guide/whats-new.md
 
 **v3.4.0** (2026-07-11)
-- Command Console / Carbon Pro design system across every renderer surface — dual-shift Night Ops + Day Shift
+- Command Console design system across every renderer surface, since replaced by Solid State (`DESIGN.md`) — dual-shift Night Ops + Day Shift
 - Local GGUF groundwork (the v3.3.0 scope) shipped inside this release as backend-only infrastructure
 
 **v3.2.1** (2026-05-12)

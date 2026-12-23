@@ -402,7 +402,7 @@ pnpm dist:linux  # Linux
 - Routine-driven work
 
 **v3.4.0 — Command Console aesthetic sweep** (released 2026-07-11):
-- Renderer recomposed onto the Command Console / Carbon Pro design system (`DESIGN.md`):
+- Renderer recomposed onto the Command Console design system (since replaced by Solid State, see `DESIGN.md`):
   faceplates, recessed wells, LCD readouts, stencil word-lamps, data-bound VU meters
 - Dual-shift theming — Night Ops (default) + Day Shift silver; displays stay dark in both
 - Local GGUF groundwork (the v3.3.0 scope) shipped inside this release as backend-only

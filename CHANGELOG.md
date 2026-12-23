@@ -9,8 +9,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A new look: Solid State.** The whole interface was rebuilt as a piece of
+  solid-state equipment: brushed metal plates for controls, glass displays for
+  what the app reports, amber glass for what you set, black keys for actions.
+  It has two finishes, black and silver, and displays stay dark in both.
+  `DESIGN.md` is rewritten to match and replaces the Command Console system.
+- **No icons, glyphs, emoji or em dashes in the app.** Every state is a word
+  beside a lamp. A contract test
+  (`apps/desktop/src/renderer/src/styles/design-contract.test.ts`) fails on
+  any of them, and on a type size, color or spacing outside the scale.
+- **One layout grammar.** Every view has one title, one line about it and at
+  most one lit key. Lists, tables, forms, drawers, empty, loading and error
+  states come from the same components, so spacing and type no longer differ
+  from page to page.
+- **One color per meaning.** Green is finished, amber waits for a person, red
+  has failed, blue is live. A blocked ticket is amber on every screen; it was
+  red on some and amber on others.
+- **The dashboard leads with four counts** (live runs, open work, blocked,
+  approvals), and each opens what it counts.
+- **Tickets, meetings, chat, projects and employees open in the same drawer.**
+  Ctrl Enter sends in all of them.
+- **A ticket can be moved and assigned without dragging**, from its drawer.
+- **Archiving a workspace and other destructive actions ask for a second
+  press.**
+- **Two typefaces instead of four.** Segoe UI on metal and Cascadia Mono on
+  displays, with Selawik bundled for systems without Segoe. Archivo, Public
+  Sans, Departure Mono, Iosevka, `lucide-react` and eight unused packages are
+  gone.
+
+### Security
+
+- **Every permission you set applies to tool calls.** Only a rule that named a
+  tool exactly had any effect. A rule for a kind of access (`shell`,
+  `filesystem.write`) or for a whole server matched nothing, "Ask first" let
+  the call through, and folder limits were never checked. `mcp-host.ts` now
+  checks each call, and each path in it, against `tool-permissions.ts` and
+  refuses it with the reason. "Ask first" is a refusal until you allow it,
+  because nothing can ask in the middle of a run.
+
 ### Fixed
 
+- **A restore can no longer damage the open database.** It copied files over
+  the database while the app had it open. A restore is now copied and checked
+  first, then swapped in on the next start before anything opens the database.
+  If any part fails, the current data stays as it was.
+- **A backup is complete or it is not kept.** If the database could not be
+  flushed or a vault file could not be read, the backup was still listed as a
+  good one. The database is now copied with SQLite's own backup, and a backup
+  that cannot be finished is removed and the reason is shown.
+- **Upload and Open location work in Files.** Neither did anything.
+- **Searching files for text with punctuation works.** `C++` or `it's` was
+  read as search syntax and failed.
+- **Settings are saved as you see them.** Values typed into the agent, planner
+  and Copilot limits were not saved, a permission preset deleted permissions it
+  had not set, unreadable MCP environment JSON was dropped without a word, and
+  a stored key was reported as "Connected".
+- **Dates are in your time zone.** The audit filter, goal dates and repeating
+  schedules used UTC or a fixed 24 hours, so they could land on the wrong day.
+- **Failures are shown.** Creating a ticket, project or goal, sending in chat,
+  interjecting in a meeting, dismissing an insight and loading models, files
+  or telemetry could all fail without a message. A message that did not send
+  stays in the box.
+- **An audit export holds everything the filter matches.** It stopped at 10,000
+  events and left out the pages before the one on screen.
+- **A closed ticket records when it was closed**, whichever way it was closed.
+- **One unreadable file no longer stops a whole upload.**
+- **Editing a runtime profile keeps the settings the form does not show**,
+  including its reference to a stored secret.
+- **Benchmarks run in the built app.** They depended on a test helper that
+  only existed in development.
+- **The GPU is detected on Windows 11.** The app asked `wmic`, which Windows 11
+  no longer includes. It asks `nvidia-smi`, then the Windows video controller
+  list.
+- **Streamed text is no longer stored once per token.** Each piece was written
+  to the events table, which filled the timeline and the database. The finished
+  message is stored, and the pieces only go to the screen.
+- **A finished meeting is no longer polled**, and a new conversation appears in
+  Chat at once.
 - **Senior Management employees are treated as Senior Management.** Role
   files spell the level `senior_management` and a hire copies that onto the
   employee, but every level table on the employee side is keyed on

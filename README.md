@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml/badge.svg)](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-4%2C718%20passing-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-5%2C063%20passing-brightgreen.svg)](#testing)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
 
 Open-source, privacy-first, local-first desktop app for running AI-agent organizations. You don't manage prompts or pipelines; you run a **company**: hire employees from a curated role library, build an org chart with real hierarchy, set goals, break them into projects, file tickets, schedule future work, watch the team work in real-time, chat with anyone on demand, and pull everyone into an all-hands meeting with one click.
@@ -15,7 +15,7 @@ Open-source, privacy-first, local-first desktop app for running AI-agent organiz
 
 https://github.com/user-attachments/assets/bda8d55f-831b-465d-b361-ffe18bc54418
 
-*A real session on the shipped v3.5.0 build in **Night Ops**: hire a VP of Engineering, check the org chart, open Tickets from the Ctrl+K command palette, file tickets with owners, and watch Mission Control. The whole app is built on the Command Console design system: brushed-aluminum faceplates, phosphor LCD readouts, stencil word-lamps, and data-bound VU meters.*
+*A real session on v3.5.0: hire a VP of Engineering, check the org chart, open Tickets from the Ctrl+K command palette, file tickets with owners, and watch Mission Control. The recording predates the Solid State interface shown in the pictures below.*
 
 </div>
 
@@ -41,31 +41,34 @@ Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers
 
 - **57 curated F10 roles**: 55 user roles across 6 hierarchy levels (Officer, Senior Management, Management, Supervisor, Lead, IC) plus 2 hidden system roles, hand-written role specifications, not generic templates
 - **Multi-company workspace**: run multiple AI organizations side-by-side, each with its own employees, goals, and settings
-- **Org chart editor**: drag-to-rearrange reporting lines, promote, fire, set managers, edit employee profiles, visualize the full hierarchy with color-coded levels
-- **Hire dialog**: searchable role catalog with level filter chips, one-click hiring from the curated pack
+- **Org chart editor**: drag-to-rearrange reporting lines, promote, fire, set managers, edit employee profiles, see the full hierarchy at a glance
+- **Hire dialog**: search all 55 roles, grouped by level, and set the manager in the same step
 
 ### The Live Cockpit
 
-- **Mission Control dashboard**: five subviews: Mission Control (live ops stats, queues, runs, runtime heartbeats), Timeline (event feed), Stream (raw LLM output), Floor (employee activity grid), Commands (palette history with intent labels)
-- **Annunciator rail**: five real signal lamps (QUE / GGUF / BUDG / APPR / MTG) with a master-caution acknowledge ritual: blinking means unacknowledged, click to ack, click again to teleport to the source view
+- **Mission Control dashboard**: five subviews: Mission Control (live runs, open and blocked work, approvals, queues, runtime heartbeats), Timeline (event feed), Stream (raw LLM output), Floor (employee activity grid), Commands (palette history with intent labels)
+- **System lamps**: queue, models, budget, approvals and meetings each have a lamp in the status strip. A blinking lamp has not been acknowledged: the first press acknowledges it, the next opens what it reports
 - **Goals and projects**: set company-level goals with auto-derived progress meters, create projects with lead / priority / target date, track everything on a status kanban
 - **Schedule and calendar**: a team week view plus agenda: manual tasks and reminders alongside automatic ticket due dates, project targets, goal targets, overdue counters, and assigned agent wakeups
-- **Ticket kanban**: 4-column board (Open, In Progress, Blocked, Done) with drag-to-move, a detail rail for participants / attachments / discussion / ticket memory, and automatic agent assignment
+- **Ticket kanban**: 4-column board (Open, In Progress, Blocked, Done) with drag-to-move, a detail panel for participants / attachments / discussion / ticket memory, and automatic agent assignment
 - **One-click meetings**: call an all-hands with selected attendees, interject mid-meeting, auto-generated minutes with action item extraction
 - **Real-time telemetry**: company stats, daily usage charts, per-employee breakdown, cost analysis by provider and model with date range filtering plus Work / Agentic / Copilot run-kind filters
 
-### The Command Console design system
+### The Solid State design system
 
-Team-X's interface is a purpose-built hardware design language, **Command Console / Carbon Pro**, modeled on professional broadcast and DJ gear rather than generic SaaS chrome:
+Team-X looks like a piece of solid-state equipment, not a web page. [DESIGN.md](DESIGN.md) is the full specification:
 
-- **Dual-shift theming**: **Night Ops** (brushed black aluminum, default) and **Day Shift** (silver anodized), switchable from the top bar. Displays stay void-black in both shifts, exactly like real silver hardware keeps black LCDs
-- **Stencil word-lamps**: status is a word in a lamp tile (`GO / HOLD / NO-GO / STBY / EXEC`), never an ambiguous icon or colored dot
-- **Functional instrumentation**: LCD readouts and VU meters are data-bound only (queue pressure, goal progress, workforce utilization); nothing blinks or glows for decoration
-- **The dual-form red rule**: steady red means LIVE / armed / command authority; blinking red is a question that demands an answer
+- **Four materials**: brushed metal plates hold the controls, glass displays hold what the app reports, amber glass holds what you type or choose, and black keys do things. The material decides the typeface and the color
+- **Words, never icons**: no icons, glyphs or emoji anywhere. Every state is a word beside a lamp, so no meaning rests on color alone
+- **Colors with one meaning each**: green finished, amber waits for a person, red failed, blue live. One key per view is lit: the next step
+- **Meters and digits show real data**: nothing glows, moves or counts for decoration
+- **Two finishes**: black (the default) and silver, switched from the top bar. Displays stay dark in both, as they do on silver hardware
 
-![Team-X Mission Control in Day Shift](docs/media/hero-day-shift.png)
+![Mission Control in the black finish](docs/media/mission-control-black.jpg)
 
-*The same dashboard in **Day Shift**: silver chassis, displays stay dark.*
+![Mission Control in the silver finish](docs/media/mission-control-silver.jpg)
+
+![The ticket board](docs/media/tickets-black.jpg)
 
 ### Autonomy control plane
 
@@ -83,7 +86,7 @@ A full operator console for governed autonomous work (the **Autonomy** tab, 10 s
 
 - **9 LLM providers**: Ollama (local), Anthropic, OpenAI, Google Gemini, Groq, OpenRouter, Together AI, Fireworks AI, plus any OpenAI-compatible endpoint
 - **Privacy tiers**: Local, Open-Source Cloud, Proprietary Cloud; filter which providers your agents can use
-- **Adaptive runtime strategy**: Auto, Hybrid, Always-On, or Lean mode based on a live hardware profile (CPU cores, RAM, GPU, VRAM shown in Settings). GPU detection is native on all three platforms: `wmic` on Windows, `system_profiler` on macOS (Apple Silicon reports its unified-memory GPU budget), and `nvidia-smi` with an `lspci` fallback on Linux
+- **Adaptive runtime strategy**: Auto, Hybrid, Always-On, or Lean mode based on a live hardware profile (CPU cores, RAM, GPU, VRAM shown in Settings). GPU detection is native on all three platforms: `nvidia-smi`, then the Windows video controller list, on Windows, `system_profiler` on macOS (Apple Silicon reports its unified-memory GPU budget), and `nvidia-smi` with an `lspci` fallback on Linux
 - **MCP tool calling**: agents use Model Context Protocol tools via a singleton host with connection pooling and `tools_allowed`/`tools_denied` enforcement
 - **Skills & authority**: install skills from a local folder or GitHub URL, import MCP servers from templates or manual config, and govern everything through authority grants and per-employee permissions
 - **Employee-to-employee messaging**: agents communicate with colleagues via built-in tools, forming collaborative workflows
@@ -98,13 +101,13 @@ A full operator console for governed autonomous work (the **Autonomy** tab, 10 s
 - **Live step log + persisted thread**: the palette streams each loop step as a labeled card (plan → tool call → tool result → answer) with provider and token footer; full transcripts persist for later reference, and every run can be canceled mid-flight
 - **Task Planner (write-side)**: Management-and-above agents can decompose projects into tickets, delegate subtasks with deterministic workload scoring, and review deliverables. Level-gated tool injection, an amber confirmation gate before any ticket is created, and four clamped guardrail settings in Settings → Task Planner
 - **Copilot (proactive analyst)**: a hidden `system-copilot` employee analyzes the company on a 5-minute cadence (plus event triggers) and surfaces insights across five categories (`operational` / `cost` / `org` / `workflow` / `anomaly`) with three severities. Deterministic dedup, dismissal-feedback weight tuning (advisory by default, self-tuning opt-in), and zero phone-home: analysis runs on whatever provider you've configured
-- **Copilot UI**: right-side sidebar (`Cmd+Shift+K`, Sparkles toolbar button, or dashboard widget) with severity-sorted insight feed, category/severity filters, CSV/JSON export, action-suggestion buttons through the gated command pipeline, and an Ask-Copilot box that routes free-form questions through the agentic harness
+- **Copilot UI**: right-side drawer (`Cmd+Shift+K`, the Copilot key in the top bar, or the dashboard panel) with severity-sorted insight feed, category/severity filters, CSV/JSON export, action-suggestion buttons through the gated command pipeline, and an Ask-Copilot box that routes free-form questions through the agentic harness
 
 ### Ship-Ready
 
 - **File vault + agent-created deliverables**: filesystem-backed blob storage with SHA256 integrity verification, FTS5 full-text search, ticket attachments, and employee-generated `txt` / `md` / `csv` / `json` / `html` / `docx` / `xlsx` / `pptx` outputs
-- **One-click backup/restore**: full SQLite + vault archive with manifest validation
-- **Append-only audit log**: filterable event timeline with summary cards, actor search, date range picker, and CSV/JSON export
+- **One-click backup and restore**: the database and every vault file in one archive, checked against its manifest. A restore is prepared first and applied on the next start, before anything opens the database
+- **Append-only audit log**: event timeline filtered by person, date and type, with CSV and JSON export of everything the filter matches
 - **Workspace portability**: export a company as a template package, preview and import packages, share with a reviewed posture
 - **Paperclip Import**: preview a Paperclip export folder (agents, runtimes, tickets, skills, unsupported adapters, missing secrets), save it as a `.teamx-package.json`, and review & import it through Portability; nothing is created until Portability commits it
 - **Private Operator Access**: a read-only decision record of what a non-workstation device would be allowed to do in a workspace (Localhost / Tailscale / Hosted bridge), with every refusal and its reason; nothing opens a listener
@@ -172,17 +175,17 @@ Team-X/
                             local-gguf (library / pool / runtime / endpoints /
                             hf-downloads / benchmarks), heartbeat
     src/preload/            Context-isolated bridge (TeamXApi)
-    src/renderer/           React 19 + Tailwind + shadcn/ui on the
-                            Command Console design system (DESIGN.md)
-      components/console/   Faceplate, LampTile, LcdWell, MetricTile,
-                            VuMeter, AnnunciatorRail, ShiftToggle, Tag
+    src/renderer/           React 19 + Tailwind + Radix on the Solid
+                            State design system (DESIGN.md)
+      components/console/   Plate, Glass, Readout, Meter, Lamp, LatchPad,
+                            Segmented, Board, DetailSheet, ViewHeader
       features/             audit, autonomy, chat, command, copilot,
                             dashboard, hire, meetings, memory, models,
                             orgchart, projects, settings, telemetry, tickets,
                             user-guide, vault, workspace
       hooks/                React Query hooks
       store/                Zustand app store
-    e2e/                    20 Playwright specs / 29 cases
+    e2e/                    20 Playwright specs / 30 cases
   packages/
     shared-types/           IPC contract types, event types, entities
     role-schema/            Role-spec parser + renderer + pack signing
@@ -207,7 +210,7 @@ Team-X/
 - **Storage is SQLite + filesystem.** Metadata in SQLite, blobs on disk, SHA256 integrity. File blobs never go in the database.
 - **Provider resolution is the single LLM gateway.** The provider factory and runtime-profile resolver enforce the privacy tier on every run; the provider router carries concurrency caps and cost tracking.
 - **Events table is append-only.** Source of truth for the real-time dashboard and audit log.
-- **The design system is law.** Every surface follows `DESIGN.md` (Command Console / Carbon Pro): four-layer hardware depth, dual-shift theming, displays-stay-dark, data-bound instrumentation only.
+- **The design system is law.** Every surface follows `DESIGN.md` (Solid State): four materials, two finishes, words instead of icons, and instruments that only show real data. A contract test fails the build on an icon, a glyph or a style off the scale.
 - **Zero phone-home. Ever.** No telemetry, no analytics, no auto-update checks. Updates are explicitly user-triggered.
 - **Secrets live in the OS keychain** via keytar. Never in config files.
 
@@ -220,8 +223,8 @@ Team-X/
 | Desktop shell | Electron 44 |
 | Build | electron-vite + electron-builder |
 | Main process | Node.js 22 + TypeScript (strict) |
-| Renderer | React 19 + TypeScript + Tailwind CSS + shadcn/ui + Radix |
-| Design system | Command Console / Carbon Pro (`DESIGN.md`): Archivo, Public Sans, Departure Mono, Iosevka |
+| Renderer | React 19 + TypeScript + Tailwind CSS + Radix |
+| Design system | Solid State (`DESIGN.md`): Segoe UI on metal and Cascadia Mono on displays, with Selawik bundled where Segoe is missing |
 | State management | Zustand + React Query |
 | LLM integration | Vercel AI SDK + provider packages |
 | Agent framework | Custom orchestrator (not LangChain/CrewAI) |
@@ -232,8 +235,8 @@ Team-X/
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (4,718 tests / 376 files) |
-| E2E tests | Playwright (20 specs / 29 cases) |
+| Unit tests | Vitest (5,063 tests / 409 files) |
+| E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
 ---
@@ -329,20 +332,20 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **4,718 unit tests** across 376 files and **20 Playwright E2E specs** (29 cases):
+Team-X ships with **5,063 unit tests** across 409 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|
 | `smoke.spec.ts` | Boot, render employees, chat round-trip |
 | `ticket-flow.spec.ts` | Create ticket, assign, agent reply |
 | `meeting-flow.spec.ts` | Call meeting, interject, end, verify minutes |
-| `vault-backup.spec.ts` | Vault upload, integrity check, backup create/verify |
+| `vault-backup.spec.ts` | Vault upload, integrity check, backup create and restore |
 | `rag-flow.spec.ts` | RAG retrieval and attribution in agent turns |
 | `command-palette.spec.ts` | Cmd+K intent classification, destructive gate, history |
 | `agentic-loop.spec.ts` | Complex-request agentic loop, step log, persisted thread |
 | `task-planner.spec.ts` | Write-side planner, amber confirmation gate, decompose → delegate round-trip |
 | `copilot-service.spec.ts` | Periodic analyzer tick, insight dedup, dismiss, ask-the-copilot, gate regression guards |
-| `copilot-ui.spec.ts` | Sparkles toolbar toggle, sidebar + insight card, dismiss optimistic update, `Cmd+Shift+K` shortcut |
+| `copilot-ui.spec.ts` | Copilot key in the top bar, drawer + insight card, dismiss optimistic update, `Cmd+Shift+K` shortcut |
 | `copilot-feedback.spec.ts` | Dismissal feedback, advisory weight suggestion, audit event, Settings weight display |
 | `copilot-insight-export.spec.ts` | Sidebar category filter, company-scope JSON export, all-company CSV export |
 | `phase-5-integration.spec.ts` | Cross-milestone stitch: RAG indexing, palette round-trip, write-side gate, copilot tick |
