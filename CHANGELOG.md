@@ -304,6 +304,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No module imports itself through another any more.
 - The text chunker no longer looks for the `tiktoken` package, which was never a
   dependency. It estimates tokens from the length of the text, as it always did.
+- Packaging works with `tar` 8, the only line without open advisories: `node-gyp`
+  is held at 13, because 12 passes it an argument it no longer accepts.
 - Three unused dependencies are removed: `@electron/rebuild` from the desktop
   app, and one workspace link each from `intelligence` and `telemetry-core`.
 - The tool set the end-to-end tests use is compared with the real one, name by
