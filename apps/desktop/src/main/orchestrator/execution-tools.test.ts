@@ -113,7 +113,7 @@ describe('execution tools', () => {
     await expect(
       buildFilesystemTool().execute({
         operation: 'read',
-        path: '..\\outside.txt',
+        path: '../outside.txt',
       }),
     ).resolves.toMatchObject(outsideTheWorkspace);
   });
@@ -276,7 +276,7 @@ describe('execution tools', () => {
   it('keeps document creation bounded to the configured workspace root', async () => {
     await expect(
       buildCreateDocumentTool().execute({
-        path: '..\\outside.docx',
+        path: '../outside.docx',
         content: 'escape',
       }),
     ).resolves.toMatchObject(outsideTheWorkspace);
@@ -377,9 +377,9 @@ describe('the folders an employee is limited to', () => {
   };
 
   it('cover a working directory someone configured', async () => {
-    const isPathAllowed = vi.fn((path: string) => !path.includes('private'));
+    const isPathAllowed = vi.fn((path: string) => !path.includes('off-limits'));
     const tools = buildTools({ isPathAllowed });
-    await mkdir(join(tempDir, 'private'));
+    await mkdir(join(tempDir, 'off-limits'));
 
     await expect(use(tools, 'filesystem', { operation: 'list', path: '.' })).resolves.toMatchObject(
       { success: true },
@@ -387,19 +387,19 @@ describe('the folders an employee is limited to', () => {
     expect(isPathAllowed).toHaveBeenCalledWith(tempDir);
 
     for (const [name, args] of [
-      ['filesystem', { operation: 'list', path: 'private' }],
-      ['create_document', { path: 'private/a.md', content: 'x' }],
-      ['shell', { command: 'node', args: ['--version'], cwd: 'private' }],
-      ['git', { subcommand: 'status', cwd: 'private' }],
+      ['filesystem', { operation: 'list', path: 'off-limits' }],
+      ['create_document', { path: 'off-limits/a.md', content: 'x' }],
+      ['shell', { command: 'node', args: ['--version'], cwd: 'off-limits' }],
+      ['git', { subcommand: 'status', cwd: 'off-limits' }],
     ] as const) {
       await expect(use(tools, name, args)).resolves.toMatchObject(outsideTheLimits);
     }
   });
 
   it('cover what a link inside the workspace points to', async () => {
-    await mkdir(join(tempDir, 'private'));
-    await symlink(join(tempDir, 'private'), join(tempDir, 'link'), 'junction');
-    const tools = buildTools({ isPathAllowed: (path) => !path.includes('private') });
+    await mkdir(join(tempDir, 'off-limits'));
+    await symlink(join(tempDir, 'off-limits'), join(tempDir, 'link'), 'junction');
+    const tools = buildTools({ isPathAllowed: (path) => !path.includes('off-limits') });
 
     await expect(
       use(tools, 'filesystem', { operation: 'list', path: 'link' }),

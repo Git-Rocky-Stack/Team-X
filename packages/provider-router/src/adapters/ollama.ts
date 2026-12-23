@@ -1,6 +1,7 @@
 /** Ollama adapter, through its OpenAI-compatible API. Ollama needs no key. */
 
 import type { ProviderStreamFn } from '../stream.js';
+import { withoutTrailingSlashes } from './embed-request.js';
 import { makeCompatStream } from './openai-compat.js';
 
 const DEFAULT_HOST = 'http://localhost:11434';
@@ -30,4 +31,4 @@ export function makeOllamaStream({ model, baseURL }: OllamaAdapterOptions): Prov
 }
 
 /** Settings store the address of Ollama's own API, which ends in `/api`. */
-const toHost = (baseURL: string) => baseURL.replace(/\/+$/, '').replace(/\/(api|v1)$/, '');
+const toHost = (baseURL: string) => withoutTrailingSlashes(baseURL).replace(/\/(api|v1)$/, '');

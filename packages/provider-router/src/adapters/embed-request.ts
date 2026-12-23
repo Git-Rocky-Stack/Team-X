@@ -17,7 +17,9 @@ export interface EmbedRequest {
 }
 
 export function withoutTrailingSlashes(url: string): string {
-  return url.replace(/\/+$/, '');
+  let end = url.length;
+  while (url[end - 1] === '/') end -= 1;
+  return url.slice(0, end);
 }
 
 /** Ollama answers `{ error: "..." }`, OpenAI `{ error: { message: "..." } }`. */

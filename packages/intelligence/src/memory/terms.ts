@@ -86,12 +86,11 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
 /** Ordered significant terms of `text` (duplicates removed). */
 export function significantTerms(text: string): string[] {
   const seen = new Set<string>();
-  for (const raw of text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}+#.'-]*/gu) ?? []) {
-    // Trailing punctuation is sentence structure, not part of the term; `+`
-    // and `#` are kept because they end real names (C++, C#).
-    const token = raw.replace(/[.'-]+$/u, '');
-    if (token.length === 0 || STOP_WORDS.has(token)) continue;
-    seen.add(token);
+  // Trailing punctuation is sentence structure, not part of the term; `+` and
+  // `#` may end one because they end real names (C++, C#).
+  const terms = /[\p{L}\p{N}](?:[\p{L}\p{N}+#.'-]*[\p{L}\p{N}+#])?/gu;
+  for (const [term] of text.toLowerCase().matchAll(terms)) {
+    if (!STOP_WORDS.has(term)) seen.add(term);
   }
   return [...seen];
 }

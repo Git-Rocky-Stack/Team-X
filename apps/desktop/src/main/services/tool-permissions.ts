@@ -28,7 +28,7 @@ export type ToolRefusal = 'explicit-deny' | 'not-allowlisted';
 /** Everything that limits what one employee's tools may do. */
 export interface ToolAccess extends ToolRules {
   /** Whether their tools may touch a path on disk. Give it a full path. */
-  isPathAllowed: (path: string) => boolean;
+  isPathAllowed: (path: string) => boolean | Promise<boolean>;
   /** Under Local Only nothing may leave this machine. */
   isLocalOnly: () => boolean;
 }

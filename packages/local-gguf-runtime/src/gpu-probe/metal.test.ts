@@ -112,6 +112,12 @@ describe('parseSystemProfiler', () => {
     const out = parseSystemProfiler('not system_profiler output');
     expect(out.devices).toHaveLength(0);
   });
+
+  it('reads a long run of blank lines without stalling', () => {
+    const started = performance.now();
+    parseSystemProfiler(`Chipset Model: Apple M4\n${'\n'.repeat(300_000)}`);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
 });
 
 describe('probeMetal', () => {

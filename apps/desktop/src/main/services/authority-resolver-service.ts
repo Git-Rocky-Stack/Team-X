@@ -1,4 +1,4 @@
-import { win32 as pathWin32, posix } from 'node:path';
+import { isAbsolute, win32 as pathWin32, posix } from 'node:path';
 
 import {
   type AuthorityGrant,
@@ -9,6 +9,8 @@ import {
 } from '@team-x/shared-types';
 
 import { parseStringArray } from '../db/json-columns.js';
+
+import { followLinks } from './follow-links.js';
 
 interface AuthorityResolverEmployeeRow {
   id: string;
@@ -45,6 +47,8 @@ export interface AuthorityResolverServiceDeps {
   hardDeniedPaths?: string[];
   /** Where `{{documents}}`, `{{desktop}}` and `{{downloads}}` are on this machine. */
   knownFolders?: Partial<Record<KnownFolder, string>>;
+  /** Where a path really leads. */
+  followLinks?: (path: string) => Promise<string>;
 }
 
 export type KnownFolder = 'documents' | 'desktop' | 'downloads';
@@ -54,9 +58,10 @@ export interface AuthorityResolverService {
   evaluatePath(companyId: string, employeeId: string, candidatePath: string): PathAuthorityDecision;
   /**
    * Whether an employee's tools may touch a path. Without folder permissions any
-   * path is open. Allowing one folder closes the rest.
+   * path is open. Allowing one folder closes the rest. A limit also holds for the
+   * folder it leads to through a link, and for a path that reaches it through one.
    */
-  isPathAllowed(companyId: string, employeeId: string, candidatePath: string): boolean;
+  isPathAllowed(companyId: string, employeeId: string, candidatePath: string): Promise<boolean>;
 }
 
 type ResolverSourceKind = EffectiveAuthorityEntry['sourceKind'];
@@ -313,20 +318,22 @@ export function createAuthorityResolverService(
     );
   }
 
-  function evaluatePath(
-    companyId: string,
-    employeeId: string,
+  /** The rule that decides about a path. A folder can have more than one name. */
+  function matchPath(
+    entries: readonly EffectiveAuthorityEntry[],
     candidatePath: string,
+    namesOf: (folder: string) => readonly string[] = (folder) => [folder],
   ): PathAuthorityDecision {
-    const snapshot = resolveEmployee(companyId, employeeId);
     const normalizedPath = normalizeAuthorityPath(candidatePath);
-    const matches = snapshot.entries
+    const matches = entries
       .filter((entry) => entry.resourceKind === 'path')
-      .map(
-        (entry): MatchedPathEntry => ({
-          entry,
-          normalizedGrantPath: normalizeAuthorityPath(expandKnownFolder(entry.resourceId)),
-        }),
+      .flatMap((entry) =>
+        namesOf(expandKnownFolder(entry.resourceId)).map(
+          (name): MatchedPathEntry => ({
+            entry,
+            normalizedGrantPath: normalizeAuthorityPath(name),
+          }),
+        ),
       )
       .filter((entry) => pathGrantMatches(entry.normalizedGrantPath, normalizedPath))
       .sort(compareMatchedPathEntries);
@@ -339,14 +346,41 @@ export function createAuthorityResolverService(
     };
   }
 
-  function isPathAllowed(companyId: string, employeeId: string, candidatePath: string): boolean {
+  function evaluatePath(
+    companyId: string,
+    employeeId: string,
+    candidatePath: string,
+  ): PathAuthorityDecision {
+    return matchPath(resolveEmployee(companyId, employeeId).entries, candidatePath);
+  }
+
+  /** The path as written and where it really leads, which can be the same. */
+  async function namesOfPath(path: string): Promise<string[]> {
+    // Looking up a share would sign in to whatever server the path names.
+    if (!isAbsolute(path) || /^[\\/]{2}/.test(path)) return [path];
+    const target = await (deps.followLinks ?? followLinks)(path).catch(() => path);
+    return target === path ? [path] : [path, target];
+  }
+
+  async function isPathAllowed(
+    companyId: string,
+    employeeId: string,
+    candidatePath: string,
+  ): Promise<boolean> {
     const { snapshot, allowedByName } = resolveRules(companyId, employeeId);
-    if (!snapshot.entries.some((entry) => entry.resourceKind === 'path')) return true;
+    const limits = snapshot.entries.filter((entry) => entry.resourceKind === 'path');
+    if (limits.length === 0) return true;
     // A relative path could be anywhere, a denied folder included.
     if (!posix.isAbsolute(candidatePath) && !pathWin32.isAbsolute(candidatePath)) return false;
-    const { permission } = evaluatePath(companyId, employeeId, candidatePath);
-    if (permission !== 'inherit') return permission === 'allow';
-    return !allowedByName.has('path');
+
+    const folders = limits.map((entry) => expandKnownFolder(entry.resourceId));
+    const names = new Map(
+      await Promise.all(folders.map(async (f) => [f, await namesOfPath(f)] as const)),
+    );
+    return (await namesOfPath(candidatePath)).every((path) => {
+      const { permission } = matchPath(limits, path, (folder) => names.get(folder) ?? [folder]);
+      return permission === 'inherit' ? !allowedByName.has('path') : permission === 'allow';
+    });
   }
 
   return {

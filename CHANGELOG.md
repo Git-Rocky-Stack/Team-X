@@ -93,6 +93,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Folder limits follow links.** A limit was compared with a path letter by
+  letter, so a denied folder stayed open under its other name: through a link,
+  or by its real path when the limit named the link. Both names count now. On
+  macOS this also lets a limit on `/tmp` match `/private/tmp`.
 - **Every permission you set applies to tool calls.** Only a rule that named a
   tool exactly had any effect. A rule for a kind of access (`shell`,
   `filesystem.write`) or for a whole server matched nothing, "Ask first" let
@@ -135,6 +139,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A long run of blank lines or dots no longer freezes the app.** Reading an
+  imported document or a message took time that grew with the square of such a
+  run: 300,000 of them blocked the app for 20 to 57 seconds.
 - **A reply that broke off is no longer stored as finished.** Eight of the nine
   providers ignored errors in the middle of a reply, so an overloaded provider
   or a dropped connection looked like a complete answer. The turn now fails and

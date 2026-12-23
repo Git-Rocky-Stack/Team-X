@@ -83,7 +83,7 @@ export interface CallToolArgs {
   toolsAllowed: string[];
   toolsDenied: string[];
   /** Whether this employee's tools may touch a path on disk. */
-  isPathAllowed: (path: string) => boolean;
+  isPathAllowed: (path: string) => boolean | Promise<boolean>;
 }
 
 type AuthorityViolationReason = ToolRefusal | 'path-not-allowed';
@@ -484,9 +484,12 @@ export function createMcpHost(deps: McpHostDeps) {
     }
 
     // 2. Every place on disk the call names.
-    const blockedPath = pathArguments(args.toolName, args.toolArgs).find(
-      (path) => !args.isPathAllowed(path),
-    );
+    let blockedPath: string | undefined;
+    for (const path of pathArguments(args.toolName, args.toolArgs)) {
+      if (await args.isPathAllowed(path)) continue;
+      blockedPath = path;
+      break;
+    }
     if (blockedPath !== undefined) {
       return refuse(
         'path-not-allowed',

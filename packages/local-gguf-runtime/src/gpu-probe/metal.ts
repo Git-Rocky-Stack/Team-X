@@ -32,7 +32,7 @@ const UNIFIED_MEMORY_GPU_SHARE = 0.7;
 
 /** Reads `VRAM (Total): 8 GB` or `VRAM (Dynamic, Max): 1536 MB`; 0 when there is no such line. */
 function reportedVramMb(chunk: string): number {
-  const match = /^\s*VRAM \([^)]*\):\s+(\d+)\s*(GB|MB)/m.exec(chunk);
+  const match = /^[ \t]*VRAM \([^)]*\):[ \t]*(\d+)[ \t]*(GB|MB)/m.exec(chunk);
   if (!match) return 0;
   return Number(match[1]) * (match[2] === 'GB' ? 1024 : 1);
 }
@@ -57,7 +57,7 @@ export function parseSystemProfiler(raw: string): SystemProfilerParseResult {
   // corresponds to one adapter entry. The text before the first `Chipset Model:`
   // is the header (sliced off). Within each chunk we look for `Type:` and
   // `Metal Support:` on subsequent lines before the next adapter entry.
-  const chunks = raw.split(/^\s*Chipset Model:\s+/m);
+  const chunks = raw.split(/^[ \t]*Chipset Model:[ \t]+/m);
   // chunks[0] is the preamble ("Graphics/Displays:" header etc.)
   for (const chunk of chunks.slice(1)) {
     // First non-empty line of the chunk is the chipset name (up to newline)
@@ -66,17 +66,17 @@ export function parseSystemProfiler(raw: string): SystemProfilerParseResult {
     if (!chipsetModel) continue;
 
     // Within this chunk, find `Type:` and `Metal Support:` key-value lines
-    const typeMatch = /^\s*Type:\s+(.+)$/m.exec(chunk);
+    const typeMatch = /^[ \t]*Type:[ \t]*(\S.*)$/m.exec(chunk);
     if (!typeMatch) continue;
     const typeValue = typeMatch[1]?.trim();
     if (typeValue !== 'GPU') continue;
 
-    const metalMatch = /^\s*Metal Support:\s+(.+)$/m.exec(chunk);
+    const metalMatch = /^[ \t]*Metal Support:[ \t]*(\S.*)$/m.exec(chunk);
     const metalSupport = metalMatch?.[1]?.trim();
 
     // `Total Number of Cores:` is the GPU core count (not CPU cores — those
     // live in the Hardware: block). It drives the Metal n_gpu_layers heuristic.
-    const coresMatch = /^\s*Total Number of Cores:\s+(\d+)/m.exec(chunk);
+    const coresMatch = /^[ \t]*Total Number of Cores:[ \t]*(\d+)/m.exec(chunk);
     const coreCountStr = coresMatch?.[1];
     const coreCount = coreCountStr !== undefined ? Number.parseInt(coreCountStr, 10) : undefined;
 

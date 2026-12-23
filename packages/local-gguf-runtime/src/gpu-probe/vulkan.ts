@@ -23,7 +23,7 @@ const SOFTWARE_RENDERER_RE = /llvmpipe|swiftshader|software/i;
 
 const INTEGRATED_GPU = 'PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU';
 const MEMORY_HEAP_RE =
-  /memoryHeaps\[\d+\]:\s*size\s*=\s*(\d+)([\s\S]*?)(?=memoryHeaps\[|memoryTypes|$)/g;
+  /memoryHeaps\[\d+\]:\s*size\s*=\s*(\d+)\b([\s\S]*?)(?=memoryHeaps\[|memoryTypes|$)/g;
 
 /**
  * Memory the GPU can hold a model in, counted as llama.cpp's Vulkan backend

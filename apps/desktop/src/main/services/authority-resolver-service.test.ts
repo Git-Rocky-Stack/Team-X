@@ -1,5 +1,5 @@
 import { CEO_ROLE_ID, CEO_SHELL_CAPABILITY } from '@team-x/shared-types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAuthorityResolverService } from './authority-resolver-service.js';
 import { toolRefusal } from './tool-permissions.js';
@@ -279,32 +279,76 @@ describe('createAuthorityResolverService', () => {
       }).isPathAllowed('company-1', 'employee-1', path);
     const documents = { resourceId: '{{documents}}', permission: 'allow' as const };
 
-    it('opens every path when no folder is named', () => {
-      expect(allows('D:/anything.txt', [])).toBe(true);
+    it('opens every path when no folder is named', async () => {
+      expect(await allows('D:/anything.txt', [])).toBe(true);
     });
 
-    it('closes everything outside the allowed folders', () => {
-      expect(allows('c:/users/ada/documents/plan.md', [documents])).toBe(true);
-      expect(allows('C:/Users/Ada/Pictures/cat.png', [documents])).toBe(false);
-      expect(allows('C:/Users/Ada/Documents/../.ssh/id', [documents])).toBe(false);
-      expect(allows('C:/Users/Ada/Documents-old/plan.md', [documents])).toBe(false);
+    it('closes everything outside the allowed folders', async () => {
+      expect(await allows('c:/users/ada/documents/plan.md', [documents])).toBe(true);
+      expect(await allows('C:/Users/Ada/Pictures/cat.png', [documents])).toBe(false);
+      expect(await allows('C:/Users/Ada/Documents/../.ssh/id', [documents])).toBe(false);
+      expect(await allows('C:/Users/Ada/Documents-old/plan.md', [documents])).toBe(false);
     });
 
-    it('closes a denied folder inside an allowed one', () => {
+    it('closes a denied folder inside an allowed one', async () => {
       const secret = { resourceId: 'C:/Users/Ada/Documents/Secret', permission: 'deny' as const };
-      expect(allows('C:/Users/Ada/Documents/Secret/key.txt', [documents, secret])).toBe(false);
-      expect(allows('C:/Users/Ada/Documents/plan.md', [documents, secret])).toBe(true);
+      expect(await allows('C:/Users/Ada/Documents/Secret/key.txt', [documents, secret])).toBe(
+        false,
+      );
+      expect(await allows('C:/Users/Ada/Documents/plan.md', [documents, secret])).toBe(true);
     });
 
-    it('leaves other folders open when folders are only denied', () => {
+    it('leaves other folders open when folders are only denied', async () => {
       const secret = { resourceId: 'C:/Secret', permission: 'deny' as const };
-      expect(allows('C:/Work/plan.md', [secret])).toBe(true);
-      expect(allows('C:/Secret/plan.md', [secret])).toBe(false);
+      expect(await allows('C:/Work/plan.md', [secret])).toBe(true);
+      expect(await allows('C:/Secret/plan.md', [secret])).toBe(false);
     });
 
-    it('refuses what it cannot place: relative paths and folders to ask about', () => {
-      expect(allows('../plan.md', [documents])).toBe(false);
-      expect(allows('C:/Ask/plan.md', [{ resourceId: 'C:/Ask', permission: 'prompt' }])).toBe(
+    it('applies a limit written through a link to the folder it leads to', async () => {
+      const viaLink = (path: string, permission: 'allow' | 'deny') =>
+        createAuthorityResolverService({
+          employeesRepo: { getById: () => makeEmployee() },
+          authorityRepo: {
+            listForEmployee: () => [
+              makeGrant({ id: 'g', resourceKind: 'path', resourceId: '/tmp/plans', permission }),
+            ],
+          },
+          followLinks: async (folder) => folder.replace(/^\/tmp\//, '/private/tmp/'),
+        }).isPathAllowed('company-1', 'employee-1', path);
+
+      expect(await viaLink('/private/tmp/plans/a.md', 'deny')).toBe(false);
+      expect(await viaLink('/tmp/plans/a.md', 'deny')).toBe(false);
+      expect(await viaLink('/private/tmp/plans/a.md', 'allow')).toBe(true);
+      expect(await viaLink('/tmp/plans/a.md', 'allow')).toBe(true);
+      expect(await viaLink('/private/tmp/other/a.md', 'allow')).toBe(false);
+    });
+
+    it('looks at where a path leads, but never signs in to a server to find out', async () => {
+      const followLinks = vi.fn(async (path: string) =>
+        path.replace(/^\/work\/link/, '/home/ada/.ssh'),
+      );
+      const allowed = (path: string, resourceId: string, permission: 'allow' | 'deny') =>
+        createAuthorityResolverService({
+          employeesRepo: { getById: () => makeEmployee() },
+          authorityRepo: {
+            listForEmployee: () => [
+              makeGrant({ id: 'g', resourceKind: 'path', resourceId, permission }),
+            ],
+          },
+          followLinks,
+        }).isPathAllowed('company-1', 'employee-1', path);
+
+      expect(await allowed('/work/plan.md', '/work', 'allow')).toBe(true);
+      expect(await allowed('/work/link/key', '/work', 'allow')).toBe(false);
+      expect(await allowed('/work/link/key', '/home/ada/.ssh', 'deny')).toBe(false);
+      followLinks.mockClear();
+      expect(await allowed('\\\\server\\share\\a.md', 'C:/Work', 'deny')).toBe(true);
+      expect(followLinks.mock.calls.flat()).not.toContain('\\\\server\\share\\a.md');
+    });
+
+    it('refuses what it cannot place: relative paths and folders to ask about', async () => {
+      expect(await allows('../plan.md', [documents])).toBe(false);
+      expect(await allows('C:/Ask/plan.md', [{ resourceId: 'C:/Ask', permission: 'prompt' }])).toBe(
         false,
       );
     });
@@ -362,14 +406,16 @@ describe('createAuthorityResolverService', () => {
       expect(refusal(service, 'shell')).toBeNull();
     });
 
-    it('opens no other folder', () => {
+    it('opens no other folder', async () => {
       const work = { resourceKind: 'path' as const, resourceId: 'C:/Work' };
       const service = resolve([
         work,
         { ...work, permission: 'deny', scopeKind: 'employee', scopeId: 'employee-1' },
       ]);
-      expect(service.isPathAllowed('company-1', 'employee-1', 'C:/Work/plan.md')).toBe(false);
-      expect(service.isPathAllowed('company-1', 'employee-1', 'C:/Users/Ada/key.txt')).toBe(false);
+      expect(await service.isPathAllowed('company-1', 'employee-1', 'C:/Work/plan.md')).toBe(false);
+      expect(await service.isPathAllowed('company-1', 'employee-1', 'C:/Users/Ada/key.txt')).toBe(
+        false,
+      );
     });
   });
 

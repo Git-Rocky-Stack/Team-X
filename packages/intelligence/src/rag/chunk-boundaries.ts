@@ -120,7 +120,7 @@ export function detectBoundaries(text: string, contentType: ContentType): ChunkB
   // For prose and markdown, detect richer structure
   if (contentType === 'prose' || contentType === 'markdown' || contentType === 'mixed') {
     // Detect headings
-    const headingRegex = /^(#{1,6})\s+(.+)$/gm;
+    const headingRegex = /^(#{1,6})\s+\S/gm;
     for (const match of text.matchAll(headingRegex)) {
       boundaries.push({
         position: match.index,
@@ -148,7 +148,7 @@ export function detectBoundaries(text: string, contentType: ContentType): ChunkB
     }
 
     // Detect list items
-    const listRegex = /^(\s*)([-*+]|\d+\.)\s+/gm;
+    const listRegex = /^([^\S\r\n\u2028\u2029]*)([-*+]|\d+\.)\s/gm;
     for (const match of text.matchAll(listRegex)) {
       boundaries.push({
         position: match.index + (match[1] ?? '').length,
@@ -196,7 +196,7 @@ export function detectBoundaries(text: string, contentType: ContentType): ChunkB
     }
 
     // Detect sentences (for prose)
-    const sentenceRegex = /[.!?]+\s+(?=[A-Z]|["'])/g;
+    const sentenceRegex = /[.!?]\s+(?=[A-Z"'])/g;
     for (const match of text.matchAll(sentenceRegex)) {
       boundaries.push({
         position: match.index + match[0].length,
