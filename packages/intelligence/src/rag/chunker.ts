@@ -136,7 +136,7 @@ function lastWhitespace(text: string, from: number, to: number): number {
 }
 
 function splitSentences(text: string): string[] {
-  const raw = text.match(/[^.!?]+(?:[.!?]+|$)/g);
+  const raw = text.match(/[^.!?]+[.!?]*/g);
   if (!raw) return [text];
   return raw.map((s) => s.trim()).filter((s) => s.length > 0);
 }

@@ -21,7 +21,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, recordRevealedFiles } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -277,6 +277,7 @@ test.describe('Team-X Phase 6 — M41 integration', () => {
 
     const exportCategory = await forceInsight(companyId);
     const exportSidebar = await openSidebar();
+    const revealedFiles = await recordRevealedFiles(app);
     await exportSidebar.locator(`[data-copilot-category-filter="${exportCategory}"]`).click();
     await expect(
       exportSidebar.locator(`[data-copilot-category="${exportCategory}"]`).first(),
@@ -287,6 +288,7 @@ test.describe('Team-X Phase 6 — M41 integration', () => {
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(status).toContainText(/Exported [1-9]\d* insights?/);
     await expect(status).toContainText('.json');
+    expect(await revealedFiles()).toEqual([expect.stringMatching(/\.json$/)]);
 
     await expect(window.getByText('Confirm destructive action')).not.toBeVisible();
   });
