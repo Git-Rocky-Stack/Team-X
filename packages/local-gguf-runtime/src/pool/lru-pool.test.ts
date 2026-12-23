@@ -32,8 +32,8 @@ function makeLoadModel(handleFactory: (modelId: string) => ServerHandle) {
 describe('createLruPool', () => {
   it('throws a plain Error when initialMax < 1', () => {
     const deps = { loadModel: makeLoadModel(() => makeFakeHandle()) };
-    expect(() => createLruPool(deps, 0)).toThrow('maxConcurrent must be ≥ 1');
-    expect(() => createLruPool(deps, -1)).toThrow('maxConcurrent must be ≥ 1');
+    expect(() => createLruPool(deps, 0)).toThrow('maxConcurrent must be at least 1');
+    expect(() => createLruPool(deps, -1)).toThrow('maxConcurrent must be at least 1');
   });
 
   it('creates a pool successfully when initialMax ≥ 1', () => {
@@ -57,7 +57,7 @@ describe('LruPool.acquire', () => {
     const result = await pool.acquire('model-a');
 
     expect(loadModel).toHaveBeenCalledOnce();
-    expect(loadModel).toHaveBeenCalledWith('model-a');
+    expect(loadModel).toHaveBeenCalledWith('model-a', expect.any(AbortSignal));
     expect(result).toBe(handle);
   });
 
@@ -405,5 +405,97 @@ describe('LruPool concurrency', () => {
 
     expect(handle.stop).toHaveBeenCalledOnce(); // released handle was stopped
     expect(pool.getStatus().loaded).toHaveLength(0); // entry did not leak back in
+  });
+});
+
+describe('LruPool crash handling', () => {
+  function makeCrashableHandle(port: number) {
+    let crash: () => void = () => undefined;
+    const handle: ServerHandle = {
+      ...makeFakeHandle(port),
+      onCrash: (cb) => {
+        crash = () => cb({ exitCode: 139, stderr: 'sigsegv' });
+      },
+    };
+    return { handle, crash: () => crash() };
+  }
+
+  it('drops a crashed server, so the next acquire loads a new one', async () => {
+    const first = makeCrashableHandle(7200);
+    const second = makeCrashableHandle(7201);
+    const loadModel = vi
+      .fn()
+      .mockResolvedValueOnce(first.handle)
+      .mockResolvedValueOnce(second.handle);
+    const pool = createLruPool({ loadModel }, 1);
+
+    await pool.acquire('model-a');
+    first.crash();
+
+    expect(pool.getStatus().loaded).toHaveLength(0);
+    expect(await pool.acquire('model-a')).toBe(second.handle);
+  });
+
+  it('ignores a late crash report from a server that was already replaced', async () => {
+    const first = makeCrashableHandle(7300);
+    const second = makeCrashableHandle(7301);
+    const loadModel = vi
+      .fn()
+      .mockResolvedValueOnce(first.handle)
+      .mockResolvedValueOnce(second.handle);
+    const pool = createLruPool({ loadModel }, 1);
+
+    await pool.acquire('model-a');
+    await pool.release('model-a');
+    await pool.acquire('model-a');
+    first.crash();
+
+    expect(pool.getStatus().loaded.map((e) => e.handle)).toEqual([second.handle]);
+  });
+});
+
+describe('LruPool.shutdownAll during a load', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('stops a server that becomes ready after the shutdown began', async () => {
+    const handle = makeFakeHandle(7400);
+    let finishLoad: (h: ServerHandle) => void = () => undefined;
+    const loadModel = vi.fn(
+      () =>
+        new Promise<ServerHandle>((resolve) => {
+          finishLoad = resolve;
+        }),
+    );
+    const pool = createLruPool({ loadModel }, 1);
+
+    const acquired = pool.acquire('model-a');
+    const refused = expect(acquired).rejects.toThrow(/shut down/);
+    await flush();
+    const shutdown = pool.shutdownAll();
+    finishLoad(handle);
+    await shutdown;
+    await refused;
+
+    expect(handle.stop).toHaveBeenCalledOnce();
+    expect(pool.getStatus().loaded).toHaveLength(0);
+  });
+
+  it('aborts the running load, skips queued ones and refuses new ones', async () => {
+    const loadModel = vi.fn(
+      (_id: string, signal: AbortSignal) =>
+        new Promise<ServerHandle>((_res, rej) =>
+          signal.addEventListener('abort', () => rej(signal.reason)),
+        ),
+    );
+    const pool = createLruPool({ loadModel }, 1);
+
+    const running = expect(pool.acquire('model-a')).rejects.toThrow(/shut down/);
+    const queued = expect(pool.acquire('model-b')).rejects.toThrow(/shut down/);
+    await flush();
+    await pool.shutdownAll();
+    await Promise.all([running, queued]);
+
+    await expect(pool.acquire('model-c')).rejects.toThrow(/shut down/);
+    expect(loadModel).toHaveBeenCalledOnce();
   });
 });

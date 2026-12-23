@@ -21,6 +21,8 @@ export interface SpawnServerOptions {
   mmap?: boolean;
   mlock?: boolean;
   readyTimeoutMs?: number;
+  /** Aborting before the server is ready kills it and rejects with the abort reason. */
+  signal?: AbortSignal;
   spawnFn?: typeof nodeSpawn;
   onLog?: (chunk: string, stream: 'stdout' | 'stderr') => void;
 }
@@ -34,6 +36,10 @@ export interface ServerHandle {
 }
 
 const DEFAULT_READY_TIMEOUT_MS = 60_000;
+/** How long a server may take to stop by itself before it is killed. */
+const STOP_GRACE_MS = 5_000;
+/** How long to wait for a killed process to go before giving up on it. */
+const KILL_WAIT_MS = 2_000;
 // Readiness-line union, validated against llama.cpp b9371 on real hardware
 // (docs/spikes/2026-05-27-S4-llama-server-lifecycle.md). b9371 emits
 // `srv  llama_server: model loaded` immediately followed by
@@ -48,7 +54,35 @@ const READY_LINE_REGEX =
 // uncapped buffer is an unbounded heap-growth (OOM) vector in the host process.
 const STDERR_RETAIN_BYTES = 65_536;
 
+function hasExited(proc: ChildProcess): boolean {
+  // `!= null`: injected fake processes leave these undefined while running.
+  return proc.exitCode != null || proc.signalCode != null;
+}
+
+function killQuietly(proc: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
+  try {
+    proc.kill(signal);
+  } catch {
+    /* already dead */
+  }
+}
+
+function exitsWithin(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (hasExited(proc)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (exited: boolean) => {
+      clearTimeout(timer);
+      proc.removeListener('exit', onExit);
+      resolve(exited);
+    };
+    const onExit = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    proc.once('exit', onExit);
+  });
+}
+
 export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandle> {
+  opts.signal?.throwIfAborted();
   const spawnFn = opts.spawnFn ?? nodeSpawn;
   const args = buildArgs(opts);
 
@@ -102,6 +136,7 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
     () => ready,
     () => stderrBuf,
     opts.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
+    opts.signal,
   );
 
   if (proc.pid === undefined) {
@@ -133,25 +168,11 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
     baseUrl: `http://127.0.0.1:${opts.port}`,
     async stop(signal = 'SIGTERM') {
       stopped = true;
-      // exitCode is null while process is running; non-null once exited.
-      // signalCode may also be non-null on signal termination.
-      // For injected fake procs in tests these may be undefined — treat undefined as null.
-      const exitCode = (proc as ChildProcess & { exitCode: number | null | undefined }).exitCode;
-      const signalCode = (proc as ChildProcess & { signalCode: string | null | undefined })
-        .signalCode;
-      if (exitCode != null || signalCode != null) return;
-      try {
-        proc.kill(signal);
-      } catch {
-        /* already dead */
-      }
-      await new Promise<void>((resolve) => {
-        // Re-check in case process exited between the guard above and here.
-        const ec = (proc as ChildProcess & { exitCode: number | null | undefined }).exitCode;
-        const sc = (proc as ChildProcess & { signalCode: string | null | undefined }).signalCode;
-        if (ec != null || sc != null) return resolve();
-        proc.once('exit', () => resolve());
-      });
+      if (hasExited(proc)) return;
+      killQuietly(proc, signal);
+      if (await exitsWithin(proc, STOP_GRACE_MS)) return;
+      killQuietly(proc, 'SIGKILL');
+      await exitsWithin(proc, KILL_WAIT_MS);
     },
     onCrash(cb) {
       // Deliver immediately if the process already crashed before this
@@ -182,7 +203,9 @@ function buildArgs(opts: SpawnServerOptions): string[] {
     '-t',
     String(opts.nThreads),
   ];
-  if (opts.flashAttention) args.push('--flash-attn');
+  if (opts.flashAttention !== undefined) {
+    args.push('--flash-attn', opts.flashAttention ? 'on' : 'off');
+  }
   if (opts.mmap === false) args.push('--no-mmap');
   if (opts.mlock) args.push('--mlock');
   return args;
@@ -196,15 +219,17 @@ function buildArgs(opts: SpawnServerOptions): string[] {
  *   (c) proc emits 'exit' before ready → rejects with server-spawn-failed
  *       (unless the ready-line landed in the same tick — ready wins)
  *   (d) timeoutMs elapses without ready → kills proc, rejects
+ *   (e) `signal` aborts → kills proc, rejects with the abort reason
  *
  * Timer/listener-leak safety: `settle()` runs once (guarded by `settled`),
- * clears BOTH timers, and removes the 'exit'/'error' listeners it registered.
+ * clears BOTH timers, and removes every listener it registered.
  */
 function waitForReadyOrExit(
   proc: ChildProcess,
   isReady: () => boolean,
   stderrSnap: () => string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -227,6 +252,12 @@ function waitForReadyOrExit(
       // Spawn-level failure (ENOENT, EACCES). Surface it now, don't time out.
       settle(() => rejectSpawnFailed(null, err.message));
     };
+    const onAbort = () => {
+      settle(() => {
+        killQuietly(proc, 'SIGKILL');
+        reject(signal?.reason);
+      });
+    };
 
     const settle = (fn: () => void) => {
       if (settled) return;
@@ -235,11 +266,13 @@ function waitForReadyOrExit(
       clearTimeout(timeoutHandle);
       proc.removeListener('exit', onExit);
       proc.removeListener('error', onError);
+      signal?.removeEventListener('abort', onAbort);
       fn();
     };
 
     proc.on('exit', onExit);
     proc.on('error', onError);
+    signal?.addEventListener('abort', onAbort);
 
     const interval = setInterval(() => {
       if (isReady()) settle(() => resolve());
@@ -247,11 +280,7 @@ function waitForReadyOrExit(
 
     const timeoutHandle = setTimeout(() => {
       settle(() => {
-        try {
-          proc.kill('SIGKILL');
-        } catch {
-          /* already dead */
-        }
+        killQuietly(proc, 'SIGKILL');
         rejectSpawnFailed(null);
       });
     }, timeoutMs);

@@ -21,8 +21,32 @@ export interface VulkanProbeResult {
 /** Software-renderer filter: drop adapters that are pure software emulation. */
 const SOFTWARE_RENDERER_RE = /llvmpipe|swiftshader|software/i;
 
+const INTEGRATED_GPU = 'PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU';
+const MEMORY_HEAP_RE =
+  /memoryHeaps\[\d+\]:\s*size\s*=\s*(\d+)([\s\S]*?)(?=memoryHeaps\[|memoryTypes|$)/g;
+
 /**
- * Parse `vulkaninfo --summary` output into GPU devices.
+ * Memory the GPU can hold a model in, counted as llama.cpp's Vulkan backend
+ * counts it: device-local heaps, or every heap on an integrated GPU.
+ */
+function gpuMemoryMb(block: string, isIntegrated: boolean): number {
+  let bytes = 0;
+  for (const [, size, flags] of block.matchAll(MEMORY_HEAP_RE)) {
+    const usable = isIntegrated || flags?.includes('MEMORY_HEAP_DEVICE_LOCAL_BIT');
+    if (usable) bytes += Number(size);
+  }
+  return Math.floor(bytes / (1024 * 1024));
+}
+
+/** llama.cpp uses an integrated GPU only when there is no discrete one. */
+function dropUnusedSharedMemory(devices: GpuDevice[]): GpuDevice[] {
+  const hasDiscrete = devices.some((d) => d.deviceType !== INTEGRATED_GPU);
+  if (!hasDiscrete) return devices;
+  return devices.map((d) => (d.deviceType === INTEGRATED_GPU ? { ...d, vramMb: 0 } : d));
+}
+
+/**
+ * Parse `vulkaninfo` output, full or `--summary`, into GPU devices.
  *
  * vulkaninfo emits `GPUn:` block headers (e.g. `GPU0:`, `GPU1:`) followed by
  * tab-indented key = value pairs. We:
@@ -31,8 +55,7 @@ const SOFTWARE_RENDERER_RE = /llvmpipe|swiftshader|software/i;
  *     `driverInfo`, `apiVersion`, `deviceUUID` from each block.
  *  3. Filter out software renderers (llvmpipe, SwiftShader) by name.
  *  4. Set backend `'vulkan'` on every kept device.
- *  5. vramMb is not reported by vulkaninfo — set to 0 (optional field;
- *     the ranking service fills it via a secondary OS query if needed).
+ *  5. Read `vramMb` from the memory heaps. The summary has none, so it gives 0.
  */
 export function parseVulkaninfo(raw: string): VulkaninfoParseResult {
   // Split on GPU section headers — each chunk is one adapter block.
@@ -61,8 +84,7 @@ export function parseVulkaninfo(raw: string): VulkaninfoParseResult {
 
     const device: GpuDevice = {
       name: deviceName,
-      // vulkaninfo does not expose VRAM; set 0 — service layer adds via OS query
-      vramMb: 0,
+      vramMb: gpuMemoryMb(block, deviceType === INTEGRATED_GPU),
       backend: 'vulkan',
       ...(deviceType !== undefined ? { deviceType } : {}),
       ...(vendorId !== undefined ? { vendorId } : {}),
@@ -74,21 +96,24 @@ export function parseVulkaninfo(raw: string): VulkaninfoParseResult {
     devices.push(device);
   }
 
-  return { devices };
+  return { devices: dropUnusedSharedMemory(devices) };
+}
+
+async function runVulkaninfo(deps: ProbeVulkanDeps, args: string[]): Promise<GpuDevice[]> {
+  try {
+    const result = await deps.runCommand('vulkaninfo', args);
+    return result.exitCode === 0 ? parseVulkaninfo(result.stdout).devices : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function probeVulkan(deps: ProbeVulkanDeps): Promise<VulkanProbeResult> {
-  try {
-    const result = await deps.runCommand('vulkaninfo', ['--summary']);
-    if (result.exitCode !== 0) {
-      return { available: false, devices: [] };
-    }
-    const parsed = parseVulkaninfo(result.stdout);
-    return {
-      available: parsed.devices.length > 0,
-      devices: parsed.devices,
-    };
-  } catch {
-    return { available: false, devices: [] };
-  }
+  // Only the full report lists memory; the summary still finds the GPUs when it fails.
+  const [full, summary] = await Promise.all([
+    runVulkaninfo(deps, []),
+    runVulkaninfo(deps, ['--summary']),
+  ]);
+  const devices = full.length > 0 ? full : summary;
+  return { available: devices.length > 0, devices };
 }

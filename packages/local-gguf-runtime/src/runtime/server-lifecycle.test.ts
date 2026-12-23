@@ -320,3 +320,92 @@ describe('spawnServer', () => {
     expect(performance.now() - start).toBeLessThan(200);
   });
 });
+
+describe('spawnServer process handling', () => {
+  const OPTIONS = {
+    binaryPath: '/x/server',
+    modelPath: '/m.gguf',
+    port: 50000,
+    nCtx: 4096,
+    nGpuLayers: 35,
+    nBatch: 512,
+    nThreads: 8,
+  };
+
+  async function startServer(overrides: { flashAttention?: boolean } = {}) {
+    const proc = makeFakeProc();
+    const spawnFn = vi.fn().mockReturnValue(proc);
+    setImmediate(() => proc.stderr.emit('data', Buffer.from('model loaded\n')));
+    const handle = await spawnServer({ ...OPTIONS, ...overrides, spawnFn: spawnFn as never });
+    return { proc, handle, args: spawnFn.mock.calls[0]?.[1] as string[] };
+  }
+
+  it('gives --flash-attn the value b9371 requires', async () => {
+    const on = await startServer({ flashAttention: true });
+    expect(on.args[on.args.indexOf('--flash-attn') + 1]).toBe('on');
+
+    const off = await startServer({ flashAttention: false });
+    expect(off.args[off.args.indexOf('--flash-attn') + 1]).toBe('off');
+
+    const auto = await startServer();
+    expect(auto.args).not.toContain('--flash-attn');
+  });
+
+  it('kills a server that ignores the request to stop', async () => {
+    const { proc, handle } = await startServer();
+    proc.kill = vi.fn((signal?: string) => {
+      if (signal === 'SIGKILL') setImmediate(() => proc.emit('exit', null, 'SIGKILL'));
+      return true;
+    });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stopped = handle.stop();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(proc.kill).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await stopped;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(vi.mocked(proc.kill).mock.calls.map(([signal]) => signal)).toEqual([
+      'SIGTERM',
+      'SIGKILL',
+    ]);
+  });
+
+  it('gives up waiting for a process that never reports its exit', async () => {
+    const { handle } = await startServer();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stopped = handle.stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(stopped).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('kills a server that is still loading when the load is aborted', async () => {
+    const proc = makeFakeProc();
+    const controller = new AbortController();
+    const starting = spawnServer({
+      ...OPTIONS,
+      spawnFn: vi.fn().mockReturnValue(proc) as never,
+      signal: controller.signal,
+    });
+    controller.abort(new Error('quitting'));
+
+    await expect(starting).rejects.toThrow('quitting');
+    expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('does not start a process for a load that was already aborted', async () => {
+    const spawnFn = vi.fn();
+    const signal = AbortSignal.abort(new Error('quitting'));
+    await expect(spawnServer({ ...OPTIONS, spawnFn: spawnFn as never, signal })).rejects.toThrow(
+      'quitting',
+    );
+    expect(spawnFn).not.toHaveBeenCalled();
+  });
+});

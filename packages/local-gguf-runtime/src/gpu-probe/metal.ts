@@ -1,5 +1,6 @@
 // packages/local-gguf-runtime/src/gpu-probe/metal.ts
 import type { GpuDevice } from '@team-x/shared-types';
+import { probeCpu } from './cpu';
 
 export interface SystemProfilerParseResult {
   devices: GpuDevice[];
@@ -17,11 +18,23 @@ export interface ProbeMetalDeps {
    * without any real shell-out or platform detection.
    */
   platform: string;
+  /** Installed memory; defaults to this machine's. */
+  totalRamMb?: number;
 }
 
 export interface MetalProbeResult {
   available: boolean;
   devices: GpuDevice[];
+}
+
+/** Share of unified memory macOS lets the GPU use (Apple's guideline is 70 to 75%). */
+const UNIFIED_MEMORY_GPU_SHARE = 0.7;
+
+/** Reads `VRAM (Total): 8 GB` or `VRAM (Dynamic, Max): 1536 MB`; 0 when there is no such line. */
+function reportedVramMb(chunk: string): number {
+  const match = /^\s*VRAM \([^)]*\):\s+(\d+)\s*(GB|MB)/m.exec(chunk);
+  if (!match) return 0;
+  return Number(match[1]) * (match[2] === 'GB' ? 1024 : 1);
 }
 
 /**
@@ -33,10 +46,8 @@ export interface MetalProbeResult {
  *   - `Type: GPU`     — distinguishes GPU adapters from displays (Type: Display)
  *   - `Metal Support:` — e.g. "Metal 3"; gates shader-bundle compatibility
  *
- * VRAM note: Apple Silicon has unified memory — no VRAM line appears in
- * SPDisplaysDataType output. The parser sets `vramMb: 0`; the Phase 2
- * RuntimeService supplies the real value from `sysctl hw.memsize` after
- * probe, applying Apple's 70–75% allocation guideline for GPU work.
+ * VRAM note: Apple Silicon has unified memory, so its output has no VRAM line
+ * and the parser gives 0; `probeMetal` fills in the share the GPU may use.
  */
 export function parseSystemProfiler(raw: string): SystemProfilerParseResult {
   const devices: GpuDevice[] = [];
@@ -71,9 +82,7 @@ export function parseSystemProfiler(raw: string): SystemProfilerParseResult {
 
     const device: GpuDevice = {
       name: chipsetModel,
-      // vramMb intentionally 0 — Apple Silicon unified memory is supplied
-      // externally by the service layer via sysctl hw.memsize.
-      vramMb: 0,
+      vramMb: reportedVramMb(chunk),
       backend: 'metal',
       ...(metalSupport !== undefined ? { metalSupport } : {}),
       ...(coreCount !== undefined ? { coreCount } : {}),
@@ -95,11 +104,12 @@ export async function probeMetal(deps: ProbeMetalDeps): Promise<MetalProbeResult
     if (result.exitCode !== 0) {
       return { available: false, devices: [] };
     }
-    const parsed = parseSystemProfiler(result.stdout);
-    return {
-      available: parsed.devices.length > 0,
-      devices: parsed.devices,
-    };
+    const totalRamMb = deps.totalRamMb ?? probeCpu().ramMb;
+    const unifiedMb = Math.floor(totalRamMb * UNIFIED_MEMORY_GPU_SHARE);
+    const devices = parseSystemProfiler(result.stdout).devices.map((d) =>
+      d.vramMb > 0 ? d : { ...d, vramMb: unifiedMb },
+    );
+    return { available: devices.length > 0, devices };
   } catch {
     return { available: false, devices: [] };
   }

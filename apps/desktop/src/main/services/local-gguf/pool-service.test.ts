@@ -380,6 +380,24 @@ describe('pool-service', () => {
   });
 
   describe('shutdownAll', () => {
+    it('stops a server that is still loading', async () => {
+      const h = makeHarness();
+      h.spawnServer.mockImplementation(
+        ({ signal }: SpawnServerOptions) =>
+          new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason));
+          }),
+      );
+      const load = h.service.load('model-1');
+      await vi.waitFor(() => expect(h.spawnServer).toHaveBeenCalled());
+      const { signal } = firstCallArg<SpawnServerOptions>(h.spawnServer);
+      expect(signal?.aborted).toBe(false);
+      const quit = h.service.shutdownAll();
+      expect(signal?.aborted).toBe(true);
+      await expect(load).rejects.toThrow('shut down');
+      await quit;
+    });
+
     it('stops every loaded handle and empties the pool', async () => {
       const handle = makeHandle();
       const h = makeHarness({ handle, initialMax: 2 });
