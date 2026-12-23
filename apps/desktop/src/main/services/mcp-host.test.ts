@@ -355,6 +355,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: ['read_file'],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
@@ -390,6 +391,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: ['read_file'],
+        isPathAllowed: () => true,
       });
 
       expect(bus.emit).toHaveBeenCalledWith(
@@ -413,6 +415,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: ['write_file', 'list_dir'],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
@@ -433,6 +436,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(true);
@@ -452,6 +456,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: ['read_file', 'write_file'],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(true);
@@ -470,10 +475,32 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: ['read_file'],
         toolsDenied: ['read_file'],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
       expect(result.status).toBe('denied');
+    });
+
+    it('refuses a file call that leaves the allowed folders', async () => {
+      const { host, repos } = await setupHostWithTool();
+
+      const result = await host.callTool({
+        companyId: 'company-1',
+        serverId: 'srv-1',
+        toolName: 'read_file',
+        toolArgs: { path: 'C:/Users/Ada/.ssh/id_ed25519' },
+        runId: 'run-1',
+        employeeId: 'emp-1',
+        toolsAllowed: ['filesystem.read'],
+        toolsDenied: [],
+        isPathAllowed: (path) => path.startsWith('C:/Users/Ada/Documents'),
+      });
+
+      expect(result).toMatchObject({ success: false, status: 'denied' });
+      expect(result.error).toContain('.ssh');
+      expect(mockCallTool).not.toHaveBeenCalled();
+      expect(repos.toolCallsRepo.create).toHaveBeenCalledTimes(1);
     });
 
     it('returns error when server is not connected', async () => {
@@ -488,6 +515,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
@@ -508,6 +536,7 @@ describe('McpHost', () => {
         employeeId: 'emp-7',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(repos.toolCallsRepo.create).toHaveBeenCalledTimes(1);
@@ -548,6 +577,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.latencyMs).toBe(250);

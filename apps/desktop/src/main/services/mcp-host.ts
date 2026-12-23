@@ -34,6 +34,7 @@ import {
   scrubEnv,
   validateExecutable,
 } from './mcp-security.js';
+import { type ToolRefusal, pathArguments, toolRefusal } from './tool-permissions.js';
 
 export type McpTransportType = 'stdio' | 'sse';
 
@@ -69,7 +70,11 @@ export interface CallToolArgs {
   employeeId: string;
   toolsAllowed: string[];
   toolsDenied: string[];
+  /** Whether this employee's tools may touch a path on disk. */
+  isPathAllowed: (path: string) => boolean;
 }
+
+type AuthorityViolationReason = ToolRefusal | 'path-not-allowed';
 
 export interface CallToolResult {
   success: boolean;
@@ -115,7 +120,11 @@ export function createMcpHost(deps: McpHostDeps) {
 
   const now = deps.now ?? Date.now;
 
-  function emitAuthorityViolation(args: CallToolArgs, reason: 'explicit-deny' | 'not-allowlisted') {
+  function emitAuthorityViolation(
+    args: CallToolArgs,
+    reason: AuthorityViolationReason,
+    resource: { resourceKind: 'capability' | 'path'; resourceId: string },
+  ) {
     try {
       deps.bus.emit({
         type: 'authority.violation',
@@ -123,8 +132,7 @@ export function createMcpHost(deps: McpHostDeps) {
         actorId: args.employeeId,
         actorKind: 'employee',
         payload: {
-          resourceKind: 'capability',
-          resourceId: args.toolName,
+          ...resource,
           serverId: args.serverId,
           runId: args.runId,
           reason,
@@ -399,34 +407,47 @@ export function createMcpHost(deps: McpHostDeps) {
   async function callTool(args: CallToolArgs): Promise<CallToolResult> {
     const startTime = now();
 
-    // 1. Check tools_denied first (explicit denial wins)
-    if (args.toolsDenied.includes(args.toolName)) {
-      emitAuthorityViolation(args, 'explicit-deny');
-      const result: CallToolResult = {
-        success: false,
-        error: `Tool '${args.toolName}' is denied for your role`,
-        latencyMs: 0,
-        status: 'denied',
-      };
-      recordToolCall(args, result);
-      return result;
-    }
-
-    // 2. If tools_allowed is non-empty, tool must be in the list
-    if (args.toolsAllowed.length > 0 && !args.toolsAllowed.includes(args.toolName)) {
-      emitAuthorityViolation(args, 'not-allowlisted');
-      const result: CallToolResult = {
-        success: false,
-        error: `Tool '${args.toolName}' is not allowed for your role. Allowed: ${args.toolsAllowed.join(', ')}`,
-        latencyMs: 0,
-        status: 'denied',
-      };
-      recordToolCall(args, result);
-      return result;
-    }
-
-    // 3. Get the server
     const server = servers.get(args.serverId);
+
+    const refuse = (
+      reason: AuthorityViolationReason,
+      resource: { resourceKind: 'capability' | 'path'; resourceId: string },
+      error: string,
+    ): CallToolResult => {
+      emitAuthorityViolation(args, reason, resource);
+      const result: CallToolResult = { success: false, error, latencyMs: 0, status: 'denied' };
+      recordToolCall(args, result);
+      return result;
+    };
+
+    // 1. The tool itself: a denial wins, then a non-empty allowlist has to cover it.
+    const refusal = toolRefusal(
+      { toolName: args.toolName, serverName: server?.name },
+      { allowed: args.toolsAllowed, denied: args.toolsDenied },
+    );
+    if (refusal !== null) {
+      return refuse(
+        refusal,
+        { resourceKind: 'capability', resourceId: args.toolName },
+        refusal === 'explicit-deny'
+          ? `Tool '${args.toolName}' is denied for your role`
+          : `Tool '${args.toolName}' is not allowed for your role. Allowed: ${args.toolsAllowed.join(', ')}`,
+      );
+    }
+
+    // 2. Every place on disk the call names.
+    const blockedPath = pathArguments(args.toolName, args.toolArgs).find(
+      (path) => !args.isPathAllowed(path),
+    );
+    if (blockedPath !== undefined) {
+      return refuse(
+        'path-not-allowed',
+        { resourceKind: 'path', resourceId: blockedPath },
+        `'${blockedPath}' is outside the folders you may use. Give a full path inside one of them.`,
+      );
+    }
+
+    // 3. The server has to be up
     if (!server || !server.connected) {
       const result: CallToolResult = {
         success: false,

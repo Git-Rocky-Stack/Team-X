@@ -1,4 +1,4 @@
-import { win32 as pathWin32 } from 'node:path';
+import { win32 as pathWin32, posix } from 'node:path';
 
 import type {
   AuthorityGrant,
@@ -39,11 +39,20 @@ export interface AuthorityResolverServiceDeps {
   authorityRepo: AuthorityResolverAuthorityRepo;
   hardDeniedCapabilities?: string[];
   hardDeniedPaths?: string[];
+  /** Where `{{documents}}`, `{{desktop}}` and `{{downloads}}` are on this machine. */
+  knownFolders?: Partial<Record<KnownFolder, string>>;
 }
+
+export type KnownFolder = 'documents' | 'desktop' | 'downloads';
 
 export interface AuthorityResolverService {
   resolveEmployee(companyId: string, employeeId: string): EffectiveAuthoritySnapshot;
   evaluatePath(companyId: string, employeeId: string, candidatePath: string): PathAuthorityDecision;
+  /**
+   * Whether an employee's tools may touch a path. Without folder permissions any
+   * path is open. Allowing one folder closes the rest.
+   */
+  isPathAllowed(companyId: string, employeeId: string, candidatePath: string): boolean;
 }
 
 type ResolverSourceKind = EffectiveAuthorityEntry['sourceKind'];
@@ -237,14 +246,13 @@ export function createAuthorityResolverService(
 
     for (const entry of entries) {
       if (entry.resourceKind !== 'capability') continue;
-      if (entry.permission === 'deny') {
+      // Nothing can ask in the middle of a run, so "ask first" is a no until it is allowed.
+      if (entry.permission !== 'allow') {
         denylist.add(entry.resourceId);
         allowlist.delete(entry.resourceId);
         continue;
       }
-      if (entry.permission === 'allow' && !denylist.has(entry.resourceId)) {
-        allowlist.add(entry.resourceId);
-      }
+      if (!denylist.has(entry.resourceId)) allowlist.add(entry.resourceId);
     }
 
     return {
@@ -254,6 +262,13 @@ export function createAuthorityResolverService(
       toolsAllowed: Array.from(allowlist).sort(),
       toolsDenied: Array.from(denylist).sort(),
     };
+  }
+
+  function expandKnownFolder(path: string): string {
+    return path.replace(
+      /^\{\{(documents|desktop|downloads)\}\}/,
+      (token, name: KnownFolder) => deps.knownFolders?.[name] ?? token,
+    );
   }
 
   function evaluatePath(
@@ -268,7 +283,7 @@ export function createAuthorityResolverService(
       .map(
         (entry): MatchedPathEntry => ({
           entry,
-          normalizedGrantPath: normalizeAuthorityPath(entry.resourceId),
+          normalizedGrantPath: normalizeAuthorityPath(expandKnownFolder(entry.resourceId)),
         }),
       )
       .filter((entry) => pathGrantMatches(entry.normalizedGrantPath, normalizedPath))
@@ -282,8 +297,21 @@ export function createAuthorityResolverService(
     };
   }
 
+  function isPathAllowed(companyId: string, employeeId: string, candidatePath: string): boolean {
+    const folders = resolveEmployee(companyId, employeeId).entries.filter(
+      (entry) => entry.resourceKind === 'path',
+    );
+    if (folders.length === 0) return true;
+    // A relative path could be anywhere, a denied folder included.
+    if (!posix.isAbsolute(candidatePath) && !pathWin32.isAbsolute(candidatePath)) return false;
+    const { permission } = evaluatePath(companyId, employeeId, candidatePath);
+    if (permission !== 'inherit') return permission === 'allow';
+    return !folders.some((entry) => entry.permission === 'allow');
+  }
+
   return {
     resolveEmployee,
     evaluatePath,
+    isPathAllowed,
   };
 }

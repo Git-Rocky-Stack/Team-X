@@ -18,6 +18,7 @@ import {
 import { buildChatActionTools } from '../services/chat-action-tools.js';
 import { type RoleLoader, createRoleLoader } from '../services/role-loader.js';
 import { appendExecutionPolicy } from '../services/system-prompt.js';
+import { toolRefusal } from '../services/tool-permissions.js';
 
 import { calcCost } from './cost.js';
 import type { GovernanceServices } from './governance-services.js';
@@ -122,18 +123,10 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     ? undefined
     : async ({ employee, company, getRunId }) => {
         const mcpTools = mcpHost.listTools(company.id);
-        let toolsAllowed: string[] = JSON.parse(employee.toolsAllowedJson ?? '[]');
-        let toolsDenied: string[] = JSON.parse(employee.toolsDeniedJson ?? '[]');
-        try {
-          const effectiveAuthority = authorityResolver.resolveEmployee(company.id, employee.id);
-          toolsAllowed = effectiveAuthority.toolsAllowed;
-          toolsDenied = effectiveAuthority.toolsDenied;
-        } catch (err) {
-          console.error(
-            `[main] failed to resolve effective authority for ${employee.id}; falling back to role defaults:`,
-            err,
-          );
-        }
+        const { toolsAllowed, toolsDenied } = authorityResolver.resolveEmployee(
+          company.id,
+          employee.id,
+        );
         const specs: ToolSpec[] = [
           ...buildChatActionTools({
             companyId: company.id,
@@ -147,12 +140,18 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
           }),
         ];
 
-        // Pre-filter at definition time so the model never sees denied tools.
-        const allowedTools = mcpTools.filter((t) => {
-          if (toolsDenied.includes(t.name)) return false;
-          if (toolsAllowed.length > 0 && !toolsAllowed.includes(t.name)) return false;
-          return true;
-        });
+        // Pre-filter at definition time so the model never sees tools it may not use.
+        const serverNameOf = (toolName: string) => {
+          const serverId = mcpHost.findServerForTool(toolName, company.id);
+          return serverId ? mcpHost.getServer(serverId)?.name : undefined;
+        };
+        const allowedTools = mcpTools.filter(
+          ({ name }) =>
+            toolRefusal(
+              { toolName: name, serverName: serverNameOf(name) },
+              { allowed: toolsAllowed, denied: toolsDenied },
+            ) === null,
+        );
         specs.push(
           ...allowedTools.map((t) => ({
             name: t.name,
@@ -171,6 +170,8 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
                 employeeId: employee.id,
                 toolsAllowed,
                 toolsDenied,
+                isPathAllowed: (path) =>
+                  authorityResolver.isPathAllowed(company.id, employee.id, path),
               });
               if (!result.success) {
                 throw new Error(result.error ?? `Tool '${t.name}' failed`);

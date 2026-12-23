@@ -260,6 +260,64 @@ describe('createAuthorityResolverService', () => {
     expect(result.matchedEntry).toBeNull();
   });
 
+  describe('isPathAllowed', () => {
+    const allows = (
+      path: string,
+      grants: Array<{ resourceId: string; permission: 'allow' | 'deny' | 'prompt' }>,
+    ) =>
+      createAuthorityResolverService({
+        employeesRepo: { getById: () => makeEmployee() },
+        authorityRepo: {
+          listForEmployee: () =>
+            grants.map((grant, i) => makeGrant({ id: `g${i}`, resourceKind: 'path', ...grant })),
+        },
+        knownFolders: { documents: 'C:\\Users\\Ada\\Documents' },
+      }).isPathAllowed('company-1', 'employee-1', path);
+    const documents = { resourceId: '{{documents}}', permission: 'allow' as const };
+
+    it('opens every path when no folder is named', () => {
+      expect(allows('D:/anything.txt', [])).toBe(true);
+    });
+
+    it('closes everything outside the allowed folders', () => {
+      expect(allows('c:/users/ada/documents/plan.md', [documents])).toBe(true);
+      expect(allows('C:/Users/Ada/Pictures/cat.png', [documents])).toBe(false);
+      expect(allows('C:/Users/Ada/Documents/../.ssh/id', [documents])).toBe(false);
+      expect(allows('C:/Users/Ada/Documents-old/plan.md', [documents])).toBe(false);
+    });
+
+    it('closes a denied folder inside an allowed one', () => {
+      const secret = { resourceId: 'C:/Users/Ada/Documents/Secret', permission: 'deny' as const };
+      expect(allows('C:/Users/Ada/Documents/Secret/key.txt', [documents, secret])).toBe(false);
+      expect(allows('C:/Users/Ada/Documents/plan.md', [documents, secret])).toBe(true);
+    });
+
+    it('leaves other folders open when folders are only denied', () => {
+      const secret = { resourceId: 'C:/Secret', permission: 'deny' as const };
+      expect(allows('C:/Work/plan.md', [secret])).toBe(true);
+      expect(allows('C:/Secret/plan.md', [secret])).toBe(false);
+    });
+
+    it('refuses what it cannot place: relative paths and folders to ask about', () => {
+      expect(allows('../plan.md', [documents])).toBe(false);
+      expect(allows('C:/Ask/plan.md', [{ resourceId: 'C:/Ask', permission: 'prompt' }])).toBe(
+        false,
+      );
+    });
+  });
+
+  it('refuses a capability that has to be asked for', () => {
+    const service = createAuthorityResolverService({
+      employeesRepo: { getById: () => makeEmployee({ toolsAllowedJson: '["shell"]' }) },
+      authorityRepo: {
+        listForEmployee: () => [makeGrant({ resourceId: 'shell', permission: 'prompt' })],
+      },
+    });
+    const result = service.resolveEmployee('company-1', 'employee-1');
+    expect(result.toolsAllowed).toEqual([]);
+    expect(result.toolsDenied).toEqual(['shell']);
+  });
+
   it('enforces hard platform denies last', () => {
     const service = createAuthorityResolverService({
       employeesRepo: {
