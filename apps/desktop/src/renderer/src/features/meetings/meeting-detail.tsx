@@ -1,172 +1,139 @@
-import { ArrowLeft, Clock, FileText, Send, Square, Users2 } from 'lucide-react';
-import { useState } from 'react';
+import type { Employee } from '@team-x/shared-types';
 
-import { LampTile, RecessedWell, SubviewState } from '@/components/console/index.js';
+import {
+  DetailBody,
+  DetailFooter,
+  DetailHeader,
+  DetailSection,
+  Lamp,
+  Message,
+  MessageComposer,
+  MessageNote,
+  SubviewState,
+} from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import { actorLabel } from '@/features/audit/actor-label.js';
-import { useEmployees } from '@/hooks/use-employees.js';
+import { ConfirmButton } from '@/components/ui/confirm-button.js';
+import { FormError } from '@/components/ui/form-error.js';
+import { RichText } from '@/components/ui/rich-text.js';
 import { useEndMeeting, useInterjectMeeting, useMeetingDetail } from '@/hooks/use-meetings.js';
+import { actorLabel } from '@/lib/actor-label.js';
+import { formatDateTime, plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
 interface MeetingDetailPanelProps {
   meetingId: string;
+  employees: Employee[];
 }
 
-export function MeetingDetailPanel({ meetingId }: MeetingDetailPanelProps) {
-  const { data: detail, isLoading } = useMeetingDetail(meetingId);
-  // Speaker names come from the company's employees list (already cached
-  // by the rest of the app); the chair row on the detail covers the brief
-  // window before that list resolves.
-  const { data: employees = [] } = useEmployees(detail?.companyId ?? null);
+/** One meeting, live or ended, for the drawer. */
+export function MeetingDetailPanel({ meetingId, employees }: MeetingDetailPanelProps) {
+  const { data: detail, isError, refetch } = useMeetingDetail(meetingId);
   const endMeeting = useEndMeeting();
   const interject = useInterjectMeeting();
   const setActiveMeetingId = useAppStore((s) => s.setActiveMeetingId);
-  const [message, setMessage] = useState('');
+  const close = () => setActiveMeetingId(null);
 
-  if (isLoading || !detail) {
+  if (!detail) {
     return (
-      <div className="flex h-full items-center justify-center border-l border-[var(--hairline)] bg-card">
-        <SubviewState lampLabel="STBY" lampTone="hold" title="Loading meeting..." />
-      </div>
+      <section className="flex min-h-0 flex-1 flex-col" data-meeting-detail="">
+        <DetailHeader title="Meeting" onClose={close} />
+        {isError ? (
+          <SubviewState
+            state="error"
+            title="This meeting could not be loaded"
+            action={
+              <Button size="xs" variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : (
+          <SubviewState state="loading" title="Loading meeting" />
+        )}
+      </section>
     );
   }
 
-  const isActive = detail.status === 'active';
-  const knownSpeakers = detail.chair ? [...employees, detail.chair] : employees;
-
-  const handleInterject = async () => {
-    if (!message.trim()) return;
-    await interject.mutateAsync({ meetingId, content: message.trim() });
-    setMessage('');
-  };
-
-  const handleEnd = async () => {
-    await endMeeting.mutateAsync(meetingId);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleInterject();
-    }
-  };
+  const live = detail.status === 'active';
+  // The chair may have been let go since, so they are named from the meeting itself.
+  const speakers = detail.chair ? [...employees, detail.chair] : employees;
 
   return (
-    <div className="flex h-full flex-col border-l border-border bg-card">
-      {/* Header */}
-      <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-        <button
-          type="button"
-          onClick={() => setActiveMeetingId(null)}
-          className="cap p-1 lg:hidden"
-          aria-label="Back to meetings"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h3 className="truncate text-h3 text-foreground">{detail.agenda || 'Meeting'}</h3>
-          <div className="flex items-center gap-3 text-caption text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Users2 className="h-3 w-3" />
-              {detail.attendees.length} attendees
+    <section className="flex min-h-0 flex-1 flex-col" data-meeting-detail="">
+      <DetailHeader
+        title={detail.agenda || 'Untitled meeting'}
+        onClose={close}
+        meta={
+          <>
+            <Lamp label={live ? 'Live' : 'Ended'} tone={live ? 'live' : 'off'} />
+            <span>
+              {plural(detail.attendees.length, 'attendee')}
+              {detail.chair ? `, chaired by ${detail.chair.name}` : ''}
             </span>
-            {detail.chair && <span>Chair: {detail.chair.name}</span>}
-            <LampTile
-              small
-              interactive={false}
-              label={isActive ? 'Active' : 'Ended'}
-              tone={isActive ? 'armed' : 'off'}
+          </>
+        }
+        actions={
+          live ? (
+            <ConfirmButton
+              label="End Meeting"
+              confirmLabel="End and write minutes"
+              pendingLabel="Ending…"
+              pending={endMeeting.isPending}
+              onConfirm={() => endMeeting.mutate(meetingId)}
             />
-          </div>
-        </div>
-        {isActive && (
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={handleEnd}
-            disabled={endMeeting.isPending}
-          >
-            <Square className="h-3 w-3" />
-            {endMeeting.isPending ? 'Ending...' : 'End Meeting'}
-          </Button>
-        )}
-      </div>
-
-      {/* Minutes (shown after meeting ends) */}
-      {!isActive && detail.minutesMd && (
-        <div className="border-b border-border bg-muted/20 px-4 py-3">
-          <div className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
-            <FileText className="h-3 w-3" />
-            Minutes
-          </div>
-          <RecessedWell className="mt-2 max-h-32 overflow-y-auto px-3 py-2 text-caption text-[var(--display-fg)] whitespace-pre-wrap">
-            {detail.minutesMd}
-          </RecessedWell>
-        </div>
+          ) : undefined
+        }
+      />
+      <DetailBody>
+        <FormError error={endMeeting.error} />
+        {!live && detail.minutesMd ? (
+          <DetailSection title="Minutes">
+            <div data-meeting-minutes="">
+              <RichText className="text-body">{detail.minutesMd}</RichText>
+            </div>
+          </DetailSection>
+        ) : null}
+        <DetailSection title="Discussion">
+          {detail.messages.length === 0 ? (
+            <p className="text-caption text-muted-foreground">Nothing said yet.</p>
+          ) : (
+            <div className="space-y-3" data-meeting-messages="">
+              {detail.messages.map((message) =>
+                message.authorKind === 'system' ? (
+                  <MessageNote key={message.id}>{message.content}</MessageNote>
+                ) : (
+                  <Message
+                    key={message.id}
+                    mine={message.authorKind === 'user'}
+                    author={actorLabel(
+                      { id: message.authorId, kind: message.authorKind },
+                      speakers,
+                      'Former employee',
+                    )}
+                  >
+                    {message.content}
+                  </Message>
+                ),
+              )}
+            </div>
+          )}
+        </DetailSection>
+      </DetailBody>
+      {live ? (
+        <MessageComposer
+          label="Interject in the meeting"
+          submitLabel="Interject"
+          pending={interject.isPending}
+          error={interject.error}
+          onSend={(content, sent) => interject.mutate({ meetingId, content }, { onSuccess: sent })}
+        />
+      ) : (
+        <DetailFooter>
+          <p className="text-caption text-muted-foreground">
+            {detail.endedAt ? `Ended ${formatDateTime(detail.endedAt)}.` : 'This meeting is over.'}
+          </p>
+        </DetailFooter>
       )}
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-3">
-        {detail.messages.length === 0 ? (
-          <p className="text-center text-caption text-muted-foreground/60 py-8">No messages yet.</p>
-        ) : (
-          <div className="space-y-3">
-            {detail.messages.map((msg) => {
-              const isSystem = msg.authorKind === 'system';
-              const isUser = msg.authorKind === 'user';
-              return (
-                <div key={msg.id} className={isSystem ? 'text-center' : ''}>
-                  {isSystem ? (
-                    <p className="text-caption italic text-muted-foreground/60">{msg.content}</p>
-                  ) : (
-                    <div className={`well px-3 py-2 ${isUser ? 'border-[var(--armed-edge)]' : ''}`}>
-                      <p className="text-eyebrow-sm text-silver-mute mb-0.5">
-                        {actorLabel(
-                          { id: msg.authorId, kind: msg.authorKind },
-                          knownSpeakers,
-                          'Employee',
-                        )}
-                      </p>
-                      <p className="text-body text-[var(--display-fg)] whitespace-pre-wrap">
-                        {msg.content}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Composer (active meetings only) */}
-      {isActive && (
-        <div className="border-t border-border px-4 py-3">
-          <div className="flex items-end gap-2">
-            <textarea
-              className="well-input flex-1 resize-none px-3 py-2"
-              rows={2}
-              placeholder="Interject in the meeting..."
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              onKeyDown={handleKeyDown}
-            />
-            <button
-              type="button"
-              onClick={handleInterject}
-              disabled={!message.trim() || interject.isPending}
-              className="cap-armed p-2"
-              aria-label="Send interjection"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="mt-1 flex items-center gap-1 text-caption text-muted-foreground/50">
-            <Clock className="h-2.5 w-2.5" />
-            Press Enter to send, Shift+Enter for new line
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }

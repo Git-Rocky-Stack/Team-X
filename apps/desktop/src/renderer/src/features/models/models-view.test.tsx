@@ -138,7 +138,7 @@ describe('ModelsView — sub-tabs', () => {
 
   it.each([
     ['Discover', /hugging face/i],
-    ['Endpoints', /remote lan servers/i],
+    ['Endpoints', /network endpoints/i],
     ['Runtime', /hardware/i],
   ])('switches to the %s panel', async (tab, heading) => {
     const user = userEvent.setup();

@@ -12,13 +12,8 @@ import {
   withDashboardLayoutInCompanySettings,
 } from './dashboard-layout.js';
 
+import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
-
-function layoutErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) return error.message;
-  const fallback = String(error);
-  return fallback.length > 0 ? fallback : 'Failed to save dashboard layout.';
-}
 
 export function patchCompanyDashboardLayoutCache(
   companies: Company[] | undefined,
@@ -79,7 +74,7 @@ export function useDashboardLayoutPreferences(
       if (context?.previousCompanies) {
         queryClient.setQueryData(['companies'], context.previousCompanies);
       }
-      setError(layoutErrorMessage(mutationError));
+      setError(errorMessage(mutationError, 'Failed to save dashboard layout.'));
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['companies'] });

@@ -1,38 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { getLevelRank } from '@team-x/shared-types';
-import { UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { SubviewState, Tag } from '@/components/console/index.js';
-import { Button } from '@/components/ui/button.js';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog.js';
+import { Glass } from '@/components/console/index.js';
+import { Field } from '@/components/ui/field.js';
+import { FormDialog } from '@/components/ui/form-dialog.js';
 import { Input } from '@/components/ui/input.js';
-import { chooserCapBase, chooserCapFocus } from '@/features/workspace/chooser-cap.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
 import { useEmployeeEventSync, useEmployees } from '@/hooks/use-employees.js';
 import { useHireEmployee } from '@/hooks/use-hire.js';
 import { type RoleOption, useRoles } from '@/hooks/use-roles.js';
+import { groupByLevel } from '@/lib/employee-labels.js';
+import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
 import { cn } from '@/lib/utils.js';
-
-/** Display label per role-pack level (frontmatter is hyphenated lowercase). */
-const LEVEL_LABEL: Record<string, string> = {
-  officer: 'Officer',
-  'senior-management': 'Senior Management',
-  management: 'Management',
-  supervisor: 'Supervisor',
-  lead: 'Lead',
-  ic: 'IC',
-};
-
-/** Unknown levels (a future role pack) sort after every ranked level. */
-const UNRANKED = Number.MAX_SAFE_INTEGER;
 
 interface HireDialogProps {
   open: boolean;
@@ -40,207 +20,166 @@ interface HireDialogProps {
   companyId: string | null;
 }
 
-export function HireDialog({ open, onOpenChange, companyId }: HireDialogProps) {
-  const { rolesByLevel } = useRoles();
-  const [selectedRole, setSelectedRole] = useState<RoleOption | null>(null);
-  const [roleQuery, setRoleQuery] = useState('');
-  const [name, setName] = useState('');
-  const [managerId, setManagerId] = useState('');
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+export function HireDialog({ open, ...props }: HireDialogProps) {
+  // Mounted per opening, so every hire starts from an empty form.
+  return open ? <HireForm {...props} /> : null;
+}
+
+function HireForm({ onOpenChange, companyId }: Omit<HireDialogProps, 'open'>) {
   useEmployeeEventSync(companyId);
   const { data: employees = [] } = useEmployees(companyId);
   const queryClient = useQueryClient();
-  const hireMutation = useHireEmployee();
+  const hire = useHireEmployee();
 
-  // Catalog grouped most-senior-first (LEVEL_RANK), filtered by the search
-  // box. Empty groups drop out so a narrow query reads as a short list.
-  const visibleGroups = useMemo(() => {
-    const needle = roleQuery.trim().toLowerCase();
-    return Array.from(rolesByLevel.entries())
-      .map(([level, roles]) => ({
-        level,
-        label: LEVEL_LABEL[level] ?? level,
-        roles:
-          needle.length === 0
-            ? roles
-            : roles.filter(
-                (role) => role.name.toLowerCase().includes(needle) || role.id.includes(needle),
-              ),
-      }))
-      .filter((group) => group.roles.length > 0)
-      .sort((a, b) => (getLevelRank(a.level) ?? UNRANKED) - (getLevelRank(b.level) ?? UNRANKED));
-  }, [rolesByLevel, roleQuery]);
+  const [role, setRole] = useState<RoleOption | null>(null);
+  const [name, setName] = useState('');
+  const [managerId, setManagerId] = useState('');
+  /** Set once the employee exists, so trying again only repeats the reporting line. */
+  const [hiredId, setHiredId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
-  function handleClose() {
-    setSelectedRole(null);
-    setRoleQuery('');
-    setName('');
-    setManagerId('');
-    setSubmitError(null);
-    setIsSubmitting(false);
-    hireMutation.reset();
-    onOpenChange(false);
+  function chooseRole(next: RoleOption) {
+    // The role's title stands in for a name until someone types one.
+    if (name.length === 0 || name === role?.name) setName(next.name);
+    setRole(next);
   }
 
-  async function handleConfirm() {
-    if (!selectedRole || !companyId || name.trim().length === 0 || isSubmitting) return;
-
-    setSubmitError(null);
-    setIsSubmitting(true);
+  async function submit() {
+    if (!role || !companyId) return;
+    setPending(true);
+    setError(null);
+    let employeeId = hiredId;
     try {
-      const result = await hireMutation.mutateAsync({
-        companyId,
-        roleId: selectedRole.id,
-        name: name.trim(),
-      });
-      if (managerId.length > 0) {
-        await ipc.employees.setManager({ employeeId: result.employeeId, managerId: managerId });
+      if (!employeeId) {
+        employeeId = (await hire.mutateAsync({ companyId, roleId: role.id, name: name.trim() }))
+          .employeeId;
+        setHiredId(employeeId);
       }
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['employees', companyId] }),
-        queryClient.invalidateQueries({ queryKey: ['orgchart', companyId] }),
-      ]);
-      handleClose();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setSubmitError(message || 'Failed to hire employee.');
+      if (managerId) await ipc.employees.setManager({ employeeId, managerId });
+      onOpenChange(false);
+    } catch (cause) {
+      const reason = errorMessage(cause, 'The employee was not hired.');
+      setError(employeeId ? `${name.trim()} is hired, but has no manager yet. ${reason}` : reason);
     } finally {
-      setIsSubmitting(false);
+      setPending(false);
+      if (employeeId) {
+        queryClient.invalidateQueries({ queryKey: ['employees', companyId] });
+        queryClient.invalidateQueries({ queryKey: ['orgchart', companyId] });
+      }
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <UserPlus className="h-5 w-5 text-brand" />
-            Hire Employee
-          </DialogTitle>
-          <DialogDescription>Choose a role and assign a name.</DialogDescription>
-        </DialogHeader>
-
-        {/* Role selection — the full non-system catalog, grouped by level */}
-        <div className="space-y-2 py-2">
+    <FormDialog
+      open
+      onOpenChange={onOpenChange}
+      title="Hire employee"
+      description="Choose a role and give the person a name. They can take work right away."
+      submitLabel={hiredId ? 'Set manager' : 'Confirm Hire'}
+      pendingLabel={hiredId ? 'Setting manager…' : 'Hiring…'}
+      pending={pending}
+      canSubmit={role !== null && name.trim().length > 0}
+      onSubmit={submit}
+      error={error}
+      className="max-w-2xl"
+    >
+      <RolePicker selected={role} onSelect={chooseRole} disabled={hiredId !== null} />
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Employee name" htmlFor="hire-name">
           <Input
-            type="search"
-            value={roleQuery}
-            onChange={(e) => setRoleQuery(e.target.value)}
-            placeholder="Search roles"
-            aria-label="Search roles"
-            data-hire-role-search=""
+            id="hire-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Iris Kovac"
+            disabled={hiredId !== null}
           />
-          <div className="max-h-72 space-y-3 overflow-y-auto pr-1" data-hire-role-list="">
-            {visibleGroups.length === 0 ? (
-              <SubviewState
-                lampLabel="STBY"
-                lampTone="off"
-                title="No roles match that search."
-                className="min-h-0 p-4"
-              />
-            ) : (
-              visibleGroups.map((group) => (
-                <fieldset
-                  key={group.level}
-                  aria-label={group.label}
-                  className="space-y-1.5 border-0 p-0"
-                >
-                  <legend className="flex w-full items-center justify-between">
-                    <span className="text-label text-silver-mute">{group.label}</span>
-                    <Tag mono>{group.roles.length}</Tag>
-                  </legend>
-                  <div className="grid gap-1.5 sm:grid-cols-2">
-                    {group.roles.map((role) => {
-                      const isSelected = selectedRole?.id === role.id;
-                      return (
-                        <label
-                          key={role.id}
-                          // Role titles carry their own casing ("VP of Sales"),
-                          // so the chooser's capitalize/centre are overridden.
-                          className={cn(
-                            chooserCapBase,
-                            chooserCapFocus,
-                            'text-left normal-case',
-                            isSelected && 'cap-select',
-                          )}
-                        >
-                          <input
-                            type="radio"
-                            name="hire-role"
-                            value={role.id}
-                            checked={isSelected}
-                            data-hire-role={role.id}
-                            onChange={() => {
-                              setSelectedRole(role);
-                              if (name.length === 0) setName(role.name);
-                            }}
-                            className="sr-only"
-                          />
-                          <span>{role.name}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Name input — shown when a role is selected */}
-        {selectedRole && (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <label htmlFor="hire-name" className="text-label text-muted-foreground">
-                Employee name
-              </label>
-              <Input
-                id="hire-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Iris Kovac"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="hire-manager" className="text-label text-muted-foreground">
-                Reports to (optional)
-              </label>
-              <select
-                id="hire-manager"
-                value={managerId}
-                onChange={(e) => setManagerId(e.target.value)}
-                className="well-input flex h-10 w-full px-3 py-2"
-                data-hire-manager-select=""
-              >
-                <option value="">No manager</option>
-                {employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.name} - {employee.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-
-        {submitError ? <p className="text-caption text-destructive">{submitError}</p> : null}
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={handleClose}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => void handleConfirm()}
-            disabled={
-              !selectedRole || name.trim().length === 0 || hireMutation.isPending || isSubmitting
-            }
+        </Field>
+        <Field label="Reports to (optional)" htmlFor="hire-manager">
+          <NativeSelect
+            id="hire-manager"
+            value={managerId}
+            onChange={(event) => setManagerId(event.target.value)}
+            data-hire-manager-select=""
           >
-            {hireMutation.isPending || isSubmitting ? 'Hiring...' : 'Confirm Hire'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <option value="">No manager</option>
+            {employees.map((employee) => (
+              <option key={employee.id} value={employee.id}>
+                {employee.name}, {employee.title}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+      </div>
+    </FormDialog>
+  );
+}
+
+const ROLE_ROW = 'display-row cursor-pointer text-body-sm hover:bg-foreground/5';
+
+interface RolePickerProps {
+  selected: RoleOption | null;
+  onSelect: (role: RoleOption) => void;
+  disabled: boolean;
+}
+
+/** Every role in the pack on one display, by seniority. */
+function RolePicker({ selected, onSelect, disabled }: RolePickerProps) {
+  const { roles } = useRoles();
+  const [query, setQuery] = useState('');
+  const groups = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return groupByLevel(
+      roles.filter((role) => role.name.toLowerCase().includes(needle) || role.id.includes(needle)),
+    );
+  }, [roles, query]);
+
+  return (
+    <Field label="Role" htmlFor="hire-role-search">
+      <Input
+        id="hire-role-search"
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search roles"
+        aria-label="Search roles"
+        disabled={disabled}
+        data-hire-role-search=""
+      />
+      <Glass className="h-64 overflow-y-auto pb-2" data-hire-role-list="">
+        {groups.length === 0 ? (
+          <p className="px-4 py-3 text-body-sm text-muted-foreground">
+            No roles match that search.
+          </p>
+        ) : (
+          groups.map((group) => (
+            <fieldset key={group.label} aria-label={group.label} disabled={disabled}>
+              <legend className="w-full px-4 pb-1 pt-3 text-silk text-muted-foreground">
+                {group.label}
+              </legend>
+              <div className="grid grid-cols-2">
+                {group.members.map((role) => (
+                  <label
+                    key={role.id}
+                    className={cn(ROLE_ROW, role.id === selected?.id && 'display-row-active glow')}
+                  >
+                    <input
+                      type="radio"
+                      name="hire-role"
+                      value={role.id}
+                      checked={role.id === selected?.id}
+                      onChange={() => onSelect(role)}
+                      className="sr-only"
+                      data-hire-role={role.id}
+                    />
+                    <span className="truncate">{role.name}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))
+        )}
+      </Glass>
+    </Field>
   );
 }

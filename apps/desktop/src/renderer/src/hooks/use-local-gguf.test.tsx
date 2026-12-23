@@ -173,7 +173,7 @@ describe('use-local-gguf — watch folders', () => {
     expect(result.current.data).toEqual([{ id: 'f1', path: 'D:/models' }]);
   });
 
-  it('adding a folder refreshes the folder list as well as the library', async () => {
+  it('adding a folder refreshes the list as glass library', async () => {
     const spy = vi.spyOn(client, 'invalidateQueries');
     await runMutation(() => useAddModelFolder(), { path: 'D:/m', recursive: true });
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));

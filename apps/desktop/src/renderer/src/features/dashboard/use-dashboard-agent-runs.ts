@@ -9,6 +9,7 @@ import {
 } from './agent-runs-projections.js';
 
 import { useRecentRuns } from '@/hooks/use-telemetry.js';
+import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
 
 export interface UseDashboardAgentRunsResult {
@@ -18,12 +19,6 @@ export interface UseDashboardAgentRunsResult {
   hasHistoryWarning: boolean;
   errorMessage: string | null;
   retry: () => Promise<unknown>;
-}
-
-function agentRunsErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) return error.message;
-  const fallback = String(error);
-  return fallback.length > 0 ? fallback : 'Persisted agent runs could not load for this workspace.';
 }
 
 export function useDashboardAgentRuns(companyId: string | null): UseDashboardAgentRunsResult {
@@ -62,7 +57,7 @@ export function useDashboardAgentRuns(companyId: string | null): UseDashboardAge
     isLoading: recentRunsQuery.isLoading && runs.length === 0,
     isError: recentRunsQuery.isError && runs.length === 0,
     hasHistoryWarning: recentRunsQuery.isError && runs.length > 0,
-    errorMessage: recentRunsQuery.isError ? agentRunsErrorMessage(recentRunsQuery.error) : null,
+    errorMessage: recentRunsQuery.isError ? errorMessage(recentRunsQuery.error) : null,
     retry: () => recentRunsQuery.refetch(),
   };
 }

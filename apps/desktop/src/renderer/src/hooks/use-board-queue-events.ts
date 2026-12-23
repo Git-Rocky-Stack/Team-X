@@ -5,15 +5,7 @@ import { useEffect } from 'react';
 import { isBoardQueueEvent } from '@/app/board-queue-unread.js';
 import { ipc } from '@/lib/ipc.js';
 
-/**
- * Board-queue event sync — the single subscription definition shared by the
- * BoardMessageQueue panel and the annunciator QUE lamp. Mirrors the
- * `useTicketEventSync` / `useMeetingEventSync` family: each consuming surface
- * mounts it with the active companyId, and React Query dedupes the refetches
- * when more than one surface is mounted. Replaces the two byte-identical
- * inline subscriptions that previously lived in `board-message-queue.tsx` and
- * `annunciator-rail-data.ts`.
- */
+/** Refetches what the queue panel and the Queue lamp count whenever it may have changed. */
 export function useBoardQueueEventSync(companyId: string | null): void {
   const qc = useQueryClient();
   useEffect(() => {

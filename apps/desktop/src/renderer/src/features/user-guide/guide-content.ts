@@ -5,187 +5,52 @@ import type { GuideAction, GuideSection } from './guide-types.js';
 
 export { GUIDE_TASKS } from './guide-tasks.js';
 
+const OWNER_AND_OPERATOR: UserGuideRole[] = ['owner', 'operator'];
+
 export const GUIDE_ACTIONS: GuideAction[] = [
   {
     id: 'open-settings-providers',
-    label: 'Open Provider Settings',
-    description: 'Configure your first model runtime and verify the connection path.',
+    label: 'Open Providers',
     kind: 'settings',
     section: 'providers',
   },
   {
+    id: 'open-settings-enhanced-ai',
+    label: 'Open Enhanced AI',
+    kind: 'settings',
+    section: 'enhanced-ai',
+  },
+  {
     id: 'open-settings-extensions',
-    label: 'Open Extensions & Authority',
-    description: 'Install skills, import MCPs, and review authority in one place.',
+    label: 'Open Extensions',
     kind: 'settings',
     section: 'extensions',
   },
   {
     id: 'open-settings-memory',
-    label: 'Open Memory Settings',
-    description: 'Set the default pack budget, recent-turn window, and checkpoint depth.',
+    label: 'Open Memory Limits',
     kind: 'settings',
     section: 'memory',
   },
   {
     id: 'open-settings-portability',
-    label: 'Open Portability Settings',
-    description: 'Preview packages, export workspaces, save templates, and review sharing posture.',
+    label: 'Open Portability',
     kind: 'settings',
     section: 'portability',
   },
+  { id: 'open-settings', label: 'Open Settings', kind: 'view', view: 'settings' },
+  { id: 'open-hire-dialog', label: 'Hire Someone', kind: 'hire' },
+  { id: 'open-org', label: 'Open Org', kind: 'view', view: 'org' },
   {
     id: 'open-mission-control',
     label: 'Open Mission Control',
-    description: 'Review live operations, queues, runs, and telemetry from the main dashboard.',
     kind: 'view',
     view: 'dashboard',
     dashboardSubview: 'cards',
   },
   {
-    id: 'open-autonomy-doctor',
-    label: 'Open Autonomy Doctor',
-    description: 'Run the operator health workflow before launching unattended runtime work.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'doctor',
-  },
-  {
-    id: 'open-autonomy-benchmarks',
-    label: 'Open Autonomy Benchmarks',
-    description: 'Replay deterministic autonomy scenarios and inspect the control-plane results.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'benchmarks',
-  },
-  {
-    id: 'open-autonomy-improvement',
-    label: 'Open Agent Improvement',
-    description:
-      'Run the self-improvement loop that opens durable correction tickets from recent signals.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'improvement',
-  },
-  {
-    id: 'open-autonomy-access',
-    label: 'Open Autonomy Access',
-    description:
-      'Inspect the operator access model and local versus shared posture for this workspace.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'access',
-  },
-  {
-    id: 'open-autonomy-runtimes',
-    label: 'Open Runtime Profiles',
-    description: 'Review employee runtime bindings and explicit execution posture.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'runtimes',
-  },
-  {
-    id: 'open-autonomy-routines',
-    label: 'Open Routines',
-    description: 'Inspect recurring operating loops and how they materialize into explicit work.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'routines',
-  },
-  {
-    id: 'open-autonomy-budgets',
-    label: 'Open Budgets',
-    description: 'Review spend governance, hard caps, and approval gates.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'budgets',
-  },
-  {
-    id: 'open-autonomy-approvals',
-    label: 'Open Approvals',
-    description: 'Review the unified operator inbox for authority and budget decisions.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'approvals',
-  },
-  {
-    id: 'open-autonomy-artifacts',
-    label: 'Open Artifacts',
-    description: 'Review runtime outputs and evidence captured from autonomous execution.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'artifacts',
-  },
-  {
-    id: 'open-autonomy-memory',
-    label: 'Open Memory',
-    description:
-      'Inspect digests, checkpoints, and packed-context posture for long-running threads.',
-    kind: 'view',
-    view: 'autonomy',
-    autonomySubview: 'memory',
-  },
-  {
-    id: 'open-chat',
-    label: 'Open Chat',
-    description: 'Jump into direct conversations with your employees.',
-    kind: 'view',
-    view: 'chat',
-  },
-  {
-    id: 'open-tickets',
-    label: 'Open Tickets',
-    description: 'Inspect workload, queue pressure, and ticket detail flows.',
-    kind: 'view',
-    view: 'tickets',
-  },
-  {
-    id: 'open-project-schedule',
-    label: 'Open Schedule',
-    description: 'Open the calendar view for deadlines, project targets, and future tasking.',
-    kind: 'view',
-    view: 'projects',
-    projectsSubview: 'schedule',
-  },
-  {
-    id: 'open-files',
-    label: 'Open Files',
-    description: 'Review uploaded and agent-created deliverables in the company file vault.',
-    kind: 'view',
-    view: 'files',
-  },
-  {
-    id: 'open-telemetry',
-    label: 'Open Telemetry',
-    description: 'Inspect system-wide analytics, usage, and cost breakdowns.',
-    kind: 'view',
-    view: 'telemetry',
-  },
-  {
-    id: 'open-audit',
-    label: 'Open Audit',
-    description: 'Review a durable trail of actions, authority changes, and runtime events.',
-    kind: 'view',
-    view: 'audit',
-  },
-  {
-    id: 'open-hire-dialog',
-    label: 'Hire Your First Employee',
-    description: 'Launch the hire flow and create the first active operator for this workspace.',
-    kind: 'hire',
-    view: 'dashboard',
-  },
-  {
-    id: 'open-org',
-    label: 'Open Org Chart',
-    description: 'Review reporting lines, profile details, promotions, and manager changes.',
-    kind: 'view',
-    view: 'org',
-  },
-  {
     id: 'open-dashboard-timeline',
     label: 'Open Timeline',
-    description: 'Review the chronological event feed behind the current workspace.',
     kind: 'view',
     view: 'dashboard',
     dashboardSubview: 'timeline',
@@ -193,7 +58,6 @@ export const GUIDE_ACTIONS: GuideAction[] = [
   {
     id: 'open-dashboard-stream',
     label: 'Open Stream',
-    description: 'Watch raw live output across employees and runtime activity.',
     kind: 'view',
     view: 'dashboard',
     dashboardSubview: 'stream',
@@ -201,23 +65,22 @@ export const GUIDE_ACTIONS: GuideAction[] = [
   {
     id: 'open-dashboard-floor',
     label: 'Open Floor',
-    description: 'Review the team activity floor when scanning employee-level execution.',
     kind: 'view',
     view: 'dashboard',
     dashboardSubview: 'floor',
   },
   {
     id: 'open-command-history',
-    label: 'Open Command History',
-    description: 'Review command-palette activity, intent labels, and execution history.',
+    label: 'Open Commands',
     kind: 'view',
     view: 'dashboard',
     dashboardSubview: 'commands',
   },
+  { id: 'open-chat', label: 'Open Chat', kind: 'view', view: 'chat' },
+  { id: 'open-tickets', label: 'Open Tickets', kind: 'view', view: 'tickets' },
   {
     id: 'open-project-kanban',
     label: 'Open Projects',
-    description: 'Review project cards, status lanes, leads, targets, and linked work.',
     kind: 'view',
     view: 'projects',
     projectsSubview: 'kanban',
@@ -225,1374 +88,994 @@ export const GUIDE_ACTIONS: GuideAction[] = [
   {
     id: 'open-project-goals',
     label: 'Open Goals',
-    description: 'Review measurable outcomes, target dates, and project-linked goal context.',
     kind: 'view',
     view: 'projects',
     projectsSubview: 'goals',
   },
   {
-    id: 'open-meetings',
-    label: 'Open Meetings',
-    description: 'Call a meeting, review live meetings, and inspect prior meeting records.',
+    id: 'open-project-schedule',
+    label: 'Open Schedule',
     kind: 'view',
-    view: 'meetings',
+    view: 'projects',
+    projectsSubview: 'schedule',
   },
+  { id: 'open-meetings', label: 'Open Meetings', kind: 'view', view: 'meetings' },
+  { id: 'open-files', label: 'Open Files', kind: 'view', view: 'files' },
+  { id: 'open-models', label: 'Open Models', kind: 'view', view: 'models' },
+  { id: 'open-telemetry', label: 'Open Telemetry', kind: 'view', view: 'telemetry' },
+  { id: 'open-audit', label: 'Open Audit', kind: 'view', view: 'audit' },
   {
-    id: 'open-models',
-    label: 'Open Models',
-    description:
-      'Jump to the Models tab: GGUF library, Hugging Face discovery, LAN endpoints, and runtime.',
+    id: 'open-autonomy-approvals',
+    label: 'Open Approvals',
     kind: 'view',
-    view: 'models',
+    view: 'autonomy',
+    autonomySubview: 'approvals',
   },
   {
-    id: 'open-settings',
-    label: 'Open Settings',
-    description:
-      'Review runtime, privacy, RAG, enhanced AI, concurrency, permissions, planner, copilot, provider, portability, memory, and backup controls.',
+    id: 'open-autonomy-budgets',
+    label: 'Open Budgets',
     kind: 'view',
-    view: 'settings',
+    view: 'autonomy',
+    autonomySubview: 'budgets',
   },
   {
-    id: 'open-settings-enhanced-ai',
-    label: 'Open Enhanced AI Settings',
-    description:
-      'Configure LLM provider, model options, and Phase 2 & 3 AI features like query expansion, semantic chunking, long-term memory, knowledge graph, multi-turn planning, streaming responses, and distributed tracing.',
-    kind: 'settings',
-    section: 'enhanced-ai',
-  },
-];
-
-export const GUIDE_SECTIONS: GuideSection[] = [
-  {
-    id: 'getting-started',
-    title: 'Getting Started',
-    summary:
-      'Move from first launch to a real operating loop: provider, employee, workspace boundary, Mission Control, and first durable work.',
-    category: 'Onboarding',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Team-X is not a decorative chat shell. It is a local-first command environment where a company workspace owns its employees, work queues, files, settings, memory, telemetry, and audit trail. The first successful session should leave you with a configured runtime, at least one usable employee, a reviewed dashboard, and a clear understanding of where accountable work belongs.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The fastest path is deliberately operational: configure a provider, hire or verify employees, open Mission Control, create or inspect a ticket, then return to this guide when you need a deeper explanation of any surface. The header progress meters, role pill, search box, and quick actions update as you complete each step so you can always see how close the workspace is to baseline readiness.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'This page is interactive. Each section carries its own checklist, jump targets, and live signal pills (provider enabled, employees present, extensions installed, authority reviewed). Auto-detected tasks tick themselves the moment the underlying signal flips ready, and manual tasks expose explicit Mark complete and Mark incomplete controls so the checklist reflects reality, not wishful thinking.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Start in Settings > Providers and enable at least one model path. Ollama can run locally without an API key; cloud providers need a saved key and should be tested with the per-card Test Connection control before relying on them.',
-          'Pick the role track that matches you in the segmented control above (Workspace Owner, Operator, or Builder). The track changes which sections, tasks, and quick actions appear so you only see what is relevant to your job.',
-          'Use Hire to add the first visible employee if the workspace is empty. The Phase 1 fast-start dialog seeds Chief Executive Officer and Senior Fullstack Engineer; the broader Phase 2 role library covers roughly 55 bundled non-system roles for promotions and org expansion.',
-          'Treat Mission Control as the default daily home. It shows runs, queues, live employee state, recent commands, telemetry, and operational pressure without making you hunt across tabs.',
-          'Use Tickets for accountable work, Projects and Goals for larger initiatives, Schedule for date-driven coordination, and Files for deliverables or source material.',
-          'Learn the console vocabulary once and every surface reads the same way: status is a stencil word in a lamp tile (GO, HOLD, NO-GO, STBY, EXEC), live numbers sit in dark LCD readouts, and meters are bound to real data. The top-bar shift toggle switches the chassis between Night Ops (dark) and Day Shift (silver); displays stay dark in both shifts by design.',
-          'Use the Search the guide input to jump straight to a section by keyword without leaving the page; clearing it restores the full role-filtered track.',
-          'Watch the Live signals rail. Four pills (Enabled provider / Employees / Extensions / Authority activity) feed the auto-detected checklist tasks and should all read ready or installed before the workspace is treated as production.',
-          'Keep this guide open during setup. Its checklist progress is saved per workspace, so each company you operate keeps its own onboarding state and the dismissed-welcome flag.',
-          'When in doubt, click a Quick action card on the right rail. Every action routes you to the live product surface (settings section, dashboard subview, autonomy panel, hire dialog) referenced in that section.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Recommended first-session finish line',
-        text: 'Provider configured and tested, one employee available, workspace boundary understood, Mission Control reviewed, first ticket or chat tested, and no unresolved provider or authority warning blocking normal work. The header pills should read 0 core steps left and at least 3/4 ready signals.',
-      },
-      {
-        kind: 'callout',
-        title: 'Three core verbs',
-        text: 'Configure (Settings, Providers, Memory, Permissions). Operate (Mission Control, Tickets, Projects, Schedule, Chat, Meetings, Files). Verify (Telemetry, Audit, Artifacts, Doctor). Every Team-X workflow falls into one of those three buckets and should land on the correct surface.',
-      },
-    ],
-    taskIds: [
-      'provider-ready',
-      'employee-ready',
-      'workspace-model-reviewed',
-      'dashboard-reviewed',
-      'operating-model-understood',
-    ],
-    actionIds: ['open-settings-providers', 'open-hire-dialog', 'open-mission-control'],
+    id: 'open-autonomy-routines',
+    label: 'Open Routines',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'routines',
   },
   {
-    id: 'operating-model',
-    title: 'Operating Model',
-    summary:
-      'Understand the difference between employees, workspaces, tickets, chats, runtime control, and evidence.',
-    category: 'Onboarding',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Team-X treats AI agents as employees operating inside a company, not as one-off chatbots. The employee has a role, level (officer, senior management, management, supervisor, lead, or IC), reporting line, runtime posture, memory context, and work history. The company owns the durable state around that employee so decisions, outputs, costs, and follow-ups remain inspectable after the conversation ends.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'There are three thread types in the system. User-to-employee threads are normal Chat conversations with a composer. Employee-to-employee threads are agent-to-agent transcripts you can open read-only from the threads drawer. System-Copilot threads are read-only step transcripts surfaced by Cmd/Ctrl+Shift+K when an employee runs a complex Copilot Ask. The composer is hidden in the read-only modes so you cannot accidentally hijack an autonomous run.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Surfaces are split by purpose: Mission Control is live operations, Autonomy is governance and posture, Settings is configuration, and Telemetry, Audit, Files, and Artifacts are evidence. The command palette is the high-speed creation and routing surface that ties all of them together. Knowing which surface owns a question is the fastest way to find the answer.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Workspaces are isolation boundaries. Switching companies changes the employee roster, tickets, projects, goals, files, settings, guide progress, audit evidence, and memory state you are looking at.',
-          'Employees are role-bound operators. Their title, level, manager, role spec, provider preference, model preference, and runtime profile all affect how work is framed and executed.',
-          'Chat is for direct collaboration and quick clarification. Tickets are for accountable work that needs status, participants, files, memory, and completion evidence.',
-          'Mission Control is the live operations view. Autonomy is the governance view. Settings is the configuration view. Audit and Telemetry are the evidence views. Files and Artifacts are the deliverable views.',
-          'The command palette is the high-speed action surface. It can create work, navigate, search the vault, call meetings, and route complex requests through the agentic loop.',
-          'Copilot is a pseudo-employee built into the system. It produces proactive insights in the dashboard widget and the right-side sidebar, and answers Ask Copilot prompts via read-only step-transcript threads.',
-          'When a human comments on a ticket, Team-X wakes every employee participant and every historical employee author on that thread. This is intentional — accountability stays with the people closest to the prior decisions, not just the latest speaker.',
-          'Audit and Telemetry are append-only. Anything that mutates a ticket, role, file, authority grant, runtime profile, routine, budget, approval, or workspace setting becomes a durable, exportable event.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Mental model',
-        text: 'If the result should be remembered, assigned, reviewed, or audited, make it a ticket, project, goal, file, meeting, or schedule item. Avoid burying important work in chat-only instructions; chat is for the message, tickets are for the work.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Surface ownership',
-        text: 'Live execution → Mission Control. Permission and posture → Autonomy and Permissions. Spend and usage → Telemetry. Provenance and history → Audit, Files, Artifacts. Configuration → Settings. Picking the right surface is half the operator skill.',
-      },
-    ],
-    taskIds: ['workspace-model-reviewed', 'operating-model-understood'],
-    actionIds: ['open-mission-control', 'open-tickets', 'open-command-history'],
+    id: 'open-autonomy-runtimes',
+    label: 'Open Runtimes',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'runtimes',
   },
   {
-    id: 'workspaces-and-companies',
-    title: 'Workspaces And Companies',
-    summary:
-      'Create, switch, edit, archive, delete, import, and template company workspaces without mixing operational state.',
-    category: 'Onboarding',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'The workspace switcher in the top bar controls the active company. A company can be created blank or from an exported template, then customized with name, slug, icon, theme, and default provider. Workspace settings are not cosmetic only; they influence which company receives new employees, tickets, files, guide progress, runtime context, and audit events.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The switcher menu lists every non-archived workspace, marks the active one with aria-current, and exposes a Create workspace CTA, a Company settings sheet, and a Retry control when the listing fails. Companies live in three states: active (visible in the menu), archived (hidden but recoverable), and deleted (gone). State changes always emit audit events so the workspace history is reconstructible.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Slugs are validated against [a-z0-9-]+. They appear in routes, audit metadata, and exported package filenames, so renaming a slug after work has been logged should be done deliberately. The default provider on a workspace acts as the routing fallback when an employee or ticket does not pick its own provider explicitly.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Create a blank company when you want a clean operating environment with its own mission, slug, theme, settings, and future roster.',
-          'Create from template when you want a known org shape or operating model without carrying over live ticket and project state that should stay behind.',
-          'Use the company settings sheet to update name, slug, icon, theme, and default provider. The slug input rejects spaces, uppercase, and punctuation so URLs and exports stay deterministic.',
-          'Switch the active workspace from the top-bar dropdown. Every view reloads against the new company within the same session, including the user guide checklist progress.',
-          'Use Refresh in the dropdown when you suspect a stale list — for example, after importing a workspace from another machine or restoring a backup.',
-          'Archive a workspace when it should leave the active rotation but remain recoverable. Archived companies are filtered out of the dropdown by default but are preserved in the database and audit trail.',
-          'Delete only when the data is no longer needed. Deletion is intentionally explicit and cannot be undone from the UI; backup or export first.',
-          'After switching companies, check the left rail and Mission Control before issuing commands so you do not assign work to the wrong workspace.',
-          'When the dropdown trigger reads Workspace unavailable, the most likely cause is an event-sync glitch or a database lock. Use Retry from inside the menu before resorting to a restart.',
-          'Workspace-scoped state includes employees, tickets, projects, goals, schedule items, files, audit events, telemetry, settings overrides, guide progress, and dismissed-welcome flags.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Deletion boundary',
-        text: 'Company deletion is intentionally explicit. Use backup or export first when the workspace contains deliverables, decisions, tickets, or audit evidence you may need later. There is no UI undo path.',
-      },
-      {
-        kind: 'callout',
-        title: 'Switching habit',
-        text: 'After every workspace switch, glance at the active company name in the top bar, the employee count on the left rail, and the workspace badge in Mission Control. Three checks take two seconds and prevent issuing commands against the wrong company.',
-      },
-    ],
-    taskIds: ['workspace-model-reviewed'],
-    actionIds: ['open-settings', 'open-settings-portability'],
+    id: 'open-autonomy-artifacts',
+    label: 'Open Artifacts',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'artifacts',
   },
   {
-    id: 'providers-and-runtime-readiness',
-    title: 'Providers And Runtime Readiness',
-    summary:
-      'Configure model providers, API keys, model defaults, privacy posture, concurrency, and agentic loop budgets before scaling work.',
-    category: 'Setup',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Providers are the execution fuel for employees, Copilot, command classification, and complex requests. A visible employee with no enabled provider can look ready while having no viable model route. The provider setup should be tested before you trust the workspace for daily operations.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Runtime readiness is more than enabling a provider. The runtime strategy chooses Auto (profile hardware and pick the best path), Hybrid (mix local and cloud, four orchestrator slots), Always-On (max cloud throughput, eight slots), or Lean (conservative, two slots). Privacy tier caps which provider classes are eligible: Local Only restricts to Ollama, Open-Source Cloud adds Groq, Together, and Fireworks, and All Providers permits proprietary APIs (Anthropic, OpenAI, Google, OpenRouter).',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Concurrency, agentic loop, and planner controls govern depth and parallelism. Concurrency sets orchestrator slots and per-provider caps. The agentic loop limits max steps, max tokens, and timeout milliseconds for complex command-palette runs. The planner approval ladder (officer, senior management, management, supervisor, lead) decides who must sign off on write-side decomposition before subtasks delegate.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Enable a provider only after its base URL, API key, and default model are valid for the work you expect it to do.',
-          'Use Test Connection from each provider card after changing keys, URLs, enabled state, or Ollama model tags. The result categorizes failures (auth, network, model-not-found) so you can fix the right thing.',
-          'For Ollama, use Refresh tags to discover local and cloud-tagged models, then save the default model that should be used for that provider. Saving locks the choice into per-provider routing.',
-          'Provider kinds include openai-compatible, anthropic, ollama, and any other registered shapes. Add new providers from the Add Provider dialog and pick the matching kind so request shaping is correct.',
-          'Use Privacy Tier to cap whether local, open-source cloud, or proprietary cloud providers are eligible at runtime. A tier cap blocks providers above it even if they are individually enabled.',
-          'Pick the runtime strategy that matches your hardware. Auto profiles the machine; Hybrid is the safe default for mixed workloads; Always-On is for cloud-heavy operation; Lean is for older or low-RAM machines.',
-          'Use Concurrency caps to keep local hardware and cloud rate limits from being overwhelmed by multiple employees or routines. Per-provider caps prevent any single kind from saturating the slot pool.',
-          'Use Agentic Loop settings (max steps, max tokens, timeout milliseconds) when complex command-palette requests terminate too early or run too long. Wider caps buy depth at the cost of time and tokens.',
-          'Use Planner approval level to decide what role must approve write-side plans. Officer-level approval is the safest default for high-cost or org-shaping changes.',
-          'Use the Updater section to check for app updates so the runtime, provider shapes, and security fixes stay current.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Readiness check',
-        text: 'If a turn fails, the direct line shows why under the transcript and the timeline records the reason, including a privacy-tier refusal. If employees stop responding or return empty output without a reason, check the enabled provider, provider test result, model name, privacy tier, concurrency cap, agentic loop caps, and budget settings before assuming the chat surface is broken. The fault is almost always upstream of the renderer.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Strategy matrix',
-        text: 'Auto for laptops, Hybrid for daily mixed work, Always-On for unattended cloud runs, Lean for low-resource environments. Match the privacy tier to the trust posture: Local Only for sensitive data, Open-Source Cloud for cost-conscious cloud, All Providers when proprietary models are required.',
-      },
-    ],
-    taskIds: ['provider-ready', 'settings-reviewed'],
-    actionIds: ['open-settings-providers', 'open-settings'],
+    id: 'open-autonomy-memory',
+    label: 'Open Memory',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'memory',
   },
   {
-    id: 'local-models',
-    title: 'Local Models',
-    summary:
-      'Run native GGUF models from the Models tab: library, Hugging Face discovery, LAN endpoints, runtime and GPU controls, and per-model benchmarks.',
-    category: 'Setup',
-    roles: OWNER_AND_BUILDER,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'The Models tab in the top bar manages native GGUF models served by a bundled llama.cpp server. It has four panels: Library, Discover, Endpoints, and Runtime. The selected panel is remembered while you move between views, so you can leave mid-configuration and come back to the same place.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'A GGUF model is not yet an agent provider. Employees, Copilot, and the command palette cannot be routed to a model loaded here; Ollama remains the local agent-provider path, configured in Settings > Providers. Use the Models tab to build, tune, and measure a local library.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Library: Add file picks a single .gguf; Add folder watches a folder including its subfolders. Rescan a watched folder or stop watching it, and Load or Unload individual models.',
-          'Model detail: set a per-model system prompt and chat template, and tune context length, GPU layers, CPU threads, batch size, and sampling (temperature, top-K, top-P, repeat penalty). Reset to auto hands every value back to automatic sizing from GGUF metadata and free VRAM.',
-          "Benchmarks: Run benchmark records prompt-eval and generation throughput, time to first token, and peak VRAM from llama-server's own timings, measured rather than estimated, and keeps a history per model.",
-          'Discover: search Hugging Face for GGUF repositories, open a model card, and queue resumable downloads you can pause, resume, or cancel. Only .gguf files are downloaded, into a folder that already exists, and only one transfer per destination file runs at a time.',
-          'Endpoints: register LM Studio, Ollama, llama-server, KoboldCPP, or vLLM servers on your LAN and Test them. Every address must be loopback, private (RFC1918), link-local, or IPv6 unique-local; bare and .local hostnames are resolved and every resolved address is checked, and a probe that answers with a redirect fails.',
-          'Runtime: GPU inventory across CUDA, ROCm, Vulkan, Metal, and CPU with Re-probe, the active backend, the default download folder, Max concurrent models for the pool, and the bundled llama.cpp build.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Not a provider yet',
-        text: 'Loading a model in the Models tab does not make it available to employees. If work must stay on this machine today, configure Ollama in Settings > Providers and set the privacy tier to Local Only.',
-      },
-    ],
-    // No checklist task: a new task would change every existing user's
-    // progress count for a section that is reference material.
-    taskIds: [],
-    actionIds: ['open-models', 'open-settings-providers'],
+    id: 'open-autonomy-access',
+    label: 'Open Access',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'access',
   },
   {
-    id: 'enhanced-ai-capabilities',
-    title: 'Enhanced AI Capabilities',
-    summary:
-      'Configure Phase 2 & 3 AI features: query expansion, semantic chunking v2, long-term memory, knowledge graph, multi-turn planning, streaming responses, and distributed tracing.',
-    category: 'Setup',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Enhanced AI settings unlock Phase 2 & 3 capabilities that go beyond basic retrieval-augmented generation. These features work together to provide more intelligent, context-aware, and traceable AI interactions. Each feature can be enabled independently based on your needs and resource constraints.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Enhanced AI is active only while RAG is enabled with an embedding provider, because it grounds Copilot answers in the same index. Turn RAG on in Settings > RAG first and restart Team-X. Once active, Copilot can call its search_company_knowledge tool to pull retrieved passages, remembered facts, and knowledge-graph entities into an answer, and every completed Copilot question feeds long-term memory. Long-term memory and the knowledge graph are stored in the local database, so they survive a restart. These settings are global, not per workspace: one profile applies to every company.',
-      },
-      {
-        kind: 'paragraph',
-        text: "LLM Provider sets the provider and model Enhanced AI uses for fact extraction, conversation summaries, and query expansion. Leave both at 'auto' to use the system agent's provider, or enter a provider id (for example 'openai' or 'anthropic') and a model name; a change applies to the next call. Timing differs by switch: Long-Term Memory, Knowledge Graph, and Semantic Chunking apply immediately (Semantic Chunking to content indexed from then on), while Query Expansion and Distributed Tracing (including its sample rate) apply on the next launch.",
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Query Expansion improves retrieval by generating semantic variations, synonyms, entity-based expansions, and hypothetical document embeddings (HyDE) for better matches.',
-          'Semantic Chunking v2 splits content the RAG index stores on document structure, preserving code blocks, list integrity, and markdown hierarchy instead of a fixed token window. It applies to content indexed after the switch changes; use Rebuild in Settings > RAG to re-chunk what is already indexed.',
-          'Long-Term Memory extracts facts from conversations with freshness scoring (time decay + frequency boost), tracks summaries, and enables cross-thread context retention.',
-          'Knowledge Graph builds a network of entities (people, concepts, events) and relationships (causes, belongs_to, related_to) for intelligent context retrieval and graph-based reasoning.',
-          'Distributed Tracing provides W3C Trace Context compliance with full span hierarchy for debugging, performance analysis, and observability of AI operations.',
-          'Sample rate controls trace volume in production. 1.0 traces every request and is appropriate during tuning; 0.1 (10%) is a typical production setting that keeps observability without overwhelming the trace store.',
-          'Long-term memory and knowledge graph share entities. Facts extracted from conversations promote into graph nodes when they pass the relevance threshold, which is why enabling them together compounds context quality.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Feature interaction',
-        text: 'These features work best together. Query expansion feeds semantic chunking, which feeds long-term memory extraction, which updates the knowledge graph, all tracked by distributed tracing. Enable incrementally and test each before combining so you can isolate cost and quality changes per feature.',
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Resource considerations',
-        text: 'Knowledge graph operations and distributed tracing add computational overhead. Use sample rate for tracing (0.1 = 10% of requests) in production to balance observability with performance. Watch Telemetry > Cost after enabling these features so the spend impact is visible.',
-      },
-      {
-        kind: 'callout',
-        title: 'Tuning loop',
-        text: 'Enable one feature, run a representative ticket or chat, inspect Audit and Telemetry, then enable the next. Avoid flipping every toggle at once — you will not be able to tell which one moved cost or latency.',
-      },
-    ],
-    taskIds: ['settings-reviewed'],
-    actionIds: ['open-settings-enhanced-ai'],
+    id: 'open-autonomy-improvement',
+    label: 'Open Improve',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'improvement',
   },
   {
-    id: 'hiring-and-org-chart',
-    title: 'Hiring And Org Chart',
-    summary:
-      'Build the workforce deliberately with role specs, reporting lines, profiles, promotions, and manager changes.',
-    category: 'People',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Hiring creates real workspace employees, while the org chart controls the reporting structure that makes the workforce legible. The current hire dialog exposes the first fast-start roles, and the org/profile surfaces support the broader bundled non-system role catalog (around 55 roles) for profile edits and promotions.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Role levels mirror real organizations: officer (C-suite), senior management, management, supervisor, lead, and IC. Levels affect default tool policy, planner approval thresholds, and how the agentic loop frames delegation. A role spec hash is stamped on each employee so the system can detect drift if the underlying role definition is upgraded later.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Org chart interactions give you a visual control plane: roots, reporting hierarchy, profile cards, chat entry points, promote, fire, and manager-change actions. Profile edits are non-destructive — the employee record persists across name, title, avatar, provider, model, and reporting changes. Promotion swaps role-bound fields atomically; firing preserves audit history rather than silently erasing the employee.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Hire for the first operator when a workspace is empty or when the left rail needs a new direct collaborator. The Phase 1 dialog seeds Chief Executive Officer (officer level) and Senior Fullstack Engineer (IC level).',
-          'Each role option carries a responsibilities list so you can confirm the scope before hiring. Reading those bullets is faster than discovering scope through trial and error.',
-          'Choose a manager during hire when the employee should immediately sit under an existing reporting line. Skipping the manager makes the employee a root in the org chart.',
-          'Open Org to inspect roots, reporting hierarchy, profile details, chat entry points, promotions, fire flow, and manager changes.',
-          'Use profile edits to adjust employee name, title, avatar, provider preference, model preference, and reporting line without losing the employee record. Provider preference overrides the workspace default just for that employee.',
-          'Use Promote when the role itself should change. Promotion swaps role id, level, title, role spec hash, and tool policy in one transaction so the employee never sits in a partially upgraded state.',
-          'Use Fire only when the employee should be removed from active work. The flow preserves audit context, prior tickets, and historical thread authorship instead of erasing history.',
-          'Reassign a manager when a reporting line shifts. The org chart re-renders to reflect the new tree and the change emits an audit event for the move.',
-          'The Phase 2 role library expands to roughly 55 bundled non-system roles. Promotions can target any of those roles even if the initial hire dialog only exposed the fast-start two.',
-          'Officer-level employees default to higher tool policy and planner authority. Adjust the planner approval level in Settings if you want a non-officer role to gate plans.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Scaling pattern',
-        text: 'Start with one strategic owner and one execution specialist. Add managers and specialists when tickets expose persistent workload, not just because a large org chart looks impressive. Bigger org charts cost more provider tokens, more memory, and more coordination friction.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Edit, do not replace',
-        text: 'When a role is mostly right but the title or provider needs a tweak, use the profile edit dialog instead of firing and rehiring. Edits keep ticket history, thread authorship, and audit continuity attached to the same employee record.',
-      },
-    ],
-    taskIds: ['employee-ready', 'org-chart-reviewed'],
-    actionIds: ['open-hire-dialog', 'open-org'],
+    id: 'open-autonomy-benchmarks',
+    label: 'Open Benchmarks',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'benchmarks',
   },
   {
-    id: 'mission-control',
-    title: 'Mission Control',
-    summary:
-      'Read the dashboard as the live operations floor for runs, employee queues, commands, timeline, stream, and team activity.',
-    category: 'Operations',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Mission Control answers what is happening now. It is designed around live runs, runtime posture, active employees, queue pressure, blocked work, cost signals, recent commands, and Copilot insight cards so operators can act before work stalls.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The dashboard splits into five subviews: Cards (employee state and live previews), Timeline (chronological event feed), Stream (raw runtime output), Floor (employee-by-employee activity scan), and Commands (command-palette history with intent labels). Each subview reads from the same workspace event bus, so context never goes stale across tabs.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Layout preferences are persisted per workspace. Hide Agent Runs, Employee Queues, Runtime Operations, Copilot Widget, or any other panel when a focused review needs less noise; restore the layout from the same control. The preference is keyed by company id so different workspaces remember their own arrangement.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Cards as the default landing subview. Each employee card shows live status (idle or thinking), a streaming preview of the current generation, the last thread id, and quick entry into chat.',
-          'Use Agent Runs to inspect recent autonomous or assisted loops, their status, step count, token use, cost, and duration. Click a run to drill into the step transcript.',
-          'Use Employee Queues to spot open, in-progress, blocked, and done pressure per employee before assigning more work. Imbalanced queues are usually a sign that the org chart needs a manager or specialist.',
-          'Use the Timeline subview when you need chronological event context rather than panel summaries — for example, when reconstructing a sequence of failures.',
-          'Use the Stream subview when raw runtime output matters, especially during active employee work. Stream content is also captured into Audit if streaming responses are enabled.',
-          'Use the Floor subview when you want an employee-by-employee activity scan, including thinking indicators and the last message id authored.',
-          'Use Commands to audit command-palette requests, intent labels (created_ticket, assigned_employee, opened_view, complex_request, and more), and recent execution flow.',
-          'The Runtime Operations panel surfaces live heartbeats and ticket checkouts from agent runtimes. A stale heartbeat is the earliest signal that an external agent has crashed or lost authority.',
-          'The Copilot dashboard widget surfaces top-priority insights. Click View all to open the full Copilot sidebar with filters, severity sorting, exports, and Ask Copilot.',
-          'Keep both Agent Runs and Employee Queues visible for hybrid daily operation unless a narrow review requires one panel to be hidden.',
-          'Mission Control honors the workspace event bus. Out-of-band changes (E2E tests, agent tools, backup restores) invalidate cache entries automatically so the panels never lie about state.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Operating habit',
-        text: 'Open Mission Control at the start and end of each work session. It gives the fastest read on whether the company is actually executing, blocked, idle, or spending unexpectedly. Two glances per day catch most operational drift before it becomes an incident.',
-      },
-      {
-        kind: 'callout',
-        title: 'Subview discipline',
-        text: 'Cards and Queues for daily operation. Timeline and Stream for incident reconstruction. Floor for org-level focus. Commands for palette audit. Switch subviews on purpose, not by habit.',
-      },
-    ],
-    taskIds: ['dashboard-reviewed'],
-    actionIds: [
-      'open-mission-control',
-      'open-dashboard-timeline',
-      'open-dashboard-stream',
-      'open-dashboard-floor',
-      'open-command-history',
-    ],
-  },
-  {
-    id: 'command-palette',
-    title: 'Command Palette',
-    summary:
-      'Use natural language and slash commands for fast creation, routing, navigation, status checks, and complex agentic requests.',
-    category: 'Operations',
-    roles: ['owner', 'operator'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'The command palette is the keyboard-first control path. It classifies intent, fills entities, asks for missing details when needed, gates destructive actions, and records command history so high-speed work remains observable.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Each input is run through an intent classifier that emits labels such as create_ticket, assign_employee, navigate, status_check, search_vault, call_meeting, hire, fire, promote, and complex_request. High-confidence intents execute directly. Low-confidence inputs route to the agentic loop, which is governed by the loop budget caps in Settings (max steps, max tokens, timeout). The classifier output is captured to the Commands subview for audit.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Destructive verbs (fire, close, end, promote, delete) trigger a confirmation dialog instead of executing silently. Creation verbs that need more detail open the matching dialog (hire, create-ticket, create-project, create-goal, call-meeting) so you fill the missing fields without leaving the keyboard. The palette is the connective tissue between intent and the right form.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Press Ctrl+K on Windows or Cmd+K on macOS to open the palette. Press Esc or click outside to dismiss.',
-          'Use plain commands such as hire an engineer, assign the auth bug, create a launch project, call a meeting, show tickets, or search the vault for a file.',
-          'Use /show dashboard, /show tickets, /show projects, /show meetings, /show telemetry, /show files, /show audit, /show schedule, or /show settings when you want deterministic navigation without NLU classification.',
-          'Use /hire, /create-ticket, /create-project, /create-goal, and /call-meeting when you want to jump straight to the matching form dialog.',
-          'Destructive actions such as fire, close, end, promote, and delete require explicit confirmation instead of silent execution.',
-          'Complex or low-confidence requests route to the agentic loop, which is governed by provider readiness, runtime strategy, and Agentic Loop settings (max steps, max tokens, timeout).',
-          'When required entities are missing (assignee, ticket id, project name), the palette prompts inline rather than guessing. Press Tab to accept the suggested value or type to override.',
-          'Use ArrowUp in an empty input to browse recent command history and re-run or adapt prior actions. The history feed is the same data shown in Mission Control > Commands.',
-          'Step cards inside palette responses summarize multi-step actions (delegated subtasks, vault searches, file creation). Each step is also captured to Audit.',
-          'Failed commands stay visible in command history with their error text so you can fix the input and retry without retyping the whole prompt.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Best use',
-        text: 'Use the palette for fast intent capture. Use the full destination view afterward when the work needs inspection, participant edits, files, approvals, or evidence review. The palette is a creation tool; the destination view is the management tool.',
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Confirmation discipline',
-        text: 'Read the confirmation dialog text before clicking through. The palette will gate fire, close, end, promote, and delete, but it cannot stop you from confirming a wrong target. The dialog includes the entity name and id so you can verify before acting.',
-      },
-    ],
-    taskIds: ['command-palette-reviewed'],
-    actionIds: ['open-command-history'],
-  },
-  {
-    id: 'tickets-and-projects',
-    title: 'Tickets And Work',
-    summary:
-      'Manage durable work through tickets, participants, status lanes, comments, attachments, and ticket memory.',
-    category: 'Execution',
-    roles: ['owner', 'operator'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Tickets are the unit of accountable work. They carry title, description, priority, status, assignee, participants, comments, attachments, thread memory, and audit events. A good ticket gives employees enough context to act and gives operators enough structure to verify completion.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Tickets view pairs a kanban board with a detail rail. The board has drag-and-drop status lanes (Open, In Progress, Blocked, Done) with backlog, active, blocked, and resolved counters above it; each ticket card surfaces priority, due date, and assignee as stencil lamps and tags. Selecting a card opens the detail rail beside the board so the queue stays visible while you read or edit.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Comments on a ticket wake every employee participant and every historical employee author on that thread. This is intentional: accountability stays with the people closest to prior decisions, not just the latest speaker. The wake-fanout rule (M31) is what prevents a thread from drifting silent after a participant change.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Create tickets from the Tickets view or command palette when work needs ownership, status, participants, files, or a deadline.',
-          'Use Open, In Progress, Blocked, and Done status lanes to make work state explicit instead of relying on conversation memory. Drag a card between lanes to move it; the change emits an audit event with the previous and new status.',
-          'Set priority deliberately. Higher priority should imply a clear deadline or escalation path, not just a stylistic choice.',
-          'Set a due date on tickets that have time pressure. Due dates surface as read-only entries on the Schedule view so they are visible in the company calendar.',
-          'Use the participant selector in ticket detail to add or remove employees from an existing ticket thread. Participants are who Team-X wakes when humans comment.',
-          'When a human comments on a ticket, Team-X wakes every employee participant and historical employee author on that ticket thread, not just the last pair of speakers.',
-          'Attach files from the vault when employees need source material or when deliverables should stay connected to the work record. Vault attachments are searchable and integrity-checked.',
-          'Use the ticket memory card to inspect the digest and checkpoint trail behind long ticket threads. The card links straight into Autonomy > Memory for a deeper view.',
-          'Open ticket threads from the Threads drawer to preview the ticket detail on the left while keeping the thread queue visible on the right.',
-          'Ticket events flow into Audit (status changes, participant changes, comments, attachments) and Telemetry (run cost per ticket). Both surfaces are append-only and exportable.',
-          'Use the command palette /create-ticket shortcut when you have a clear title and assignee in mind. It opens the dialog pre-filled and lets you finish in one keyboard pass.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Ticket quality',
-        text: 'A strong ticket says what outcome is required, why it matters, who should participate, which files or constraints apply, and what evidence will prove it is done. Weak tickets cost more in coordination than the work itself.',
-      },
-      {
-        kind: 'callout',
-        title: 'Wake fanout',
-        text: 'Adding or removing participants does not erase historical authorship. If an employee replied to the ticket two weeks ago, they wake on every future comment until the ticket closes. Plan participants accordingly.',
-      },
-    ],
-    taskIds: ['ticket-queue-reviewed'],
-    actionIds: ['open-tickets'],
-  },
-  {
-    id: 'projects-goals-schedule',
-    title: 'Projects, Goals, And Schedule',
-    summary:
-      'Connect backlog work to initiatives, measurable outcomes, target dates, and future employee wakeups.',
-    category: 'Execution',
-    roles: ['owner', 'operator'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Projects organize related work. Goals define measurable outcomes. Schedule coordinates dates and future wakeups. Used together, they turn a pile of tickets into an operating plan with visible deadlines and responsibility.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Projects view has three subviews: Kanban (cards by status), Goals (measurable outcomes per project), and Schedule (date-driven coordination). Each project carries a lead, target date, status lane, and a list of linked tickets and goals so you can see the full operating envelope at a glance.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Schedule is a calendar plus an agenda. Ticket due dates, project target dates, and goal target dates appear automatically as read-only entries. Manual schedule items add dates that are not pinned to a ticket — for example, milestones, reminders, and future agent wakeups. Assigning a manual item to an employee turns the schedule item into a wake trigger at the scheduled time.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Projects Kanban to create initiatives, assign leads, set target dates, update status, and inspect linked tickets or goals.',
-          'Use Goals when the desired result has a target, status, date, and project context that should be tracked separately from individual tickets.',
-          'Project status lanes make scope decisions explicit. Move a project to Blocked instead of letting it drift; the audit trail captures the move.',
-          'Ticket due dates, project target dates, and goal target dates appear automatically as read-only Schedule entries. The schedule never duplicates source data; it derives from the original record.',
-          'Use Schedule Add to create manual tasks, deadlines, milestones, or reminders with start date, optional end time, optional reminder, priority, notes, and a link to a ticket, project, or goal.',
-          'Assign a manual schedule item to an employee when that future item should wake an agent at the scheduled time. The wake event is recorded in Audit so unexpected fires are traceable.',
-          'Complete or delete manual schedule items from the calendar or agenda. Derived ticket, project, and goal entries stay attached to their source records and follow the source through edits and deletions.',
-          'Use the Today, Overdue, Next 14 days, and Agent wakes counters at the top of Schedule to catch time pressure before it becomes blocked work.',
-          'The agenda view is the right surface when you want a chronological list. The calendar view is the right surface when you want spatial relationships across days and weeks.',
-          'Goals link back to projects so progress is visible from both directions. A goal with no project link is a free-floating outcome and usually a sign the initiative needs to be created first.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Recommended pattern',
-        text: 'Create durable work in Tickets, group it in Projects, measure outcomes with Goals, and use Schedule only for date coordination and future wakeups. Do not rely on chat-only reminders for accountable work.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Wake intent',
-        text: 'A scheduled item with an assignee is a future agent wake. Use it for status-check reminders, recurring reviews, or stage-gate checkpoints that should not depend on a human to remember.',
-      },
-    ],
-    taskIds: ['project-flow-reviewed', 'schedule-reviewed'],
-    actionIds: ['open-project-kanban', 'open-project-goals', 'open-project-schedule'],
-  },
-  {
-    id: 'chat-threads-copilot',
-    title: 'Chat, Threads, And Copilot',
-    summary:
-      'Use direct conversations, read-only transcripts, thread history, spelling tools, and Copilot insights without confusing them with ticket execution.',
-    category: 'Collaboration',
-    roles: ['owner', 'operator'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Chat is for direct employee collaboration. Threads preserve active and historical conversations. Copilot is a proactive observer that surfaces risks, opportunities, and system signals. These surfaces are useful together, but they do not replace tickets for durable work.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'There are three thread types and the chat drawer renders each one differently. User-to-employee threads include a composer with Cmd/Ctrl+Enter to send. Employee-to-employee (agent-to-agent) threads are read-only transcripts you can open from the threads drawer; the composer is hidden so you cannot inject into an autonomous run. System-Copilot threads use the read-only step-transcript layout for Ask Copilot results, again with no composer.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'When an employee is mid-stream, the composer queues new messages and shows an awaiting-reply state instead of failing. You can stop the in-flight generation, drain the queue, or let it complete. Queued messages are persisted per employee so a navigation bounce does not lose them.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Chat for quick questions, direct instruction, clarification, and informal follow-up with a specific employee.',
-          'Use ticket threads when the conversation should wake participants, retain ticket memory, carry attachments, and stay tied to status.',
-          'Use the thread drawer to inspect active and historical conversations without losing your place in the queue. Threads are listed newest-first within their type.',
-          'Cmd/Ctrl+Enter sends the composer text. Enter inserts a newline so multi-line prompts are easy to compose. Esc closes the drawer when supported.',
-          'Open Copilot from the toolbar Sparkles button or Cmd/Ctrl+Shift+K when you need proactive insight filtering, severity/category scans, exports, or an Ask Copilot request.',
-          'Copilot insights can be filtered by category (Operational, Cost, Org, Workflow, Anomaly), filtered by severity (Critical, Warning, Info), exported as CSV or JSON, dismissed, or used to tune category weights.',
-          'Ask Copilot opens a new system-Copilot thread that streams the answer through the M31 step-transcript layout. The sidebar closes automatically and the chat drawer opens on the new thread so you can watch the run live.',
-          'Right-click misspelled words in editable fields to use Chromium spelling suggestions, Add to Dictionary, and standard edit actions.',
-          'Queued messages are visible in the composer footer with a count badge. Stop the in-flight generation if a queued message changes your intent before the prior reply finishes.',
-          'Thread search is keyed off the active workspace so cross-company conversations never bleed across the boundary.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Boundary',
-        text: 'If a chat answer creates a follow-up that must be tracked, convert it into a ticket, goal, schedule item, file, or meeting action before moving on. Chat is short-term memory; tickets are long-term.',
-      },
-      {
-        kind: 'callout',
-        title: 'Read-only signals',
-        text: 'Hidden composer and step-transcript layout mean the thread is autonomous. Watching is fine; injecting is not allowed by design. If you need to interrupt, stop the run from Mission Control or cancel from the agent transcript.',
-      },
-    ],
-    taskIds: ['chat-flow-reviewed'],
-    actionIds: ['open-chat', 'open-tickets', 'open-mission-control'],
-  },
-  {
-    id: 'meetings-and-collaboration',
-    title: 'Meetings And Collaboration',
-    summary:
-      'Call meetings, review active and past sessions, inspect attendees, and convert collaboration into durable follow-up.',
-    category: 'Collaboration',
-    roles: ['owner', 'operator'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Meetings bring multiple employees into a structured collaboration record. They are useful for alignment, cross-functional discussion, and decision capture, but the meeting itself should not be the final home for accountable follow-up.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Meetings view splits into Live (currently active meetings, marked with a pulsing emerald dot) and Ended (history with start time, attendee count, and agenda). The detail panel shows the full agenda, attendee list, timing, minutes, and action items, and exposes End meeting once the discussion is complete.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Meeting events flow into Audit and Telemetry. Calling, joining, ending, and editing the agenda all generate durable events so cross-functional decisions remain reconstructible. Action items captured in minutes should be promoted to tickets, goals, or schedule entries before the meeting ends — that is what keeps work from disappearing into a transcript.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Open Meetings to see active meetings first and past meetings below them. The Live badge with a pulsing dot distinguishes ongoing sessions from history.',
-          'Call a meeting from the Meetings view or the command palette /call-meeting shortcut when the work requires multiple employees to discuss the same agenda rather than separate one-to-one chats.',
-          'Use the Call Meeting dialog to set an agenda, pick attendees from the employee list, and start the session. Attendees are notified through the workspace event bus.',
-          'Use clear agendas so attendees understand why they were pulled into the room. Empty agendas default to Untitled Meeting and become hard to retrieve later.',
-          'Review meeting detail for live status, attendee count, timing, minutes, and action item context. The panel auto-updates as the meeting progresses.',
-          'End meetings explicitly with the End meeting control when the collaboration is complete so live state does not drift. An ended meeting freezes the timing fields and records the close in Audit.',
-          'Convert action items into tickets, goals, or schedule entries when they require ownership, due dates, files, or audit evidence.',
-          'Meeting minutes are searchable per workspace. Use them as the canonical decision log when a follow-up question is "what did we decide on X?".',
-          'Re-open a past meeting only when the same group needs the same agenda again. Otherwise call a new meeting so the audit timeline stays clean.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Meeting discipline',
-        text: 'Invite only the employees needed for the decision or alignment. Use tickets for execution after the meeting so work does not disappear into minutes. The meeting record proves what was discussed; the ticket record proves what was done.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Action-item rule',
-        text: 'Every meeting that produces work should produce at least one ticket or schedule item before it ends. If nothing makes it into a durable record, the meeting either was not needed or was not finished.',
-      },
-    ],
-    taskIds: ['meeting-flow-reviewed'],
-    actionIds: ['open-meetings', 'open-tickets', 'open-project-schedule'],
-  },
-  {
-    id: 'files-and-deliverables',
-    title: 'Files And Deliverables',
-    summary:
-      'Use the vault for uploaded source material, ticket attachments, integrity checks, search, and agent-created files.',
-    category: 'Execution',
-    roles: ['owner', 'operator'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Files is the company vault. It stores uploaded documents, source material, ticket attachments, and generated deliverables. Vault records are searchable, can be verified for integrity, and become evidence when tied to tickets or autonomous artifacts.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Vault search uses SQLite FTS5 when available so filename, extracted text, and tag matches are fast. When FTS5 is unavailable on the host, the app falls back to basic substring matching rather than dropping search entirely. Either path keeps the workspace usable; the fallback is just less ranked.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Agents can create deliverables directly into the vault. The supported types are txt, md, csv, json, html, docx, xlsx, and pptx. Legacy doc, xls, and ppt requests are produced as modern docx, xlsx, and pptx because the legacy formats are no longer first-class. Every agent-created file is tagged agent-created and attributed to the employee that created it so provenance stays explicit.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Upload files when employees need durable reference material rather than pasted context. Uploads run through the Electron file dialog and are stored under the active workspace.',
-          'Use vault search for filenames, extracted text, and tags. When FTS5 is unavailable, the app falls back to basic matching rather than dropping search entirely.',
-          'Attach vault files to tickets when the material belongs to a specific work item. Ticket attachments are part of the ticket memory and travel with the thread.',
-          'Verify file integrity when a deliverable or source file matters operationally. The verify control compares the stored hash against the on-disk content and flags mismatches.',
-          'Agents can create txt, md, csv, json, html, docx, xlsx, and pptx deliverables from active work. The agent tool surface for vault writes runs through the same authority and audit pipeline as other writes.',
-          'Legacy doc, xls, and ppt requests are produced as modern docx, xlsx, and pptx files. The legacy extension is preserved in the original ask but the on-disk file is modern.',
-          'Agent-created deliverables are tagged as agent-created and attributed to the employee that created them. The tag makes filtering for agent output trivial in vault search.',
-          'File-type icons distinguish images, code, PDF, and archives so the list view stays scannable at a glance.',
-          'Vault stats summarize total bytes, file count, and recently changed entries. Use them to spot unexpected vault growth before storage pressure becomes a problem.',
-          'Out-of-band changes (E2E direct-IPC calls, agent tools, backup restores) emit vault events that invalidate the React Query cache so the list never shows stale state.',
-          'Use Files for browsing and attachment management; use Autonomy > Artifacts for execution provenance and captured runtime outputs.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Verification habit',
-        text: 'Do not treat a deliverable as complete because an employee described it. Verify the file in Files or Artifacts and confirm it is attached to the right ticket when the work needs evidence. The hash check is one click.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Files vs Artifacts',
-        text: 'Files is the operator vault: human uploads, ticket attachments, agent deliverables. Artifacts is the autonomy evidence stream: outputs captured during runtime execution. They overlap intentionally; pick the surface that matches the question you are answering.',
-      },
-    ],
-    taskIds: ['file-vault-reviewed'],
-    actionIds: ['open-files', 'open-autonomy-artifacts'],
-  },
-  {
-    id: 'extensions-and-authority',
-    title: 'Extensions And Authority',
-    summary:
-      'Install skills, import MCP servers, review provenance, and govern requested capabilities before employees use them.',
-    category: 'Platform',
-    roles: ['owner', 'builder'],
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Extensions expand what employees can know and do. Skills add packaged behavior and domain workflow. MCP servers expose tools and resources. Authority keeps those additions explicit by making requested paths, capabilities, trust state, and grants visible.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Extensions section in Settings is the unified control plane. Install Skill opens the local-folder or external-source dialog and reads the skill manifest before the package is registered. Import MCP opens a dialog that handshakes the server, lists its tools and resources, and surfaces any requested capabilities. Both paths emit audit events so the install timeline is reconstructible.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Authority is granted through Permissions presets — Safe Mode (filesystem.read, vault.search), Standard (read, write, shell, vault.search across Documents, Desktop, Downloads), and Advanced (all capabilities, custom paths). The full authority matrix is also accessible behind the Advanced toggle for granular per-path, per-capability control.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Install skills from a local folder or supported external source only after reviewing the manifest and intended use. The install dialog shows the requested authority before completion.',
-          'Import MCP servers when employees need access to external tools or resources, then review the requested authority before assuming they are safe. The import dialog logs the handshake and lists every advertised tool and resource.',
-          'Use authority requests and grants to decide filesystem access, tool access, network posture, and capability scope.',
-          'Permission presets give you three sensible defaults: Safe Mode for read-only operation, Standard for typical desktop work, Advanced for full control.',
-          'Custom paths in Advanced override the preset templates ({{documents}}, {{desktop}}, {{downloads}}) so you can scope authority to specific project folders.',
-          'Treat extension provenance as operational context. Who supplied the package matters when it asks for filesystem or execution authority.',
-          'Monitor extension activity in Audit so authority changes and extension-driven work remain traceable. Authority grants and revocations are first-class audit events.',
-          'Revoke or remove authority that is no longer needed. Stale grants are the second-most-common security drift after stale provider keys.',
-          'Capability list surfaced by extensions includes filesystem.read, filesystem.write, shell, vault.search, network, and the wildcard (*) for full access. Wildcard grants should be rare and named explicitly.',
-          'A skill with no authority requests still runs in the workspace — it just cannot touch filesystem, shell, or network. That is the safe default and it is fine for many UI-only or compute-only skills.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Trust model',
-        text: 'A green connection test is not enough. Review what an extension can actually access before treating it as operationally safe. The manifest is the truth; the marketing description is not.',
-      },
-      {
-        kind: 'callout',
-        title: 'Preset choice',
-        text: 'Safe Mode is the right starting place when a skill is new or untrusted. Standard fits the majority of daily work. Advanced is reserved for skills that explicitly need shell or network access and have been reviewed in detail.',
-      },
-    ],
-    taskIds: ['extensions-installed', 'authority-reviewed'],
-    actionIds: ['open-settings-extensions', 'open-audit'],
-  },
-  {
-    id: 'autonomy-control-plane',
-    title: 'Autonomy Control Plane',
-    summary:
-      'Supervise doctor checks, benchmarks, self-improvement, runtimes, routines, budgets, approvals, artifacts, memory, and operator access.',
-    category: 'Governance',
-    roles: OWNER_AND_BUILDER,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Autonomy is where Team-X makes execution posture visible. It collects health checks, benchmark evidence, improvement loops, runtime profiles, routines, budget policy, approvals, artifacts, memory, and operator access into one governance surface.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Each subview has a focused job. Doctor (Stethoscope) runs a health sweep. Benchmarks (Gauge) replays deterministic scenarios. Improve (BrainCircuit) opens correction tickets from recent failures. Runtimes (Bot) shows the live execution profiles. Routines (Clock3) lists recurring loops. Budgets (BadgeDollarSign) enforces spend policy. Approvals (CheckSquare2) is the unified decision inbox. Artifacts (FolderKanban) captures runtime evidence. Memory (BrainCircuit) inspects long-run context. Access (ShieldCheck) governs operator membership and cloud posture.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The split between Mission Control and Autonomy matters. Mission Control answers "what is happening now?" Autonomy answers "why is this allowed, who governs it, and what evidence remains?". Operators live in Mission Control during a run and in Autonomy when the run is being designed, governed, or reviewed.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Doctor before long-running external agents so database, backup, runtime, secret, provider, MCP, and budget posture is checked in one report. A failing check blocks the run until the underlying issue is fixed.',
-          'Use Benchmarks to replay deterministic runtime scenarios and inspect pass rates, recovery timing, duplicate-work prevention, spend, and artifact evidence. Benchmarks are the canonical proof that an autonomy stack still behaves as expected after a change.',
-          'Use Improve to run the agent self-improvement loop. It inspects recent work failures, runtime failures, blocked tickets, and stale in-progress tickets, then opens deduped correction tickets through the normal queue.',
-          'Use Access to verify whether the workspace is still local-only or already modeled for invited and cloud-ready operators. Cloud-link controls live here.',
-          'Use Runtimes and Routines to understand how work is produced, not just who is assigned to it. Runtimes are the execution profile; Routines are the recurring trigger.',
-          'Use Budgets and Approvals together so cost ceilings and risky actions are visible before they silently block autonomy.',
-          'Use Artifacts to review external runtime outputs that were captured from completed autonomous execution. Artifacts include provenance metadata and the parent run id for traceback.',
-          'Use Memory to inspect what long-running threads retain, what was checkpointed, and how much context gets packed forward.',
-          'Doctor checks include database integrity, backup freshness, runtime profile health, secret bindings, provider connection, MCP handshake, and budget headroom. A red light on any of those is enough to abort an unattended run.',
-          'Benchmark scenarios cover happy-path completion, recovery from interruption, duplicate-work prevention, budget enforcement, and artifact capture. Pass rates trend over time so regressions are easy to spot.',
-          'The Improve loop dedups by signal hash so the same underlying failure does not generate ten correction tickets in a week. The dedup window is per workspace.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Operating split',
-        text: 'Mission Control tells you what is happening now. Autonomy tells you why that execution is allowed, how it is governed, which recurring systems shape workload, and which correction tickets are needed after repeated failures.',
-      },
-      {
-        kind: 'callout',
-        title: 'Doctor habit',
-        text: 'Run Doctor before any unattended overnight or long-horizon run. The five-minute check catches 90% of preventable failures: stale provider keys, missing backups, broken MCP handshakes, exhausted budgets.',
-      },
-    ],
-    taskIds: [
-      'autonomy-access-reviewed',
-      'runtime-posture-reviewed',
-      'routine-governance-reviewed',
-      'improvement-loop-reviewed',
-    ],
-    actionIds: [
-      'open-autonomy-doctor',
-      'open-autonomy-benchmarks',
-      'open-autonomy-improvement',
-      'open-autonomy-runtimes',
-      'open-autonomy-routines',
-      'open-autonomy-approvals',
-      'open-autonomy-artifacts',
-      'open-autonomy-memory',
-      'open-autonomy-access',
-    ],
-  },
-  {
-    id: 'runtimes-routines-access',
-    title: 'Runtimes, Routines, And Access',
-    summary:
-      'Bind employees to explicit runtime profiles, model recurring work, and keep operator access understandable.',
-    category: 'Governance',
-    roles: OWNER_AND_BUILDER,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Runtime profiles and routines prevent autonomy from becoming implicit. Runtime profiles define execution posture and bindings. Routines describe recurring operating loops that materialize as visible work. Access describes who can supervise the workspace locally, through invitation posture, or through future cloud-ready membership records.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Profiles classify into internal (built-in worker), local (host process or shell), and external (remote agent or cloud worker). Each profile carries a name, binding, posture, and health metadata. The Runtime Profiles panel shows live heartbeats, current ticket checkouts, and the time-to-live (TTL) on each checkout so silent failures are visible. Bindings tie an employee to a profile so execution posture is no longer implicit guesswork.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Access subview models three operator postures: local owner bootstrap (you, on this machine), invited operators (queued for invite-based auth), and cloud-ready operators (queued for cloud sync). Each entry tracks role (operator, reviewer, admin), auth mode (invited or cloud), expiration, and cloud-link status. Cloud link, reconnect, and unlink controls are exposed when a workspace is paired with the cloud sync layer.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Runtime Profiles to inspect live heartbeats, ticket checkouts, profile health, bindings, and whether an employee is using internal, local, or external execution posture.',
-          'Create explicit runtime profiles before assuming a particular employee is allowed to run through an external or always-on path.',
-          'A stale heartbeat on an external profile is the earliest signal that the remote agent crashed or lost authority. Inspect Audit for the matching disconnection event.',
-          'Ticket checkouts have a TTL. When TTL expires without a heartbeat refresh, the runtime drops the checkout so the work can be reassigned without orphaning state.',
-          'Use Routines for repeated operating loops that should create visible tickets or governed work, not hidden background automation.',
-          'Review routine cadence (cron-like), template, scope, and output expectations before enabling unattended recurrence. Test the routine once manually before scheduling it.',
-          'Routine templates support variable substitution so the same recurring loop can target different employees, projects, or scopes per fire.',
-          'Use Access to inspect local owner bootstrap, operator memberships, invite state, role, auth mode, expiration, and cloud-link readiness.',
-          'Operator role options are operator (run work), reviewer (read and approve), and admin (manage memberships). Pick the lowest sufficient role to limit blast radius.',
-          'Auth modes are invited (queued for invite-based authentication) and cloud (queued for cloud sync). Both are posture plus metadata until the dedicated sync/auth bundle lands.',
-          'Queue shared operator invites in Autonomy > Access before expecting invited or cloud posture to become actionable.',
-          'Cloud link, reconnect, and unlink are first-class controls on the Access subview when a workspace is paired with the cloud sync layer. Each operation emits an audit event with the link status delta.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Autonomy boundary',
-        text: 'Do not let recurring work or external runtimes become invisible. Every profile, routine, invite, checkout, and heartbeat should be explainable from the control plane. If you cannot point to the source of an action, it does not belong in autonomy.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Cadence design',
-        text: 'Routines that run more than daily generate noise. Routines that run less than weekly drift out of relevance. Match cadence to the work — daily standups, weekly reviews, monthly audits — and inspect the audit trail before widening the schedule.',
-      },
-    ],
-    taskIds: [
-      'runtime-posture-reviewed',
-      'routine-governance-reviewed',
-      'autonomy-access-reviewed',
-    ],
-    actionIds: ['open-autonomy-runtimes', 'open-autonomy-routines', 'open-autonomy-access'],
-  },
-  {
-    id: 'budgets-approvals-governance',
-    title: 'Budgets, Approvals, And Governance',
-    summary:
-      'Control spend, risky actions, authority requests, planner decisions, routine gates, and exception handling.',
-    category: 'Governance',
-    roles: OWNER_AND_BUILDER,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Budget and approval controls turn autonomy into governed work. A budget can warn or hard-stop spend by company, employee, runtime, or routine scope. Approvals unify authority, planner, budget, and routine decisions so humans can see what is waiting for permission.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Budgets carry a scope (company, employee, runtime, routine), a warning threshold (a soft alert that surfaces in Mission Control and Audit), and a hard cap (a stop that blocks further spend until cleared or raised). Hard stops are not crashes; they are governance results. The ledger captures every charge against the policy so reconciliation and review are straightforward.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Approvals consolidate four decision streams: authority grants requested by extensions, planner decisions on write-side decomposition, budget gates that have tripped, and routine decisions that need operator review. Each entry shows the requester, scope, rationale, and pending action so approvers can decide without leaving the inbox.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Budgets to review monthly burn, policy scope, warning thresholds, hard caps, and recent ledger entries.',
-          'Budget scopes layer: a workspace cap is the outer boundary, employee or routine caps tighten inside it, and runtime caps tighten further. The most restrictive applicable cap wins.',
-          'Use Approvals when budget gates trip, extensions request authority, planner actions require confirmation, or routine decisions need operator review.',
-          'Treat a hard stop as a governance result, not an application crash. Inspect the policy and decide whether the work should continue.',
-          'Record approvals and denials with enough rationale that future audit review can explain the decision. The free-text rationale field is captured to Audit alongside the decision.',
-          'Review budget posture before enabling routines or high-concurrency provider work. A monthly cap that worked last month may be too tight after concurrency widens.',
-          'Use Telemetry to find spend patterns, then use Budgets to enforce the operating rule. Telemetry is descriptive; Budgets are prescriptive.',
-          'Warning thresholds are advisory — they raise an insight in Copilot and surface in Mission Control. Hard caps actually stop new spend.',
-          'Approval categories: authority (extension requests), planner (write-side decomposition), budget (cap exceedance), routine (recurring trigger gate). Each category has its own approval pattern but shares the same inbox.',
-          'Monthly reset is automatic for monthly-scoped policies. Custom windows reset on the cycle defined in the policy.',
-          'Escalation posture decides whether a denied approval becomes a follow-up task or simply blocks the action. Configure escalation explicitly per workspace.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Governance loop',
-        text: 'Telemetry measures what happened. Budgets define what is allowed next. Approvals decide exceptions. Audit proves who changed the posture. Together they form a closed loop that catches drift before it becomes a problem.',
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Hard stop discipline',
-        text: 'When a hard stop trips, do not raise the cap reflexively. Inspect the ledger, identify the spend driver, and decide whether to widen the policy, narrow the scope, or block the underlying behavior. Lifting the cap without diagnosing the cause guarantees a repeat.',
-      },
-    ],
-    taskIds: ['budget-governance-reviewed', 'routine-governance-reviewed'],
-    actionIds: ['open-autonomy-budgets', 'open-autonomy-approvals', 'open-telemetry', 'open-audit'],
-  },
-  {
-    id: 'long-run-memory',
-    title: 'Long-Run Memory',
-    summary:
-      'Inspect digests, checkpoints, packed context, and dropped-history posture before long work drifts.',
-    category: 'Governance',
-    roles: OWNER_AND_BUILDER,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Long-run memory is the bridge between direct conversation and durable autonomous work. Digests condense prior context, checkpoints preserve resumable state, and packed-context rules keep future turns inside a bounded envelope instead of replaying raw history forever.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Memory subview shows everything Team-X retains for a long-running thread: the current digest, the latest checkpoint, the full checkpoint trail, the dropped-context posture, current blockers, active artifact references, unresolved approvals, and the resume-origin (whether the thread resumed from a checkpoint, a digest, or a fresh start). Each thread can be inspected independently and the panel honors the autonomyMemoryThreadId focus so deep-linking from Chat and Tickets works.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Memory Settings (Settings > Memory) controls the defaults: pack budget (the maximum context window the model receives per turn), recent-turn window (how many recent messages stay raw), checkpoint depth (how many checkpoints are retained), digest cadence (how often a digest is regenerated), and dropped-history strategy (drop, summarize, or hold). When Long-Term Memory and Knowledge Graph are enabled in Enhanced AI, fact extraction and entity linking promote into the memory store automatically.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Autonomy > Memory to inspect the current digest, latest checkpoint, checkpoint trail, dropped-context posture, blockers, active artifacts, unresolved approvals, and resume origin for a thread.',
-          'Use Memory Settings to choose default pack budget, recent-turn window, checkpoint depth, digest cadence, and dropped-history behavior. Defaults apply to all new threads in the workspace.',
-          'Use thread-memory cards inside Chat and Tickets when you need a fast handoff from a live conversation to the full memory surface. The card is a one-click jump.',
-          'Inspect Memory before widening runtime limits when work feels long, repetitive, or context-heavy. Wider limits cost more without fixing context drift.',
-          'Use checkpoints to resume interrupted work with intent instead of asking the employee to infer where the prior run stopped. Checkpoint metadata names the trigger so the resume reason is explicit.',
-          'Digest cadence balances cost and freshness. Frequent digests cost more tokens but keep the model on-topic; infrequent digests are cheaper but risk drift on long threads.',
-          'The recent-turn window decides how many of the most recent messages stay raw inside the pack. Wider windows preserve micro-detail but consume the budget faster.',
-          'Pack budget is the hard ceiling for tokens fed to the model per turn. The packer always prefers digest plus recent-turn window plus checkpoint reference over raw replay.',
-          'Dropped-history strategies: drop (cheap, loses context), summarize (medium cost, preserves shape), hold (expensive, keeps everything). Pick the strategy that matches the thread cost profile.',
-          'Active artifact references in the memory panel point to vault files and runtime outputs the thread is currently working with. They survive checkpoints so a resume does not lose deliverable context.',
-          'Unresolved approvals shown in the memory panel link straight to the Approvals inbox. A thread blocked on approval should not generate more spend until the human decides.',
-          'When Knowledge Graph is enabled, memory extraction promotes high-confidence facts into graph nodes. The graph is then queried during context packing so cross-thread continuity becomes possible.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Context discipline',
-        text: 'Most long-session issues are better handled by bounded context, summaries, and checkpoints than by sending every historical message back through the model. If the thread is repeating itself, your packer settings — not your model — need attention.',
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Resume origin',
-        text: 'A thread that resumes from a digest behaves differently than a thread that resumes from a fresh start. Always check the resume-origin field before trusting the answer to "where did we leave off?". The packer will tell you the truth; intuition will not.',
-      },
-      {
-        kind: 'callout',
-        title: 'Three-knob tuning',
-        text: 'Pack budget controls the ceiling. Recent-turn window controls fidelity. Checkpoint depth controls recoverability. Tune one knob at a time and watch the cost-and-quality trade in Telemetry before tuning the next.',
-      },
-    ],
-    taskIds: ['memory-engine-reviewed'],
-    actionIds: ['open-autonomy-memory', 'open-settings-memory'],
-  },
-  {
-    id: 'portability-sharing',
-    title: 'Portability & Sharing',
-    summary:
-      'Export workspaces, save reusable templates, import packages safely, bind missing secrets, and preserve provenance.',
-    category: 'Governance',
-    roles: OWNER_AND_BUILDER,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Portability is not the same thing as backup. Backup is full-fidelity recovery. Portability is an operator-facing copy, import, export, and template workflow designed to move operating models safely without leaking secrets or overwriting active local state.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'There are three package modes. Template captures org structure, settings, runtime notes, and operating patterns without live execution state — perfect for repeatable starters. Full captures everything (still excluding secrets) for transfer between machines. Redacted produces a sharing-safe copy that can be reviewed externally or attached to a runbook. The same source workspace can produce all three modes; the choice depends on the destination, not the source.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Imports never overwrite live data. When a package is imported, Team-X creates a fresh local workspace with origin metadata pointing back to the source. The dry-run preview shows package version, source provenance, redaction summary, missing secret bindings, runtime template diagnostics, and the planned shape of the new workspace before any write occurs. Import only proceeds after the operator confirms.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Preview every local or GitHub package before import so source provenance, package version, dry-run plan, redactions, and missing secret bindings are visible.',
-          'Use the missing-secret wizard to bind runtime provider API keys before creating workspaces from external templates. The wizard maps each placeholder secret to a local secret slot.',
-          'Save templates when you want repeatable org structures, settings, runtime notes, and operating patterns without live execution state.',
-          'Use export modes intentionally. A template is for reuse; a full package is for transfer; a redacted package is for sharing posture review.',
-          'Imported workspaces stay non-destructive. Team-X creates a fresh local copy and preserves origin metadata for future sharing and template history.',
-          'Review runtime template diagnostics after importing so profiles, bindings, and notes are understood before employees rely on them. Diagnostics flag binding mismatches and missing posture explicitly.',
-          'GitHub-source import pulls the package directly from a git ref so the provenance trail is verifiable. The dry-run still runs locally, so a malicious package cannot bypass the preview.',
-          'Redacted packages strip secrets, audit metadata, and historical telemetry. They keep the structure, role specs, settings, and runtime notes — enough to review the operating model without exposing operational data.',
-          'Template export is the right starter for new workspaces in the same domain. Pair it with a starter ticket set if the new workspace should hit the ground running.',
-          'Queue shared operator invites in Autonomy > Access before expecting invited or cloud posture to become actionable. Portability moves the workspace shape; Access decides who can see it.',
-          'The portability section emits audit events for every export, import, and template save so the package lineage is reconstructible months later.',
-          'Paperclip exports arrive through Settings > Paperclip Import: choose the export folder, review the preview, Save as package, then Review & import in Portability stages the saved file here, so the same preview, secret binding, and non-destructive import apply.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Secret boundary',
-        text: 'Provider API keys and sensitive runtime secrets should be rebound locally after import. A portable package should never be treated as a secret transport mechanism. The missing-secret wizard exists for exactly this reason.',
-      },
-      {
-        kind: 'callout',
-        title: 'Mode selection',
-        text: 'Internal transfer between machines you control? Full package. External review or attached-to-runbook? Redacted package. New workspace in the same shape? Template. Picking the wrong mode is the most common portability mistake.',
-      },
-    ],
-    taskIds: ['portability-reviewed', 'autonomy-access-reviewed'],
-    actionIds: ['open-settings-portability', 'open-autonomy-access'],
-  },
-  {
-    id: 'settings-privacy-backup',
-    title: 'Settings, Privacy, And Backup',
-    summary:
-      'Understand the full Settings surface: updater, runtime, privacy, RAG, enhanced AI, concurrency, permissions, planner, copilot, providers, portability, Paperclip import, private operator access, memory, and recovery.',
-    category: 'Setup',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Settings is the configuration cockpit for the local app. Some sections affect cost and model routing immediately. Others affect governance, recovery, context packing, extension authority, or future workspace portability. Review settings before assuming a workspace is production-ready.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'The Settings view scrolls top-to-bottom in a deliberate order: Updater first (so you know whether the rest of the app is current), then Runtime, Privacy, RAG, Enhanced AI, Concurrency, Extensions, Permissions, Agentic Loop, Planner, Portability, Paperclip Import, Private Operator Access, Memory, Copilot, Providers, and Backup. Settings can be deep-linked from the user guide quick actions and the focus-section animation guides your eye to the right card.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Most controls clamp inputs to safe ranges (RAG top K 1-20, threshold 0-1, max tokens 100-4000, embedding dim 1-4096; Copilot interval 1-60 minutes; orchestrator slots 1-N) and commit on blur so typing is not destructive. Every change emits an audit event so the configuration history is recoverable.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Updater checks for available app updates and surfaces update status. Apply updates before tuning anything downstream.',
-          'Runtime Strategy chooses Auto, Hybrid (4 slots), Always-On (8 slots), or Lean (2 slots). Auto profiles hardware before deciding; the others are explicit.',
-          'Privacy Tier caps whether Local Only, Open-Source Cloud (Groq, Together, Fireworks), or All Providers (including Anthropic, OpenAI, Google, OpenRouter) can be used. A provider above the cap is refused even if individually enabled, and the refusal says which provider and what to change. External runtimes count too: Codex, Claude Code, Cursor and command runtimes are Proprietary Cloud, and an HTTP runtime is Local only on your local network.',
-          'RAG controls retrieval-augmented context from the vault: enablement, top K (1-20), threshold (0-1, 0.05 step), context budget (100-4000 tokens, 100 step), embedding provider, embedding model, and embedding dimension (1-4096). Rebuild and Delete are explicit, confirmed actions. Turning RAG on or off and changing the embedding provider apply on the next launch.',
-          'Enhanced AI configures Phase 2 & 3 capabilities: query expansion, semantic chunking v2, long-term memory (facts, summaries), knowledge graph (entities, relationships), multi-turn planning with auto-revision, streaming responses, and distributed tracing with W3C compliance. It is active only while RAG is on, and its settings are global across workspaces.',
-          'Concurrency caps keep provider calls within local hardware limits, cloud plan limits, and budget expectations. Orchestrator slots set the global ceiling; per-provider caps keep any single kind from saturating the pool.',
-          'Permissions defines presets (Safe Mode, Standard, Advanced) for extension authority. Advanced toggles reveal the full per-capability, per-path matrix.',
-          'Planner sets the approval level (officer, senior management, management, supervisor, lead) required for write-side decomposition and other guardrail thresholds. Officer approval is the safest default.',
-          'Agentic Loop limits max steps, max tokens, and timeout milliseconds for complex command-palette runs. Wider caps trade time and tokens for completion depth.',
-          'Copilot settings control analyzer enablement, interval (1-60 minutes), categories (Operational, Cost, Org, Workflow, Anomaly), and category weights. Saving restarts the analyzer timer immediately.',
-          'Portability previews packages, exports workspaces, saves templates, and reviews sharing posture. Imports are non-destructive and emit audit events.',
-          'Paperclip Import reads a Paperclip export folder and previews what it would become (agents, runtimes, tickets, skills, unsupported adapters, missing secrets) without writing anything. Save as package writes a .teamx-package.json; Review & import in Portability hands it to the Portability import, which is the only path that creates a workspace.',
-          'Private Operator Access is a read-only decision record: for the selected workspace and exposure (Localhost, Tailscale, or Hosted bridge) it lists which supervision actions would be allowed, which are refused, and why. Asking for a plan changes nothing and opens no listener.',
-          'Memory sets the default pack budget, recent-turn window, checkpoint depth, digest cadence, and dropped-history strategy used by long-running threads.',
-          'Backup & Restore creates local backups containing the full database and vault files; restore intentionally replaces current data and is treated as destructive.',
-          'Backup creation is one click; the result is dated and sized so the backup list is scannable. Restore prompts for confirmation because it overwrites everything in the active workspace.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'warning',
-        title: 'Recovery rule',
-        text: 'Create a backup before major workspace changes, imports, updates, routine experiments, or extension authority changes. Backup is the recovery path; portability is the reuse and sharing path.',
-      },
-      {
-        kind: 'callout',
-        title: 'Save discipline',
-        text: 'Settings commit on blur, not on every keystroke. Type freely; the value clamps and saves once you tab away. If the field flashes a clamp warning, your input was outside the allowed range and the saved value is the nearest valid one.',
-      },
-    ],
-    taskIds: ['settings-reviewed', 'provider-ready'],
-    actionIds: [
-      'open-settings',
-      'open-settings-providers',
-      'open-settings-enhanced-ai',
-      'open-settings-memory',
-    ],
-  },
-  {
-    id: 'telemetry-and-audit',
-    title: 'Telemetry And Audit',
-    summary:
-      'Measure usage, cost, latency, employee activity, command behavior, authority changes, and automation evidence.',
-    category: 'Evidence',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Telemetry and Audit are how operators separate what they think happened from what the system recorded. Telemetry explains usage and cost. Audit explains actions, mutations, authority changes, command execution, and runtime events.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Telemetry has three subviews. Company aggregates total runs, token usage, daily charts, and provider mix across the workspace. Employees compares per-operator output, latency, and tool usage. Cost breaks down spend by provider and model with a date-range filter and kind filter (work, agentic, copilot, all). Each subview honors the active workspace boundary so cross-company numbers never bleed.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Audit pages 50 events at a time, supports search across actor, target, and event type, exposes filter chips for kind and date range, and exports to CSV or JSON. Actor kinds include user (you), system, orchestrator, and the employee that produced the event. Audit is append-only, so the export is durable evidence — not a snapshot that could change later.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Use Company Telemetry for total runs, token usage, model spend, provider mix, daily charts, and workspace-level volume.',
-          'Use Employee Telemetry to see which employees are consuming runtime, producing work, or generating unexpected cost.',
-          'Use Cost Breakdown to compare providers, models, employees, and time windows before changing budgets or provider strategy.',
-          'Use the Telemetry kind filter (Work, Agentic, Copilot, All) to separate ticket-driven work from agentic-loop runs and Copilot analyzer activity. The three streams have different cost shapes.',
-          'Use date-range filters in Cost to compare windows. Quarter-over-quarter comparisons surface drift faster than rolling sums.',
-          'Use Audit when a workspace, employee, ticket, project, meeting, file, command, extension, authority grant, runtime checkout, approval, or budget event needs evidence.',
-          'Audit search accepts actor names, target ids, and event-type prefixes. Combine search with the kind chip to narrow large traces.',
-          'Audit pagination is 50 events per page so loads stay quick on multi-thousand-event workspaces. Use the chronological scroll plus filter combo to walk back through time.',
-          'Use audit filters and search when tracing root cause. Start from the symptom event, then walk backward through provider, authority, command, ticket, or runtime changes.',
-          'Export evidence to CSV when another operator, finance review, or support workflow needs a tabular record. Export to JSON when a downstream pipeline will consume the events programmatically.',
-          'Top event types and Events today summary cards in Audit give an at-a-glance pulse on workspace activity. A sudden spike in any single event type usually deserves investigation.',
-          'Telemetry and Audit are workspace-scoped. Switching companies switches the data instantly so cross-company evidence cannot accidentally mix.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Evidence habit',
-        text: 'If a claim affects cost, security, authority, runtime behavior, or customer-facing output, verify it through Telemetry, Audit, Files, Artifacts, or the relevant ticket before treating it as true. Verification is cheap; reversing a wrong decision is not.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Walkback path',
-        text: 'Symptom in Mission Control → matching event in Audit → upstream events in the same trace → corresponding Telemetry rows for cost or latency → resolution. Practice the walkback once on a small incident so the muscle memory is there for the big one.',
-      },
-    ],
-    taskIds: ['telemetry-reviewed', 'audit-reviewed'],
-    actionIds: ['open-telemetry', 'open-audit', 'open-command-history'],
-  },
-  {
-    id: 'troubleshooting',
-    title: 'Troubleshooting',
-    summary:
-      'Diagnose provider, participant, authority, memory, budget, routine, file, and workspace-state problems from the right surface.',
-    category: 'Support',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Most Team-X issues are caused by configuration drift, missing authority, provider mismatch, budget gates, a workspace with no live resources, or a ticket thread that does not include the employees expected to wake. Start with the surface that owns the failure rather than guessing from the symptom.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'There is a near-universal diagnostic order: check the active workspace first, then the provider, then authority, then budgets and approvals, then runtime profile health, then memory posture. Each layer is cheaper to verify than the next, and the failure usually resolves at one of the first three checks. Doctor (Autonomy > Doctor) runs all of these in one sweep when you want a single-button readout.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'When the failure is reproducible, capture the symptom event in Audit before changing settings. The audit row gives you the actor, target id, and event type that match the symptom — the fastest path to the upstream cause. Settings changes that "fixed" the issue can be reapplied later from the audit trail if you want to verify the fix held.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'If employees do not respond, confirm the enabled provider, connection test, default model, privacy tier, API key, agentic-loop caps, and provider-specific concurrency cap.',
-          'If an agent on a ticket does not wake after a comment, verify that the employee is present in the ticket participant section or is a historical author on that ticket thread.',
-          'If a ticket has the right people but stale behavior, inspect the ticket memory card, Autonomy > Memory, and recent checkpoints. A stale digest is usually the cause of repeated answers.',
-          'If an extension appears installed but unusable, review authority requests, grants, trust state, and Audit events. Most often a needed capability was never granted.',
-          'If autonomous work does not start, run Autonomy Doctor and inspect runtime profiles, budget policy, approval queue, and provider health.',
-          'If a routine did not materialize work, inspect Autonomy > Routines, Budgets, Approvals, and Audit before editing the routine blindly. A budget hard stop or pending approval is the usual cause.',
-          'If a workspace feels empty, verify the active company in the top-bar switcher, employee roster, enabled providers, tickets, projects, goals, files, and schedule entries.',
-          'If a deliverable is missing, check Files, ticket attachments, Autonomy > Artifacts, and the employee thread before asking for regeneration.',
-          'If streaming is not visible during a run, check the runtime strategy. Some strategies disable streaming to preserve concurrency headroom.',
-          'If RAG retrieval misses obvious matches, inspect RAG settings (top K, threshold, embedding provider/model/dim), trigger Rebuild from Settings, and confirm the source files are actually in the vault.',
-          'If Copilot insights stop arriving, check Copilot enablement, interval (1-60 minutes), category set, and analyzer logs in Audit. Disabled categories produce no insights even when the analyzer is running.',
-          'If a scheduled item did not wake an employee, confirm the assignee is set, the workspace is active at fire time, and the wake event is present in Audit.',
-          'If a vault hash check fails, inspect the file in Files, check whether a recent restore replaced it, and consider re-uploading from the source.',
-          'If MCP handshake fails on import, review the import-mcp-dialog log, the MCP server configuration, and Audit for the corresponding handshake event.',
-          'If restore from backup fails, check backup integrity, free disk space, and Audit for the previous backup event. A failed restore does not mutate current data — the failure is reported, the workspace stays as it was.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Root-cause route',
-        text: 'Provider issues live in Settings. Work assignment issues live in Tickets, Org, and Mission Control. Governance issues live in Autonomy. Evidence issues live in Telemetry, Audit, Files, and Artifacts.',
-      },
-      {
-        kind: 'callout',
-        title: 'Doctor first',
-        text: 'When the symptom is unclear, run Autonomy > Doctor before changing settings. The five-minute sweep narrows the cause faster than guessing across surfaces, and the report itself becomes a durable audit record of the diagnostic step.',
-      },
-    ],
-    taskIds: ['provider-ready', 'authority-reviewed', 'audit-reviewed'],
-    actionIds: [
-      'open-settings-providers',
-      'open-tickets',
-      'open-autonomy-doctor',
-      'open-audit',
-      'open-files',
-    ],
-  },
-  {
-    id: 'best-practices',
-    title: 'Best Practices',
-    summary:
-      'Operate Team-X with a repeatable rhythm for setup, work intake, review, governance, and recovery.',
-    category: 'Operations',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'The best Team-X work happens when the operating rhythm is explicit. Configure the runtime, create durable work, assign the right employees, verify outputs, review cost and audit evidence, then preserve or export the state before major changes.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'A workspace earns trust the same way a codebase does — through repeatable habits, visible evidence, and a low tolerance for silent state. Mission Control at the start and end of every session, tickets for everything that needs ownership, schedule items for everything that needs to be remembered, and Doctor before any unattended run. The habits compound: a workspace that has been operated this way for a month is dramatically easier to debug than one that has been used ad hoc.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Match the surface to the question. Live state? Mission Control. Permission and posture? Autonomy and Permissions. Spend? Telemetry. Provenance? Audit, Files, Artifacts. Configuration? Settings. Picking the right surface is half the operator skill; the other half is using each surface for what it is designed to do, not for what feels convenient in the moment.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Start each session in Mission Control and end each session by checking blocked work, active runs, cost, and recent commands.',
-          'Use Chat for quick collaboration and Tickets for anything that needs ownership, participants, files, dates, or evidence.',
-          'Use Projects and Goals to explain why tickets exist and what outcome they serve.',
-          'Use Schedule for deadlines, milestones, reminders, and future employee wakeups. Assign a wake to an employee if the future item should fire autonomously.',
-          'Use Files for durable material and Artifacts for runtime output evidence. Verify hashes when a deliverable matters operationally.',
-          'Use Autonomy Doctor before long unattended work or after major provider, extension, runtime, routine, or backup changes.',
-          'Use Budgets and Approvals before scaling concurrency, adding routines, or enabling more expensive providers.',
-          'Tune Enhanced AI features one at a time. Enable, run a representative ticket, inspect Telemetry and Audit, then enable the next feature so cost and quality changes stay attributable.',
-          'Run Benchmarks after any change to runtime, providers, or autonomy posture. Pass-rate trends catch regressions a smoke test will miss.',
-          'Back up before major imports, updates, authority changes, or destructive workspace actions. Backup is the recovery path; portability is the reuse path.',
-          'Verify claims against source surfaces before making product, customer, financial, or security decisions. Telemetry plus Audit beats memory every time.',
-          'Promote action items to tickets, goals, or schedule entries inside the meeting that produced them. Action items that live only in minutes will not happen.',
-        ],
-      },
-      {
-        kind: 'callout',
-        title: 'Daily loop',
-        text: 'Mission Control, Tickets, Projects, Schedule, Files, Autonomy, Telemetry, and Audit form the operating loop. Use the loop every day instead of managing work only from the employee rail.',
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'Compounding discipline',
-        text: 'A workspace operated with discipline for a month is two-to-three times easier to debug, audit, and hand off than one that was used ad hoc. The work is the same; the visibility is not.',
-      },
-    ],
-    taskIds: ['dashboard-reviewed', 'ticket-queue-reviewed', 'operating-model-understood'],
-    actionIds: ['open-mission-control', 'open-tickets', 'open-project-schedule', 'open-telemetry'],
-  },
-  {
-    id: 'quick-reference',
-    title: 'Quick Reference',
-    summary:
-      'Keep the essential shortcuts, tabs, and decision rules visible after onboarding is complete.',
-    category: 'Reference',
-    roles: ALL_ROLES,
-    blocks: [
-      {
-        kind: 'paragraph',
-        text: 'Use this section when you already understand the product and need a compact reminder of where to go next. The app is dense by design, so the shortest path is usually to pick the surface that owns the state you need to change or verify.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'Keyboard speed beats mouse speed in Team-X. Cmd/Ctrl+K opens the command palette; Cmd/Ctrl+Shift+K opens Copilot; Cmd/Ctrl+Enter sends the chat composer; Esc closes dialogs and sheets where supported; ArrowUp on an empty palette input browses recent command history. Learning the four keyboard shortcuts cuts daily clicks roughly in half.',
-      },
-      {
-        kind: 'paragraph',
-        text: 'When in doubt about where work belongs, default to a ticket. Tickets are the safest container in the system: they have ownership, status, history, attachments, memory, and audit. Chat messages, meeting minutes, and schedule items can all be promoted to a ticket later if the work turns out to need it; the reverse is harder.',
-      },
-      {
-        kind: 'bullets',
-        items: [
-          'Cmd/Ctrl+K opens the command palette. Cmd/Ctrl+Shift+K opens Copilot. Cmd/Ctrl+Enter sends in the chat composer. ArrowUp on an empty palette input browses history. Esc closes dialogs and sheets where supported.',
-          'Dashboard is for live operations. Autonomy is for governance. Org is for people. Projects is for initiatives, goals, and schedule. Tickets is for durable work.',
-          'Meetings is for structured collaboration. Chat is for direct conversation. Files is for vault material. Telemetry is for cost and usage. Audit is for evidence. Settings is for configuration.',
-          'Use provider settings when output is missing. Use ticket participants when a ticket employee does not wake. Use authority settings when an extension cannot act. Use budgets and approvals when autonomy is blocked.',
-          'Use backup for full recovery. Use portability for transfer, import, export, templates, and redacted sharing posture.',
-          'Run Doctor (Autonomy > Doctor) before any long unattended run; run it again after the run if anything looked off.',
-          'Settings commit on blur and clamp out-of-range values. Type freely; check the saved value if the input flashed a clamp warning.',
-          'Cards subview for live employee state, Timeline for chronology, Stream for raw output, Floor for org-level scan, Commands for palette audit. Switch subviews on purpose.',
-          'When the workspace switcher reads Workspace unavailable, use Retry from inside the menu before restarting.',
-          'When in doubt, create a ticket. Tickets are the safest default for work that should be assigned, remembered, reviewed, or completed.',
-          'Telemetry kind filter (Work / Agentic / Copilot / All) separates the three cost streams. They have different shapes; mixing them hides the source of spend.',
-          'Audit pagination is 50; export to CSV for finance and JSON for downstream pipelines.',
-        ],
-      },
-      {
-        kind: 'callout',
-        tone: 'accent',
-        title: 'First five minutes',
-        text: 'Enable a provider, verify or hire an employee, open Mission Control, create a ticket, send one direct chat, then review Telemetry and Audit once the work completes.',
-      },
-      {
-        kind: 'callout',
-        title: 'When you forget',
-        text: 'Open this guide and search the term you remember. Every section is keyword-indexed against the role track so the right page is one input away.',
-      },
-    ],
-    taskIds: ['operating-model-understood'],
-    actionIds: ['open-mission-control', 'open-command-history', 'open-settings'],
+    id: 'open-autonomy-doctor',
+    label: 'Open Doctor',
+    kind: 'view',
+    view: 'autonomy',
+    autonomySubview: 'doctor',
   },
 ];
 
 export const GUIDE_ROLE_LABELS: Record<UserGuideRole, string> = {
-  owner: 'Workspace Owner',
+  owner: 'Owner',
   operator: 'Operator',
   builder: 'Builder',
 };
 
 export const GUIDE_ROLE_DESCRIPTIONS: Record<UserGuideRole, string> = {
-  owner: 'Own setup, trust decisions, and the overall operating posture of the workspace.',
-  operator:
-    'Run daily work, monitor queues, and keep execution moving across tickets and conversations.',
-  builder: 'Extend the system with skills, MCPs, authority rules, and operational tooling.',
+  owner: 'Sets the workspace up and decides what employees may do and spend.',
+  operator: 'Runs the daily work: tickets, projects, meetings and chat.',
+  builder: 'Extends the workspace with skills, tool servers, runtimes and permissions.',
 };
+
+/** Topics of one category stand together: the list prints a heading when the category changes. */
+export const GUIDE_SECTIONS: GuideSection[] = [
+  {
+    id: 'getting-started',
+    title: 'Getting started',
+    summary: 'From an empty workspace to a first piece of finished work.',
+    category: 'Start here',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Team-X runs a company of AI employees on your computer. You hire people, give them work, and check what they did. Four steps get you there.',
+      },
+      {
+        kind: 'steps',
+        items: [
+          'Add a provider in Settings, Providers. Ollama runs on this machine and needs no key. A cloud provider needs its key, which is kept in your system keychain. Test the connection before you rely on it.',
+          'Hire an employee. Press Hire at the top of the team list on the right, choose a role and type a name.',
+          'Create a ticket and assign it. The employee starts as soon as the ticket is filed.',
+          'Watch Mission Control. It shows who is working, what is waiting and what is blocked.',
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'The checklist under each topic keeps track for you. Lines about providers, employees, extensions and permissions fill in by themselves. The others are done when you open the place they name, or when you mark them done. Progress is saved for each workspace.',
+      },
+      {
+        kind: 'callout',
+        title: 'How to read the lamps',
+        text: 'Green is running or healthy. Blue is live. Amber is waiting. Red is a fault. A dark lamp is idle. A lamp that blinks needs you, and stops once you open it. Cyan displays show what Team-X reports. Amber displays hold what you set.',
+      },
+    ],
+    taskIds: ['provider-ready', 'employee-ready', 'dashboard-reviewed'],
+    actionIds: ['open-tickets'],
+  },
+  {
+    id: 'operating-model',
+    title: 'How the company works',
+    summary: 'What each kind of thing is for, and where it lives.',
+    category: 'Start here',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'An employee has a role, a manager, a model to run on and a memory of past work. The workspace owns everything around them, so decisions, files and costs are still there when a conversation ends.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Chat', text: 'A question or a quick instruction to one employee.' },
+          {
+            term: 'Ticket',
+            text: 'One piece of work with an owner, a status, people, files and a discussion.',
+          },
+          { term: 'Project', text: 'Tickets that finish together, with a lead and a target date.' },
+          { term: 'Goal', text: 'What the company wants to achieve, measured by its projects.' },
+          { term: 'Meeting', text: 'Several employees talking one agenda through, with minutes.' },
+          { term: 'Routine', text: 'A ticket that opens again on a schedule.' },
+        ],
+      },
+      {
+        kind: 'callout',
+        title: 'When in doubt, file a ticket',
+        text: 'Anything that must be assigned, remembered or checked later belongs in a ticket. Chat is for the message, the ticket is for the work.',
+      },
+    ],
+    taskIds: ['operating-model-understood'],
+    actionIds: ['open-tickets', 'open-chat'],
+  },
+  {
+    id: 'workspaces-and-companies',
+    title: 'Workspaces',
+    summary: 'Keep separate companies apart, and move between them.',
+    category: 'Start here',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'A workspace is one company with its own employees, tickets, projects, files, settings, memory and log. Nothing is shared between two workspaces. The name at the top left of the window shows which one is open, and pressing it opens the list.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Create', text: 'Start blank, or from a template you saved or imported.' },
+          {
+            term: 'Settings',
+            text: 'Name, slug, finish and default provider. The slug is the short name used in file names.',
+          },
+          {
+            term: 'Archive',
+            text: 'Takes a workspace off the list. Its data stays on this computer, but Team-X has no way to bring it back to the list.',
+          },
+          { term: 'Delete', text: 'Removes the workspace and everything in it. There is no undo.' },
+        ],
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Back up before you delete',
+        text: 'Make a backup in Settings, Data, or export the workspace there, if it holds anything you may want again.',
+      },
+    ],
+    taskIds: ['workspace-model-reviewed'],
+    actionIds: ['open-settings-portability'],
+  },
+  {
+    id: 'providers-and-runtime-readiness',
+    title: 'Providers and limits',
+    summary: 'Give employees a model to run on, and decide how hard they may run.',
+    category: 'Setup',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'A provider is a service that runs models: Ollama on this machine, or a cloud service such as Anthropic, OpenAI, Google AI, Groq or OpenRouter. An employee uses the provider in their own profile first, then the workspace default, then the built-in ones.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Two settings decide which providers may be used. A provider has to be switched on, and its privacy tier has to be allowed in Settings, Privacy.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Local Only', text: 'Models on this machine. Nothing leaves it.' },
+          {
+            term: 'Open-Source Cloud',
+            text: 'Local models, and cloud services that run open models.',
+          },
+          { term: 'All Providers', text: 'No limit.' },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'How much runs at once is set in Settings, App. Lean runs two jobs, Hybrid four and Full eight. Automatic picks one of them from your hardware. Steps, tokens and seconds per run are set in Settings, Agents.',
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'If nobody answers',
+        text: 'Check, in this order: the provider is switched on, its connection test passes, its model name is right, and the privacy tier allows it. The failed reply in Chat gives the reason.',
+      },
+    ],
+    taskIds: ['provider-ready'],
+    actionIds: ['open-settings'],
+  },
+  {
+    id: 'local-models',
+    title: 'Local models',
+    summary: 'Download, load and measure models on this computer.',
+    category: 'Setup',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Models manages GGUF model files and runs them with the llama.cpp server that comes with Team-X.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Library',
+            text: 'Models from single files and watched folders. Select one to set its prompt, tune it or run a benchmark.',
+          },
+          { term: 'Discover', text: 'Search Hugging Face and download model files.' },
+          {
+            term: 'Endpoints',
+            text: 'Model servers already running on your network, such as LM Studio or vLLM. Public addresses are refused.',
+          },
+          {
+            term: 'Runtime',
+            text: 'Your graphics card, the download folder, and how many models stay loaded at once.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Employees cannot use these yet',
+        text: 'A model loaded here is for testing and measuring. To keep employees on this machine, add Ollama in Settings, Providers and set the privacy tier to Local Only.',
+      },
+    ],
+    taskIds: [],
+    actionIds: ['open-models', 'open-settings-providers'],
+  },
+  {
+    id: 'enhanced-ai-capabilities',
+    title: 'Retrieval and Enhanced AI',
+    summary: 'Let employees find what the company already knows.',
+    category: 'Setup',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Retrieval looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt. It needs a provider that can make embeddings. Switch it on in Settings, Providers, then restart Team-X.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Enhanced AI builds on retrieval and does nothing while it is off. Its switches apply to every workspace.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Query expansion',
+            text: 'Also searches for reworded versions of each question. Takes effect after a restart.',
+          },
+          {
+            term: 'Split at headings',
+            text: 'Indexes by heading, paragraph and code block. Rebuild the index to apply it to what is already there.',
+          },
+          { term: 'Long-term memory', text: 'Keeps facts from one conversation for the next.' },
+          {
+            term: 'Knowledge graph',
+            text: 'Links the people, projects and terms that keep coming up.',
+          },
+          {
+            term: 'Request tracing',
+            text: 'Records each step of a request for troubleshooting. Takes effect after a restart.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        title: 'Switch them on one at a time',
+        text: 'Each one adds model calls. Run a normal ticket after each change and compare the spend in Telemetry, Cost.',
+      },
+    ],
+    taskIds: [],
+    actionIds: ['open-settings-enhanced-ai', 'open-telemetry'],
+  },
+  {
+    id: 'settings-privacy-backup',
+    title: 'Settings and backups',
+    summary: 'Where each setting is, and how to get everything back.',
+    category: 'Setup',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Settings save by themselves, and each plate says when it has. A number outside its range is moved to the nearest one allowed.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Providers',
+            text: 'Model services, retrieval, the search index and Enhanced AI.',
+          },
+          { term: 'Agents', text: 'Run limits, task planning, memory and the Copilot.' },
+          { term: 'Privacy', text: 'The privacy tier, and a preview of remote access.' },
+          { term: 'Extensions', text: 'Skills, MCP servers, permissions and autonomy.' },
+          { term: 'Data', text: 'Backups, export and import, templates, and Paperclip.' },
+          { term: 'App', text: 'Updates, performance and how many jobs run at once.' },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'A backup holds every workspace and every file in the vault. Restoring one replaces everything here and restarts Team-X.',
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Make a backup first',
+        text: 'Do it before an update, an import, or any change you are not sure about. Team-X does not make backups for you.',
+      },
+    ],
+    taskIds: ['settings-reviewed'],
+    actionIds: ['open-settings-providers'],
+  },
+  {
+    id: 'hiring-and-org-chart',
+    title: 'Hiring and the org chart',
+    summary: 'Build the team, and decide who reports to whom.',
+    category: 'People',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Team-X comes with more than fifty roles, from chief executive to specialist. A role brings its own instructions, and its level decides whether the employee may plan work for others.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Hire',
+            text: 'Choose a role, give the person a name, and pick a manager if they have one.',
+          },
+          { term: 'Details', text: 'Change the name, title, role, manager, provider or model.' },
+          { term: 'Promote', text: 'Give someone a new role. Their title follows it.' },
+          {
+            term: 'Reports to',
+            text: 'Drag a person onto their new manager, or choose the manager from the list.',
+          },
+          {
+            term: 'Fire',
+            text: 'Deletes the employee. You type their name to confirm, and their reports are left without a manager.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        title: 'Start small',
+        text: 'One lead and one specialist are enough to begin. Hire more when tickets keep waiting, because every employee who works also costs tokens.',
+      },
+    ],
+    taskIds: ['employee-ready', 'org-chart-reviewed'],
+  },
+  {
+    id: 'chat-threads-copilot',
+    title: 'Chat and the Copilot',
+    summary: 'Talk to one employee, read along with others, and ask about the whole company.',
+    category: 'People',
+    roles: OWNER_AND_OPERATOR,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Select someone in the team list to talk to them. Ctrl Enter sends. If they are still writing, your message is queued until the reply finishes, and Stop ends the reply early.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Chat lists every conversation in the workspace: yours, the Copilot’s, those of tickets and meetings, and those between employees. You can read the last kind, but not write in it.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'The Copilot watches the workspace and points out risks, cost and stalled work. Open it with Ctrl Shift K. You can filter its insights, dismiss them, act on them, save them as CSV or JSON, or ask it a question. The answer opens in Chat.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Spelling',
+            text: 'Right-click a misspelled word for suggestions, or to add it to the dictionary.',
+          },
+          {
+            term: 'Queue',
+            text: 'The pad at the top of the window collects messages from employees, blocked tickets and review requests.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        title: 'Move work out of chat',
+        text: 'If an answer leads to work, file a ticket for it. A chat message has no owner, status or due date.',
+      },
+    ],
+    taskIds: ['chat-flow-reviewed'],
+  },
+  {
+    id: 'meetings-and-collaboration',
+    title: 'Meetings',
+    summary: 'Put several employees in one conversation and keep the minutes.',
+    category: 'People',
+    roles: OWNER_AND_OPERATOR,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Call a meeting when several people have to settle something together. Write the agenda as the decision you need, choose a chair and pick who attends. They talk it through until you end it.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'You can interject at any time. When you end the meeting, the chair writes the minutes. If the chair’s model cannot be reached, the minutes hold the transcript instead.',
+      },
+      {
+        kind: 'callout',
+        title: 'Turn decisions into tickets',
+        text: 'Minutes record what was agreed. Nobody starts work on it until there is a ticket.',
+      },
+    ],
+    taskIds: ['meeting-flow-reviewed'],
+    actionIds: ['open-tickets'],
+  },
+  {
+    id: 'mission-control',
+    title: 'Mission Control',
+    summary: 'See what is running, waiting and stuck right now.',
+    category: 'Daily work',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'The Dashboard opens on Mission Control. Its readouts count live runs, employees at work, open and blocked tickets, approvals and runtimes. Select one to go to what it counts. Show decides which panels are visible, and each workspace remembers its own choice.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Timeline', text: 'Everything the workspace did, newest first.' },
+          { term: 'Stream', text: 'What working employees are writing, side by side.' },
+          { term: 'Floor', text: 'Every employee at a desk, with who is busy and who is idle.' },
+          {
+            term: 'Commands',
+            text: 'The latest commands from the palette, and how each one ended.',
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'The panel for proactive mode decides whether employees pick up open work without being asked. It has to be allowed for all workspaces first, in Settings, Extensions.',
+      },
+      {
+        kind: 'callout',
+        title: 'Look here first and last',
+        text: 'Open Mission Control when you start and before you stop. Blocked tickets and waiting approvals do not move without you.',
+      },
+    ],
+    taskIds: ['dashboard-reviewed'],
+    actionIds: ['open-dashboard-timeline', 'open-dashboard-stream', 'open-dashboard-floor'],
+  },
+  {
+    id: 'command-palette',
+    title: 'Command palette',
+    summary: 'Say what you want in one line, from anywhere.',
+    category: 'Daily work',
+    roles: OWNER_AND_OPERATOR,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Press Ctrl K and type what you need, such as “hire a senior backend engineer” or “assign the login bug to Priya”. The palette shows how it read the command before anything happens. Enter runs it, and Escape closes the palette.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Missing details',
+            text: 'The palette asks for them, and offers choices when there are several matches.',
+          },
+          {
+            term: 'Confirmation',
+            text: 'Firing, promoting, closing a ticket and ending a meeting wait until you confirm.',
+          },
+          {
+            term: 'Larger requests',
+            text: 'The Copilot works through them step by step while you watch. It asks first when the request would change something.',
+          },
+          { term: 'Recall', text: 'Up and Down bring back earlier commands.' },
+          {
+            term: 'Going places',
+            text: 'Type /show and the name of a view, such as /show tickets.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Read the name before you confirm',
+        text: 'The palette asks before it fires or closes, but it cannot know that you meant somebody else.',
+      },
+    ],
+    taskIds: ['command-palette-reviewed'],
+  },
+  {
+    id: 'tickets-and-projects',
+    title: 'Tickets',
+    summary: 'Give work an owner, follow it, and know when it is finished.',
+    category: 'Daily work',
+    roles: OWNER_AND_OPERATOR,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Tickets stand on a board with four lanes: Open, In progress, Blocked and Done. Drag one to change its status, or select it to open its status, people, files and discussion.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'A good ticket says what is needed, why, and how you will know it is finished. An assigned employee starts as soon as it is filed. A due date also shows in the Schedule.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Your comment on a ticket wakes the assignee, everyone listed under People, and every employee who has written in its discussion. Remove someone from People to stop asking them, unless they have already written there.',
+      },
+      {
+        kind: 'callout',
+        title: 'Give them the material',
+        text: 'Attach files from the vault so employees work from the real document and not from a description of it.',
+      },
+    ],
+    taskIds: ['ticket-queue-reviewed'],
+    actionIds: ['open-files'],
+  },
+  {
+    id: 'projects-goals-schedule',
+    title: 'Projects and goals',
+    summary: 'Tie tickets to an outcome and a date.',
+    category: 'Daily work',
+    roles: OWNER_AND_OPERATOR,
+    blocks: [
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Board',
+            text: 'Projects by status. Each one has a lead, a priority, a target date and its tickets.',
+          },
+          {
+            term: 'Goals',
+            text: 'What the company is trying to achieve. Progress is the share of a goal’s projects that are completed.',
+          },
+          {
+            term: 'Schedule',
+            text: 'One week at a time, with overdue entries first. Due dates of tickets, projects and goals appear by themselves.',
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. If you assign it, the employee is woken at the start time.',
+      },
+      {
+        kind: 'callout',
+        title: 'Dates come from the source',
+        text: 'To move a ticket’s due date, change the ticket. The Schedule only shows it.',
+      },
+    ],
+    taskIds: ['project-flow-reviewed', 'schedule-reviewed'],
+    actionIds: ['open-project-goals'],
+  },
+  {
+    id: 'files-and-deliverables',
+    title: 'Files',
+    summary: 'Keep source material and finished documents where everyone can use them.',
+    category: 'Daily work',
+    roles: OWNER_AND_OPERATOR,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'The vault holds what you upload and what employees make. Search looks for whole words in names, contents and tags.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Employees can write text, Markdown, CSV, JSON, HTML, Word, Excel and PowerPoint files. A request for an older Office format gives you the current one.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Verify',
+            text: 'Reads the file again and compares it with the fingerprint taken when it was added.',
+          },
+          { term: 'Attach', text: 'Add a file to a ticket from the ticket itself.' },
+          {
+            term: 'Artifacts',
+            text: 'In Autonomy: reports, decisions and other outputs, each with the work it came from.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        title: 'Open the file',
+        text: 'An employee saying a document is ready is not proof. Look at it before you close the ticket.',
+      },
+    ],
+    taskIds: ['file-vault-reviewed'],
+    actionIds: ['open-autonomy-artifacts'],
+  },
+  {
+    id: 'extensions-and-authority',
+    title: 'Extensions and permissions',
+    summary: 'Teach employees new skills, give them tools, and set what they may touch.',
+    category: 'Control',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Skill',
+            text: 'A way of working, written down once. Install one from a folder, GitHub or a web address.',
+          },
+          {
+            term: 'MCP server',
+            text: 'A program that offers tools, such as access to files or a database. Test it before you add it.',
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Safe', text: 'Reads Documents and searches the vault. No shell, no writing.' },
+          {
+            term: 'Standard',
+            text: 'Reads and writes in Documents, Desktop and Downloads, and runs shell commands.',
+          },
+          { term: 'Advanced', text: 'Every capability, in the folders you add yourself.' },
+        ],
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Working is not the same as safe',
+        text: 'A passed connection test only means the server answers. Read what an extension asks for, and remove permissions you no longer need.',
+      },
+    ],
+    taskIds: ['extensions-installed', 'authority-reviewed'],
+    actionIds: ['open-autonomy-approvals'],
+  },
+  {
+    id: 'autonomy-control-plane',
+    title: 'Autonomy',
+    summary: 'Supervise work that runs without you.',
+    category: 'Control',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Mission Control shows what is happening. Autonomy shows what is allowed to happen, and lets you change it.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Approvals', text: 'Decisions waiting on you.' },
+          { term: 'Budgets', text: 'Spend limits, with warnings and hard stops.' },
+          { term: 'Routines', text: 'Work that opens a ticket on a schedule.' },
+          { term: 'Runtimes', text: 'Where work runs, and who runs where.' },
+          { term: 'Artifacts', text: 'Reports, deliverables and other outputs.' },
+          { term: 'Memory', text: 'What a thread remembers, and what its next run is told.' },
+          { term: 'Access', text: 'Who can supervise this workspace.' },
+          {
+            term: 'Improve',
+            text: 'Scans recent failures and stalled tickets, and opens one ticket for each pattern.',
+          },
+          {
+            term: 'Bench',
+            text: 'Replays fixed scenarios to check recovery, duplicate work and spend. Nothing is charged.',
+          },
+          {
+            term: 'Doctor',
+            text: 'Checks the database, backups, runtimes, secrets, tool servers, providers and budgets for faults.',
+          },
+        ],
+      },
+      {
+        kind: 'callout',
+        title: 'Before you leave it running',
+        text: 'Run Doctor, fix what it lists under “Fix first”, and make sure a budget is set. Then let employees work overnight.',
+      },
+    ],
+    taskIds: ['improvement-loop-reviewed'],
+    actionIds: ['open-autonomy-doctor', 'open-autonomy-benchmarks'],
+  },
+  {
+    id: 'runtimes-routines-access',
+    title: 'Runtimes and routines',
+    summary: 'Choose where work runs, what repeats, and who may supervise.',
+    category: 'Control',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Employees run inside Team-X on your providers unless you assign them another runtime: a program on this machine, an HTTP service, Codex, Claude Code or Cursor. Check a runtime before you assign anyone to it. While work runs there, Team-X shows its last sign of life and which ticket it holds.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'A routine opens the same ticket every few minutes, every day or every week. Press Run Now to try it once before you switch it on.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Access lists who can supervise the workspace and what each role may approve. Today that is you, on this machine.',
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Invites and the cloud link are previews',
+        text: 'An invite is recorded here but not sent, and it cannot be accepted from another machine. Linking a workspace reserves its ids and uploads nothing.',
+      },
+    ],
+    taskIds: ['runtime-posture-reviewed', 'autonomy-access-reviewed'],
+    actionIds: ['open-autonomy-routines'],
+  },
+  {
+    id: 'budgets-approvals-governance',
+    title: 'Budgets and approvals',
+    summary: 'Set limits on spend, and decide what needs your word.',
+    category: 'Control',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Spending has no limit until you set one. A budget covers one month and applies to the company, an employee, a runtime or a routine.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Warn at', text: 'A share of the cap. Work goes on.' },
+          { term: 'Ask me above', text: 'An amount. Past it, work waits for your approval.' },
+          { term: 'Monthly cap', text: 'Work charged to the budget stops once it is spent.' },
+          {
+            term: 'Pause',
+            text: 'Optional. Stops the whole company when the cap is reached.',
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'Approvals collects everything that waits for you: permission requests, spend over a budget, and planned handoffs. Give a reason when you deny. It is kept with the decision in the audit log.',
+      },
+      {
+        kind: 'callout',
+        title: 'Find out why before you raise a cap',
+        text: 'A reached cap is the budget doing its job. Look at the charges first, then decide.',
+      },
+    ],
+    taskIds: ['budget-governance-reviewed', 'routine-governance-reviewed'],
+    actionIds: ['open-telemetry'],
+  },
+  {
+    id: 'long-run-memory',
+    title: 'Memory',
+    summary: 'See what a long conversation still knows, and what it has let go.',
+    category: 'Control',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'A model can read only so much at once. Team-X keeps the latest messages whole, condenses older ones, and packs both into a fixed number of tokens for each run.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Digest', text: 'A short summary of the thread, rewritten as it grows.' },
+          {
+            term: 'Checkpoint',
+            text: 'Left when a run finishes, stops or is blocked, so the next one can pick up there.',
+          },
+          {
+            term: 'Sent with the next run',
+            text: 'What the employee will be told, part by part, and what did not fit.',
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'The limits are in Settings, Agents: how much context each turn gets, how many recent messages stay whole, and how many checkpoints are listed.',
+      },
+      {
+        kind: 'callout',
+        title: 'If an employee repeats themselves',
+        text: 'Open the thread in Autonomy, Memory. A digest that is behind, or a part left out for lack of room, is the usual reason.',
+      },
+    ],
+    taskIds: ['memory-engine-reviewed'],
+    actionIds: ['open-settings-memory'],
+  },
+  {
+    id: 'portability-sharing',
+    title: 'Export and import',
+    summary: 'Move a workspace to another machine, or reuse the way it is set up.',
+    category: 'Control',
+    roles: OWNER_AND_BUILDER,
+    blocks: [
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'Whole workspace',
+            text: 'Everything except its secrets, to move it to another machine.',
+          },
+          {
+            term: 'Template',
+            text: 'How it is set up, without its goals, projects and tickets. New workspaces can start from it.',
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'Import reads a package file or a GitHub address and shows what is in it before it changes anything. An import always creates a new workspace, so nothing you have is overwritten.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Coming from Paperclip? Choose its export folder under Import from Paperclip, save the result as a package, then review and import it.',
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Keys stay behind',
+        text: 'A package never contains secrets. The import lists the ones it needs, and you enter them again.',
+      },
+    ],
+    taskIds: ['portability-reviewed'],
+  },
+  {
+    id: 'telemetry-and-audit',
+    title: 'Telemetry and audit',
+    summary: 'Check what was used, what it cost, and who did what.',
+    category: 'Check',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Company', text: 'Runs, tokens, spend and speed for the whole workspace.' },
+          { term: 'Employees', text: 'The same for each person. Select a heading to sort by it.' },
+          { term: 'Cost', text: 'Spend by provider and by model, for the period you choose.' },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'Audit records every action, who took it and when. Entries cannot be edited, and go only when the workspace is deleted. Filter by event type, by who acted and by date, then export what you see as CSV or JSON.',
+      },
+      {
+        kind: 'callout',
+        title: 'Work backwards',
+        text: 'Find the event where something went wrong in Audit, then read the ones before it. The cause is usually a changed setting, a missing permission or a reached cap.',
+      },
+    ],
+    taskIds: ['telemetry-reviewed', 'audit-reviewed'],
+  },
+  {
+    id: 'troubleshooting',
+    title: 'When something is wrong',
+    summary: 'The usual causes, and where to look for each.',
+    category: 'Check',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'paragraph',
+        text: 'Check first that the right workspace is open. If you cannot place the problem, run Autonomy, Doctor. It checks everything below in one go.',
+      },
+      {
+        kind: 'terms',
+        items: [
+          {
+            term: 'No reply',
+            text: 'The provider is off, its key or model name is wrong, or the privacy tier blocks it.',
+          },
+          {
+            term: 'Ticket stands still',
+            text: 'Nobody is assigned, the assignee has too many tickets, or a budget has been spent.',
+          },
+          {
+            term: 'Extension does nothing',
+            text: 'A permission it needs was never approved. Look in Settings, Extensions.',
+          },
+          {
+            term: 'Routine did not run',
+            text: 'It is switched off, or a budget or an approval holds it back.',
+          },
+          {
+            term: 'File is missing',
+            text: 'Look in Files, then in the ticket, then in Autonomy, Artifacts.',
+          },
+          {
+            term: 'Search misses things',
+            text: 'Retrieval is off, too strict, or the index needs a rebuild.',
+          },
+          {
+            term: 'Copilot is silent',
+            text: 'It is not watching this workspace, or its topics are switched off. Look in Settings, Agents.',
+          },
+        ],
+      },
+    ],
+    taskIds: ['audit-reviewed'],
+    actionIds: ['open-autonomy-doctor', 'open-settings-providers'],
+  },
+  {
+    id: 'quick-reference',
+    title: 'Keys and places',
+    summary: 'The short version, for when you know the app.',
+    category: 'Check',
+    roles: ALL_ROLES,
+    blocks: [
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Ctrl K', text: 'Command palette.' },
+          { term: 'Ctrl Shift K', text: 'Copilot.' },
+          { term: 'Ctrl Enter', text: 'Send a message.' },
+          { term: 'Up and Down', text: 'Earlier commands, in the palette.' },
+          { term: 'Escape', text: 'Close the open dialog or drawer.' },
+        ],
+      },
+      {
+        kind: 'terms',
+        items: [
+          { term: 'Start work', text: 'Tickets, or Ctrl K.' },
+          { term: 'See work', text: 'Dashboard.' },
+          { term: 'Plan work', text: 'Projects.' },
+          { term: 'Decide', text: 'Autonomy, Approvals.' },
+          { term: 'Check cost', text: 'Telemetry.' },
+          { term: 'Check history', text: 'Audit.' },
+          { term: 'Change the rules', text: 'Settings.' },
+        ],
+      },
+      { kind: 'paragraph', text: 'On a Mac, use the Command key in place of Ctrl.' },
+    ],
+    taskIds: [],
+    actionIds: ['open-mission-control', 'open-settings'],
+  },
+];

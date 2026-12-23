@@ -1,314 +1,111 @@
-/**
- * Enhanced AI Settings panel — the model Enhanced AI uses, plus the Phase 2 & 3
- * feature toggles. Enhanced AI grounds Copilot answers (retrieval, long-term
- * memory, the knowledge graph), so it is active only while RAG is.
- *
- * Phase 5 — M32. Max Tokens and Temperature were removed: no provider adapter
- * accepts either, so both persisted values nothing could apply. Multi-Turn
- * Planning and Streaming Responses were removed for the same reason: only
- * Enhanced AI paths the app never calls read them (Copilot runs on the agent
- * loop, which streams on its own and does not plan through Enhanced AI).
- *
- * NOTE: Like the RAG section, this component ships without a co-located
- * *.test.tsx file. The enhanced-ai E2E spec (M32 T7) drives the UI
- * end-to-end.
- */
+import {
+  SelectSetting,
+  SettingRows,
+  SliderSetting,
+  SwitchSetting,
+  TextSetting,
+} from './setting-row.js';
+import { SettingsPlate } from './settings-plate.js';
+import { useProviderOptions } from './use-provider-options.js';
+import { useSettingsDraft } from './use-settings-draft.js';
 
-import type {
-  SettingsGetEnhancedAiConfigResponse,
-  SettingsSetEnhancedAiConfigRequest,
-} from '@team-x/shared-types';
-import { Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-
-import { Faceplate, LampTile, SubviewState } from '@/components/console/index.js';
-import { Input } from '@/components/ui/input.js';
-import { Switch } from '@/components/ui/switch.js';
 import { useEnhancedAiConfig, useSetEnhancedAiConfig } from '@/hooks/use-enhanced-ai.js';
 import { useProviders } from '@/hooks/use-providers.js';
 import { useRagConfig } from '@/hooks/use-rag.js';
 
-const TRACING_SAMPLE_RATE_MIN = 0;
-const TRACING_SAMPLE_RATE_MAX = 1;
-const TRACING_SAMPLE_RATE_STEP = 0.05;
+/** Why none of this is running, or null while it is. */
+function inactiveReason(retrievalOff: boolean, noProvider: boolean): string | null {
+  if (noProvider) return 'Nothing here runs until a provider is switched on.';
+  if (retrievalOff) {
+    return 'Nothing here runs while retrieval is off. Switch it on, then restart Team-X.';
+  }
+  return null;
+}
 
 export function EnhancedAiSection() {
-  const { data: config, isLoading: configLoading, isError: configError } = useEnhancedAiConfig();
-  const setConfig = useSetEnhancedAiConfig();
-  const { data: providers, isLoading: providersLoading } = useProviders();
+  const configQuery = useEnhancedAiConfig();
+  const saveConfig = useSetEnhancedAiConfig();
+  const { data: providers } = useProviders();
   const { data: ragConfig } = useRagConfig();
-
-  // Local draft state — mirrors server values on load and after each
-  // successful save.
-  const [draft, setDraft] = useState<SettingsGetEnhancedAiConfigResponse | null>(null);
-
-  useEffect(() => {
-    if (config) setDraft(config);
-  }, [config]);
-
-  if (configLoading || !draft) {
-    return (
-      <Faceplate kicker="AI" serial="ENHANCED" bodyClassName="space-y-3">
-        <h2 className="text-h2 text-foreground">Enhanced AI</h2>
-        <SubviewState
-          lampLabel="SYNC"
-          lampTone="hold"
-          title="Loading Enhanced AI configuration…"
-          className="min-h-0 p-6"
-        />
-      </Faceplate>
-    );
-  }
-
-  if (configError || !config) {
-    return (
-      <Faceplate kicker="AI" serial="ENHANCED" bodyClassName="space-y-3">
-        <h2 className="text-h2 text-foreground">Enhanced AI</h2>
-        <SubviewState
-          lampLabel="NO-GO"
-          lampTone="nogo"
-          title="Failed to load Enhanced AI configuration."
-          className="min-h-0 p-6"
-        />
-      </Faceplate>
-    );
-  }
-
-  function commit<K extends keyof SettingsGetEnhancedAiConfigResponse>(
-    key: K,
-    value: SettingsGetEnhancedAiConfigResponse[K],
-  ) {
-    if (!draft) return;
-    if (draft[key] === value) return;
-    setDraft({ ...draft, [key]: value });
-    setConfig.mutate({ [key]: value } as SettingsSetEnhancedAiConfigRequest);
-  }
-
-  // "LLM Detected" reflects whether the orchestrator can actually route a
-  // call right now — i.e. at least one configured provider is enabled.
-  // The Enhanced AI llmProvider field is a routing preference ('auto' is
-  // the default); it is not the source of truth for availability.
-  const hasEnabledProvider = (providers ?? []).some((provider) => provider.enabled);
-  const detectionPending = providersLoading && !providers;
-  const llmDisabled = !hasEnabledProvider && !detectionPending;
+  const { values, set } = useSettingsDraft(configQuery.data, saveConfig.mutateAsync);
+  const providerOptions = useProviderOptions(values?.llmProvider);
+  const inactive = inactiveReason(
+    ragConfig?.ragEnabled === false,
+    providers !== undefined && !providers.some((provider) => provider.enabled),
+  );
 
   return (
-    <Faceplate kicker="AI" serial="ENHANCED" bodyClassName="space-y-3">
-      {/* Header */}
-      <div className="flex items-center gap-2">
-        <h2 className="text-h2 text-foreground">Enhanced AI</h2>
-        {setConfig.isPending && (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-label="Saving" />
-        )}
-        <span className="ml-auto flex items-center gap-1.5">
-          {detectionPending ? (
-            <>
-              <LampTile small interactive={false} label="SYNC" tone="hold" />
-              <span className="text-caption text-silver-mute">Detecting…</span>
-            </>
-          ) : hasEnabledProvider ? (
-            <>
-              <LampTile small interactive={false} label="GO" tone="go" />
-              <span className="text-caption text-silver-mute">LLM Detected</span>
-            </>
-          ) : (
-            <>
-              <LampTile small interactive={false} label="NO-GO" tone="nogo" />
-              <span className="text-caption text-silver-mute">No LLM Detected</span>
-            </>
-          )}
-        </span>
-      </div>
-
-      {/* LLM Provider */}
-      <div
-        className="rounded-inset border border-[var(--hairline)] p-4 space-y-3"
-        aria-disabled={llmDisabled}
-      >
-        <h3 className="text-h3 text-foreground">LLM Provider</h3>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label htmlFor="ai-llm-provider" className="text-label text-muted-foreground">
-              Provider
-            </label>
-            <Input
+    <SettingsPlate title="Enhanced AI" query={configQuery} values={values} saves={[saveConfig]}>
+      {(config) => (
+        <>
+          {inactive ? <p className="text-body-sm text-hold">{inactive}</p> : null}
+          <SettingRows>
+            <SelectSetting
               id="ai-llm-provider"
-              value={draft.llmProvider}
-              onChange={(e) => setDraft({ ...draft, llmProvider: e.target.value })}
-              onBlur={() => commit('llmProvider', draft.llmProvider.trim() || 'auto')}
-              disabled={setConfig.isPending}
-              placeholder="auto"
-              className="h-8 text-body-sm"
+              label="Helper provider"
+              hint="Extracts facts, summarizes conversations and widens searches."
+              value={config.llmProvider}
+              options={providerOptions}
+              onSave={(next) => set('llmProvider', next)}
             />
-            <p className="text-caption text-muted-foreground">
-              &apos;auto&apos; or provider id (e.g. &apos;openai&apos;, &apos;anthropic&apos;)
-            </p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="ai-llm-model" className="text-label text-muted-foreground">
-              Model
-            </label>
-            <Input
+            <TextSetting
               id="ai-llm-model"
-              value={draft.llmModel}
-              onChange={(e) => setDraft({ ...draft, llmModel: e.target.value })}
-              onBlur={() => commit('llmModel', draft.llmModel.trim() || 'auto')}
-              disabled={setConfig.isPending}
-              placeholder="gpt-4"
-              className="h-8 text-body-sm"
+              label="Helper model"
+              hint="Leave as auto to use the system agent’s model."
+              value={config.llmModel}
+              emptyValue="auto"
+              placeholder="auto"
+              onSave={(next) => set('llmModel', next)}
             />
-            <p className="text-caption text-muted-foreground">&apos;auto&apos; or model name</p>
-          </div>
-        </div>
-        <p className="text-caption text-muted-foreground leading-snug">
-          Used for fact extraction, conversation summaries and query expansion. &apos;auto&apos;
-          uses the system agent&apos;s provider; a change applies to the next call.
-        </p>
-        {ragConfig && !ragConfig.ragEnabled ? (
-          <p className="text-caption text-muted-foreground leading-snug">
-            Enhanced AI is inactive while RAG is off — it grounds Copilot answers in the same index.
-            Enable RAG and choose an embedding provider, then restart Team-X.
-          </p>
-        ) : null}
-      </div>
-
-      {/* Feature Toggles */}
-      <div
-        className="rounded-inset border border-[var(--hairline)] p-4 space-y-4"
-        aria-disabled={llmDisabled}
-      >
-        <h3 className="text-h3 text-foreground">Additional AI Settings</h3>
-
-        {/* Query Expansion */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Query Expansion</p>
-            <p className="text-caption text-muted-foreground mt-0.5 leading-snug">
-              Generate semantic variations for better retrieval recall.
-            </p>
-          </div>
-          <Switch
-            checked={draft.queryExpansionEnabled}
-            onCheckedChange={(checked) => commit('queryExpansionEnabled', checked)}
-            disabled={setConfig.isPending}
-            aria-label="Toggle query expansion"
-          />
-        </div>
-
-        {/* Semantic Chunking */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Semantic Chunking</p>
-            <p className="text-caption text-muted-foreground mt-0.5 leading-snug">
-              Split indexed content on headings, paragraphs and code fences. Applies to content
-              indexed from now on; Rebuild in RAG re-chunks the rest.
-            </p>
-          </div>
-          <Switch
-            checked={draft.semanticChunkingEnabled}
-            onCheckedChange={(checked) => commit('semanticChunkingEnabled', checked)}
-            disabled={setConfig.isPending}
-            aria-label="Toggle semantic chunking"
-          />
-        </div>
-
-        {/* Long-Term Memory */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Long-Term Memory</p>
-            <p className="text-caption text-muted-foreground mt-0.5 leading-snug">
-              Extract and store facts across conversations with freshness tracking.
-            </p>
-          </div>
-          <Switch
-            checked={draft.longTermMemoryEnabled}
-            onCheckedChange={(checked) => commit('longTermMemoryEnabled', checked)}
-            disabled={setConfig.isPending}
-            aria-label="Toggle long-term memory"
-          />
-        </div>
-
-        {/* Knowledge Graph */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Knowledge Graph</p>
-            <p className="text-caption text-muted-foreground mt-0.5 leading-snug">
-              Cross-thread entity relationships and context linking.
-            </p>
-          </div>
-          <Switch
-            checked={draft.knowledgeGraphEnabled}
-            onCheckedChange={(checked) => commit('knowledgeGraphEnabled', checked)}
-            disabled={setConfig.isPending}
-            aria-label="Toggle knowledge graph"
-          />
-        </div>
-
-        {/* Distributed Tracing */}
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Distributed Tracing</p>
-            <p className="text-caption text-muted-foreground mt-0.5 leading-snug mb-2">
-              Request lifecycle tracking and observability.
-            </p>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="ai-tracing-sample-rate"
-                  className="text-caption text-muted-foreground"
-                >
-                  Sample Rate
-                </label>
-                <span className="text-caption font-mono text-foreground tabular-nums">
-                  {Math.round(draft.tracingSampleRate * 100)}%
-                </span>
-              </div>
-              <input
-                id="ai-tracing-sample-rate"
-                type="range"
-                min={TRACING_SAMPLE_RATE_MIN}
-                max={TRACING_SAMPLE_RATE_MAX}
-                step={TRACING_SAMPLE_RATE_STEP}
-                value={draft.tracingSampleRate}
-                onChange={(e) =>
-                  setDraft({ ...draft, tracingSampleRate: Number.parseFloat(e.target.value) })
-                }
-                onMouseUp={() => commit('tracingSampleRate', draft.tracingSampleRate)}
-                onTouchEnd={() => commit('tracingSampleRate', draft.tracingSampleRate)}
-                onKeyUp={() => commit('tracingSampleRate', draft.tracingSampleRate)}
-                disabled={!draft.tracingEnabled || setConfig.isPending}
-                className="brand-range"
-                aria-valuemin={TRACING_SAMPLE_RATE_MIN}
-                aria-valuemax={TRACING_SAMPLE_RATE_MAX}
-                aria-valuenow={draft.tracingSampleRate}
-              />
-            </div>
-          </div>
-          <Switch
-            checked={draft.tracingEnabled}
-            onCheckedChange={(checked) => commit('tracingEnabled', checked)}
-            disabled={setConfig.isPending}
-            aria-label="Toggle distributed tracing"
-            className="mt-5"
-          />
-        </div>
-      </div>
-
-      {/* Save error banner */}
-      {setConfig.isError && (
-        <div className="rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-nogo)]">
-          <span className="min-w-0 truncate">Failed to save: {String(setConfig.error)}</span>
-        </div>
+            <SwitchSetting
+              id="ai-query-expansion"
+              label="Query expansion"
+              hint="Also searches for reworded versions of each question."
+              value={config.queryExpansionEnabled}
+              onSave={(next) => set('queryExpansionEnabled', next)}
+            />
+            <SwitchSetting
+              id="ai-semantic-chunking"
+              label="Split at headings"
+              hint="Indexes new content by heading, paragraph and code block. Rebuild the index to apply it to the rest."
+              value={config.semanticChunkingEnabled}
+              onSave={(next) => set('semanticChunkingEnabled', next)}
+            />
+            <SwitchSetting
+              id="ai-long-term-memory"
+              label="Long-term memory"
+              hint="Keeps facts from one conversation for the next."
+              value={config.longTermMemoryEnabled}
+              onSave={(next) => set('longTermMemoryEnabled', next)}
+            />
+            <SwitchSetting
+              id="ai-knowledge-graph"
+              label="Knowledge graph"
+              hint="Links the people, projects and terms that recur across threads."
+              value={config.knowledgeGraphEnabled}
+              onSave={(next) => set('knowledgeGraphEnabled', next)}
+            />
+            <SwitchSetting
+              id="ai-tracing"
+              label="Request tracing"
+              hint="Records each step of a request for troubleshooting."
+              value={config.tracingEnabled}
+              onSave={(next) => set('tracingEnabled', next)}
+            />
+            <SliderSetting
+              id="ai-tracing-sample-rate"
+              label="Share of requests traced"
+              value={config.tracingSampleRate}
+              min={0}
+              max={1}
+              step={0.05}
+              format={(value) => `${Math.round(value * 100)}%`}
+              disabled={!config.tracingEnabled}
+              onSave={(next) => set('tracingSampleRate', next)}
+            />
+          </SettingRows>
+        </>
       )}
-
-      {/* Info banner for LLM */}
-      {!detectionPending && !hasEnabledProvider && (
-        <div className="rounded-inset border border-[var(--led-warn-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-warn)]">
-          <span className="min-w-0">
-            Enable an LLM provider in Provider settings to enable Enhanced AI features.
-          </span>
-        </div>
-      )}
-    </Faceplate>
+    </SettingsPlate>
   );
 }

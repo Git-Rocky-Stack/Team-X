@@ -59,9 +59,9 @@ describe('App.tsx code splitting', () => {
     expect(app).toContain(`lazy(() =>\n  import('${spec}')`);
   });
 
-  it('shows a console loading well while a view loads, and retries a failed load', () => {
+  it('shows a loading state while a view loads, and retries a failed load', () => {
     expect(app).toContain('<Suspense fallback={viewLoading}>');
-    expect(app).toContain('lampLabel="STBY"');
+    expect(app).toContain('state="loading" title="Opening the view"');
     expect(app).toMatch(/<ErrorBoundary key=\{`\$\{activeView\}:\$\{dashboardSubview\}`\}/);
   });
 });

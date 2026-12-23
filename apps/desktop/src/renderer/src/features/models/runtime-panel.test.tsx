@@ -10,9 +10,8 @@
  *   1. **Unknown is shown as unknown.** The Linux lspci path yields a device
  *      name with no VRAM figure at all. Rendering that as "0 MB" would read as
  *      a measurement of zero, which is the same lie the backend audit removed.
- *   2. **A fault is NO-GO, not a blinking warn.** DESIGN.md's dual-form red
- *      rule: an already-failed probe is a settled fault and burns steady;
- *      blinking is reserved for an unacknowledged question.
+ *   2. **A fault burns steady.** A failed probe is settled; blinking is
+ *      reserved for something that needs a person.
  *
  * @vitest-environment jsdom
  */
@@ -246,6 +245,33 @@ describe('RuntimePanel — the model pool', () => {
     await waitFor(() => expect(bridge.pool.unload).toHaveBeenCalledWith('m1'));
   });
 
+  it('reports an unreadable pool as a failure, never as nothing loaded', async () => {
+    setBridge(
+      makeBridge({ pool: { status: vi.fn().mockRejectedValue(new Error('Pool is down')) } }),
+    );
+    mount();
+    expect(await screen.findByText('Pool is down')).toBeInTheDocument();
+    expect(screen.queryByText('No models are loaded')).not.toBeInTheDocument();
+  });
+
+  it('says why a model could not be unloaded', async () => {
+    const user = userEvent.setup();
+    setBridge(
+      makeBridge({
+        pool: {
+          status: vi.fn().mockResolvedValue({
+            loaded: [{ modelId: 'm1', baseUrl: 'http://127.0.0.1:50007', pid: 4242 }],
+            maxConcurrent: 2,
+          }),
+          unload: vi.fn().mockRejectedValue(new Error('It is answering a run')),
+        },
+      }),
+    );
+    mount();
+    await user.click(await screen.findByRole('button', { name: /unload/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('It is answering a run');
+  });
+
   it('states plainly that nothing is resident rather than showing an empty box', async () => {
     mount();
     expect(
@@ -345,12 +371,11 @@ describe('RuntimePanel — states', () => {
       }),
     );
     mount();
-    expect(screen.getByText(/probing|loading/i)).toBeInTheDocument();
+    expect(screen.getByText('Probing the hardware')).toBeInTheDocument();
   });
 
-  it('reports a failed probe as a steady NO-GO fault, not a blinking warning', async () => {
-    // DESIGN.md dual-form red rule: a settled failure burns steady on NO-GO;
-    // a 1Hz blink is reserved for an unacknowledged question.
+  it('reports a failed probe as a steady fault with its reason', async () => {
+    // A settled failure burns steady; blinking means a person is needed.
     setBridge(
       makeBridge({
         runtime: {
@@ -364,10 +389,7 @@ describe('RuntimePanel — states', () => {
     );
     const { container } = mount();
 
-    // The stripe lamp and the body fault state both carry the word, which is
-    // the intended composition — the assertion under test is the FORM: steady,
-    // never the 1Hz blink class.
-    expect((await screen.findAllByText('NO-GO')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Gpu-probe-failed')).toBeInTheDocument();
     expect(container.querySelector('.animate-lamp-blink')).toBeNull();
   });
 });

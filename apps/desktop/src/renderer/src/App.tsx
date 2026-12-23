@@ -9,7 +9,7 @@ import { DashboardSubtabs } from './features/dashboard/dashboard-subtabs.js';
 import { MissionControlDashboard } from './features/dashboard/mission-control-dashboard.js';
 import { HireDialog } from './features/hire/hire-dialog.js';
 
-import { SubviewState } from '@/components/console/index.js';
+import { ViewState } from '@/components/console/index.js';
 import { useCompanies } from '@/hooks/use-companies.js';
 import { useDashboardEvents } from '@/hooks/use-dashboard-events.js';
 import { useEmployees } from '@/hooks/use-employees.js';
@@ -71,7 +71,9 @@ const VaultView = lazy(() =>
 );
 
 const viewLoading = (
-  <SubviewState lampLabel="STBY" lampTone="hold" title="Loading view…" testId="view-loading" />
+  <div className="rack">
+    <ViewState state="loading" title="Opening the view" testId="view-loading" />
+  </div>
 );
 
 /**
@@ -207,12 +209,10 @@ export default function App() {
     switch (activeView) {
       case 'dashboard':
         return (
-          <div className="flex h-full flex-col">
+          <div className="rack">
             <DashboardSubtabs />
-            <div className="flex-1 overflow-y-auto scrollbar-thin">
-              {/* Inner boundary keeps the subtabs mounted while a subview loads. */}
-              <Suspense fallback={viewLoading}>{renderDashboard()}</Suspense>
-            </div>
+            {/* Inner boundary keeps the subtabs mounted while a subview loads. */}
+            <Suspense fallback={viewLoading}>{renderDashboard()}</Suspense>
           </div>
         );
       case 'autonomy':
@@ -253,7 +253,11 @@ export default function App() {
   }
 
   return (
-    <AppLayout employees={employees} onHireClick={() => setHireOpen(true)}>
+    <AppLayout
+      employees={employees}
+      onHireClick={() => setHireOpen(true)}
+      onCommandClick={() => setPaletteOpen(true)}
+    >
       {/* Keyed by destination so a view that failed to load is retried on
           the next visit instead of pinning the boundary's error state. */}
       <ErrorBoundary key={`${activeView}:${dashboardSubview}`} componentName="ViewLoader">

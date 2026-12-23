@@ -111,7 +111,7 @@ function mount(modelId: string | null = 'm1') {
 /** Mount and wait for the loaded model, not just the dialog shell. */
 async function open() {
   const view = mount();
-  await screen.findByText('Qwen3 8B Q4_K_M');
+  await screen.findByRole('dialog', { name: 'Qwen3 8B Q4_K_M' });
   return view;
 }
 
@@ -132,7 +132,7 @@ describe('ModelDetail — identity', () => {
   it('names the model and its provenance', async () => {
     await open();
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Qwen3 8B Q4_K_M')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Qwen3 8B Q4_K_M').length).toBeGreaterThan(0);
     expect(within(dialog).getByText(/Qwen\/Qwen3-8B-GGUF/)).toBeInTheDocument();
     expect(within(dialog).getByText(/apache-2\.0/)).toBeInTheDocument();
   });
@@ -178,7 +178,7 @@ describe('ModelDetail — accessible in every state (audit P2-1)', () => {
     } as ReturnType<typeof makeBridge>);
     mount();
     const dialog = await screen.findByRole('dialog', { name: 'Could not load this model' });
-    expect(dialog).toHaveAccessibleDescription(/disk unplugged/);
+    expect(dialog).toHaveAccessibleDescription(/disk unplugged/i);
     expect(await axeViolations()).toEqual([]);
   });
 
@@ -310,7 +310,7 @@ describe('ModelDetail — benchmarks', () => {
     setBridge(makeBridge({ history: [{ ...BENCHMARK, vramPeakMb: null, backend: 'cpu' }] }));
     await open();
 
-    expect(await screen.findByText(/not measured|—/i)).toBeInTheDocument();
+    expect(await screen.findByText('Not measured')).toBeInTheDocument();
     expect(screen.queryByText(/^0\s*MB$/)).not.toBeInTheDocument();
   });
 

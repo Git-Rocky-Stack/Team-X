@@ -1,253 +1,197 @@
-/**
- * Private Operator Access — the Settings panel for supervising this workspace
- * from a device that is not the workstation running it.
- *
- * ## What this panel is, and what it is not
- *
- * It is a *decision record*, not a switch. Nothing here opens a listener, and
- * there is deliberately no button that would: the main-process service is a
- * pure function that reads operator membership and returns which capabilities
- * the requested exposure would permit, which it refuses, and why. Rendering
- * that honestly is the whole job.
- *
- * The panel therefore shows refusals as prominently as permissions. A blocked
- * action rendered with its reason tells the operator what to change; a blocked
- * action silently omitted reads as "this feature does not exist", which is the
- * failure mode this surface exists to prevent.
- *
- * ## Design
- *
- * Command Console vocabulary per DESIGN.md — Faceplate chassis, stencil
- * word-lamps for status (GO / HOLD / NO-GO, steady: these are states, not
- * unacknowledged alerts, so no `alert` blink), RecessedWell for the guardrail
- * and action lists, Tag for the neutral action identifiers.
- *
- * Status is never colour-only: the lamp carries a stencil word, the exposure
- * buttons carry `aria-pressed`, and each action row carries a text verdict.
- */
-
-import type {
-  PrivateOperatorAccessActionDecision,
-  PrivateOperatorAccessMode,
-  PrivateOperatorAccessStatus,
+import {
+  PRIVATE_OPERATOR_ACCESS_MODES,
+  type PrivateOperatorAccessAction,
+  type PrivateOperatorAccessMode,
+  type PrivateOperatorAccessPlan,
+  type PrivateOperatorAccessStatus,
 } from '@team-x/shared-types';
-import { PRIVATE_OPERATOR_ACCESS_MODES } from '@team-x/shared-types';
 import { useState } from 'react';
 
-import {
-  Faceplate,
-  LampTile,
-  type LampTone,
-  RecessedWell,
-  Tag,
-} from '@/components/console/index.js';
-import { SubviewState } from '@/components/console/index.js';
-import { Skeleton } from '@/components/ui/skeleton.js';
+import { SettingRow, SettingRows } from './setting-row.js';
+
+import { Lamp, type LampTone, Plate, SubviewState } from '@/components/console/index.js';
+import { Button } from '@/components/ui/button.js';
+import { RadioPads } from '@/components/ui/radio-pads.js';
 import { usePrivateOperatorPlan } from '@/hooks/use-private-operator.js';
-import { cn } from '@/lib/utils.js';
+import { errorMessage } from '@/lib/errors.js';
+import { humanize } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
-/** Steady lamps: a plan's status is a state, never an unacknowledged alert. */
-function statusLamp(status: PrivateOperatorAccessStatus): { label: string; tone: LampTone } {
-  switch (status) {
-    case 'ready':
-      return { label: 'GO', tone: 'go' };
-    case 'warning':
-      return { label: 'HOLD', tone: 'hold' };
-    default:
-      return { label: 'NO-GO', tone: 'nogo' };
-  }
-}
+const MODES: Record<PrivateOperatorAccessMode, { label: string; hint: string }> = {
+  localhost: {
+    label: 'This machine',
+    hint: 'Never leaves this machine. The only choice under which secrets could be changed.',
+  },
+  tailscale: {
+    label: 'Tailscale',
+    hint: 'Through your private network, which decides which devices may connect.',
+  },
+  'hosted-bridge': {
+    label: 'Hosted bridge',
+    hint: 'Read only. Starting runtimes and changing secrets stay on this machine.',
+  },
+};
 
-function modeLabel(mode: PrivateOperatorAccessMode): string {
-  switch (mode) {
-    case 'tailscale':
-      return 'Tailscale';
-    case 'hosted-bridge':
-      return 'Hosted bridge';
-    default:
-      return 'Localhost';
-  }
-}
+const MODE_OPTIONS = PRIVATE_OPERATOR_ACCESS_MODES.map((value) => ({
+  value,
+  label: MODES[value].label,
+}));
 
-function modeHint(mode: PrivateOperatorAccessMode): string {
-  switch (mode) {
-    case 'tailscale':
-      return 'Private tunnel; device admission and audit belong to the tunnel policy.';
-    case 'hosted-bridge':
-      return 'Read-only supervision only; launch and secret mutation stay local.';
-    default:
-      return 'Never leaves this machine. The only mode that can authorise secret changes.';
-  }
-}
+const STATUS: Record<PrivateOperatorAccessStatus, { label: string; tone: LampTone }> = {
+  ready: { label: 'Ready', tone: 'go' },
+  warning: { label: 'Partly allowed', tone: 'hold' },
+  blocked: { label: 'Blocked', tone: 'fault' },
+};
 
-function ActionRow({ decision }: { decision: PrivateOperatorAccessActionDecision }) {
-  return (
-    <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-[var(--hairline)] border-b px-3 py-2.5 last:border-b-0">
-      <div className="flex min-w-0 flex-col gap-1">
-        <Tag mono>{decision.action}</Tag>
-        <p className="max-w-[62ch] text-caption text-muted-foreground leading-relaxed">
-          {decision.reason}
-        </p>
-      </div>
-      <LampTile
-        small
-        interactive={false}
-        label={decision.allowed ? 'GO' : 'HOLD'}
-        tone={decision.allowed ? 'go' : 'hold'}
-      />
-    </li>
-  );
-}
+const ACTIONS: Record<PrivateOperatorAccessAction, string> = {
+  'mission-control.read': 'Read Mission Control',
+  'runtime.read': 'Read runtimes',
+  'tickets.read': 'Read tickets',
+  'artifacts.read': 'Read artifacts',
+  'approvals.review': 'Review approvals',
+  'runtime.launch': 'Start runtimes',
+  'secrets.write': 'Change secrets',
+};
 
+/**
+ * What another device could do with this workspace, and why. A record, not a
+ * switch: the main process works it out from operator membership, and nothing
+ * here opens a connection. Refusals are listed beside permissions, since one
+ * left out would read as a feature that does not exist.
+ */
 export function PrivateOperatorSection() {
   const companyId = useAppStore((state) => state.companyId);
   const [mode, setMode] = useState<PrivateOperatorAccessMode>('localhost');
   const planQuery = usePrivateOperatorPlan(companyId, { mode });
   const plan = planQuery.data;
 
+  if (!companyId) {
+    return (
+      <Plate title="Remote access">
+        <SubviewState
+          state="empty"
+          title="Select a workspace"
+          description="Remote access is worked out for one workspace at a time."
+          testId="private-operator-empty"
+        />
+      </Plate>
+    );
+  }
+
   return (
-    <section data-settings-private-operator="">
-      <Faceplate kicker="Private Operator" serial="ACCESS" bodyClassName="space-y-4">
-        <p className="max-w-[68ch] text-caption text-muted-foreground leading-relaxed">
-          What this workspace would allow a non-workstation device to do, and why. Asking for a plan
-          changes nothing and opens no listener — this is a decision record you read before deciding
-          whether to expose anything at all.
+    <>
+      <Plate
+        title="Remote access"
+        action={
+          plan ? (
+            <span data-private-operator-status="">
+              <Lamp {...STATUS[plan.status]} />
+            </span>
+          ) : null
+        }
+        bodyClassName="space-y-4"
+        data-settings-private-operator=""
+      >
+        <p className="max-w-[72ch] text-body-sm text-muted-foreground">
+          See what another device would be allowed to do here. Choosing an option only previews it:
+          no connection is opened.
         </p>
-
-        {/* Exposure selector. Buttons, not a select: three fixed options with a
-            one-line consequence each, and aria-pressed carries the state. */}
-        <fieldset className="flex flex-wrap gap-2" data-private-operator-modes="">
-          {/* A real <legend> rather than role="group" + aria-label: the native
-              element already announces the grouping, and the visible heading
-              would duplicate the Faceplate kicker, so it is screen-reader-only. */}
-          <legend className="sr-only">Exposure mode</legend>
-          {PRIVATE_OPERATOR_ACCESS_MODES.map((candidate) => {
-            const active = candidate === mode;
-            return (
-              <button
-                key={candidate}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setMode(candidate)}
-                title={modeHint(candidate)}
-                className={cn(
-                  'rounded-inset border px-3 py-2 text-left transition-[background-color,border-color,box-shadow] duration-200 ease-out',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--armed-edge)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--carbon-900)]',
-                  active
-                    ? 'border-[var(--armed-edge)] bg-[var(--armed-soft)] text-[var(--armed-lit)]'
-                    : 'border-[var(--hairline)] text-silver-mute hover:border-[var(--silver-mute)] hover:text-foreground',
-                )}
-              >
-                <span className="block text-body-strong">{modeLabel(candidate)}</span>
-                <span className="mt-0.5 block max-w-[34ch] text-caption text-muted-foreground leading-relaxed">
-                  {modeHint(candidate)}
-                </span>
-              </button>
-            );
-          })}
-        </fieldset>
-
-        {companyId === null || companyId.length === 0 ? (
+        <RadioPads
+          label="Reached through"
+          options={MODE_OPTIONS}
+          value={mode}
+          onChange={setMode}
+          hint={MODES[mode].hint}
+        />
+        {plan ? (
+          <PlanSummary plan={plan} />
+        ) : planQuery.isError ? (
           <SubviewState
-            lampLabel="STBY"
-            lampTone="off"
-            title="Select a workspace"
-            description="Private operator access is planned per workspace. Choose one to see what it would allow."
-            testId="private-operator-empty"
-          />
-        ) : planQuery.isPending ? (
-          <div className="space-y-2" aria-busy="true">
-            <Skeleton className="h-16 rounded-lg" />
-            <Skeleton className="h-24 rounded-lg" />
-          </div>
-        ) : planQuery.isError || !plan ? (
-          <SubviewState
-            lampLabel="NO-GO"
-            lampTone="nogo"
+            state="error"
             title="The access plan could not be computed"
-            description="The main process refused or failed to answer. Nothing was exposed."
+            description={`${errorMessage(planQuery.error)} Nothing was exposed.`}
+            action={
+              <Button size="xs" variant="outline" onClick={() => void planQuery.refetch()}>
+                Retry
+              </Button>
+            }
             testId="private-operator-error"
           />
         ) : (
-          <>
-            <RecessedWell
-              className="flex flex-wrap items-center justify-between gap-3 px-3 py-3"
-              data-private-operator-status=""
-            >
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-eyebrow-sm text-silver-mute uppercase tracking-[0.14em]">
-                  Exposure
-                </span>
-                <span className="font-data text-body-strong text-foreground">{plan.exposure}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Tag mono>{`${plan.bindHost}:${plan.port}`}</Tag>
-                {plan.operatorRole ? <Tag>{plan.operatorRole}</Tag> : null}
-                <LampTile interactive={false} {...statusLamp(plan.status)} />
-              </div>
-            </RecessedWell>
-
-            {plan.warnings.length > 0 ? (
-              <ul className="space-y-1.5" data-private-operator-warnings="">
-                {plan.warnings.map((warning) => (
-                  <li
-                    key={warning}
-                    className="rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-caption text-[var(--led-nogo)] leading-relaxed"
-                  >
-                    {warning}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <div className="space-y-2">
-              <h3 className="text-eyebrow-sm text-silver-mute uppercase tracking-[0.14em]">
-                Capabilities
-              </h3>
-              <RecessedWell className="overflow-hidden p-0">
-                <ul>
-                  {[...plan.allowedActions, ...plan.blockedActions].map((decision) => (
-                    <ActionRow key={decision.action} decision={decision} />
-                  ))}
-                </ul>
-              </RecessedWell>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-eyebrow-sm text-silver-mute uppercase tracking-[0.14em]">
-                Guardrails
-              </h3>
-              <ul className="space-y-1.5" data-private-operator-guardrails="">
-                {plan.guardrails.map((guardrail) => (
-                  <li
-                    key={guardrail}
-                    className="max-w-[72ch] text-caption text-muted-foreground leading-relaxed"
-                  >
-                    {guardrail}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-eyebrow-sm text-silver-mute uppercase tracking-[0.14em]">
-                Recommended order
-              </h3>
-              <ol className="space-y-1.5">
-                {plan.guidance.map((step) => (
-                  <li
-                    key={step}
-                    className="max-w-[72ch] text-caption text-muted-foreground leading-relaxed"
-                  >
-                    {step}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </>
+          <SubviewState state="loading" title="Working out what is allowed" />
         )}
-      </Faceplate>
-    </section>
+      </Plate>
+      {plan ? <PlanDetail plan={plan} /> : null}
+    </>
+  );
+}
+
+function PlanSummary({ plan }: { plan: PrivateOperatorAccessPlan }) {
+  return (
+    <>
+      {plan.warnings.length > 0 ? (
+        <ul className="space-y-1 text-body-sm text-fault" data-private-operator-warnings="">
+          {plan.warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      ) : null}
+      <dl className="flex flex-wrap gap-x-12 gap-y-4">
+        {[
+          { term: 'Listens on', value: `${plan.bindHost}:${plan.port}` },
+          { term: 'Open to', value: 'This machine only' },
+          { term: 'Role', value: plan.operatorRole ? humanize(plan.operatorRole) : 'No operator' },
+        ].map(({ term, value }) => (
+          <div key={term} className="space-y-1">
+            <dt className="text-silk text-muted-foreground">{term}</dt>
+            <dd className="text-code">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+function PlanDetail({ plan }: { plan: PrivateOperatorAccessPlan }) {
+  return (
+    <>
+      <Plate title="What it allows">
+        <SettingRows>
+          {[...plan.allowedActions, ...plan.blockedActions].map((decision) => (
+            <SettingRow
+              key={decision.action}
+              label={ACTIONS[decision.action] ?? decision.action}
+              hint={decision.reason}
+            >
+              <Lamp
+                label={decision.allowed ? 'Allowed' : 'Blocked'}
+                tone={decision.allowed ? 'go' : 'off'}
+              />
+            </SettingRow>
+          ))}
+        </SettingRows>
+      </Plate>
+      <Plate title="Before you open it" bodyClassName="grid gap-6 xl:grid-cols-2">
+        <div className="space-y-2">
+          <h3 className="text-body-strong">Rules that always hold</h3>
+          <ul
+            className="space-y-2 text-body-sm text-muted-foreground"
+            data-private-operator-guardrails=""
+          >
+            {plan.guardrails.map((guardrail) => (
+              <li key={guardrail}>{guardrail}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-body-strong">Suggested order</h3>
+          <ol className="list-inside list-decimal space-y-2 text-body-sm text-muted-foreground">
+            {plan.guidance.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      </Plate>
+    </>
   );
 }

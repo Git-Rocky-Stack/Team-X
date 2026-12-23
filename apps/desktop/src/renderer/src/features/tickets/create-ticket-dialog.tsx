@@ -1,11 +1,14 @@
 import type { Employee } from '@team-x/shared-types';
 import { useState } from 'react';
 
-import { Button } from '@/components/ui/button.js';
-import { Dialog } from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormDialog } from '@/components/ui/form-dialog.js';
 import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { useCreateTicket } from '@/hooks/use-tickets.js';
+import { fromDateInput } from '@/lib/date-input.js';
+import { PRIORITIES } from '@/lib/work-labels.js';
 
 interface CreateTicketDialogProps {
   open: boolean;
@@ -14,19 +17,7 @@ interface CreateTicketDialogProps {
   employees: Employee[];
 }
 
-const PRIORITIES = [
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'critical', label: 'Critical' },
-];
-
-function dateInputToTimestamp(value: string): number | null {
-  if (!value) return null;
-  const [year, month, day] = value.split('-').map(Number);
-  if (!year || !month || !day) return null;
-  return new Date(year, month - 1, day, 12, 0, 0, 0).getTime();
-}
+const EMPTY = { title: '', description: '', priority: 'medium', assigneeId: '', dueDate: '' };
 
 export function CreateTicketDialog({
   open,
@@ -35,32 +26,24 @@ export function CreateTicketDialog({
   employees,
 }: CreateTicketDialogProps) {
   const createTicket = useCreateTicket();
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState('medium');
-  const [assigneeId, setAssigneeId] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [draft, setDraft] = useState(EMPTY);
+  const patch = (change: Partial<typeof EMPTY>) =>
+    setDraft((current) => ({ ...current, ...change }));
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!companyId || !title.trim()) return;
-
+  function handleSubmit() {
+    if (!companyId) return;
     createTicket.mutate(
       {
         companyId,
-        title: title.trim(),
-        description: description.trim() || undefined,
-        priority,
-        assigneeId: assigneeId || undefined,
-        dueAt: dateInputToTimestamp(dueDate) ?? undefined,
+        title: draft.title.trim(),
+        description: draft.description.trim() || undefined,
+        priority: draft.priority,
+        assigneeId: draft.assigneeId || undefined,
+        dueAt: fromDateInput(draft.dueDate) ?? undefined,
       },
       {
         onSuccess: () => {
-          setTitle('');
-          setDescription('');
-          setPriority('medium');
-          setAssigneeId('');
-          setDueDate('');
+          setDraft(EMPTY);
           onOpenChange(false);
         },
       },
@@ -68,112 +51,72 @@ export function CreateTicketDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <div className={`fixed inset-0 z-50 ${open ? 'block' : 'hidden'}`} aria-hidden={!open}>
-        <div
-          className="fixed inset-0 bg-[hsl(0_0%_0%/0.55)]"
-          onClick={() => onOpenChange(false)}
-          onKeyDown={() => {
-            /* no-op: backdrop dismiss is pointer-only; keyboard dismiss is handled by the dialog */
-          }}
-          role="presentation"
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Create ticket"
+      description="An assigned employee starts work as soon as the ticket is filed."
+      submitLabel="Create Ticket"
+      pendingLabel="Creating…"
+      pending={createTicket.isPending}
+      canSubmit={companyId !== null && draft.title.trim().length > 0}
+      onSubmit={handleSubmit}
+      error={createTicket.error}
+    >
+      <Field label="Title" htmlFor="ticket-title">
+        <Input
+          id="ticket-title"
+          value={draft.title}
+          onChange={(e) => patch({ title: e.target.value })}
+          placeholder="What needs to be done"
         />
-        <div className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-background p-6 shadow-xl">
-          <h2 className="text-h3 text-foreground">File a Ticket</h2>
-          <p className="mt-1 text-caption text-muted-foreground">
-            Create a new ticket and optionally assign it to a team member.
-          </p>
-
-          <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3">
-            <div>
-              <label htmlFor="ticket-title" className="text-label text-silver-mute">
-                Title *
-              </label>
-              <Input
-                id="ticket-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="What needs to be done?"
-                className="mt-1 text-body"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="ticket-desc" className="text-label text-silver-mute">
-                Description
-              </label>
-              <Textarea
-                id="ticket-desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Provide context, requirements, or instructions..."
-                className="mt-1 min-h-[80px] text-body"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <div className="flex-1">
-                <label htmlFor="ticket-priority" className="text-label text-silver-mute">
-                  Priority
-                </label>
-                <select
-                  id="ticket-priority"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                  className="well-input mt-1 w-full px-3 py-1.5 text-body"
-                >
-                  {PRIORITIES.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex-1">
-                <label htmlFor="ticket-assignee" className="text-label text-silver-mute">
-                  Assign to
-                </label>
-                <select
-                  id="ticket-assignee"
-                  value={assigneeId}
-                  onChange={(e) => setAssigneeId(e.target.value)}
-                  className="well-input mt-1 w-full px-3 py-1.5 text-body"
-                >
-                  <option value="">Unassigned</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.title})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="ticket-due-date" className="text-label text-silver-mute">
-                Due Date
-              </label>
-              <Input
-                id="ticket-due-date"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="mt-1 text-body"
-              />
-            </div>
-
-            <div className="mt-2 flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={!title.trim() || createTicket.isPending}>
-                {createTicket.isPending ? 'Creating...' : 'Create Ticket'}
-              </Button>
-            </div>
-          </form>
-        </div>
+      </Field>
+      <Field label="Description" htmlFor="ticket-desc">
+        <Textarea
+          id="ticket-desc"
+          value={draft.description}
+          onChange={(e) => patch({ description: e.target.value })}
+          placeholder="Context, requirements, and what finished looks like"
+          rows={4}
+        />
+      </Field>
+      <Field label="Assignee" htmlFor="ticket-assignee">
+        <NativeSelect
+          id="ticket-assignee"
+          value={draft.assigneeId}
+          onChange={(e) => patch({ assigneeId: e.target.value })}
+        >
+          <option value="">Unassigned</option>
+          {employees.map((employee) => (
+            <option key={employee.id} value={employee.id}>
+              {employee.name}, {employee.title}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Priority" htmlFor="ticket-priority">
+          <NativeSelect
+            id="ticket-priority"
+            value={draft.priority}
+            onChange={(e) => patch({ priority: e.target.value })}
+          >
+            {PRIORITIES.map((priority) => (
+              <option key={priority.value} value={priority.value}>
+                {priority.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Due date" htmlFor="ticket-due-date">
+          <Input
+            id="ticket-due-date"
+            type="date"
+            value={draft.dueDate}
+            onChange={(e) => patch({ dueDate: e.target.value })}
+          />
+        </Field>
       </div>
-    </Dialog>
+    </FormDialog>
   );
 }

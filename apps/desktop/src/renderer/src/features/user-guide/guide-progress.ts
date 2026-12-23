@@ -8,7 +8,7 @@ import {
   GUIDE_TASKS,
 } from './guide-content.js';
 import type { UserGuidePreferences } from './guide-summary.js';
-import type { GuideAction, GuideSection, GuideTask } from './guide-types.js';
+import type { GuideAction, GuideBlock, GuideSection, GuideTask } from './guide-types.js';
 
 export {
   coreGuideTasksForRole,
@@ -37,11 +37,11 @@ export function withUserGuideInCompanySettings(
 }
 
 export function guideRoleLabel(role: UserGuideRole): string {
-  return GUIDE_ROLE_LABELS[role] ?? 'Workspace Owner';
+  return GUIDE_ROLE_LABELS[role];
 }
 
 export function guideRoleDescription(role: UserGuideRole): string {
-  return GUIDE_ROLE_DESCRIPTIONS[role] ?? '';
+  return GUIDE_ROLE_DESCRIPTIONS[role];
 }
 
 export function guideActionById(actionId: string): GuideAction | undefined {
@@ -64,17 +64,28 @@ export function defaultGuideSectionIdForRole(role: UserGuideRole): string {
   return guideSectionsForRole(role)[0]?.id ?? GUIDE_SECTIONS[0]?.id ?? 'getting-started';
 }
 
+function blockText(block: GuideBlock): string[] {
+  switch (block.kind) {
+    case 'paragraph':
+      return [block.text];
+    case 'callout':
+      return [block.title, block.text];
+    case 'terms':
+      return block.items.flatMap((item) => [item.term, item.text]);
+    case 'steps':
+    case 'bullets':
+      return block.items;
+  }
+}
+
 export function sectionMatchesSearch(section: GuideSection, search: string): boolean {
-  if (search.length === 0) return true;
+  const needle = search.trim().toLowerCase();
+  if (needle.length === 0) return true;
   const haystack = [
     section.title,
     section.summary,
     section.category,
-    ...section.blocks.flatMap((block) => {
-      if (block.kind === 'paragraph') return [block.text];
-      if (block.kind === 'callout') return [block.title, block.text];
-      return block.items;
-    }),
+    ...section.blocks.flatMap(blockText),
     ...section.taskIds
       .map((taskId) => guideTaskById(taskId))
       .filter((task): task is GuideTask => Boolean(task))
@@ -83,5 +94,5 @@ export function sectionMatchesSearch(section: GuideSection, search: string): boo
     .join(' ')
     .toLowerCase();
 
-  return haystack.includes(search.toLowerCase());
+  return haystack.includes(needle);
 }

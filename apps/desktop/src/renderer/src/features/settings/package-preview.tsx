@@ -1,0 +1,66 @@
+import type { CompanyImportPreview, CompanyPackageImportPlanAction } from '@team-x/shared-types';
+
+import { AUTH_MODE_LABELS } from '../autonomy/access-labels.js';
+import { runtimeKindLabel } from '../autonomy/runtime-labels.js';
+
+import { SettingRow, SettingRows } from './setting-row.js';
+
+import { DetailFacts, Lamp, type LampTone } from '@/components/console/index.js';
+import { NONE, formatDateTime, humanize, plural } from '@/lib/format.js';
+
+const ACTIONS: Record<CompanyPackageImportPlanAction, { label: string; tone: LampTone }> = {
+  create: { label: 'New', tone: 'go' },
+  rename: { label: 'Renamed', tone: 'hold' },
+  replace: { label: 'Needs you', tone: 'hold' },
+  skip: { label: 'Left out', tone: 'off' },
+};
+
+const listed = (values: readonly string[]) => values.map(humanize).join(', ') || NONE;
+
+/** What a package holds and what importing it would do, before anything is written. */
+export function PackagePreview({ preview }: { preview: CompanyImportPreview }) {
+  const { manifest, plan, warnings, runtimeTemplateNotes = [], runtimeProfileKinds = [] } = preview;
+  const source = preview.source ?? plan?.source;
+  const notes = [...warnings, ...runtimeTemplateNotes];
+
+  return (
+    <div className="space-y-4" data-portability-manifest-preview="">
+      <DetailFacts
+        facts={[
+          { label: 'Package', value: manifest.mode === 'template' ? 'Template' : 'Workspace' },
+          { label: 'Exported', value: formatDateTime(manifest.exportedAt) },
+          { label: 'Made by', value: `Team-X ${manifest.sourceAppVersion}` },
+          ...(source
+            ? [{ label: 'Read from', value: source.packagePath ?? source.resolvedRef }]
+            : []),
+          { label: 'Contains', value: listed(manifest.sections) },
+          {
+            label: 'Runtimes',
+            value: preview.runtimeProfileCount
+              ? `${preview.runtimeProfileCount}: ${runtimeProfileKinds.map(runtimeKindLabel).join(', ')}`
+              : NONE,
+          },
+          { label: 'Works with', value: listed(manifest.compatibility) },
+          { label: 'Operators', value: AUTH_MODE_LABELS[manifest.sharingMode] },
+          { label: 'Removed for safety', value: plural(manifest.redactions.length, 'secret') },
+        ]}
+      />
+      {notes.length > 0 ? (
+        <ul className="space-y-1 text-body-sm text-hold">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+      {plan ? (
+        <SettingRows data-portability-import-plan="">
+          {plan.items.map((item) => (
+            <SettingRow key={item.id} label={item.label} hint={item.detail}>
+              <Lamp {...ACTIONS[item.action]} />
+            </SettingRow>
+          ))}
+        </SettingRows>
+      ) : null}
+    </div>
+  );
+}

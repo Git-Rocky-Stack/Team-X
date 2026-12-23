@@ -6,13 +6,12 @@ import {
   guideActionById,
   guideCompletionSummary,
   guideSectionsForRole,
-  guideTaskById,
   isGuideTaskCompleted,
   sectionMatchesSearch,
   userGuidePreferencesFromCompanySettings,
   withUserGuideInCompanySettings,
 } from './guide-progress.js';
-import type { GuideSection } from './guide-types.js';
+import type { GuideAutoRule, GuideSection, GuideTask } from './guide-types.js';
 
 import {
   useAuthorityGrants,
@@ -22,12 +21,6 @@ import {
 import { useProviders } from '@/hooks/use-providers.js';
 import { ipc } from '@/lib/ipc.js';
 import { useAppStore } from '@/store/app-store.js';
-
-function userGuideErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) return error.message;
-  const fallback = String(error);
-  return fallback.length > 0 ? fallback : 'Failed to save user guide state.';
-}
 
 function patchCompanyUserGuideCache(
   companies: Company[] | undefined,
@@ -39,6 +32,9 @@ function patchCompanyUserGuideCache(
     company.id === companyId ? { ...company, settings: companySettings } : company,
   );
 }
+
+/** `checking` while the signal behind an automatic line is still loading. */
+export type GuideTaskState = 'done' | 'open' | 'checking';
 
 interface UseUserGuideOptions {
   company: Company | null;
@@ -67,6 +63,14 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
     hasExtensions: (extensionsQuery.data ?? []).length > 0,
     hasAuthorityActivity:
       (authorityQuery.data ?? []).length > 0 || (authorityRequestsQuery.data ?? []).length > 0,
+  };
+
+  const authorityLoading = authorityQuery.isLoading || authorityRequestsQuery.isLoading;
+  const signalLoading: Record<GuideAutoRule, boolean> = {
+    'provider-enabled': providersQuery.isLoading,
+    'employee-exists': false,
+    'extension-installed': extensionsQuery.isLoading,
+    'authority-reviewed': authorityLoading,
   };
 
   const mutation = useMutation<
@@ -172,17 +176,17 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
     );
   }
 
+  function taskState(task: GuideTask): GuideTaskState {
+    if (task.autoRule && signalLoading[task.autoRule]) return 'checking';
+    return isGuideTaskCompleted(task, preferences, signals) ? 'done' : 'open';
+  }
+
   const summary = guideCompletionSummary(preferences.selectedRole, preferences, signals);
 
   return {
     preferences,
-    signals,
     summary,
-    isSaving: mutation.isPending,
-    saveError: mutation.isError ? userGuideErrorMessage(mutation.error) : null,
-    providersLoading: providersQuery.isLoading,
-    extensionsLoading: extensionsQuery.isLoading,
-    authorityLoading: authorityQuery.isLoading || authorityRequestsQuery.isLoading,
+    saveError: mutation.error,
     visibleSections,
     selectedSectionId:
       preferences.lastViewedSectionId ?? defaultGuideSectionIdForRole(preferences.selectedRole),
@@ -191,9 +195,6 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
     dismissWelcome,
     toggleTask,
     runAction,
-    isTaskCompleted: (taskId: string) => {
-      const task = guideTaskById(taskId);
-      return task ? isGuideTaskCompleted(task, preferences, signals) : false;
-    },
+    taskState,
   };
 }

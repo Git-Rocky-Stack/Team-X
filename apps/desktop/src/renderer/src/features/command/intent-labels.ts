@@ -29,21 +29,21 @@ import type { IpcIntentName } from '@team-x/shared-types';
  * instantly see the gravity of the action.
  */
 export const INTENT_LABELS: Record<IpcIntentName, string> = {
-  hire_employee: 'Hire Employee',
-  fire_employee: 'Fire Employee',
-  promote_employee: 'Promote Employee',
-  assign_ticket: 'Assign Ticket',
-  create_ticket: 'Create Ticket',
-  close_ticket: 'Close Ticket',
-  reopen_ticket: 'Reopen Ticket',
-  create_project: 'Create Project',
-  create_goal: 'Create Goal',
-  call_meeting: 'Call Meeting',
-  end_meeting: 'End Meeting',
-  check_status: 'Check Status',
-  show_view: 'Show View',
-  search_vault: 'Search Vault',
-  complex_request: 'Route to Agent',
+  hire_employee: 'Hire employee',
+  fire_employee: 'Fire employee',
+  promote_employee: 'Promote employee',
+  assign_ticket: 'Assign ticket',
+  create_ticket: 'Create ticket',
+  close_ticket: 'Close ticket',
+  reopen_ticket: 'Reopen ticket',
+  create_project: 'Create project',
+  create_goal: 'Create goal',
+  call_meeting: 'Call meeting',
+  end_meeting: 'End meeting',
+  check_status: 'Check status',
+  show_view: 'Show view',
+  search_vault: 'Search vault',
+  complex_request: 'Route to agent',
 };
 
 /**

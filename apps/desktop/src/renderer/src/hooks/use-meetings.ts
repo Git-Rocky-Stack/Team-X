@@ -16,7 +16,8 @@ export function useMeetingDetail(meetingId: string | null) {
     queryKey: ['meeting-detail', meetingId],
     queryFn:
       meetingId !== null && meetingId.length > 0 ? () => ipc.meetings.get(meetingId) : skipToken,
-    refetchInterval: 2000,
+    // An ended meeting never changes again.
+    refetchInterval: (query) => (query.state.data?.status === 'ended' ? false : 2000),
   });
 }
 

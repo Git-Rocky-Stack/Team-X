@@ -13,7 +13,7 @@
 import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ExtensionSummary, McpServerSummary } from '@team-x/shared-types';
+import type { AuthorityRequest, ExtensionSummary, McpServerSummary } from '@team-x/shared-types';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,9 @@ let mcpRemove: ReturnType<typeof vi.fn>;
 let removeSkill: ReturnType<typeof vi.fn>;
 let setProactive: ReturnType<typeof vi.fn>;
 let proactiveSetEnabled: ReturnType<typeof vi.fn>;
+let review: ReturnType<typeof vi.fn>;
+let setExtensions: ReturnType<typeof vi.fn>;
+let requests: AuthorityRequest[];
 let client: QueryClient;
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -105,10 +108,15 @@ beforeEach(() => {
     proactive = { ...proactive, ...(req.enabled === undefined ? {} : { enabled: req.enabled }) };
   });
   proactiveSetEnabled = vi.fn(async () => undefined);
+  setExtensions = vi.fn(async () => undefined);
+  requests = [];
+  review = vi.fn(async () => {
+    requests = [];
+  });
   (window as unknown as { teamx: unknown }).teamx = {
     settings: {
       getExtensions: vi.fn(async () => ({ autonomyMode: 'balanced' })),
-      setExtensions: vi.fn(async () => undefined),
+      setExtensions,
       getProactive: vi.fn(async () => ({ ...proactive })),
       setProactive,
     },
@@ -124,8 +132,9 @@ beforeEach(() => {
     },
     authority: {
       list: vi.fn(async () => []),
-      listRequests: vi.fn(async () => []),
+      listRequests: vi.fn(async () => requests),
     },
+    approvals: { review },
     employees: { list: vi.fn(async () => []) },
     proactive: {
       setEnabled: proactiveSetEnabled,
@@ -186,16 +195,16 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
     renderSection();
     const row = await mcpRow('Filesystem MCP');
 
-    fireEvent.click(within(row).getByRole('button', { name: /remove filesystem mcp/i }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
     expect(mcpRemove).not.toHaveBeenCalled();
-    expect(within(row).getByText(/remove this server\?/i)).toBeInTheDocument();
+    const armed = within(row).getByRole('button', { name: 'Stop and remove' });
 
-    fireEvent.click(within(row).getByRole('button', { name: /cancel/i }));
+    fireEvent.keyDown(armed, { key: 'Escape' });
     expect(mcpRemove).not.toHaveBeenCalled();
-    expect(within(row).queryByText(/remove this server\?/i)).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Stop and remove' })).toBeNull();
 
-    fireEvent.click(within(row).getByRole('button', { name: /remove filesystem mcp/i }));
-    fireEvent.click(within(row).getByRole('button', { name: /confirm/i }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Stop and remove' }));
     await waitFor(() => expect(mcpRemove).toHaveBeenCalledWith('mcp-fs'));
     await waitFor(() =>
       expect(
@@ -230,11 +239,9 @@ describe('ExtensionsSection — skill removal', () => {
     renderSection();
     const row = await skillRow('Release Notes');
 
-    fireEvent.click(within(row).getByRole('button', { name: /remove release notes/i }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
     expect(removeSkill).not.toHaveBeenCalled();
-    expect(within(row).getByText(/remove this skill\?/i)).toBeInTheDocument();
-
-    fireEvent.click(within(row).getByRole('button', { name: /confirm/i }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove skill' }));
     await waitFor(() =>
       expect(removeSkill).toHaveBeenCalledWith({ companyId: COMPANY, extensionId: 'ext-skill' }),
     );
@@ -261,5 +268,84 @@ describe('ExtensionsSection — proactive master switch', () => {
     await waitFor(() => expect(setProactive).toHaveBeenCalledWith({ enabled: true }));
     expect(proactiveSetEnabled).not.toHaveBeenCalled();
     await waitFor(() => expect(master).toHaveAttribute('aria-checked', 'true'));
+  });
+});
+
+describe('ExtensionsSection — permission requests', () => {
+  beforeEach(() => {
+    requests = [
+      {
+        id: 'req-1',
+        extensionId: 'ext-skill',
+        employeeId: null,
+        resourceKind: 'path',
+        resourceId: 'C:\\Reports',
+        requestedPermission: 'allow',
+        status: 'pending',
+        reason: 'Writes the weekly report.',
+        createdAt: 1,
+        reviewedAt: null,
+      },
+    ];
+  });
+
+  it.each([
+    ['Approve', 'approved'],
+    ['Deny', 'denied'],
+  ])('shows who wants what, and sends %s', async (button, decision) => {
+    renderSection();
+    expect(await screen.findByText('C:\\Reports')).toBeVisible();
+    expect(screen.getByText('1 waiting')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() =>
+      expect(review).toHaveBeenCalledWith(
+        expect.objectContaining({ companyId: COMPANY, itemId: 'req-1', decision }),
+      ),
+    );
+    expect(await screen.findByText('No extension is waiting for permission')).toBeVisible();
+  });
+
+  it('says why a decision was not recorded', async () => {
+    review.mockRejectedValue(new Error('The request has expired.'));
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/the request has expired/i)).toBeVisible();
+  });
+});
+
+describe('ExtensionsSection — installing', () => {
+  it.each([
+    ['data-extension-add-mcp', 'Add MCP server'],
+    ['data-extension-add-skill', 'Install skill'],
+  ])('opens a dialog from [%s]', async (hook, title) => {
+    const { container } = renderSection();
+    await skillRow('Release Notes');
+    fireEvent.click(container.querySelector(`[${hook}]`) as HTMLElement);
+    expect(await screen.findByRole('dialog', { name: title })).toBeVisible();
+  });
+
+  it('refuses an environment it cannot read instead of dropping it', async () => {
+    const addServer = vi.fn(async () => undefined);
+    renderSection();
+    Object.assign((window as unknown as { teamx: { mcp: object } }).teamx.mcp, { addServer });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add server' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Start from'), { target: { value: 'manual' } });
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Files' } });
+    fireEvent.change(dialog.getByLabelText('Command'), { target: { value: 'npx' } });
+    fireEvent.change(dialog.getByLabelText('Environment'), { target: { value: '{bad' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add server' }));
+    expect(await dialog.findByText(/write the environment as json/i)).toBeVisible();
+    expect(addServer).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExtensionsSection — how new extensions start', () => {
+  it('saves the chosen autonomy mode', async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Conservative' }));
+    await waitFor(() =>
+      expect(setExtensions).toHaveBeenCalledWith({ autonomyMode: 'conservative' }),
+    );
   });
 });

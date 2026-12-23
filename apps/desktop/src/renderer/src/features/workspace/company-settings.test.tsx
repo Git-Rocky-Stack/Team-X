@@ -1,137 +1,133 @@
 /**
- * Source-string audit for Phase 5.6 M-D step (c):
- * `CompanySettings` panel + `HireDialog` manager-select.
- *
- * Renderer tests in this workspace run under the Node environment
- * and use source-string audits for component contracts. Playwright
- * owns end-to-end interaction coverage; this file pins the renderer
- * wiring and public IPC shape so refactors fail cheaply before E2E.
+ * @vitest-environment jsdom
  */
+import '@/components/console/test-setup';
 
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { Company } from '@team-x/shared-types';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { describe, expect, it } from 'vitest';
+import { CompanySettings } from './company-settings.js';
 
-const currentDirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(currentDirname, '../../../../../../..');
+import { useAppStore } from '@/store/app-store.js';
 
-const COMPANY_SETTINGS_PATH = join(currentDirname, 'company-settings.tsx');
-const WORKSPACE_SWITCHER_PATH = join(currentDirname, 'workspace-switcher.tsx');
-const USE_COMPANIES_PATH = join(currentDirname, '..', '..', 'hooks', 'use-companies.ts');
-const HIRE_DIALOG_PATH = join(currentDirname, '..', 'hire', 'hire-dialog.tsx');
-const SHARED_ENTITIES_PATH = join(repoRoot, 'packages', 'shared-types', 'src', 'entities.ts');
-// rowToCompany lives with the other row mappers since handlers.ts was split
-// by bounded context (audit 2026-10-07 P1-7).
-const MAIN_HANDLERS_PATH = join(
-  repoRoot,
-  'apps',
-  'desktop',
-  'src',
-  'main',
-  'ipc',
-  'handlers',
-  'mappers.ts',
-);
+const acme: Company = {
+  id: 'acme',
+  name: 'Acme',
+  slug: 'acme',
+  status: 'running',
+  icon: null,
+  theme: 'dark',
+  createdAt: 1,
+  settings: { theme: 'dark', defaultProviderId: 'p-1' },
+};
+const zeta: Company = { ...acme, id: 'zeta', name: 'Zeta', slug: 'zeta' };
+const gone: Company = { ...acme, id: 'gone', name: 'Gone', slug: 'gone', status: 'archived' };
 
-const companySettingsSrc = readFileSync(COMPANY_SETTINGS_PATH, 'utf8');
-const switcherSrc = readFileSync(WORKSPACE_SWITCHER_PATH, 'utf8');
-const useCompaniesSrc = readFileSync(USE_COMPANIES_PATH, 'utf8');
-const hireDialogSrc = readFileSync(HIRE_DIALOG_PATH, 'utf8');
-const entitiesSrc = readFileSync(SHARED_ENTITIES_PATH, 'utf8');
-const handlersSrc = readFileSync(MAIN_HANDLERS_PATH, 'utf8');
+const companies = { update: vi.fn(), archive: vi.fn(), delete: vi.fn() };
+const onOpenChange = vi.fn();
+let client: QueryClient;
 
-describe('CompanySettings (features/workspace/company-settings.tsx)', () => {
-  it('exports a controlled sheet component wired to the existing Sheet primitive', () => {
-    expect(companySettingsSrc).toContain('export function CompanySettings(');
-    expect(companySettingsSrc).toContain('open: boolean');
-    expect(companySettingsSrc).toContain('onOpenChange: (open: boolean) => void');
-    expect(companySettingsSrc).toContain('company: Company | null');
-    expect(companySettingsSrc).toContain("from '@/components/ui/sheet.js'");
-    expect(companySettingsSrc).toMatch(
-      /<Sheet\s+open=\{open\}\s+onOpenChange=\{handleOpenChange\}/,
-    );
-    expect(companySettingsSrc).toContain('data-company-settings-panel=""');
+function renderSettings(company: Company | null = acme) {
+  return render(
+    <QueryClientProvider client={client}>
+      <CompanySettings open onOpenChange={onOpenChange} company={company} />
+    </QueryClientProvider>,
+  );
+}
+
+const save = () => screen.getByRole('button', { name: 'Save changes' });
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const cached = () => client.getQueryData<Company[]>(['companies']) ?? [];
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const call of Object.values(companies)) call.mockResolvedValue(undefined);
+  (window as unknown as { teamx: unknown }).teamx = {
+    companies,
+    providers: {
+      list: vi.fn().mockResolvedValue([{ id: 'p-1', name: 'Local', kind: 'ollama' }]),
+    },
+  };
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-
-  it('edits general company fields through ipc.companies.update', () => {
-    expect(companySettingsSrc).toContain('ipc.companies.update');
-    expect(companySettingsSrc).toContain('data-company-settings-field="name"');
-    expect(companySettingsSrc).toContain('data-company-settings-field="slug"');
-    expect(companySettingsSrc).toContain('data-company-settings-field="icon"');
-    expect(companySettingsSrc).toContain('data-company-settings-theme={choice}');
-    expect(companySettingsSrc).toContain('data-company-settings-save=""');
-    expect(companySettingsSrc).toMatch(/companyId:\s*company\.id/);
-  });
-
-  it('hydrates the companies cache so switcher rename feedback is immediate', () => {
-    expect(companySettingsSrc).toContain('useQueryClient');
-    expect(companySettingsSrc).toMatch(/setQueryData<Company\[\]>\(\['companies'\]/);
-    expect(companySettingsSrc).toMatch(/invalidateQueries\(\{ queryKey:\s*\['companies'\]\s*\}\)/);
-  });
-
-  it('gates archive and delete with distinct danger-zone controls', () => {
-    expect(companySettingsSrc).toContain('ipc.companies.archive');
-    expect(companySettingsSrc).toContain('ipc.companies.delete');
-    expect(companySettingsSrc).toContain('data-company-settings-archive=""');
-    expect(companySettingsSrc).toContain('data-company-settings-delete-confirm=""');
-    expect(companySettingsSrc).toContain('data-company-settings-delete=""');
-    expect(companySettingsSrc).toMatch(/<details[\s>]/);
-    expect(companySettingsSrc).toMatch(/deleteConfirm\s*===\s*company\.name/);
-  });
+  client.setQueryData<Company[]>(['companies'], [acme, gone, zeta]);
+  useAppStore.setState({ companyId: 'acme' });
 });
 
-describe('WorkspaceSwitcher step-(c) integration', () => {
-  it('opens CompanySettings from a live dropdown CTA', () => {
-    expect(switcherSrc).toContain('import { CompanySettings }');
-    expect(switcherSrc).toContain('const [settingsOpen, setSettingsOpen] = useState(false)');
-    expect(switcherSrc).toContain('data-workspace-switcher-action="company-settings"');
-    expect(switcherSrc).toMatch(/Company settings…/);
-    expect(switcherSrc).toMatch(/onSelect=\{\(\)\s*=>\s*setSettingsOpen\(true\)\}/);
-    expect(switcherSrc).toMatch(
-      /<CompanySettings\s+open=\{settingsOpen\}\s+onOpenChange=\{setSettingsOpen\}\s+company=\{activeCompany\}\s*\/>/,
+describe('CompanySettings', () => {
+  it('saves every general field and renames the workspace at once', async () => {
+    renderSettings();
+    await screen.findByRole('option', { name: 'Local, ollama' });
+    type('Workspace name', ' Acme Two ');
+    type('Slug', 'acme-two');
+    type('Icon', 'A2');
+    type('Default provider', '');
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    fireEvent.click(save());
+
+    expect(await screen.findByText('Saved')).toBeVisible();
+    expect(companies.update).toHaveBeenCalledWith({
+      companyId: 'acme',
+      name: 'Acme Two',
+      slug: 'acme-two',
+      icon: 'A2',
+      theme: 'light',
+      settings: { theme: 'light', defaultProviderId: undefined },
+    });
+    expect(cached()[0]).toMatchObject({ name: 'Acme Two', theme: 'light' });
+
+    type('Workspace name', 'Acme Three');
+    await waitFor(() => expect(screen.queryByText('Saved')).toBeNull());
+  });
+
+  it('puts a taken slug on the slug field', async () => {
+    companies.update.mockRejectedValue(new Error('slug "zeta" is already in use'));
+    renderSettings();
+    type('Slug', 'zeta');
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription(/already exists/),
     );
   });
 
-  it('filters archived companies out of the switcher-backed query by default', () => {
-    expect(useCompaniesSrc).toMatch(/select:\s*\(companies\)\s*=>/);
-    expect(useCompaniesSrc).toContain("company.status !== 'archived'");
-  });
-});
-
-describe('Company wire shape step-(c) widening', () => {
-  it('adds status/icon/theme to the public Company projection', () => {
-    expect(entitiesSrc).toMatch(/export interface Company[\s\S]*?status:\s*CompanyStatus/);
-    expect(entitiesSrc).toMatch(/export interface Company[\s\S]*?icon:\s*string\s*\|\s*null/);
-    expect(entitiesSrc).toMatch(/export interface Company[\s\S]*?theme:\s*string/);
-    expect(handlersSrc).toMatch(/status:\s*row\.status\s+as\s+CompanyStatus/);
-    expect(handlersSrc).toMatch(/icon:\s*row\.icon/);
-    expect(handlersSrc).toMatch(/theme:\s*row\.theme/);
-  });
-});
-
-describe('HireDialog manager-select', () => {
-  it('uses the employees hook and event sync for the reports-to picker', () => {
-    expect(hireDialogSrc).toContain('import { useEmployeeEventSync, useEmployees }');
-    expect(hireDialogSrc).toMatch(/useEmployeeEventSync\(companyId\)/);
-    expect(hireDialogSrc).toMatch(/useEmployees\(companyId\)/);
+  it('archives, then opens the next workspace that is still active', async () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(companies.archive).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive workspace' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(companies.archive).toHaveBeenCalledWith('acme');
+    expect(useAppStore.getState().companyId).toBe('zeta');
+    expect(cached().map((company) => company.id)).toEqual(['gone', 'zeta']);
   });
 
-  it('renders a Reports to select backed by same-company employees', () => {
-    expect(hireDialogSrc).toContain('const [managerId, setManagerId] = useState');
-    expect(hireDialogSrc).toContain('data-hire-manager-select=""');
-    expect(hireDialogSrc).toMatch(/Reports to \(optional\)/);
-    expect(hireDialogSrc).toMatch(/employees\.map\(\(employee\)/);
+  it('deletes only after the exact name is typed', async () => {
+    renderSettings();
+    fireEvent.click(screen.getByText('Permanently delete this workspace'));
+    const remove = screen.getByRole('button', { name: 'Delete workspace', hidden: true });
+    type('Type the workspace name to confirm', 'acme');
+    expect(remove).toBeDisabled();
+    type('Type the workspace name to confirm', 'Acme');
+    fireEvent.click(remove);
+    await waitFor(() => expect(companies.delete).toHaveBeenCalledWith({ companyId: 'acme' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  it('sets the manager edge after employees.create resolves', () => {
-    expect(hireDialogSrc).toContain('mutateAsync');
-    expect(hireDialogSrc).toContain('ipc.employees.setManager');
-    expect(hireDialogSrc).toMatch(/employeeId:\s*result\.employeeId/);
-    expect(hireDialogSrc).toMatch(/managerId:\s*managerId/);
-    expect(hireDialogSrc).toMatch(
-      /invalidateQueries\(\{ queryKey:\s*\['orgchart',\s*companyId\]\s*\}\)/,
-    );
+  it('shows why removing failed and keeps the workspace open', async () => {
+    companies.archive.mockRejectedValue(new Error('A run is still going.'));
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive workspace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A run is still going.');
+    expect(useAppStore.getState().companyId).toBe('acme');
+  });
+
+  it('says when no workspace is open', () => {
+    renderSettings(null);
+    expect(screen.getByText('No workspace selected')).toBeVisible();
   });
 });

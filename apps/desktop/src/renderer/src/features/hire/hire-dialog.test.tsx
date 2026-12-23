@@ -1,11 +1,4 @@
 /**
- * HireDialog — role catalog behaviour.
- *
- * The dialog used to offer two hard-coded Phase-1 roles. It must offer the
- * full non-system role catalog (`useRoles()`), grouped by level, searchable,
- * and hire with the chosen role id through the unchanged `employees.create`
- * flow. System pseudo-roles (system-agent / system-copilot) never appear.
- *
  * @vitest-environment jsdom
  */
 import '@/components/console/test-setup';
@@ -19,6 +12,10 @@ import { HireDialog } from './hire-dialog.js';
 
 import { ROLE_OPTIONS } from '@/hooks/use-roles.js';
 
+const manager = { id: 'emp-cto', name: 'Mara Lind', title: 'CTO' };
+
+let list: ReturnType<typeof vi.fn>;
+let onOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>;
 let create: ReturnType<typeof vi.fn>;
 let setManager: ReturnType<typeof vi.fn>;
 let client: QueryClient;
@@ -28,7 +25,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 function renderDialog() {
-  return render(<HireDialog open onOpenChange={() => undefined} companyId="co-1" />, { wrapper });
+  return render(<HireDialog open onOpenChange={onOpenChange} companyId="co-1" />, { wrapper });
 }
 
 function roleOptions(): HTMLElement[] {
@@ -36,10 +33,12 @@ function roleOptions(): HTMLElement[] {
 }
 
 beforeEach(() => {
+  list = vi.fn().mockResolvedValue([]);
+  onOpenChange = vi.fn();
   create = vi.fn().mockResolvedValue({ employeeId: 'emp-new' });
   setManager = vi.fn().mockResolvedValue(undefined);
   (window as unknown as { teamx: unknown }).teamx = {
-    employees: { list: vi.fn().mockResolvedValue([]), create, setManager },
+    employees: { list, create, setManager },
     events: { onDashboard: vi.fn(() => () => undefined) },
   };
   client = new QueryClient({
@@ -61,12 +60,12 @@ describe('HireDialog role catalog', () => {
     const groups = screen.getAllByRole('group');
     const labels = groups.map((group) => group.getAttribute('aria-label'));
     expect(labels).toEqual([
-      'Officer',
-      'Senior Management',
+      'Officers',
+      'Senior management',
       'Management',
-      'Supervisor',
-      'Lead',
-      'IC',
+      'Supervisors',
+      'Leads',
+      'Individual contributors',
     ]);
     const officer = groups[0] as HTMLElement;
     expect(within(officer).getAllByRole('radio')).toHaveLength(
@@ -99,16 +98,12 @@ describe('HireDialog role catalog', () => {
     expect(screen.getByText(/no roles match/i)).toBeInTheDocument();
   });
 
-  it('renders roles as console chooser caps, the chosen one armed', () => {
+  it('lights the chosen role and no other', () => {
     renderDialog();
     fireEvent.click(screen.getByRole('radio', { name: /Data Engineering Manager/ }));
-    const chosen = screen.getByRole('radio', { name: /Data Engineering Manager/ }).closest('label');
-    const other = screen.getByRole('radio', { name: /Chief Executive Officer/ }).closest('label');
-
-    expect(chosen).toHaveClass('cap', 'cap-select');
-    expect(other).toHaveClass('cap');
-    expect(other).not.toHaveClass('cap-select');
-    expect(chosen?.className).not.toMatch(/armed-soft|ring-/);
+    const row = (name: RegExp) => screen.getByRole('radio', { name }).closest('label');
+    expect(row(/Data Engineering Manager/)).toHaveClass('display-row-active');
+    expect(row(/Chief Executive Officer/)).not.toHaveClass('display-row-active');
   });
 
   it('hires with the chosen role id through employees.create', async () => {
@@ -129,5 +124,57 @@ describe('HireDialog role catalog', () => {
       }),
     );
     expect(setManager).not.toHaveBeenCalled();
+  });
+
+  it('follows the role with the name until someone types one', () => {
+    renderDialog();
+    const nameInput = screen.getByLabelText(/employee name/i);
+    fireEvent.click(screen.getByRole('radio', { name: /Chief Executive Officer/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Data Engineering Manager/ }));
+    expect(nameInput).toHaveValue('Data Engineering Manager');
+
+    fireEvent.change(nameInput, { target: { value: 'Iris Kovac' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Chief Executive Officer/ }));
+    expect(nameInput).toHaveValue('Iris Kovac');
+  });
+
+  it('sets the manager once the employee exists', async () => {
+    list.mockResolvedValue([manager]);
+    renderDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Data Engineering Manager/ }));
+    await screen.findByRole('option', { name: 'Mara Lind, CTO' });
+    fireEvent.change(screen.getByLabelText(/reports to/i), { target: { value: 'emp-cto' } });
+    fireEvent.click(screen.getByRole('button', { name: /confirm hire/i }));
+    await waitFor(() =>
+      expect(setManager).toHaveBeenCalledWith({ employeeId: 'emp-new', managerId: 'emp-cto' }),
+    );
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('never hires twice when only the reporting line failed', async () => {
+    list.mockResolvedValue([manager]);
+    setManager.mockRejectedValueOnce(new Error('That would make a loop.'));
+    renderDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Data Engineering Manager/ }));
+    await screen.findByRole('option', { name: 'Mara Lind, CTO' });
+    fireEvent.change(screen.getByLabelText(/reports to/i), { target: { value: 'emp-cto' } });
+    fireEvent.click(screen.getByRole('button', { name: /confirm hire/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Data Engineering Manager is hired, but has no manager yet. That would make a loop.',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set manager' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(setManager).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the form open and says why when hiring fails', async () => {
+    create.mockRejectedValue(new Error('The role pack is missing.'));
+    renderDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Data Engineering Manager/ }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm hire/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The role pack is missing.');
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

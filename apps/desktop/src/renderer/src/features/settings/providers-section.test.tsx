@@ -1,0 +1,227 @@
+/**
+ * Providers: adding one, switching it, its key or model, checking and removing it.
+ *
+ * @vitest-environment jsdom
+ */
+import '@/components/console/test-setup';
+
+import type { ProviderConfig } from '@team-x/shared-types';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PROVIDER_KINDS } from './provider-kinds.js';
+import { ProvidersSection } from './providers-section.js';
+import { renderWithBridge } from './test-kit.js';
+
+let providers: ProviderConfig[];
+const bridge = {
+  list: vi.fn(),
+  add: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  testConnection: vi.fn(),
+  listModels: vi.fn(),
+};
+
+beforeEach(() => {
+  providers = [
+    {
+      id: 'ollama-local',
+      name: 'Ollama (Local)',
+      kind: 'ollama',
+      privacyTier: 'local',
+      enabled: true,
+      baseUrl: 'http://localhost:11434/api',
+      defaultModel: 'llama3.1:8b',
+    },
+    {
+      id: 'anthropic',
+      name: 'Anthropic',
+      kind: 'anthropic',
+      privacyTier: 'proprietary-cloud',
+      enabled: false,
+    },
+  ] as ProviderConfig[];
+  for (const method of Object.values(bridge)) method.mockReset().mockResolvedValue(undefined);
+  bridge.list.mockImplementation(async () => providers);
+  bridge.listModels.mockResolvedValue({ status: 'ok', models: ['llama3.1:8b', 'qwen3:4b'] });
+});
+
+function renderSection() {
+  return renderWithBridge(<ProvidersSection />, { providers: bridge });
+}
+
+async function openRow(name: string) {
+  renderSection();
+  const configure = await screen.findByRole('button', { name: `Configure ${name}` });
+  fireEvent.click(configure);
+  const row = configure.closest<HTMLElement>('[data-provider-row]');
+  if (!row) throw new Error(`no row for ${name}`);
+  return within(row);
+}
+
+describe('a provider row', () => {
+  it('switches the provider, and says why when that fails', async () => {
+    bridge.update.mockRejectedValue(new Error('The database is locked.'));
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Enable Anthropic' });
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(bridge.update).toHaveBeenCalledWith({ providerId: 'anthropic', enabled: true }),
+    );
+    expect(await screen.findByText(/the database is locked/i)).toBeVisible();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('stores a key, masked, and forgets it on screen', async () => {
+    const row = await openRow('Anthropic');
+    const field = row.getByLabelText('API key');
+    expect(field).toHaveAttribute('type', 'password');
+    fireEvent.change(field, { target: { value: ' sk-test ' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save key' }));
+    await waitFor(() =>
+      expect(bridge.update).toHaveBeenCalledWith({ providerId: 'anthropic', apiKey: 'sk-test' }),
+    );
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(row.getByText('Saved in your system keychain.')).toBeVisible();
+  });
+
+  // The main process only looks for a stored key here, so this must not read
+  // as a working connection.
+  it('claims a stored key, not a connection, for a cloud provider', async () => {
+    bridge.testConnection.mockResolvedValue({ ok: true });
+    const row = await openRow('Anthropic');
+    fireEvent.click(row.getByRole('button', { name: 'Check setup' }));
+    expect(await row.findByText('Key stored')).toBeVisible();
+    expect(row.queryByText('Connected')).toBeNull();
+  });
+
+  it('claims a connection for Ollama, which was really asked', async () => {
+    bridge.testConnection.mockResolvedValue({ ok: true });
+    const row = await openRow('Ollama (Local)');
+    fireEvent.click(row.getByRole('button', { name: 'Test connection' }));
+    expect(await row.findByText('Connected')).toBeVisible();
+  });
+
+  it('shows the reason a check failed', async () => {
+    bridge.testConnection.mockResolvedValue({ ok: false, error: 'Missing API key' });
+    const row = await openRow('Anthropic');
+    fireEvent.click(row.getByRole('button', { name: 'Check setup' }));
+    expect(await row.findByText('Missing API key')).toBeVisible();
+    expect(row.getByText('Failed')).toBeVisible();
+  });
+
+  it('removes on the second press, and reads the list again even when removal fails', async () => {
+    bridge.remove.mockRejectedValue(new Error('Two employees still use it.'));
+    const row = await openRow('Anthropic');
+    fireEvent.click(row.getByRole('button', { name: 'Remove' }));
+    expect(bridge.remove).not.toHaveBeenCalled();
+    const readsBefore = bridge.list.mock.calls.length;
+    fireEvent.click(row.getByRole('button', { name: 'Remove provider' }));
+    expect(await row.findByText(/two employees still use it/i)).toBeVisible();
+    expect(bridge.remove).toHaveBeenCalledWith('anthropic');
+    await waitFor(() => expect(bridge.list.mock.calls.length).toBeGreaterThan(readsBefore));
+  });
+});
+
+describe('the Ollama model', () => {
+  const savedModel = () => JSON.parse(bridge.update.mock.calls.at(-1)?.[0].configJson as string);
+
+  it('offers what the server has, then hosted models it does not list', async () => {
+    const row = await openRow('Ollama (Local)');
+    const list = await row.findByLabelText('Choose a model');
+    const local = await within(list).findByRole('group', { name: 'On this server' });
+    expect(within(local).getAllByRole('option')).toHaveLength(2);
+    expect(within(list).getByRole('group', { name: 'Ollama Cloud' })).toBeInTheDocument();
+    expect(row.getByText('2 on this server.')).toBeVisible();
+  });
+
+  it('saves a chosen model and keeps the server address', async () => {
+    const row = await openRow('Ollama (Local)');
+    await row.findByText('2 on this server.');
+    fireEvent.change(row.getByLabelText('Choose a model'), { target: { value: 'qwen3:4b' } });
+    await waitFor(() => expect(bridge.update).toHaveBeenCalled());
+    expect(savedModel()).toEqual({
+      baseUrl: 'http://localhost:11434/api',
+      defaultModel: 'qwen3:4b',
+    });
+  });
+
+  it('saves a model typed by hand', async () => {
+    const user = userEvent.setup();
+    const row = await openRow('Ollama (Local)');
+    const field = row.getByLabelText('Default model');
+    await user.clear(field);
+    await user.type(field, 'my-model:latest{Enter}');
+    await waitFor(() => expect(savedModel().defaultModel).toBe('my-model:latest'));
+  });
+
+  // A server that refuses the request still answers with the configured
+  // default, which must not be offered as a model it was found to have.
+  it('reports a refusing server and offers none of its answers as installed', async () => {
+    bridge.listModels.mockResolvedValue({
+      status: 'error',
+      models: ['llama3.1:8b'],
+      detail: '401 Unauthorized',
+    });
+    const row = await openRow('Ollama (Local)');
+    expect(await row.findByText(/refused the request \(401 Unauthorized\)/)).toBeVisible();
+    expect(row.queryByRole('group', { name: 'On this server' })).toBeNull();
+  });
+});
+
+describe('adding a provider', () => {
+  async function openDialog() {
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add provider' }));
+    return within(await screen.findByRole('dialog', { name: 'Add provider' }));
+  }
+
+  it('asks a custom server for its address before it can be added', async () => {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'custom-openai' } });
+    const submit = dialog.getByRole('button', { name: 'Add provider' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Server address'), {
+      target: { value: 'https://models.example.com/v1' },
+    });
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(bridge.add).toHaveBeenCalledWith({
+        name: 'OpenAI-compatible',
+        kind: 'custom-openai',
+        privacyTier: 'proprietary-cloud',
+        apiKey: undefined,
+        configJson: '{"baseUrl":"https://models.example.com/v1"}',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps the dialog open with the reason when adding fails', async () => {
+    bridge.add.mockRejectedValue(new Error('The keychain is locked.'));
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Add provider' }));
+    expect(await dialog.findByText(/the keychain is locked/i)).toBeVisible();
+  });
+
+  it('lets a name of the operator’s own survive a change of type', async () => {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'groq' } });
+    expect(dialog.getByLabelText('Name')).toHaveValue('Groq');
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Work account' } });
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'openai' } });
+    expect(dialog.getByLabelText('Name')).toHaveValue('Work account');
+  });
+
+  // OpenRouter resells proprietary models; starting it a tier lower would let
+  // work reach them under the Open-Source Cloud limit.
+  it('starts every kind that can reach a proprietary model on that tier', () => {
+    const tiers = Object.fromEntries(PROVIDER_KINDS.map((kind) => [kind.value, kind.defaultTier]));
+    for (const kind of ['anthropic', 'openai', 'google', 'openrouter', 'custom-openai']) {
+      expect(tiers[kind], kind).toBe('proprietary-cloud');
+    }
+    expect(tiers.ollama).toBe('local');
+  });
+});

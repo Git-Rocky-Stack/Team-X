@@ -1,100 +1,245 @@
-/**
- * Renderer tests in this workspace run under Vitest's Node environment.
- * Keep this as a source-string contract; Playwright owns DOM interaction.
- */
+/** @vitest-environment jsdom */
+import '@/components/console/test-setup';
 
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { describe, expect, it } from 'vitest';
+import { TelemetryView } from './telemetry-view.js';
 
-const currentDirname = dirname(fileURLToPath(import.meta.url));
-const telemetryViewSrc = readFileSync(join(currentDirname, 'telemetry-view.tsx'), 'utf8');
-const companyTelemetrySrc = readFileSync(join(currentDirname, 'company-telemetry.tsx'), 'utf8');
-const employeeTelemetrySrc = readFileSync(join(currentDirname, 'employee-telemetry.tsx'), 'utf8');
-const costBreakdownSrc = readFileSync(join(currentDirname, 'cost-breakdown.tsx'), 'utf8');
+import { type TelemetrySubview, useAppStore } from '@/store/app-store.js';
 
-describe('TelemetryView kind filter chips', () => {
-  it('defines the four renderer telemetry kind filters and labels', () => {
-    expect(telemetryViewSrc).toContain('Record<TelemetryKindFilter, string>');
-    expect(telemetryViewSrc).toMatch(/all:\s*'All'/);
-    expect(telemetryViewSrc).toMatch(/work:\s*'Work'/);
-    expect(telemetryViewSrc).toMatch(/agentic:\s*'Agentic'/);
-    expect(telemetryViewSrc).toMatch(/copilot:\s*'Copilot'/);
+const DAY_MS = 86_400_000;
+
+const STATS = {
+  totalRuns: 12,
+  totalTokens: 51_000,
+  totalCostUsd: '4.25',
+  avgLatencyMs: 900,
+  totalToolCalls: 7,
+};
+
+const EMPLOYEE_STATS = [
+  { employeeId: 'e1', totalRuns: 2, totalTokens: 900, avgLatencyMs: 20, costUsd: '1.50' },
+  { employeeId: 'e2', totalRuns: 9, totalTokens: 100, avgLatencyMs: 10, costUsd: '0.25' },
+  { employeeId: 'gone', totalRuns: 5, totalTokens: 500, avgLatencyMs: 15, costUsd: '0' },
+].map((row) => ({ ...row, totalToolCalls: 0 }));
+
+const COST = [
+  { provider: 'anthropic', model: 'sonnet', totalRuns: 3, totalTokens: 100, costUsd: '3.00' },
+  { provider: 'openai', model: 'mini', totalRuns: 4, totalTokens: 200, costUsd: '1.00' },
+  { provider: 'anthropic', model: 'haiku', totalRuns: 5, totalTokens: 300, costUsd: '0.50' },
+];
+
+function makeBridge() {
+  return {
+    telemetry: {
+      companyStats: vi.fn().mockResolvedValue(STATS),
+      dailyUsage: vi.fn().mockResolvedValue([]),
+      employeeStats: vi.fn().mockResolvedValue(EMPLOYEE_STATS),
+      costBreakdown: vi.fn().mockResolvedValue(COST),
+    },
+    employees: {
+      list: vi.fn().mockResolvedValue([
+        { id: 'e1', name: 'Amara Osei', title: 'CTO' },
+        { id: 'e2', name: 'Zoe Lind', title: 'QA Engineer' },
+      ]),
+    },
+    budgets: { overview: vi.fn().mockResolvedValue({ activePolicyCount: 2 }) },
+    approvals: { list: vi.fn().mockResolvedValue([]) },
+    operators: { list: vi.fn().mockResolvedValue([]) },
+    events: { onDashboard: vi.fn(() => () => undefined) },
+  };
+}
+
+let bridge: ReturnType<typeof makeBridge>;
+
+function mount(subview: TelemetrySubview, companyId: string | null = 'c1') {
+  useAppStore.setState({ companyId, telemetrySubview: subview, activeView: 'telemetry' });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <TelemetryView />
+    </QueryClientProvider>,
+  );
+}
+
+/** What the last request asked for. */
+function lastRequest(call: ReturnType<typeof vi.fn>) {
+  return call.mock.lastCall?.[0] as Record<string, unknown>;
+}
+
+const names = () =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[0]?.firstChild?.textContent);
+
+beforeEach(() => {
+  bridge = makeBridge();
+  (window as unknown as { teamx: unknown }).teamx = bridge;
+});
+
+describe('TelemetryView', () => {
+  it('asks for a workspace when none is selected', () => {
+    const { container } = mount('company', null);
+    expect(container.querySelector('[data-telemetry-view-state="no-company"]')).not.toBeNull();
+    expect(bridge.telemetry.companyStats).not.toHaveBeenCalled();
   });
 
-  it('exports a chip component with All as the active default and click wiring', () => {
-    expect(telemetryViewSrc).toContain('export function TelemetryKindFilterChips');
-    expect(telemetryViewSrc).toMatch(/active\s*=\s*'all'/);
-    expect(telemetryViewSrc).toContain('data-telemetry-kind-filter={filter}');
-    expect(telemetryViewSrc).toContain('aria-pressed={filter === active}');
-    expect(telemetryViewSrc).toContain('onClick={() => onChange(filter)}');
+  it('starts on every kind of run, and marks the one that is chosen', async () => {
+    const user = userEvent.setup();
+    const { container } = mount('company');
+    const chip = (kind: string) =>
+      container.querySelector(`[data-telemetry-kind-filter="${kind}"]`) as HTMLElement;
+    expect(chip('all')).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(chip('copilot'));
+    expect(chip('copilot')).toHaveAttribute('aria-pressed', 'true');
+    expect(chip('all')).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('keeps filter state in TelemetryView and passes it to all subviews', () => {
-    expect(telemetryViewSrc).toContain("useState<TelemetryKindFilter>('all')");
-    expect(telemetryViewSrc).toContain(
-      '<TelemetryKindFilterChips active={kindFilter} onChange={setKindFilter} />',
+  it.each([
+    ['company', ['companyStats', 'dailyUsage']],
+    ['employees', ['employeeStats']],
+    ['cost', ['costBreakdown']],
+  ] as const)('sends the chosen run kind with the %s requests', async (subview, calls) => {
+    const user = userEvent.setup();
+    mount(subview);
+    for (const call of calls) {
+      await waitFor(() => expect(bridge.telemetry[call]).toHaveBeenCalled());
+      expect(lastRequest(bridge.telemetry[call])).toMatchObject({ companyId: 'c1' });
+      expect(lastRequest(bridge.telemetry[call]).kind).toBeUndefined();
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Agentic' }));
+    for (const call of calls) {
+      await waitFor(() => expect(lastRequest(bridge.telemetry[call]).kind).toBe('agentic'));
+    }
+  });
+});
+
+describe('company telemetry', () => {
+  it('shows the totals and asks for thirty whole days', async () => {
+    const { container } = mount('company');
+    await waitFor(() =>
+      expect(container.querySelector('[data-telemetry-stat="total-runs"]')).toHaveTextContent('12'),
     );
-    expect(telemetryViewSrc).toContain(
-      '<CompanyTelemetry companyId={companyId} kindFilter={kindFilter} />',
+    const { fromMs, toMs } = lastRequest(bridge.telemetry.dailyUsage) as {
+      fromMs: number;
+      toMs: number;
+    };
+    expect(fromMs % DAY_MS).toBe(0);
+    expect(Math.ceil((toMs - fromMs) / DAY_MS)).toBe(30);
+  });
+
+  it('opens budgets from the governance readout', async () => {
+    const user = userEvent.setup();
+    const { container } = mount('company');
+    const governance = container.querySelector('[data-telemetry-governance]') as HTMLElement;
+    await user.click(within(governance).getByRole('button', { name: /active budgets/i }));
+    expect(useAppStore.getState()).toMatchObject({
+      activeView: 'autonomy',
+      autonomySubview: 'budgets',
+    });
+  });
+
+  it('offers a retry when the history cannot be read', async () => {
+    bridge.telemetry.companyStats.mockRejectedValueOnce(new Error('locked'));
+    const user = userEvent.setup();
+    const { container } = mount('company');
+    await waitFor(() =>
+      expect(container.querySelector('[data-telemetry-company-state="error"]')).not.toBeNull(),
     );
-    expect(telemetryViewSrc).toContain(
-      '<EmployeeTelemetry companyId={companyId} kindFilter={kindFilter} />',
-    );
-    expect(telemetryViewSrc).toContain(
-      '<CostBreakdown companyId={companyId} kindFilter={kindFilter} />',
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-telemetry-stat="total-runs"]')).not.toBeNull(),
     );
   });
 });
 
-describe('Telemetry console composition', () => {
-  it('wraps TelemetryView in console faceplates with the selector contract intact', () => {
-    expect(telemetryViewSrc).toContain('data-telemetry-view=""');
-    expect(telemetryViewSrc).toContain('<Faceplate');
-    expect(telemetryViewSrc).toContain('<MetricTile');
-    expect(telemetryViewSrc).toContain('data-telemetry-controls=""');
-    expect(telemetryViewSrc).toContain('data-telemetry-governance=""');
-    expect(telemetryViewSrc).toContain('data-telemetry-subtabs=""');
-    expect(telemetryViewSrc).toContain('data-telemetry-kind-filter-row=""');
-    expect(telemetryViewSrc).not.toContain('mission-shell');
+describe('employee telemetry', () => {
+  it('sorts by runs first and says so in words', async () => {
+    mount('employees');
+    expect(await screen.findByText('Runs, highest first')).toBeInTheDocument();
+    expect(names()).toEqual(['Zoe Lind', 'Former employee', 'Amara Osei']);
+    expect(screen.getByRole('columnheader', { name: 'Runs' })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
   });
 
-  it('pins the top-level no-company state and segmented control selectors', () => {
-    expect(telemetryViewSrc).toContain('data-telemetry-view-state="no-company"');
-    expect(telemetryViewSrc).toContain('data-telemetry-subtab={tab.view}');
-    expect(telemetryViewSrc).toContain('data-telemetry-kind-filter={filter}');
-    expect(telemetryViewSrc).toContain("'nav-tile px-3 py-1.5 text-button-sm'");
+  it('sorts names from A on the first press and reverses on the second', async () => {
+    const user = userEvent.setup();
+    mount('employees');
+    await user.click(await screen.findByRole('button', { name: 'Employee' }));
+    expect(names()).toEqual(['Amara Osei', 'Former employee', 'Zoe Lind']);
+    expect(screen.getByText('Employee, A to Z')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Employee' }));
+    expect(names()).toEqual(['Zoe Lind', 'Former employee', 'Amara Osei']);
   });
 
-  it('adds localized loading, error, and empty states to each telemetry surface', () => {
-    for (const selector of [
-      'data-telemetry-company-state="loading"',
-      'data-telemetry-company-state="error"',
-      'data-telemetry-company-state="empty"',
-      'data-telemetry-employees-state="loading"',
-      'data-telemetry-employees-state="error"',
-      'data-telemetry-employees-state="empty"',
-      'data-telemetry-cost-state="loading"',
-      'data-telemetry-cost-state="error"',
-      'data-telemetry-cost-state="empty"',
-    ]) {
-      const haystack = `${companyTelemetrySrc}\n${employeeTelemetrySrc}\n${costBreakdownSrc}`;
-      expect(haystack).toContain(selector);
+  it('never shows an internal id for someone who has left', async () => {
+    mount('employees');
+    expect(await screen.findByText('Former employee')).toBeInTheDocument();
+    expect(screen.queryByText('gone')).not.toBeInTheDocument();
+  });
+
+  it.each(['loading', 'error', 'empty'] as const)('has an honest %s state', async (state) => {
+    if (state === 'loading') {
+      bridge.telemetry.employeeStats.mockReturnValue(new Promise(() => undefined));
+    } else if (state === 'error') {
+      bridge.telemetry.employeeStats.mockRejectedValue(new Error('locked'));
+    } else {
+      bridge.telemetry.employeeStats.mockResolvedValue([]);
     }
+    const { container } = mount('employees');
+    await waitFor(() =>
+      expect(container.querySelector(`[data-telemetry-employees-state="${state}"]`)).not.toBeNull(),
+    );
+  });
+});
+
+describe('cost telemetry', () => {
+  it('adds a provider up across its models', async () => {
+    mount('cost');
+    const plate = (await screen.findByText('Spend by provider')).closest('.plate') as HTMLElement;
+    expect(within(plate).getByText('$3.50')).toBeInTheDocument();
+    expect(within(plate).getByText('$1.00')).toBeInTheDocument();
   });
 
-  it('wraps charts and tables in console faceplates rather than flat surfaces', () => {
-    expect(companyTelemetrySrc).toContain('<Faceplate');
-    expect(employeeTelemetrySrc).toContain('<Faceplate');
-    expect(costBreakdownSrc).toContain('<Faceplate');
+  it('asks for the last thirty days, and for everything on All time', async () => {
+    const user = userEvent.setup();
+    mount('cost');
+    await waitFor(() => expect(bridge.telemetry.costBreakdown).toHaveBeenCalled());
+    const { fromMs, toMs } = lastRequest(bridge.telemetry.costBreakdown) as {
+      fromMs: number;
+      toMs: number;
+    };
+    expect(toMs - fromMs).toBe(30 * DAY_MS);
+
+    await user.click(screen.getByRole('button', { name: 'All time' }));
+    await waitFor(() => expect(lastRequest(bridge.telemetry.costBreakdown).fromMs).toBeUndefined());
   });
 
-  it('ties telemetry to autonomy governance signals rather than cost alone', () => {
-    expect(telemetryViewSrc).toContain('Governance context');
-    expect(telemetryViewSrc).toContain('useBudgetOverview(companyId)');
-    expect(telemetryViewSrc).toContain("useApprovals(companyId, undefined, 'pending')");
-    expect(telemetryViewSrc).toContain('openAutonomy(');
+  it('keeps the period keys in reach while a period loads or fails', async () => {
+    bridge.telemetry.costBreakdown.mockRejectedValue(new Error('locked'));
+    const { container } = mount('cost');
+    expect(screen.getByRole('button', { name: '7 days' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(container.querySelector('[data-telemetry-cost-state="error"]')).not.toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: '7 days' })).toBeInTheDocument();
+  });
+
+  it('leaves the spend bars out when nothing was spent', async () => {
+    bridge.telemetry.costBreakdown.mockResolvedValue(COST.map((row) => ({ ...row, costUsd: '0' })));
+    mount('cost');
+    expect(await screen.findByText('Every model')).toBeInTheDocument();
+    expect(screen.queryByText('Spend by provider')).not.toBeInTheDocument();
   });
 });

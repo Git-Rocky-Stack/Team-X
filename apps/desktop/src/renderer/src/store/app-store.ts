@@ -150,7 +150,7 @@ export interface AppState {
   autonomyMemoryThreadId: string | null;
   /**
    * Whether the Copilot sidebar panel is open (Phase 5 — M34).
-   * Toggled by `Cmd+Shift+K`, the Sparkles toolbar button, and the
+   * Toggled by `Cmd+Shift+K`, the top-bar Copilot key, and the
    * dashboard widget's "View all" link. Single source of truth shared
    * by all three entry points so the toggle state never drifts.
    */
@@ -168,11 +168,11 @@ export interface AppState {
   /** Incremented when another surface needs the Hire dialog to open. */
   hireDialogRequestNonce: number;
   /**
-   * Annunciator master-caution acks: tile id → acked alert fingerprint.
+   * Acknowledged system lamps: lamp id → acked alert fingerprint.
    * Session-scoped on purpose — a fresh boot re-presents unresolved
    * warnings so a real condition is never silently dismissed across runs.
    */
-  ackedAnnunciators: Record<string, string>;
+  ackedLamps: Record<string, string>;
 
   setActiveView: (view: ActiveView) => void;
   setCopilotSidebarOpen: (open: boolean) => void;
@@ -200,7 +200,7 @@ export interface AppState {
   clearPortabilityImportRef: () => void;
   openSettingsSection: (section: SettingsSectionFocus) => void;
   requestHireDialog: () => void;
-  ackAnnunciator: (id: string, fingerprint: string) => void;
+  acknowledgeLamp: (id: string, fingerprint: string) => void;
   enqueueQueuedDirectChatMessage: (employeeId: string, content: string) => void;
   dequeueQueuedDirectChatMessage: (employeeId: string) => string | null;
   setDirectChatStopping: (employeeId: string, isStopping: boolean) => void;
@@ -256,7 +256,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsFocusSection: null,
   portabilityImportRef: null,
   hireDialogRequestNonce: 0,
-  ackedAnnunciators: {},
+  ackedLamps: {},
 
   setCopilotSidebarOpen: (open) => set({ copilotSidebarOpen: open }),
 
@@ -357,9 +357,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       hireDialogRequestNonce: state.hireDialogRequestNonce + 1,
     })),
 
-  ackAnnunciator: (id, fingerprint) =>
+  acknowledgeLamp: (id, fingerprint) =>
     set((state) => ({
-      ackedAnnunciators: { ...state.ackedAnnunciators, [id]: fingerprint },
+      ackedLamps: { ...state.ackedLamps, [id]: fingerprint },
     })),
 
   enqueueQueuedDirectChatMessage: (employeeId, content) =>

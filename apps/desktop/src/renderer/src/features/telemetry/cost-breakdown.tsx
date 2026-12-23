@@ -1,331 +1,184 @@
-/**
- * CostBreakdown — cost analytics by provider and model.
- *
- * PieChart for provider-level cost distribution, BarChart for per-model cost,
- * and a date range filter (7d / 30d / 90d / all).
- *
- * Phase 3 — M17. Recomposed onto the Command Console primitives (Phase 7a);
- * the categorical provider palette reads chart-theme's LED + metal family.
- */
-
 import type { TelemetryKindFilter } from '@team-x/shared-types';
-import { useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { type ReactNode, useMemo, useState } from 'react';
+
+import { SpendBars } from './spend-bars.js';
 
 import {
-  CHART_GRID_STROKE,
-  CHART_TICK,
-  CHART_TOOLTIP_STYLE,
-  getProviderSeriesColor,
-} from './chart-theme.js';
-
-import { Faceplate, RecessedWell, SubviewState } from '@/components/console/index.js';
+  Glass,
+  Plate,
+  Readout,
+  Segmented,
+  type SegmentedOption,
+  ViewState,
+} from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { telemetryRequestKind, useCostBreakdown } from '@/hooks/use-telemetry.js';
-import { cn } from '@/lib/utils.js';
+import { formatCompact, formatUsd } from '@/lib/format.js';
 
 const DAY_MS = 86_400_000;
 
-interface Props {
+type DateRange = '7d' | '30d' | '90d' | 'all';
+
+const RANGE_DAYS: Record<Exclude<DateRange, 'all'>, number> = { '7d': 7, '30d': 30, '90d': 90 };
+
+const RANGE_OPTIONS: readonly SegmentedOption<DateRange>[] = [
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: '90d', label: '90 days' },
+  { value: 'all', label: 'All time' },
+];
+
+interface CostBreakdownProps {
   companyId: string;
   kindFilter: TelemetryKindFilter;
 }
 
-type DateRange = '7d' | '30d' | '90d' | 'all';
-
-const RANGE_OPTIONS: { label: string; value: DateRange }[] = [
-  { label: '7 days', value: '7d' },
-  { label: '30 days', value: '30d' },
-  { label: '90 days', value: '90d' },
-  { label: 'All time', value: 'all' },
-];
-
-function formatCost(usd: string | number): string {
-  const value = typeof usd === 'string' ? Number.parseFloat(usd) : usd;
-  if (value === 0) return '$0.00';
-  if (value < 0.01) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
-}
-
-export function CostBreakdown({ companyId, kindFilter }: Props) {
+export function CostBreakdown({ companyId, kindFilter }: CostBreakdownProps) {
   const [range, setRange] = useState<DateRange>('30d');
   const now = useMemo(() => Date.now(), []);
   const kind = telemetryRequestKind(kindFilter);
 
   const request = useMemo(() => {
     if (range === 'all') return { companyId, kind };
-    const days = range === '7d' ? 7 : range === '30d' ? 30 : 90;
-    return { companyId, fromMs: now - days * DAY_MS, toMs: now, kind };
+    return { companyId, fromMs: now - RANGE_DAYS[range] * DAY_MS, toMs: now, kind };
   }, [companyId, kind, now, range]);
 
-  const breakdownQuery = useCostBreakdown(request);
+  const query = useCostBreakdown(request);
+  const rows = useMemo(
+    () => (query.data ?? []).map((row) => ({ ...row, spend: Number.parseFloat(row.costUsd) })),
+    [query.data],
+  );
 
-  const providerData = useMemo(() => {
-    if (!breakdownQuery.data) return [];
-    const map = new Map<string, number>();
-    for (const row of breakdownQuery.data) {
-      const cost = Number.parseFloat(row.costUsd);
-      map.set(row.provider, (map.get(row.provider) ?? 0) + cost);
+  const providers = useMemo(() => {
+    const spendByProvider = new Map<string, number>();
+    for (const row of rows) {
+      spendByProvider.set(row.provider, (spendByProvider.get(row.provider) ?? 0) + row.spend);
     }
-    return Array.from(map.entries())
-      .map(([provider, cost]) => ({ provider, cost }))
-      .sort((a, b) => b.cost - a.cost);
-  }, [breakdownQuery.data]);
+    return [...spendByProvider]
+      .map(([provider, spend]) => ({ key: provider, name: provider, spend }))
+      .sort((a, b) => b.spend - a.spend);
+  }, [rows]);
 
-  const modelData = useMemo(() => {
-    if (!breakdownQuery.data) return [];
-    return breakdownQuery.data.map((row) => ({
-      label: `${row.provider}/${row.model}`,
-      provider: row.provider,
-      model: row.model,
-      cost: Number.parseFloat(row.costUsd),
-      runs: row.totalRuns,
-      tokens: row.totalTokens,
-    }));
-  }, [breakdownQuery.data]);
+  const totalSpend = rows.reduce((sum, row) => sum + row.spend, 0);
 
-  if (breakdownQuery.isLoading) {
-    return (
-      <Faceplate kicker="Cost analytics" bodyClassName="space-y-3">
-        <p className="text-caption text-silver-mute">
-          Loading provider and model-level cost breakdowns.
-        </p>
-        <div data-telemetry-cost-state="loading">
-          <SubviewState
-            lampLabel="SYNC"
-            lampTone="hold"
-            title="Loading cost telemetry"
-            description="Provider spend and model mix analytics are syncing for the selected time range."
-          />
-        </div>
-      </Faceplate>
-    );
+  /** Figures stay on their readouts while the next period loads, so the row never jumps. */
+  function total(value: string): string {
+    if (query.isLoading) return 'Loading';
+    return query.data ? value : 'Unavailable';
   }
 
-  if (breakdownQuery.isError) {
-    return (
-      <Faceplate kicker="Cost analytics" bodyClassName="space-y-3">
-        <p className="text-caption text-silver-mute">
-          The cost breakdown query failed for the current telemetry slice.
-        </p>
-        <div data-telemetry-cost-state="error">
-          <SubviewState
-            lampLabel="NO-GO"
-            lampTone="nogo"
+  function detail(): ReactNode {
+    if (query.isLoading) {
+      return (
+        <div className="rack" data-telemetry-cost-state="loading">
+          <ViewState state="loading" title="Loading cost telemetry" />
+        </div>
+      );
+    }
+    if (!query.data) {
+      return (
+        <div className="rack" data-telemetry-cost-state="error">
+          <ViewState
+            state="error"
             title="Cost telemetry could not load"
-            description="Retry the provider and model breakdown query to restore cost analytics."
+            description="The spend history could not be read. Your data is not affected."
             action={
-              <Button type="button" variant="outline" onClick={() => breakdownQuery.refetch()}>
+              <Button variant="outline" size="xs" onClick={() => void query.refetch()}>
                 Retry
               </Button>
             }
           />
         </div>
-      </Faceplate>
+      );
+    }
+    if (rows.length === 0) {
+      return (
+        <div className="rack" data-telemetry-cost-state="empty">
+          <ViewState
+            state="empty"
+            title="No runs in this period"
+            description="Pick a longer period, or a different run kind."
+          />
+        </div>
+      );
+    }
+    return (
+      <>
+        {totalSpend > 0 ? (
+          <div className="rack-row xl:grid-cols-2">
+            <Plate title="Spend by provider">
+              <SpendBars bars={providers} />
+            </Plate>
+            <Plate title="Spend by model">
+              <SpendBars
+                bars={rows.map((row) => ({
+                  key: `${row.provider}/${row.model}`,
+                  name: row.model,
+                  detail: row.provider,
+                  spend: row.spend,
+                }))}
+              />
+            </Plate>
+          </div>
+        ) : null}
+        <Plate title="Every model">
+          <Glass className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col">Provider</th>
+                  <th scope="col" className="num">
+                    Runs
+                  </th>
+                  <th scope="col" className="num">
+                    Tokens
+                  </th>
+                  <th scope="col" className="num">
+                    Spend
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={`${row.provider}/${row.model}`}>
+                    <td>{row.model}</td>
+                    <td className="text-muted-foreground">{row.provider}</td>
+                    <td className="num">{row.totalRuns.toLocaleString()}</td>
+                    <td className="num">{row.totalTokens.toLocaleString()}</td>
+                    <td className="num">{formatUsd(row.spend)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Glass>
+        </Plate>
+      </>
     );
   }
 
-  const rows = breakdownQuery.data ?? [];
-  const isEmpty = rows.length === 0;
-
   return (
-    <div className="grid gap-6">
-      <Faceplate kicker="Cost analytics" bodyClassName="space-y-3">
-        <p className="text-caption text-silver-mute">
-          Inspect provider spend and model mix across a selectable time horizon.
-        </p>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-1">
-          <span className="px-2 text-eyebrow-sm text-muted-foreground">Period</span>
-          <div className="flex flex-wrap items-center gap-2">
-            {RANGE_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={range === option.value}
-                onClick={() => setRange(option.value)}
-                className={cn(
-                  'nav-tile px-3 py-1.5 text-button-sm',
-                  range === option.value && 'nav-tile-active',
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+    <div className="rack">
+      <Plate
+        title="Totals"
+        action={
+          <Segmented label="Period" options={RANGE_OPTIONS} value={range} onChange={setRange} />
+        }
+      >
+        <div className="grid grid-cols-2 gap-6 xl:grid-cols-4">
+          <Readout label="Spend" value={total(formatUsd(totalSpend))} />
+          <Readout
+            label="Runs"
+            value={total(rows.reduce((sum, row) => sum + row.totalRuns, 0).toLocaleString())}
+          />
+          <Readout
+            label="Tokens"
+            value={total(formatCompact(rows.reduce((sum, row) => sum + row.totalTokens, 0)))}
+          />
+          <Readout label="Models used" value={total(String(rows.length))} />
         </div>
-      </Faceplate>
-
-      {isEmpty ? (
-        <Faceplate kicker="Cost analytics" bodyClassName="space-y-3">
-          <p className="text-caption text-silver-mute">
-            No paid-provider telemetry exists for the current period and run filter.
-          </p>
-          <div data-telemetry-cost-state="empty">
-            <SubviewState
-              lampLabel="STBY"
-              lampTone="off"
-              title="No cost data for this period"
-              description="Runs with paid providers will populate provider and model cost analytics here."
-            />
-          </div>
-        </Faceplate>
-      ) : (
-        <>
-          <div className="grid gap-6 xl:grid-cols-2">
-            <Faceplate kicker="Cost by provider" bodyClassName="space-y-3">
-              <p className="text-caption text-silver-mute">
-                Aggregate spend split by provider for the selected period.
-              </p>
-              {providerData.every((provider) => provider.cost === 0) ? (
-                <RecessedWell className="flex min-h-[260px] items-center justify-center p-3">
-                  <p className="text-body text-[var(--display-fg)] opacity-70">
-                    All runs are on free providers for this period.
-                  </p>
-                </RecessedWell>
-              ) : (
-                <RecessedWell className="p-3">
-                  <ResponsiveContainer width="100%" height={280}>
-                    <PieChart>
-                      <Pie
-                        data={providerData}
-                        dataKey="cost"
-                        nameKey="provider"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={90}
-                        label={false}
-                        labelLine={false}
-                      >
-                        {providerData.map((entry, index) => (
-                          <Cell
-                            key={entry.provider}
-                            fill={getProviderSeriesColor(entry.provider, index)}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={CHART_TOOLTIP_STYLE}
-                        formatter={(value: unknown) => [formatCost(Number(value ?? 0)), 'Cost']}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: '11px' }}
-                        formatter={(value: string) => (
-                          <span className="text-[var(--display-fg)] opacity-70">{value}</span>
-                        )}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </RecessedWell>
-              )}
-            </Faceplate>
-
-            <Faceplate kicker="Cost by model" bodyClassName="space-y-3">
-              <p className="text-caption text-silver-mute">
-                Model-level spend and usage within the selected telemetry window.
-              </p>
-              <RecessedWell className="p-3">
-                <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={modelData} layout="vertical">
-                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
-                    <XAxis
-                      type="number"
-                      tick={CHART_TICK}
-                      tickFormatter={(value: number) => formatCost(value)}
-                    />
-                    <YAxis type="category" dataKey="model" tick={CHART_TICK} width={120} />
-                    <Tooltip
-                      contentStyle={CHART_TOOLTIP_STYLE}
-                      formatter={(value: unknown, _name: unknown, props: unknown) => {
-                        const payload = (props as { payload?: { runs?: number; tokens?: number } })
-                          ?.payload;
-                        const runs = payload?.runs ?? 0;
-                        const tokens = payload?.tokens ?? 0;
-                        return [
-                          `${formatCost(Number(value ?? 0))} (${runs} runs, ${tokens.toLocaleString()} tokens)`,
-                          'Cost',
-                        ];
-                      }}
-                    />
-                    <Bar dataKey="cost" radius={[0, 4, 4, 0]}>
-                      {modelData.map((entry, index) => (
-                        <Cell
-                          key={entry.label}
-                          fill={getProviderSeriesColor(entry.provider, index)}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </RecessedWell>
-            </Faceplate>
-          </div>
-
-          <Faceplate kicker="Provider summary" bodyClassName="space-y-3">
-            <p className="text-caption text-silver-mute">
-              Raw provider and model totals for the current period.
-            </p>
-            <RecessedWell className="overflow-hidden p-0">
-              <table className="w-full text-body">
-                <thead>
-                  <tr className="border-b border-[var(--display-border)]">
-                    <th className="px-4 py-3 text-left text-label text-[var(--display-fg)] opacity-60">
-                      Provider
-                    </th>
-                    <th className="px-4 py-3 text-left text-label text-[var(--display-fg)] opacity-60">
-                      Model
-                    </th>
-                    <th className="px-4 py-3 text-right text-label text-[var(--display-fg)] opacity-60">
-                      Runs
-                    </th>
-                    <th className="px-4 py-3 text-right text-label text-[var(--display-fg)] opacity-60">
-                      Tokens
-                    </th>
-                    <th className="px-4 py-3 text-right text-label text-[var(--display-fg)] opacity-60">
-                      Cost
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={`${row.provider}-${row.model}`}
-                      className="border-b border-[var(--display-border)] transition-colors last:border-b-0 hover:bg-white/[0.03]"
-                    >
-                      <td className="px-4 py-3 font-medium text-[var(--display-fg)]">
-                        {row.provider}
-                      </td>
-                      <td className="px-4 py-3 text-code-sm text-[var(--display-fg)] opacity-70">
-                        {row.model}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-[var(--display-fg)]">
-                        {row.totalRuns}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-[var(--display-fg)]">
-                        {row.totalTokens.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-[var(--display-fg)]">
-                        {formatCost(row.costUsd)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </RecessedWell>
-          </Faceplate>
-        </>
-      )}
+      </Plate>
+      {detail()}
     </div>
   );
 }

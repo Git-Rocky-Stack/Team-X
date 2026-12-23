@@ -1,83 +1,49 @@
 /**
- * Chat drawer — right-side sheet that houses four views:
+ * The right-side sheet for conversations. Zustand picks one of four views:
  *
- *   1. **Employee DM** (existing) — opened by clicking an employee card.
- *      Shows the user↔employee conversation with a composer.
- *
- *   2. **Thread list** (M11) — toggled via the list icon in the header
- *      or the "Threads" button in the sidenav. Shows all threads for
- *      the company, sorted by recency.
- *
- *   3. **Agent thread** (M11) — opened by clicking an employee↔employee
- *      thread in the list. Read-only: the composer is replaced with an
- *      "observing" banner. Messages show sender names and AI badges.
- *
- *   4. **Copilot transcript** (M34) — opened from the copilot sidebar's
- *      ask flow. Read-only view of the system-copilot step stream.
- *
- * The view mode is driven by Zustand state:
- *   - `threadListView` → thread list
- *   - `viewingCopilotThread && activeThreadId` → copilot transcript (read-only)
- *   - `viewingAgentThread && activeThreadId` → agent thread (read-only)
- *   - `selectedEmployeeId && !threadListView` → employee DM
+ *   - `threadListView`: every thread in the workspace
+ *   - `viewingCopilotThread`: a Copilot run, read only
+ *   - `viewingAgentThread`: employees talking to each other, read only
+ *   - `selectedEmployeeId`: the user's own thread with one employee
  */
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { Employee } from '@team-x/shared-types';
 import { AUTO_THREAD_ID } from '@team-x/shared-types';
-import { ArrowLeft, Bot, Eye, List, Loader2, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Composer } from './composer.js';
 import { MessageList } from './message-list.js';
-import { SystemAgentBadge } from './system-agent-badge.js';
 import {
   ThreadList,
   isAgentThread as checkAgentThread,
   isCopilotThread as checkCopilotThread,
+  groupThreads,
+  threadDisplayName,
 } from './thread-list.js';
 import { TurnFailureNotice } from './turn-failure-notice.js';
 
 import {
-  LampTile,
-  type LampTone,
-  RecessedWell,
-  StripeHeader,
-  Tag,
+  DetailBody,
+  DetailFooter,
+  DetailHeader,
+  DetailSection,
+  Lamp,
+  Screws,
+  SubviewState,
 } from '@/components/console/index.js';
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.js';
+import { Button } from '@/components/ui/button.js';
+import { DetailSheet } from '@/components/ui/detail-sheet.js';
 import { ThreadMemoryCard } from '@/features/memory/thread-memory-card.js';
 import { TicketDetailPanel } from '@/features/tickets/ticket-detail.js';
-import { useAgentStepStream } from '@/hooks/use-agent-step-stream.js';
+import { type AgentStreamResult, useAgentStepStream } from '@/hooks/use-agent-step-stream.js';
 import { useChatMessages, useSendMessage, useStopChat, useThreadList } from '@/hooks/use-chat.js';
 import { useTickets } from '@/hooks/use-tickets.js';
+import { employeeStatus } from '@/lib/employee-labels.js';
+import { humanize, plural } from '@/lib/format.js';
 import { ipc } from '@/lib/ipc.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
-
-/** Live status → stencil word-lamp — floor-view/employee-card's canon mapping. */
-function statusLamp(status: string): { label: string; tone: LampTone } {
-  switch (status) {
-    case 'thinking':
-      return { label: 'EXEC', tone: 'exec' };
-    case 'meeting':
-      return { label: 'MTG', tone: 'go' };
-    case 'blocked':
-      return { label: 'HOLD', tone: 'hold' };
-    case 'error':
-      return { label: 'NO-GO', tone: 'nogo' };
-    default:
-      return { label: 'STBY', tone: 'off' };
-  }
-}
-
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2);
-}
 
 interface ChatDrawerProps {
   employees: Employee[];
@@ -89,28 +55,46 @@ interface TicketThreadPreviewPanelProps {
   onClose: () => void;
 }
 
+/** The ticket behind a ticket thread. Beside the drawer when there is room, over it when not. */
 function TicketThreadPreviewPanel({ ticketId, employees, onClose }: TicketThreadPreviewPanelProps) {
   return (
     <div
-      className={cn(
-        'plate absolute inset-0 z-20 flex flex-col overflow-hidden border-l border-[var(--hairline)]',
-        'xl:fixed xl:inset-y-4 xl:left-auto xl:right-[calc(820px+1rem)] xl:w-[48rem] xl:max-w-[calc(100vw-860px)] xl:rounded-overlay xl:border',
-        '2xl:right-[calc(900px+1rem)] 2xl:w-[54rem] 2xl:max-w-[calc(100vw-920px)]',
-      )}
+      className="plate plate-raised absolute inset-0 z-20 flex animate-fade-in flex-col xl:left-auto xl:right-full xl:mr-1 xl:w-[560px]"
       data-thread-ticket-preview=""
     >
+      <Screws />
       {ticketId ? (
         <TicketDetailPanel ticketId={ticketId} employees={employees} onClose={onClose} />
       ) : (
-        <div
-          className="flex h-full items-center justify-center px-6 text-center text-body text-muted-foreground"
-          data-thread-ticket-preview-state="loading"
-        >
-          Loading ticket detail...
+        <div data-thread-ticket-preview-state="loading">
+          <DetailHeader title="Ticket" onClose={onClose} />
+          <SubviewState state="loading" title="Loading ticket" />
         </div>
       )}
     </div>
   );
+}
+
+/** Replaces the composer in transcripts nobody can write to. */
+function ReadOnlyNote({ children, fault = false }: { children: ReactNode; fault?: boolean }) {
+  return (
+    <DetailFooter>
+      <p className={cn('text-caption', fault ? 'text-fault' : 'text-muted-foreground')}>
+        {children}
+      </p>
+    </DetailFooter>
+  );
+}
+
+/** One line on how a Copilot run is going. */
+function copilotSummary(result: AgentStreamResult | null, steps: number): string {
+  if (result?.kind === 'completed') {
+    return `Finished in ${plural(result.payload.totalSteps, 'step')}.`;
+  }
+  if (result?.kind === 'failed')
+    return `Stopped: ${humanize(result.payload.reason).toLowerCase()}.`;
+  if (steps > 0) return `Working, ${plural(steps, 'step')} so far.`;
+  return 'A conversation with the Copilot.';
 }
 
 export function ChatDrawer({ employees }: ChatDrawerProps) {
@@ -173,17 +157,11 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
   // Copilot thread. Phase 5 — M31 T5.
   const copilotThreadId = viewingCopilotThread ? effectiveThreadId : null;
   const { steps: copilotSteps, result: copilotResult } = useAgentStepStream(copilotThreadId);
-  const copilotRunning =
-    copilotThreadId !== null && copilotResult === null && copilotSteps.length > 0;
 
   // Find the active thread in the threads list for agent-thread header info.
   const activeThread = threads.find((t) => t.id === effectiveThreadId);
   const agentThreadNames =
-    viewingAgentThread && activeThread
-      ? activeThread.members
-          .map((m) => employees.find((e) => e.id === m.memberId)?.name ?? 'Agent')
-          .join(' & ')
-      : '';
+    viewingAgentThread && activeThread ? threadDisplayName(activeThread, employees) : '';
 
   // For agent threads: find the currently streaming participant (if any).
   const agentStreamingMember =
@@ -226,8 +204,8 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
     }
   }, [companyId, threadTicketPreviewThreadId, threads]);
 
-  // Resolve user↔employee DM thread on drawer open (existing behavior).
-  // Only fires for the employee DM view — not for thread list or agent threads.
+  // Opening an employee's direct line starts the thread when there is none yet,
+  // so the lists of conversations have to pick it up.
   useEffect(() => {
     if (!chatOpen || !selectedId || effectiveThreadId !== null) return;
     if (threadListView || viewingAgentThread || viewingCopilotThread) return;
@@ -236,6 +214,7 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
       .resolveThread({ employeeId: selectedId })
       .then((res) => {
         if (!cancelled) setActiveThreadId(res.threadId);
+        void qc.invalidateQueries({ queryKey: ['threads'] });
       })
       .catch((err: unknown) => {
         console.error('[chat-drawer] resolveThread failed:', err);
@@ -251,6 +230,7 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
     threadListView,
     viewingAgentThread,
     viewingCopilotThread,
+    qc,
   ]);
 
   // Copilot thread: refetch persisted messages when the live step count
@@ -368,7 +348,7 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
 
   // ── Handlers ───────────────────────────────────────────────────
 
-  function dispatchDirectMessage(content: string) {
+  function dispatchDirectMessage(content: string, sent: () => void) {
     if (!selectedId) return;
     clearEmployeeFailure(selectedId);
     setDirectChatAwaitingReply(selectedId, true);
@@ -379,6 +359,7 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
         content,
       },
       {
+        onSuccess: sent,
         onError: () => {
           setDirectChatAwaitingReply(selectedId, false);
         },
@@ -386,8 +367,8 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
     );
   }
 
-  function handleSend(content: string) {
-    dispatchDirectMessage(content);
+  function handleSend(content: string, sent: () => void) {
+    dispatchDirectMessage(content, sent);
   }
 
   function handleQueue(content: string) {
@@ -447,257 +428,156 @@ export function ChatDrawer({ employees }: ChatDrawerProps) {
 
   if (!showDrawer) return null;
 
-  return (
-    <Sheet open={chatOpen} onOpenChange={setChatOpen}>
-      <SheetContent
-        side="right"
-        className={cn(
-          'flex w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] flex-col gap-0 border-l border-[var(--hairline)] bg-background p-0 sm:w-[720px] sm:max-w-[calc(100vw-2rem)] xl:w-[820px] 2xl:w-[900px]',
-          threadTicketPreviewThreadId ? 'overflow-visible' : 'overflow-hidden',
-        )}
-      >
-        {/*
-          Single stable accessible description for the drawer. The four
-          views below (thread list, copilot, agent transcript, direct
-          message) each render their own visible header subtitle, but
-          those are plain text — not a Radix `Description` — so Radix
-          would warn "Missing `Description` … for {DialogContent}".
-          This sr-only element supplies the `aria-describedby` target
-          for every view.
-        */}
-        <SheetDescription className="sr-only">
-          Conversation threads, agent transcripts, and direct messages for the active workspace.
-        </SheetDescription>
-        <div className="relative flex h-full flex-col">
-          {threadListView ? (
-            <>
-              {threadTicketPreviewThreadId ? (
-                <TicketThreadPreviewPanel
-                  ticketId={threadTicketPreviewId}
-                  employees={employees}
-                  onClose={() => setThreadTicketPreviewThreadId(null)}
-                />
-              ) : null}
-              <div className="border-b border-[var(--hairline)] px-5 py-4">
-                <StripeHeader kicker="Communication Index" className="mb-3">
-                  <Tag mono>{threads.length} threads</Tag>
-                </StripeHeader>
-                <SheetTitle className="text-h3">Threads</SheetTitle>
-                <p className="mt-1 text-caption text-silver-mute">
-                  Open direct messages, agent transcripts, and copilot sessions from one
-                  communication roster.
-                </p>
-              </div>
-              <ThreadList
-                threads={threads}
-                employees={employees}
-                activeThreadId={effectiveThreadId}
-                onSelectThread={handleSelectThread}
-              />
-            </>
-          ) : viewingCopilotThread && effectiveThreadId ? (
-            <>
-              <div className="border-b border-[var(--hairline)] px-5 py-4">
-                <StripeHeader kicker="Copilot Transcript" className="mb-3" />
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="cap p-2"
-                    onClick={() => setThreadListView(true)}
-                    aria-label="Back to threads"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                  <SheetTitle className="flex min-w-0 items-center gap-2 text-h3">
-                    <span className="truncate">
-                      {activeThread?.subject ?? 'Copilot conversation'}
-                    </span>
-                    <SystemAgentBadge size="sm" />
-                  </SheetTitle>
-                </div>
-                <p className="mt-1 text-caption text-silver-mute">
-                  {copilotRunning
-                    ? `Thinking — ${copilotSteps.length} step${copilotSteps.length === 1 ? '' : 's'} live in the transcript.`
-                    : copilotResult?.kind === 'completed'
-                      ? `Completed in ${copilotResult.payload.totalSteps} step${copilotResult.payload.totalSteps === 1 ? '' : 's'}.`
-                      : copilotResult?.kind === 'failed'
-                        ? `Failed — ${copilotResult.payload.reason}`
-                        : 'Ready for transcript review.'}
-                </p>
-              </div>
+  const close = () => setChatOpen(false);
+  const threadsPad = (
+    <Button variant="outline" size="xs" onClick={() => setThreadListView(true)}>
+      Threads
+    </Button>
+  );
+  const memory = (
+    <ThreadMemoryCard
+      companyId={companyId}
+      threadId={effectiveThreadId}
+      className="shrink-0 px-8 pt-4"
+    />
+  );
 
-              <div className="border-b border-[var(--hairline)] px-5 py-3">
-                <ThreadMemoryCard
-                  companyId={companyId}
-                  threadId={effectiveThreadId}
-                  title="Copilot memory"
-                  description="Inspect the latest digest and checkpoint trail behind this copilot run before jumping into the full memory surface."
-                  compact
-                />
-              </div>
-
-              <MessageList
-                messages={messages}
-                streamingText=""
-                isStreaming={false}
-                employeeName="Copilot"
-                isAgentThread
-                employees={employees}
-              />
-
-              <div className="border-t border-[var(--hairline)] px-4 py-3">
-                <RecessedWell className="flex items-center gap-2 px-3 py-3">
-                  {copilotRunning ? (
-                    <>
-                      <Loader2
-                        className="h-4 w-4 shrink-0 animate-spin text-[var(--armed-lit)]"
-                        aria-hidden="true"
-                      />
-                      <span className="text-caption text-[var(--display-fg-mute)]">
-                        Copilot is reasoning. The persisted transcript refreshes as each step lands.
-                      </span>
-                    </>
-                  ) : copilotResult?.kind === 'failed' ? (
-                    <>
-                      <Sparkles className="h-4 w-4 shrink-0 text-led-nogo" aria-hidden="true" />
-                      <span className="text-caption text-led-nogo">
-                        {copilotResult.payload.message}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Eye
-                        className="h-4 w-4 shrink-0 text-[var(--display-fg-mute)]"
-                        aria-hidden="true"
-                      />
-                      <span className="text-caption text-[var(--display-fg-mute)]">
-                        Copilot transcript is read only in the drawer.
-                      </span>
-                    </>
-                  )}
-                </RecessedWell>
-              </div>
-            </>
-          ) : viewingAgentThread && effectiveThreadId ? (
-            <>
-              <div className="border-b border-[var(--hairline)] px-5 py-4">
-                <StripeHeader kicker="Autonomous Exchange" className="mb-3" />
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="cap p-2"
-                    onClick={() => setThreadListView(true)}
-                    aria-label="Back to threads"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card border border-[var(--hairline)] text-[var(--tag-hold)]">
-                    <Bot className="h-4 w-4" />
-                  </div>
-                  <SheetTitle className="min-w-0 truncate text-h3">{agentThreadNames}</SheetTitle>
-                </div>
-                <p className="mt-1 text-caption text-silver-mute">
-                  Observe the employee-to-employee thread without interrupting the active exchange.
-                </p>
-              </div>
-
-              <div className="border-b border-[var(--hairline)] px-5 py-3">
-                <ThreadMemoryCard
-                  companyId={companyId}
-                  threadId={effectiveThreadId}
-                  title="Autonomous memory"
-                  description="Inspect the condensed handoff for this employee-to-employee exchange without leaving the transcript blind."
-                  compact
-                />
-              </div>
-
-              <MessageList
-                messages={messages}
-                streamingText={agentStreamText}
-                isStreaming={agentIsStreaming}
-                employeeName={agentStreamName}
-                isAgentThread
-                employees={employees}
-              />
-
-              <div className="border-t border-[var(--hairline)] px-4 py-3">
-                <RecessedWell className="flex items-center gap-2 px-3 py-3">
-                  <Eye className="h-4 w-4 shrink-0 text-[var(--display-fg-mute)]" />
-                  <span className="text-caption text-[var(--display-fg-mute)]">
-                    Observing agent conversation. This transcript is read only.
-                  </span>
-                </RecessedWell>
-              </div>
-            </>
-          ) : employee ? (
-            <>
-              <div className="border-b border-[var(--hairline)] px-5 py-4">
-                <StripeHeader kicker="Direct Line" className="mb-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <LampTile
-                      small
-                      interactive={false}
-                      label={statusLamp(displayStatus).label}
-                      tone={statusLamp(displayStatus).tone}
-                    />
-                    {queuedCount > 0 ? <Tag mono>{queuedCount} queued</Tag> : null}
-                  </div>
-                </StripeHeader>
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card border border-[var(--hairline)] bg-[var(--carbon-800)] text-caption font-semibold">
-                    {initials(employee.name)}
-                  </div>
-                  <SheetTitle className="min-w-0 flex-1 truncate text-h3">
-                    {employee.name}
-                  </SheetTitle>
-                  <button
-                    type="button"
-                    className="cap p-2"
-                    onClick={() => setThreadListView(true)}
-                    aria-label="View all threads"
-                  >
-                    <List className="h-4 w-4" />
-                  </button>
-                </div>
-                <p className="mt-1 truncate text-caption text-silver-mute">{employee.title}</p>
-              </div>
-
-              <div className="border-b border-[var(--hairline)] px-5 py-3">
-                <ThreadMemoryCard
-                  companyId={companyId}
-                  threadId={effectiveThreadId}
-                  title="Conversation memory"
-                  description="Inspect the latest digest and resumable checkpoint trail for this direct thread."
-                  compact
-                />
-              </div>
-
-              <MessageList
-                messages={messages}
-                streamingText={live?.currentStream ?? ''}
-                isStreaming={isThinking}
-                employeeName={employee.name}
-              />
-
-              {turnFailure ? (
-                <div className="border-t border-[var(--hairline)] px-4 py-3">
-                  <TurnFailureNotice employeeName={employee.name} error={turnFailure.error} />
-                </div>
-              ) : null}
-
-              <Composer
-                onSend={handleSend}
-                onQueue={handleQueue}
-                onStop={handleStop}
-                queuedCount={queuedCount}
-                isBusy={isDirectMessageBusy}
-                queueMode={shouldQueueSend}
-                stopPending={canStopCurrentReply && stopMutation.isPending}
-              />
-            </>
+  function panel() {
+    if (threadListView) {
+      return (
+        <>
+          {threadTicketPreviewThreadId ? (
+            <TicketThreadPreviewPanel
+              ticketId={threadTicketPreviewId}
+              employees={employees}
+              onClose={() => setThreadTicketPreviewThreadId(null)}
+            />
           ) : null}
-        </div>
-      </SheetContent>
-    </Sheet>
+          <DetailHeader
+            title="Threads"
+            meta={plural(threads.length, 'conversation')}
+            onClose={close}
+          />
+          <DetailBody>
+            {threads.length === 0 ? (
+              <SubviewState
+                state="empty"
+                title="No conversations yet"
+                description="Select someone in the team list to send the first message."
+              />
+            ) : (
+              groupThreads(threads).map((group) => (
+                <DetailSection key={group.title} title={group.title}>
+                  <ThreadList
+                    threads={group.threads}
+                    employees={employees}
+                    activeThreadId={effectiveThreadId}
+                    onSelectThread={handleSelectThread}
+                  />
+                </DetailSection>
+              ))
+            )}
+          </DetailBody>
+        </>
+      );
+    }
+
+    if (viewingCopilotThread && effectiveThreadId) {
+      return (
+        <>
+          <DetailHeader
+            title={activeThread?.subject ?? 'Copilot'}
+            meta={copilotSummary(copilotResult, copilotSteps.length)}
+            actions={threadsPad}
+            onClose={close}
+          />
+          {memory}
+          <MessageList
+            messages={messages}
+            streamingText=""
+            isStreaming={false}
+            employeeName="Copilot"
+            isAgentThread
+            employees={employees}
+          />
+          {copilotResult?.kind === 'failed' ? (
+            <ReadOnlyNote fault>{copilotResult.payload.message}</ReadOnlyNote>
+          ) : (
+            <ReadOnlyNote>Copilot transcript is read only in the drawer.</ReadOnlyNote>
+          )}
+        </>
+      );
+    }
+
+    if (viewingAgentThread && effectiveThreadId) {
+      return (
+        <>
+          <DetailHeader
+            title={agentThreadNames}
+            meta="A conversation between employees."
+            actions={threadsPad}
+            onClose={close}
+          />
+          {memory}
+          <MessageList
+            messages={messages}
+            streamingText={agentStreamText}
+            isStreaming={agentIsStreaming}
+            employeeName={agentStreamName}
+            isAgentThread
+            employees={employees}
+          />
+          <ReadOnlyNote>You are observing. Employees write here, you cannot.</ReadOnlyNote>
+        </>
+      );
+    }
+
+    if (!employee) return null;
+    const { lamp } = employeeStatus(displayStatus);
+    return (
+      <>
+        <DetailHeader
+          title={employee.name}
+          meta={
+            <>
+              <Lamp label={lamp.label} tone={lamp.tone} />
+              <span>{employee.title}</span>
+            </>
+          }
+          actions={threadsPad}
+          onClose={close}
+        />
+        {memory}
+        <MessageList
+          messages={messages}
+          streamingText={live?.currentStream ?? ''}
+          isStreaming={isThinking}
+          employeeName={employee.name}
+        />
+        {turnFailure ? (
+          <div className="shrink-0 px-8 pb-4">
+            <TurnFailureNotice employeeName={employee.name} error={turnFailure.error} />
+          </div>
+        ) : null}
+        <Composer
+          key={employee.id}
+          recipient={employee.name}
+          onSend={handleSend}
+          onQueue={handleQueue}
+          onStop={handleStop}
+          queuedCount={queuedCount}
+          isBusy={isDirectMessageBusy}
+          queueMode={shouldQueueSend}
+          stopPending={canStopCurrentReply && stopMutation.isPending}
+          error={sendMutation.error}
+        />
+      </>
+    );
+  }
+
+  return (
+    <DetailSheet open onClose={close} label="Chat" description="Conversations in this workspace.">
+      {panel()}
+    </DetailSheet>
   );
 }

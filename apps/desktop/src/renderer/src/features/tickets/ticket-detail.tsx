@@ -1,27 +1,25 @@
-import type { Employee } from '@team-x/shared-types';
-import {
-  ArrowLeft,
-  Clock,
-  FileText,
-  Paperclip,
-  Plus,
-  Send,
-  UserMinus,
-  Users,
-  X,
-} from 'lucide-react';
-import { useRef, useState } from 'react';
+import type { ChatMessage, Employee, TicketDetail } from '@team-x/shared-types';
+
+import { parseLabels } from './ticket-labels.js';
 
 import {
-  LampTile,
-  type LampTone,
-  RecessedWell,
+  DetailBody,
+  DetailHeader,
+  DetailSection,
+  Lamp,
+  LinkList,
+  LinkPicker,
+  LinkRow,
+  Message,
+  MessageComposer,
+  MessageNote,
   SubviewState,
-  Tag,
 } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import { ScrollArea } from '@/components/ui/scroll-area.js';
-import { Textarea } from '@/components/ui/textarea.js';
+import { Field } from '@/components/ui/field.js';
+import { FormError } from '@/components/ui/form-error.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { RichText } from '@/components/ui/rich-text.js';
 import { ThreadMemoryCard } from '@/features/memory/thread-memory-card.js';
 import {
   useAttachFile,
@@ -31,26 +29,15 @@ import {
 import {
   useAddTicketComment,
   useAddTicketParticipant,
-  useCloseTicket,
+  useAssignTicket,
   useRemoveTicketParticipant,
   useTicketDetail,
+  useUpdateTicketStatus,
 } from '@/hooks/use-tickets.js';
 import { useVaultFiles } from '@/hooks/use-vault.js';
+import { formatDate } from '@/lib/format.js';
+import { PRIORITIES, TICKET_STATUSES, workLabel } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
-
-const STATUS_TONE: Record<string, LampTone> = {
-  open: 'hold',
-  'in-progress': 'exec',
-  blocked: 'nogo',
-  done: 'go',
-};
-
-const PRIORITY_TONE: Record<string, LampTone> = {
-  critical: 'nogo',
-  high: 'hold',
-  medium: 'off',
-  low: 'off',
-};
 
 interface TicketDetailPanelProps {
   ticketId: string;
@@ -61,355 +48,260 @@ interface TicketDetailPanelProps {
 export function TicketDetailPanel({ ticketId, employees, onClose }: TicketDetailPanelProps) {
   const setActiveTicketId = useAppStore((s) => s.setActiveTicketId);
   const closeDetail = onClose ?? (() => setActiveTicketId(null));
-  const { data: detail, isLoading } = useTicketDetail(ticketId);
-  const addComment = useAddTicketComment();
-  const closeTicket = useCloseTicket();
-  const addParticipant = useAddTicketParticipant();
-  const removeParticipant = useRemoveTicketParticipant();
-  const { data: attachments = [] } = useTicketAttachments(ticketId);
-  const { data: vaultFiles = [] } = useVaultFiles(detail?.companyId ?? null);
-  const attachFile = useAttachFile();
-  const detachFile = useDetachFile();
-  const [comment, setComment] = useState('');
-  const [showAttachPicker, setShowAttachPicker] = useState(false);
-  const [selectedParticipantId, setSelectedParticipantId] = useState('');
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { data: detail, isError, refetch } = useTicketDetail(ticketId);
 
-  if (isLoading || !detail) {
+  if (!detail) {
     return (
-      <div
-        className="flex h-full items-center justify-center px-6"
-        data-ticket-detail-state="loading"
-      >
-        <SubviewState lampLabel="STBY" lampTone="hold" title="Loading ticket detail…" />
+      <div data-ticket-detail-state={isError ? 'error' : 'loading'}>
+        <DetailHeader title="Ticket" onClose={closeDetail} />
+        {isError ? (
+          <SubviewState
+            state="error"
+            title="This ticket could not be loaded"
+            action={
+              <Button size="xs" variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : (
+          <SubviewState state="loading" title="Loading ticket" />
+        )}
       </div>
     );
   }
 
-  function handleSendComment() {
-    if (!comment.trim()) return;
-    addComment.mutate({ ticketId, content: comment.trim() });
-    setComment('');
-    textareaRef.current?.focus();
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSendComment();
-    }
-  }
-
-  const assignee = detail.assignee;
-  const participants = detail.participants;
-  const participantIds = new Set(participants.map((participant) => participant.id));
-  const addableEmployees = employees.filter(
-    (employee) => employee.companyId === detail.companyId && !participantIds.has(employee.id),
-  );
-
-  function handleAddParticipant() {
-    if (!selectedParticipantId) return;
-    addParticipant.mutate(
-      { ticketId, employeeId: selectedParticipantId },
-      { onSuccess: () => setSelectedParticipantId('') },
-    );
-  }
+  const status = workLabel(TICKET_STATUSES, detail.status);
+  const priority = workLabel(PRIORITIES, detail.priority);
+  const labels = parseLabels(detail.labelsJson);
+  const facts = [
+    `${priority.label} priority`,
+    detail.dueAt ? `due ${formatDate(detail.dueAt)}` : null,
+    detail.closedAt ? `closed ${formatDate(detail.closedAt)}` : null,
+    labels.length > 0 ? labels.join(', ') : null,
+  ].filter((fact) => fact !== null);
 
   return (
-    <div className="flex h-full flex-col bg-transparent" data-ticket-detail="">
-      <div className="flex items-start gap-3 border-b border-[var(--hairline)] px-5 py-4">
-        <button
-          type="button"
-          onClick={closeDetail}
-          className="cap flex h-9 w-9 shrink-0 items-center justify-center xl:hidden"
-          aria-label="Close detail"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
+    <div className="flex h-full flex-col" data-ticket-detail="">
+      <DetailHeader
+        title={detail.title}
+        onClose={closeDetail}
+        meta={
+          <>
+            <Lamp label={status.label} tone={status.tone} />
+            <span>{facts.join(', ')}</span>
+          </>
+        }
+      />
+      <DetailBody>
+        {detail.description ? (
+          <RichText className="text-body">{detail.description}</RichText>
+        ) : null}
+        <TicketControls detail={detail} employees={employees} />
+        <Participants detail={detail} employees={employees} />
+        <Attachments ticketId={ticketId} companyId={detail.companyId} />
+        <Discussion messages={detail.messages} employees={employees} />
+        {detail.threadId ? (
+          <ThreadMemoryCard companyId={detail.companyId} threadId={detail.threadId} />
+        ) : null}
+      </DetailBody>
+      <CommentComposer key={ticketId} ticketId={ticketId} />
+    </div>
+  );
+}
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-eyebrow-sm text-silver-mute">Detail rail</span>
-            <Tag mono>{detail.id.slice(0, 8)}</Tag>
-          </div>
-          <h2 className="mt-2 truncate text-h3 text-foreground">{detail.title}</h2>
-        </div>
+interface TicketSectionProps {
+  detail: TicketDetail;
+  employees: Employee[];
+}
 
-        <button
-          type="button"
-          onClick={closeDetail}
-          className="cap flex h-9 w-9 shrink-0 items-center justify-center"
-          aria-label="Close"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+function TicketControls({ detail, employees }: TicketSectionProps) {
+  const updateStatus = useUpdateTicketStatus();
+  const assign = useAssignTicket();
+  const failure = updateStatus.error ?? assign.error;
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--hairline)] px-5 py-3">
-        <LampTile
-          label={detail.status}
-          tone={STATUS_TONE[detail.status] ?? 'off'}
-          small
-          interactive={false}
-        />
-        <LampTile
-          label={detail.priority}
-          tone={PRIORITY_TONE[detail.priority] ?? 'off'}
-          small
-          interactive={false}
-        />
-        {assignee ? (
-          <div className="ml-auto flex items-center gap-2 rounded-pill border border-[var(--hairline)] px-3 py-1">
-            <div className="flex h-6 w-6 items-center justify-center rounded-card border border-[var(--hairline)] text-[10px] font-semibold text-foreground">
-              {assignee.name.charAt(0).toUpperCase()}
-            </div>
-            <span className="text-caption text-silver-mute">{assignee.name}</span>
-          </div>
-        ) : (
-          <span className="ml-auto text-caption italic text-silver-mute">Unassigned</span>
-        )}
-      </div>
-
-      {detail.description ? (
-        <div className="border-b border-[var(--hairline)] px-5 py-4">
-          <p className="whitespace-pre-wrap text-body text-silver-mute">{detail.description}</p>
-        </div>
-      ) : null}
-
-      {detail.threadId ? (
-        <div className="border-b border-[var(--hairline)] px-5 py-4">
-          <ThreadMemoryCard
-            companyId={detail.companyId}
-            threadId={detail.threadId}
-            title="Ticket memory"
-            description="Inspect the latest digest and resumable checkpoint trail behind this ticket thread."
-            compact
-          />
-        </div>
-      ) : null}
-
-      <div className="border-b border-[var(--hairline)] px-5 py-4" data-ticket-participants="">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Users className="h-3.5 w-3.5 text-silver-mute" />
-            <span className="text-eyebrow-sm text-silver-mute">
-              Participants ({participants.length})
-            </span>
-          </div>
-        </div>
-
-        <div className="flex gap-2">
-          <select
-            value={selectedParticipantId}
-            onChange={(event) => setSelectedParticipantId(event.target.value)}
-            className="well-input h-9 min-w-0 flex-1 px-2.5 text-menu-item"
-            aria-label="Add ticket participant"
-            disabled={addableEmployees.length === 0 || addParticipant.isPending}
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Status" htmlFor="ticket-detail-status">
+          <NativeSelect
+            id="ticket-detail-status"
+            value={detail.status}
+            disabled={updateStatus.isPending}
+            onChange={(event) =>
+              updateStatus.mutate({ ticketId: detail.id, status: event.target.value })
+            }
           >
-            <option value="">
-              {addableEmployees.length === 0 ? 'All employees are on this ticket' : 'Add employee'}
-            </option>
-            {addableEmployees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name} - {employee.title}
+            {TICKET_STATUSES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
-          </select>
-          <button
-            type="button"
-            className="cap flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-50"
-            onClick={handleAddParticipant}
-            disabled={!selectedParticipantId || addParticipant.isPending}
-            aria-label="Add selected employee to ticket"
+          </NativeSelect>
+        </Field>
+        <Field label="Assignee" htmlFor="ticket-detail-assignee">
+          <NativeSelect
+            id="ticket-detail-assignee"
+            value={detail.assigneeId ?? ''}
+            disabled={assign.isPending}
+            onChange={(event) =>
+              assign.mutate({ ticketId: detail.id, assigneeId: event.target.value })
+            }
           >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {participants.length > 0 ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {participants.map((participant) => {
-              const isAssignee = participant.id === detail.assigneeId;
-              return (
-                <div
-                  key={participant.id}
-                  className="flex max-w-full items-center gap-2 rounded-card border border-[var(--hairline)] px-2.5 py-1.5"
-                >
-                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-card border border-[var(--hairline)] text-[10px] font-semibold text-foreground">
-                    {participant.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-caption text-foreground">{participant.name}</div>
-                    <div className="truncate text-caption text-silver-mute">
-                      {isAssignee ? 'Owner' : participant.title}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      removeParticipant.mutate({ ticketId, employeeId: participant.id })
-                    }
-                    className="ml-auto rounded p-1 text-silver-mute transition-colors hover:text-led-nogo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label={`Remove ${participant.name} from ticket`}
-                    disabled={removeParticipant.isPending}
-                  >
-                    <UserMinus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="mt-3 text-caption italic text-silver-mute">No employee participants yet.</p>
-        )}
-      </div>
-
-      <div className="border-b border-[var(--hairline)] px-5 py-3">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <span className="text-eyebrow-sm text-silver-mute">
-            Attachments ({attachments.length})
-          </span>
-          <button
-            type="button"
-            className="cap px-2.5 py-1 text-button-sm"
-            onClick={() => setShowAttachPicker(!showAttachPicker)}
-          >
-            <Paperclip className="mr-1 inline h-3 w-3" />
-            Attach
-          </button>
-        </div>
-
-        {showAttachPicker && vaultFiles.length > 0 ? (
-          <RecessedWell className="mb-3 max-h-24 overflow-y-auto p-1.5">
-            {vaultFiles
-              .filter(
-                (vaultFile) =>
-                  !attachments.some((attachment) => attachment.fileId === vaultFile.id),
-              )
-              .map((vaultFile) => (
-                <button
-                  type="button"
-                  key={vaultFile.id}
-                  className="flex w-full items-center gap-2 rounded-card px-2 py-1.5 text-caption transition-colors hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => {
-                    attachFile.mutate({ ticketId, fileId: vaultFile.id });
-                    setShowAttachPicker(false);
-                  }}
-                >
-                  <FileText className="h-3 w-3 text-silver-mute" />
-                  <span className="truncate">{vaultFile.originalName}</span>
-                </button>
-              ))}
-            {vaultFiles.filter(
-              (vaultFile) => !attachments.some((attachment) => attachment.fileId === vaultFile.id),
-            ).length === 0 ? (
-              <p className="px-2 py-1 text-caption italic text-silver-mute">
-                All vault files are already attached.
-              </p>
-            ) : null}
-          </RecessedWell>
-        ) : null}
-
-        {attachments.length > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {attachments.map((attachment) => (
-              <div
-                key={attachment.id}
-                className="flex items-center gap-1.5 rounded-card border border-[var(--hairline)] px-2.5 py-1.5"
-              >
-                <FileText className="h-3 w-3 text-silver-mute" />
-                <span className="max-w-[140px] truncate text-caption">
-                  {attachment.fileName ?? 'File'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => detachFile.mutate({ ticketId, fileId: attachment.fileId })}
-                  className="rounded p-0.5 text-silver-mute transition-colors hover:text-led-nogo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="Remove attachment"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </div>
+            {/* Work can change hands but not go back to nobody, so this is only a starting value. */}
+            {detail.assigneeId ? null : (
+              <option value="" disabled>
+                Unassigned
+              </option>
+            )}
+            {employees.map((employee) => (
+              <option key={employee.id} value={employee.id}>
+                {employee.name}, {employee.title}
+              </option>
             ))}
-          </div>
-        ) : null}
+          </NativeSelect>
+        </Field>
       </div>
-
-      <ScrollArea className="flex-1 px-5 py-4">
-        {detail.messages.length === 0 ? (
-          <SubviewState lampLabel="STBY" lampTone="off" title="No discussion yet." />
-        ) : (
-          <div className="flex flex-col gap-3">
-            {detail.messages.map((message) => {
-              const isUser = message.authorKind === 'user';
-              const isSystem = message.authorKind === 'system';
-              const authorName =
-                employees.find((employee) => employee.id === message.authorId)?.name ?? 'Agent';
-
-              return (
-                <div
-                  key={message.id}
-                  className={`rounded-card border px-3.5 py-3 text-caption ${
-                    isSystem
-                      ? 'border-[var(--hairline)] text-center italic text-silver-mute'
-                      : isUser
-                        ? 'border-[var(--armed-edge)] bg-[var(--armed-soft)] text-foreground'
-                        : 'border-[var(--hairline)] text-foreground'
-                  }`}
-                >
-                  {isSystem ? null : (
-                    <div className="mb-1 text-eyebrow-sm text-silver-mute">
-                      {isUser ? 'You' : authorName}
-                    </div>
-                  )}
-                  <div className="whitespace-pre-wrap">{message.content}</div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </ScrollArea>
-
-      <div className="border-t border-[var(--hairline)] px-5 py-4">
-        {detail.status !== 'done' ? (
-          <div className="flex flex-col gap-3">
-            <Textarea
-              ref={textareaRef}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Add a comment..."
-              className="min-h-[72px] resize-none text-body"
-            />
-            <div className="flex items-center justify-between gap-3">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => closeTicket.mutate(ticketId)}
-                disabled={closeTicket.isPending}
-              >
-                <Clock className="mr-1.5 h-3 w-3" />
-                Close Ticket
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSendComment}
-                disabled={!comment.trim() || addComment.isPending}
-              >
-                <Send className="mr-1.5 h-3 w-3" />
-                Send
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="text-center text-caption text-silver-mute">
-            Ticket closed
-            {detail.closedAt ? (
-              <span> on {new Date(detail.closedAt).toLocaleDateString()}</span>
-            ) : null}
-          </div>
-        )}
-      </div>
+      <FormError error={failure} />
     </div>
+  );
+}
+
+function Participants({ detail, employees }: TicketSectionProps) {
+  const add = useAddTicketParticipant();
+  const remove = useRemoveTicketParticipant();
+  const joined = new Set(detail.participants.map((participant) => participant.id));
+  const available = employees.filter(
+    (employee) => employee.companyId === detail.companyId && !joined.has(employee.id),
+  );
+
+  return (
+    <DetailSection title="People">
+      <div className="space-y-2" data-ticket-participants="">
+        {detail.participants.length > 0 ? (
+          <LinkList>
+            {detail.participants.map((participant) => (
+              <LinkRow
+                key={participant.id}
+                primary={participant.name}
+                secondary={
+                  participant.id === detail.assigneeId
+                    ? `${participant.title}, assignee`
+                    : participant.title
+                }
+                removeLabel={`Remove ${participant.name} from ticket`}
+                onRemove={() => remove.mutate({ ticketId: detail.id, employeeId: participant.id })}
+                disabled={remove.isPending}
+              />
+            ))}
+          </LinkList>
+        ) : null}
+        <LinkPicker
+          label="Add ticket participant"
+          placeholder="Add someone to the discussion"
+          options={available.map((employee) => ({
+            value: employee.id,
+            label: `${employee.name}, ${employee.title}`,
+          }))}
+          onPick={(employeeId) => add.mutate({ ticketId: detail.id, employeeId })}
+          disabled={add.isPending}
+        />
+        <FormError error={add.error ?? remove.error} />
+      </div>
+    </DetailSection>
+  );
+}
+
+function Attachments({ ticketId, companyId }: { ticketId: string; companyId: string }) {
+  const { data: attachments = [] } = useTicketAttachments(ticketId);
+  const { data: vaultFiles = [] } = useVaultFiles(companyId);
+  const attach = useAttachFile();
+  const detach = useDetachFile();
+  const attached = new Set(attachments.map((attachment) => attachment.fileId));
+  const available = vaultFiles.filter((file) => !attached.has(file.id));
+
+  return (
+    <DetailSection title="Files">
+      <div className="space-y-2">
+        {attachments.length > 0 ? (
+          <LinkList>
+            {attachments.map((attachment) => (
+              <LinkRow
+                key={attachment.id}
+                primary={attachment.fileName ?? 'File'}
+                removeLabel={`Remove attachment ${attachment.fileName ?? 'File'}`}
+                onRemove={() => detach.mutate({ ticketId, fileId: attachment.fileId })}
+                disabled={detach.isPending}
+              />
+            ))}
+          </LinkList>
+        ) : null}
+        {vaultFiles.length === 0 ? (
+          <p className="text-caption text-muted-foreground">
+            The vault is empty. Upload a file there to attach it here.
+          </p>
+        ) : (
+          <LinkPicker
+            label="Attach a vault file"
+            placeholder="Attach a file from the vault"
+            options={available.map((file) => ({ value: file.id, label: file.originalName }))}
+            onPick={(fileId) => attach.mutate({ ticketId, fileId })}
+            disabled={attach.isPending}
+          />
+        )}
+        <FormError error={attach.error ?? detach.error} />
+      </div>
+    </DetailSection>
+  );
+}
+
+/** Assigning a ticket posts its title and description as the first message; both are shown above. */
+function isBriefing(message: ChatMessage, index: number): boolean {
+  return index === 0 && message.authorKind === 'user' && message.content.startsWith('**Ticket: ');
+}
+
+function Discussion({ messages, employees }: { messages: ChatMessage[]; employees: Employee[] }) {
+  const said = messages.filter((message, index) => !isBriefing(message, index));
+
+  return (
+    <DetailSection title="Discussion">
+      {said.length === 0 ? (
+        <p className="text-caption text-muted-foreground">Nothing said yet.</p>
+      ) : (
+        <div className="space-y-3">
+          {said.map((message) =>
+            message.authorKind === 'system' ? (
+              <MessageNote key={message.id}>{message.content}</MessageNote>
+            ) : (
+              <Message
+                key={message.id}
+                mine={message.authorKind === 'user'}
+                author={
+                  message.authorKind === 'user'
+                    ? 'You'
+                    : (employees.find((employee) => employee.id === message.authorId)?.name ??
+                      'Former employee')
+                }
+              >
+                {message.content}
+              </Message>
+            ),
+          )}
+        </div>
+      )}
+    </DetailSection>
+  );
+}
+
+function CommentComposer({ ticketId }: { ticketId: string }) {
+  const addComment = useAddTicketComment();
+  return (
+    <MessageComposer
+      label="Add a comment"
+      submitLabel="Comment"
+      pending={addComment.isPending}
+      error={addComment.error}
+      onSend={(content, sent) => addComment.mutate({ ticketId, content }, { onSuccess: sent })}
+    />
   );
 }

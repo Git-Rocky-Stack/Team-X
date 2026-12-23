@@ -1,5 +1,5 @@
 import type { Employee } from '@team-x/shared-types';
-import { useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 
 import { Button } from '@/components/ui/button.js';
 import {
@@ -10,71 +10,79 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormError } from '@/components/ui/form-error.js';
+import { Input } from '@/components/ui/input.js';
 
 interface FireDialogProps {
   employee: Employee | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Reports its own failure through `error`; never rejects. */
   onFire: (employeeId: string) => Promise<void>;
   error?: string | null;
 }
 
-export function FireDialog({ employee, open, onOpenChange, onFire, error }: FireDialogProps) {
+export function FireDialog({ employee, open, ...props }: FireDialogProps) {
+  return employee && open ? <FireForm employee={employee} {...props} /> : null;
+}
+
+function FireForm({
+  employee,
+  onOpenChange,
+  onFire,
+  error,
+}: Omit<FireDialogProps, 'employee' | 'open'> & { employee: Employee }) {
   const [confirmName, setConfirmName] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pending, setPending] = useState(false);
 
-  useEffect(
-    function resetConfirmation() {
-      if (open) setConfirmName('');
-    },
-    [open],
-  );
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!employee || confirmName !== employee.name) return;
-    setIsSubmitting(true);
+    if (confirmName !== employee.name || pending) return;
+    setPending(true);
     try {
       await onFire(employee.id);
     } finally {
-      setIsSubmitting(false);
+      setPending(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md" data-fire-dialog="">
-        <DialogHeader>
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent showClose={false} className="max-w-md" data-fire-dialog="">
+        <DialogHeader className="pr-0">
           <DialogTitle>Fire employee</DialogTitle>
           <DialogDescription>
-            This permanently removes {employee?.name ?? 'this employee'} from the workspace.
+            This deletes {employee.name} for good. Anyone who reports to them is left without a
+            manager.
           </DialogDescription>
         </DialogHeader>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <label className="block text-body-strong text-foreground" htmlFor="fire-confirm-name">
-            Type the employee name to confirm
-          </label>
-          <input
-            id="fire-confirm-name"
-            className="well-input w-full px-3 py-2"
-            value={confirmName}
-            onChange={(event) => setConfirmName(event.target.value)}
-            data-fire-confirm-name=""
-          />
-
-          {error ? <p className="text-body text-led-nogo">{error}</p> : null}
-
+        <form onSubmit={submit} className="space-y-4">
+          <Field
+            label="Type the employee name to confirm"
+            htmlFor="fire-confirm-name"
+            hint={`Exactly: ${employee.name}`}
+          >
+            <Input
+              id="fire-confirm-name"
+              value={confirmName}
+              onChange={(event) => setConfirmName(event.target.value)}
+              autoComplete="off"
+              data-fire-confirm-name=""
+            />
+          </Field>
+          <FormError error={error} />
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" size="sm" type="button" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button
-              type="submit"
               variant="destructive"
-              disabled={!employee || confirmName !== employee.name || isSubmitting}
+              size="sm"
+              type="submit"
+              disabled={confirmName !== employee.name || pending}
             >
-              Confirm fire
+              {pending ? 'Firing…' : 'Confirm fire'}
             </Button>
           </DialogFooter>
         </form>

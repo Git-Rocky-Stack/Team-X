@@ -3,41 +3,51 @@
  *
  * The cloud workspace link, operator invites and cloud identities model a
  * hosted service that does not exist yet. These pins keep the preview badge
- * on every screen that shows them, keep a reserved link from reading as GO,
- * and keep wording that claimed hosted delivery or mirroring from returning.
+ * on the panels that own them, keep a reserved link from lighting green, and
+ * keep wording that claimed hosted delivery or mirroring from returning.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { LINK_STATES } from './autonomy/access-labels.js';
+
 const here = dirname(fileURLToPath(import.meta.url));
-const autonomy = readFileSync(join(here, 'autonomy', 'autonomy-view.tsx'), 'utf8');
-const portability = readFileSync(join(here, 'settings', 'portability-section.tsx'), 'utf8');
+
+function sources(folder: string): Array<{ file: string; src: string }> {
+  return readdirSync(join(here, folder))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.'))
+    .map((file) => ({ file, src: readFileSync(join(here, folder, file), 'utf8') }));
+}
+
+const surfaces = [...sources('autonomy'), ...sources('settings')];
 
 describe('preview surfaces', () => {
-  it('badge the cloud link and the invites wherever they appear', () => {
-    for (const src of [autonomy, portability]) {
-      expect(src).toContain('<MaturityBadge feature="cloudWorkspaceLink" />');
-      expect(src).toContain('<MaturityBadge feature="operatorInvites" />');
-    }
+  it('badge the panels that show the cloud link and the invites', () => {
+    const badges = surfaces
+      .flatMap(({ file, src }) =>
+        [...src.matchAll(/<MaturityBadge feature="(\w+)"/g)].map((match) => `${file} ${match[1]}`),
+      )
+      .sort();
+
+    expect(badges).toEqual([
+      'cloud-link-panel.tsx cloudWorkspaceLink',
+      'invites-panel.tsx operatorInvites',
+    ]);
   });
 
-  it('never show reserved ids as a GO link', () => {
-    const tone = autonomy.slice(autonomy.indexOf('function cloudLinkTone'));
-    expect(tone.slice(0, tone.indexOf('\n}'))).not.toMatch(/case 'linked':\s*return 'go'/);
-    const pill = portability.slice(portability.indexOf('function cloudLinkTone'));
-    expect(pill.slice(0, pill.indexOf('\n}'))).not.toMatch(/case 'linked':\s*return '[^']*led-go/);
+  it('never light reserved ids as a working link', () => {
+    expect(LINK_STATES.linked.tone).not.toBe('go');
   });
 
   it('drop the claims of hosted delivery, mirroring and readiness', () => {
-    for (const src of [autonomy, portability]) {
-      expect(src).not.toMatch(/queue hosted invites automatically/);
-      expect(src).not.toMatch(/Hosted membership mirrored from/);
-      expect(src).not.toMatch(/ready for hosted identity and event mirror/);
-      expect(src).not.toMatch(/ready for the first hosted auth\/sync/);
+    for (const { file, src } of surfaces) {
+      expect(src, file).not.toMatch(
+        /queue hosted invites automatically|Hosted membership mirrored from|ready for hosted identity and event mirror|ready for the first hosted auth\/sync/,
+      );
     }
   });
 });

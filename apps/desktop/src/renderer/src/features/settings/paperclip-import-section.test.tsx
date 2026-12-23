@@ -238,9 +238,7 @@ describe('PaperclipImportSection — saving the package for Portability', () => 
 
   it('hands the saved file to the Portability import and scrolls there', async () => {
     const user = await previewThenSave();
-    await user.click(
-      await screen.findByRole('button', { name: /review & import in portability/i }),
-    );
+    await user.click(await screen.findByRole('button', { name: /review and import/i }));
 
     expect(useAppStore.getState().portabilityImportRef).toBe('D:/out/acme.teamx-package.json');
     expect(useAppStore.getState().settingsFocusSection).toBe('portability');
@@ -250,9 +248,7 @@ describe('PaperclipImportSection — saving the package for Portability', () => 
     savePackage.mockResolvedValue({ canceled: true, packagePath: null });
     await previewThenSave();
     await waitFor(() => expect(savePackage).toHaveBeenCalled());
-    expect(
-      screen.queryByRole('button', { name: /review & import in portability/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /review and import/i })).not.toBeInTheDocument();
   });
 
   it('reports a failed save with the main-process message', async () => {

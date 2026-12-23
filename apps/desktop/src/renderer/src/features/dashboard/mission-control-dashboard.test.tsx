@@ -1,233 +1,151 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+/** @vitest-environment jsdom */
+import '@/components/console/test-setup';
 
-import { describe, expect, it } from 'vitest';
+import type { Company } from '@team-x/shared-types';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 
-const currentDirname = dirname(fileURLToPath(import.meta.url));
-const rendererRoot = resolve(currentDirname, '..', '..');
-const repoRoot = resolve(currentDirname, '../../../../../../..');
-const missionControlSrc = readFileSync(
-  join(currentDirname, 'mission-control-dashboard.tsx'),
-  'utf8',
-);
-const runtimeOperationsProjectionsSrc = readFileSync(
-  join(currentDirname, 'runtime-operations-projections.ts'),
-  'utf8',
-);
-const layoutHookSrc = readFileSync(
-  join(currentDirname, 'use-dashboard-layout-preferences.ts'),
-  'utf8',
-);
-const appSrc = readFileSync(join(rendererRoot, 'App.tsx'), 'utf8');
-const subtabsSrc = readFileSync(join(currentDirname, 'dashboard-subtabs.tsx'), 'utf8');
-const entitiesSrc = readFileSync(
-  join(repoRoot, 'packages', 'shared-types', 'src', 'entities.ts'),
-  'utf8',
-);
+import { MissionControlDashboard } from './mission-control-dashboard.js';
 
-describe('MissionControlDashboard renderer shell', () => {
-  it('defines the mission-control shell with hero toggles and primary panels', () => {
-    expect(missionControlSrc).toContain('data-dashboard-mission-control=""');
-    expect(missionControlSrc).toContain('data-dashboard-hero-toggle="agent-runs"');
-    expect(missionControlSrc).toContain('data-dashboard-hero-toggle="employee-queues"');
-    expect(missionControlSrc).toContain('data-dashboard-reset-layout=""');
-    expect(missionControlSrc).toContain('data-dashboard-autonomy-badge="routines"');
-    expect(missionControlSrc).toContain('data-dashboard-autonomy-badge="approvals"');
-    expect(missionControlSrc).toContain('data-dashboard-autonomy-snapshot=""');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-badge=""');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-operations=""');
-    expect(missionControlSrc).toContain('dataPanel="agent-runs"');
-    expect(missionControlSrc).toContain('dataPanel="employee-queues"');
-    expect(missionControlSrc).toContain('data-dashboard-recent-commands=""');
-    expect(missionControlSrc).toContain('data-dashboard-telemetry-snapshot=""');
+import { useAppStore } from '@/store/app-store.js';
+import { company, employee, installBridge, renderView, ticket } from '@/test/harness';
+
+const update = vi.fn();
+const recentRuns = vi.fn();
+
+function setup({
+  companyId = 'co-1' as string | null,
+  settings = {} as Company['settings'],
+  listTickets = async (): Promise<unknown> => [
+    ticket({ status: 'blocked' }),
+    ticket({ id: 'tick-2' }),
+  ],
+  ...props
+}: {
+  companyId?: string | null;
+  settings?: Company['settings'];
+  listTickets?: () => Promise<unknown>;
+  isLoading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
+} = {}) {
+  update.mockReset().mockResolvedValue(undefined);
+  recentRuns.mockReset().mockResolvedValue([]);
+  const bridge = installBridge({
+    tickets: { list: listTickets },
+    companies: { update, list: async () => [company({ settings })] },
+    telemetry: { recentRuns },
+    approvals: { list: async () => [] },
+  });
+  const { container } = renderView(
+    <MissionControlDashboard
+      companyId={companyId}
+      company={companyId ? company({ settings }) : null}
+      employees={[employee()]}
+      {...props}
+    />,
+  );
+  const panel = (id: string) =>
+    container.querySelector<HTMLElement>(`[data-dashboard-panel="${id}"]`);
+  return { ...bridge, panel };
+}
+
+describe('MissionControlDashboard', () => {
+  it('waits for a workspace and for the roster, and can retry it', async () => {
+    setup({ companyId: null });
+    expect(screen.getByText('No workspace selected')).toBeInTheDocument();
+    setup({ isLoading: true });
+    expect(screen.getByText('Loading Mission Control')).toBeInTheDocument();
+    const onRetry = vi.fn();
+    setup({ isError: true, onRetry });
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it('wires the live mission-control data sources', () => {
-    expect(missionControlSrc).toContain('useDashboardAgentRuns(companyId)');
-    expect(missionControlSrc).toContain('useTickets(companyId)');
-    expect(missionControlSrc).toContain('useCommandHistory(companyId, 5)');
-    expect(missionControlSrc).toContain('useCompanyStats(companyId ? { companyId } : null)');
-    expect(missionControlSrc).toContain('useDailyUsage(');
-    expect(missionControlSrc).toContain("useApprovals(companyId, undefined, 'pending')");
-    expect(missionControlSrc).toContain('useBudgetOverview(companyId)');
-    expect(missionControlSrc).toContain('useRoutines(companyId)');
-    expect(missionControlSrc).toContain('useOperators(companyId)');
-    expect(missionControlSrc).toContain('useRuntimeOperations(companyId)');
-    expect(missionControlSrc).toContain('summarizeRuntimeOperationsForDashboard(');
-    expect(missionControlSrc).toContain('CopilotDashboardWidget');
-    expect(missionControlSrc).toContain('ProactiveControls');
+  it('counts the work, and each count opens what it counts', async () => {
+    setup();
+    const blocked = await screen.findByRole('button', { name: /Blocked.*1.*Tickets need help/ });
+    await userEvent.click(blocked);
+    expect(useAppStore.getState().activeView).toBe('tickets');
+
+    await userEvent.click(screen.getByRole('button', { name: /^Approvals/ }));
+    expect(useAppStore.getState()).toMatchObject({
+      activeView: 'autonomy',
+      autonomySubview: 'approvals',
+    });
   });
 
-  it('isolates panel-local empty and error states with retry hooks', () => {
-    expect(missionControlSrc).toContain('dataState="agent-runs-unselected"');
-    expect(missionControlSrc).toContain('dataState="agent-runs-error"');
-    expect(missionControlSrc).toContain('dataState="employee-queues-error"');
-    expect(missionControlSrc).toContain('dataState="runtime-operations-error"');
-    expect(missionControlSrc).toContain('dataState="recent-commands-error"');
-    expect(missionControlSrc).toContain('dataState="telemetry-snapshot-error"');
-    expect(missionControlSrc).toContain('ticketsQuery.isLoading');
-    expect(missionControlSrc).toContain('ticketsQuery.isError');
-    expect(missionControlSrc).toContain('void agentRunsQuery.retry()');
-    expect(missionControlSrc).toContain('void ticketsQuery.refetch()');
-    expect(missionControlSrc).toContain('void commandHistoryQuery.refetch()');
-    expect(missionControlSrc).toContain('void telemetryStatsQuery.refetch()');
-    expect(missionControlSrc).toContain('void telemetryDailyQuery.refetch()');
-    expect(missionControlSrc).toContain('void runtimeOperationsQuery.refetch()');
+  it('does not show a number it does not have', async () => {
+    setup({ listTickets: () => Promise.reject(new Error('locked')) });
+    expect(await screen.findByRole('button', { name: /Blocked.*Unknown/ })).toBeInTheDocument();
   });
 
-  it('uses Tailwind opacity utilities that are generated by the default scale', () => {
-    expect(missionControlSrc).not.toMatch(/\bbg-[a-z]+-\d+\/8\b/);
-  });
+  it('keeps a failure inside its own panel', async () => {
+    const listTickets = vi.fn().mockRejectedValueOnce(new Error('The database is locked.'));
+    listTickets.mockResolvedValue([ticket()]);
+    const { panel } = setup({ listTickets });
+    const queues = () => panel('employee-queues') as HTMLElement;
+    expect(await within(queues()).findByText('The database is locked.')).toBeInTheDocument();
+    expect(panel('agent-runs')).toHaveAttribute('data-dashboard-panel-state', 'agent-runs-empty');
 
-  it('keeps dashboard controls explicit and accessible', () => {
-    expect(missionControlSrc).toContain('aria-pressed={layout.agentRuns}');
-    expect(missionControlSrc).toContain('aria-pressed={layout.employeeQueues}');
-    expect(missionControlSrc).toContain('<Bot className="h-4 w-4" />');
-    expect(missionControlSrc).toContain('<MessageCircle className="h-4 w-4" />');
-    expect(missionControlSrc).not.toContain('tracking-tight');
-    expect(missionControlSrc).not.toContain('tracking-[');
-  });
-
-  it('keeps compact dashboard controls at touch-friendly height', () => {
-    expect(missionControlSrc).toContain("const DASHBOARD_TOUCH_BUTTON_CLASS = 'min-h-11';");
-    expect(missionControlSrc).toContain('DASHBOARD_GLASS_BUTTON_CLASS');
-    expect(missionControlSrc).toContain('DASHBOARD_GHOST_BUTTON_CLASS');
-    expect(missionControlSrc).toContain('DASHBOARD_PILL_TOGGLE_CLASS');
-    expect(missionControlSrc).toContain('DASHBOARD_PILL_GHOST_CLASS');
-  });
-
-  it('keeps raw dashboard card buttons keyboard-visible', () => {
-    expect(missionControlSrc).toContain('DASHBOARD_INTERACTIVE_FOCUS_CLASS');
-    expect(missionControlSrc).toContain('focus-visible:ring-brand/60');
-    expect(missionControlSrc).toContain('DASHBOARD_INTERACTIVE_FOCUS_CLASS,');
-  });
-
-  it('announces dashboard layout persistence state', () => {
-    expect(missionControlSrc).toContain('<output');
-    expect(missionControlSrc).toContain('aria-live="polite"');
-    expect(missionControlSrc).toContain('role="alert"');
-    expect(missionControlSrc).toContain('data-dashboard-layout-error=""');
-  });
-
-  it('names contextual dashboard actions for assistive technology', () => {
-    expect(missionControlSrc).toContain(
-      "aria-label={`${layout.agentRuns ? 'Hide' : 'Show'} Agent Runs panel`}",
+    await userEvent.click(within(queues()).getByRole('button', { name: 'Retry' }));
+    await userEvent.click(
+      await within(queues()).findByRole('button', { name: 'Open chat with Ada Reyes' }),
     );
-    expect(missionControlSrc).toContain(
-      "aria-label={`${layout.employeeQueues ? 'Hide' : 'Show'} Employee Queues panel`}",
+    expect(useAppStore.getState().selectedEmployeeId).toBe('emp-ada');
+  });
+
+  it('follows a run while it is in flight', async () => {
+    const { emit, panel } = setup();
+    await waitFor(() =>
+      expect(panel('agent-runs')).toHaveAttribute('data-dashboard-panel-state', 'agent-runs-empty'),
     );
-    expect(missionControlSrc).toContain(
-      'aria-label="Reset dashboard layout to the default hybrid view"',
-    );
-    expect(missionControlSrc).toContain('aria-label={`Open Copilot thread for ${run.label}`}');
-    expect(missionControlSrc).toContain('aria-label={`Open chat with ${row.name}`}');
-    expect(missionControlSrc).toContain('aria-label="Open full telemetry dashboard"');
-    expect(missionControlSrc).toContain('aria-label="Open Autonomy runtimes"');
+    emit({
+      type: 'command.executed',
+      companyId: 'co-1',
+      createdAt: 1_700_000_000_000,
+      payload: { runId: 'run-1', threadId: 'thread-1', rawText: 'Plan the week' },
+    } as never);
+    expect(within(panel('agent-runs') as HTMLElement).getByText('Running')).toBeInTheDocument();
   });
 
-  it('surfaces external runtime operations above the live boards', () => {
-    expect(missionControlSrc).toContain('<RuntimeOperationsBand');
-    expect(missionControlSrc).toContain('label="External runtimes"');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-session-list=""');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-budget-blocks=""');
-    expect(runtimeOperationsProjectionsSrc).toContain(
-      'export function summarizeRuntimeOperationsForDashboard',
-    );
-    expect(runtimeOperationsProjectionsSrc).toContain('budgetBlockedCount');
-    expect(runtimeOperationsProjectionsSrc).toContain('checkoutBlockedCount');
-    expect(runtimeOperationsProjectionsSrc).toContain('managedWorkspaceCount');
+  it('hides a panel and saves that with the company', async () => {
+    setup({ settings: { mission: 'Ship weekly.' } });
+    expect(screen.getByText('Ship weekly.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Agent Runs panel' }));
+    expect(update).toHaveBeenCalledExactlyOnceWith({
+      companyId: 'co-1',
+      settings: {
+        mission: 'Ship weekly.',
+        dashboardLayout: { version: 1, showAgentRuns: false, showEmployeeQueues: true },
+      },
+    });
   });
 
-  it('mounts the swept console chassis without legacy shell/grid classes', () => {
-    expect(missionControlSrc).toContain('data-dashboard-mission-control=""');
-    expect(missionControlSrc).not.toContain('mission-shell');
-    expect(missionControlSrc).not.toContain('mission-grid');
-    expect(missionControlSrc).toContain('<RecessedWell');
+  it('says when the layout could not be saved', async () => {
+    setup();
+    update.mockRejectedValue(new Error('Disk full.'));
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Agent Runs panel' }));
+    expect(await screen.findByText('Disk full.')).toHaveAttribute('role', 'alert');
   });
 
-  it('renders the hero on a Faceplate with console controls', () => {
-    expect(missionControlSrc).not.toContain('mission-hero');
-    expect(missionControlSrc).toContain('kicker="MISSION CONTROL"');
-    expect(missionControlSrc).toContain("'cap cap-select'");
-    expect(missionControlSrc).toContain('data-dashboard-hero-toggle="agent-runs"');
-    expect(missionControlSrc).toContain('data-dashboard-hero-toggle="employee-queues"');
-    expect(missionControlSrc).toContain('aria-pressed={layout.agentRuns}');
-    expect(missionControlSrc).toContain('data-dashboard-reset-layout=""');
-  });
-
-  it('renders hero metrics as LCD wells with one workforce VU meter', () => {
-    expect(missionControlSrc).toContain('<LcdWell');
-    expect(missionControlSrc).toContain('label="Workforce utilization"');
-    expect(missionControlSrc).toContain('<VuMeter');
-  });
-
-  it('builds shared panel chrome from console hardware + tone helpers', () => {
-    expect(missionControlSrc).toContain('lcdToneForRuntimeMetric');
-    expect(missionControlSrc).toContain('data-dashboard-primary-panel={dataPanel}');
-    expect(missionControlSrc).not.toContain('mission-panel flex min-h-[24rem]');
-  });
-
-  it('recomposes the runtime operations band onto console hardware', () => {
-    expect(missionControlSrc).toContain('data-dashboard-runtime-operations=""');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-state={summary.stateLabel}');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-session-list=""');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-budget-blocks=""');
-    expect(missionControlSrc).toContain('data-dashboard-runtime-empty=""');
-    expect(missionControlSrc).toContain('lampToneForRuntimeState(summary.stateTone)');
-    expect(missionControlSrc).toContain('lampToneForRuntimeStatus(session.status)');
-    expect(missionControlSrc).not.toContain('runtimeStateClassName');
-  });
-
-  it('recomposes the live board rows onto cap tiles with lamp status', () => {
-    expect(missionControlSrc).toContain('data-dashboard-panel-state="agent-runs-ready"');
-    expect(missionControlSrc).toContain('data-dashboard-panel-state="employee-queues-ready"');
-    expect(missionControlSrc).toContain('data-dashboard-queue-row={row.employeeId}');
-    expect(missionControlSrc).toContain('aria-label={`Open Copilot thread for ${run.label}`}');
-    expect(missionControlSrc).toContain('aria-label={`Open chat with ${row.name}`}');
-    expect(missionControlSrc).toContain('lampToneForLiveStatus(row.liveStatus)');
-    expect(missionControlSrc).not.toContain('liveStatusClassName');
-  });
-
-  it('contains zero legacy composition after the full flagship sweep', () => {
-    expect(missionControlSrc).not.toMatch(/\bbg-black\b/);
-    expect(missionControlSrc).not.toMatch(/border-white\/\d/);
-    expect(missionControlSrc).not.toContain('mission-panel');
-    expect(missionControlSrc).not.toContain('mission-hero');
-    expect(missionControlSrc).not.toContain('mission-shell');
-    expect(missionControlSrc).not.toContain('rounded-2xl');
-    expect(missionControlSrc).not.toContain('rounded-[24px]');
-    expect(missionControlSrc).not.toContain('rounded-[28px]');
-    expect(missionControlSrc).not.toContain('font-mono');
-    expect(missionControlSrc).not.toMatch(/(?:text|bg|border)-(?:red|amber|emerald|slate|zinc)-\d/);
-    expect(missionControlSrc).toContain('data-dashboard-secondary-panel="copilot"');
-    expect(missionControlSrc).toContain('data-dashboard-recent-commands=""');
-    expect(missionControlSrc).toContain('data-dashboard-telemetry-snapshot=""');
-    expect(missionControlSrc).toContain('data-dashboard-autonomy-snapshot=""');
-  });
-});
-
-describe('Dashboard integration wiring', () => {
-  it('renders MissionControlDashboard from App cards mode', () => {
-    expect(appSrc).toContain('MissionControlDashboard');
-    expect(appSrc).toContain('company={activeCompany}');
-    expect(appSrc).toContain('isLoading={isLoading}');
-    expect(appSrc).toContain('isError={isError}');
-  });
-
-  it('persists workspace-scoped dashboard layout through company settings', () => {
-    expect(entitiesSrc).toContain('export interface CompanyDashboardLayoutSettings {');
-    expect(entitiesSrc).toContain('dashboardLayout?: CompanyDashboardLayoutSettings;');
-    expect(layoutHookSrc).toContain('ipc.companies.update');
-    expect(layoutHookSrc).toContain("queryClient.setQueryData<Company[]>(['companies']");
-    expect(layoutHookSrc).toContain("invalidateQueries({ queryKey: ['companies'] })");
-    expect(missionControlSrc).toContain('useDashboardLayoutPreferences(company)');
-    expect(missionControlSrc).toContain('data-dashboard-layout-error=""');
-  });
-
-  it('renames the default cards tab to Mission Control', () => {
-    expect(subtabsSrc).toContain(
-      "{ label: 'Mission Control', icon: LayoutGrid, subview: 'cards' }",
+  it('offers a reset only when the layout was changed', async () => {
+    setup();
+    expect(screen.queryByRole('button', { name: /Reset dashboard layout/ })).toBeNull();
+    const { panel } = setup({
+      settings: {
+        dashboardLayout: { version: 1, showAgentRuns: false, showEmployeeQueues: true },
+      },
+    });
+    expect(panel('agent-runs')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Reset dashboard layout/ }));
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settings: expect.objectContaining({
+          dashboardLayout: { version: 1, showAgentRuns: true, showEmployeeQueues: true },
+        }),
+      }),
     );
   });
 });

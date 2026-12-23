@@ -1,55 +1,63 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+/** @vitest-environment jsdom */
+import '@/components/console/test-setup';
 
-import { describe, expect, it } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 
-const currentDirname = dirname(fileURLToPath(import.meta.url));
-const ticketsViewSrc = readFileSync(join(currentDirname, 'tickets-view.tsx'), 'utf8');
-const boardSrc = readFileSync(join(currentDirname, 'kanban-board.tsx'), 'utf8');
-const detailSrc = readFileSync(join(currentDirname, 'ticket-detail.tsx'), 'utf8');
+import { TicketsView, describeTickets } from './tickets-view.js';
 
-describe('Tickets view composition + behavior carry-forward', () => {
-  it('wraps the page in console primitives (Command Console sweep, Phase 5a)', () => {
-    expect(ticketsViewSrc).toContain('data-tickets-view=""');
-    expect(ticketsViewSrc).toContain('<Faceplate');
-    expect(ticketsViewSrc).toContain('<MetricTile');
-    expect(ticketsViewSrc).toContain('<SubviewState');
-    // Legacy mission-shell composition is fully retired here.
-    expect(ticketsViewSrc).not.toContain('mission-shell');
-    expect(ticketsViewSrc).not.toMatch(/\bMission[A-Z]\w+/);
+import { useAppStore } from '@/store/app-store.js';
+import { employee, installBridge, renderView, ticket } from '@/test/harness';
+
+function setup(list: () => Promise<unknown>, companyId: string | null = 'co-1') {
+  installBridge({ tickets: { list } });
+  const { container } = renderView(<TicketsView companyId={companyId} employees={[employee()]} />);
+  return () =>
+    container.querySelector('[data-tickets-view]')?.getAttribute('data-tickets-view-state');
+}
+
+describe('TicketsView', () => {
+  it('asks for a workspace, and says when it is loading or empty', async () => {
+    expect(setup(vi.fn(), null)()).toBe('no-company');
+    const state = setup(async () => []);
+    expect(state()).toBe('loading');
+    expect(await screen.findByText('No tickets yet')).toBeInTheDocument();
+    // The one lit key is the header's, so the empty board does not repeat it.
+    expect(screen.getAllByRole('button', { name: 'Create Ticket' })).toHaveLength(2);
+    expect(state()).toBe('empty');
   });
 
-  it('pins the localized loading, error, empty, and no-company states', () => {
-    for (const selector of [
-      'data-tickets-view-state="no-company"',
-      'data-tickets-view-state="loading"',
-      'data-tickets-view-state="error"',
-      'data-tickets-view-state="empty"',
-      'data-tickets-view-state="detail-idle"',
-    ]) {
-      expect(ticketsViewSrc).toContain(selector);
-    }
+  it('can retry a failed load', async () => {
+    const list = vi.fn().mockRejectedValueOnce(new Error('locked')).mockResolvedValue([ticket()]);
+    setup(list);
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Fix the login page')).toBeInTheDocument();
   });
 
-  it('keeps the board and detail behavior but with mission styling hooks', () => {
-    expect(ticketsViewSrc).toContain('<KanbanBoard');
-    expect(ticketsViewSrc).toContain('<TicketDetailPanel');
-    expect(boardSrc).toContain('data-tickets-board=""');
-    expect(boardSrc).toContain('data-tickets-column={column.status}');
-    expect(detailSrc).toContain('data-ticket-detail=""');
-    expect(detailSrc).toContain('data-ticket-detail-state="loading"');
-    expect(detailSrc).toContain(
-      "import { ThreadMemoryCard } from '@/features/memory/thread-memory-card.js';",
-    );
-    expect(detailSrc).toContain('<ThreadMemoryCard');
-    expect(detailSrc).toContain('detail.threadId');
-    expect(detailSrc).toContain('title="Ticket memory"');
-    expect(detailSrc).toContain('data-ticket-participants=""');
-    expect(detailSrc).toContain('useAddTicketParticipant');
-    expect(detailSrc).toContain('useRemoveTicketParticipant');
-    expect(detailSrc).toContain('onClose?: () => void;');
-    expect(detailSrc).toContain('const closeDetail = onClose ?? (() => setActiveTicketId(null));');
-    expect(detailSrc).toContain('onClick={closeDetail}');
+  it('files each ticket under its status and opens one over the board', async () => {
+    setup(async () => [
+      ticket(),
+      ticket({ id: 'tick-2', title: 'Ship the beta', status: 'in-progress', assigneeId: null }),
+    ]);
+    const lane = await screen.findByRole('region', { name: 'In progress' });
+    const card = within(lane).getByRole('button', { name: /Ship the beta/ });
+    expect(card).toHaveTextContent('Unassigned');
+    await userEvent.click(card);
+    expect(useAppStore.getState().activeTicketId).toBe('tick-2');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('describeTickets', () => {
+  it('leads with what needs a person, and stays quiet otherwise', () => {
+    expect(describeTickets([ticket()])).toBe('1 ticket to finish.');
+    expect(
+      describeTickets([
+        ticket({ status: 'blocked', assigneeId: null }),
+        ticket({ priority: 'critical' }),
+        ticket({ status: 'done', priority: 'critical', assigneeId: null }),
+      ]),
+    ).toBe('2 tickets to finish, 1 blocked, 1 critical, 1 unassigned.');
   });
 });

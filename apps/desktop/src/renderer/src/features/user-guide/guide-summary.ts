@@ -4,9 +4,8 @@ import { GUIDE_TASKS } from './guide-tasks.js';
 import type { GuideSignals, GuideTask } from './guide-types.js';
 
 /**
- * Guide preferences and checklist progress: everything the always-mounted
- * sidenav badge needs, with no dependency on the guide's section copy
- * (audit 2026-10-07 P2-2). guide-progress.ts re-exports these for the view.
+ * Guide preferences and checklist progress. The left rail is always mounted and
+ * needs only this, so nothing here may import the guide's text.
  */
 
 const EMPTY_COMPLETED_TASK_IDS: string[] = [];

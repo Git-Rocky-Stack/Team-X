@@ -1,19 +1,21 @@
-import type { Employee } from '@team-x/shared-types';
+import type { Employee, Goal, Project, Ticket } from '@team-x/shared-types';
 import { useState } from 'react';
 
 import { CreateProjectDialog } from './create-project-dialog.js';
 import { GoalsView } from './goals-view.js';
+import { ProjectCard } from './project-card.js';
 import { ProjectDetailPanel } from './project-detail.js';
-import { ProjectsKanban } from './projects-kanban.js';
 import { ProjectsSubtabs } from './projects-subtabs.js';
 import { ScheduleView } from './schedule-view.js';
 
-import { SubviewState } from '@/components/console/index.js';
+import { Board, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
+import { DetailSheet } from '@/components/ui/detail-sheet.js';
 import { useGoals } from '@/hooks/use-goals.js';
-import { useProjectEventSync, useProjects } from '@/hooks/use-projects.js';
+import { useProjectEventSync, useProjects, useUpdateProject } from '@/hooks/use-projects.js';
 import { useScheduleEventSync } from '@/hooks/use-schedule.js';
 import { useTickets } from '@/hooks/use-tickets.js';
+import { PROJECT_STATUSES } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
 
 interface ProjectsViewProps {
@@ -22,53 +24,19 @@ interface ProjectsViewProps {
 }
 
 export function ProjectsView({ companyId, employees }: ProjectsViewProps) {
-  const { data: projects = [], isLoading, isError, refetch } = useProjects(companyId);
   const { data: goals = [] } = useGoals(companyId);
   const { data: tickets = [] } = useTickets(companyId);
+  const { data: projects = [] } = useProjects(companyId);
   useProjectEventSync(companyId);
   useScheduleEventSync(companyId);
-  const projectsSubview = useAppStore((s) => s.projectsSubview);
-  const activeProjectId = useAppStore((s) => s.activeProjectId);
-  const [createOpen, setCreateOpen] = useState(false);
+  const subview = useAppStore((s) => s.projectsSubview);
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full flex-col">
-        <ProjectsSubtabs />
-        <div className="flex flex-1 items-center justify-center p-6">
-          <SubviewState lampLabel="STBY" lampTone="hold" title="Loading projects…" />
-        </div>
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="flex h-full flex-col">
-        <ProjectsSubtabs />
-        <div className="flex flex-1 items-center justify-center p-6">
-          <SubviewState
-            lampLabel="NO-GO"
-            lampTone="nogo"
-            title="Failed to load projects"
-            action={
-              <Button type="button" variant="outline" onClick={() => refetch()}>
-                Retry
-              </Button>
-            }
-          />
-        </div>
-      </div>
-    );
-  }
-
-  function renderSubview() {
-    if (projectsSubview === 'goals') {
-      return <GoalsView companyId={companyId} employees={employees} />;
-    }
-
-    if (projectsSubview === 'schedule') {
-      return (
+  return (
+    <div className="rack">
+      <ProjectsSubtabs />
+      {subview === 'goals' ? (
+        <GoalsView companyId={companyId} employees={employees} />
+      ) : subview === 'schedule' ? (
         <ScheduleView
           companyId={companyId}
           employees={employees}
@@ -76,32 +44,96 @@ export function ProjectsView({ companyId, employees }: ProjectsViewProps) {
           projects={projects}
           goals={goals}
         />
+      ) : (
+        <ProjectBoard companyId={companyId} employees={employees} goals={goals} tickets={tickets} />
+      )}
+    </div>
+  );
+}
+
+interface ProjectBoardProps extends ProjectsViewProps {
+  goals: Goal[];
+  tickets: Ticket[];
+}
+
+function ProjectBoard({ companyId, employees, goals, tickets }: ProjectBoardProps) {
+  const { data: projects = [], isLoading, isError, refetch } = useProjects(companyId);
+  const updateProject = useUpdateProject();
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  function body(items: Project[]) {
+    if (isLoading) {
+      return <ViewState state="loading" title="Loading projects" />;
+    }
+    if (isError) {
+      return (
+        <ViewState
+          state="error"
+          title="Projects could not be loaded"
+          action={
+            <Button size="xs" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          }
+        />
       );
     }
-
+    if (items.length === 0) {
+      return (
+        <ViewState
+          state="empty"
+          title="No projects yet"
+          description="Create one to group tickets that finish together."
+        />
+      );
+    }
     return (
-      <div className="flex h-full">
-        <div className={`flex-1 overflow-hidden ${activeProjectId ? 'hidden lg:block' : ''}`}>
-          <ProjectsKanban
-            projects={projects}
+      <Board
+        columns={PROJECT_STATUSES}
+        items={items}
+        onMove={(project, status) => updateProject.mutate({ projectId: project.id, status })}
+        renderCard={(project) => (
+          <ProjectCard
+            project={project}
             employees={employees}
-            onCreateClick={() => setCreateOpen(true)}
+            onClick={() => setActiveProjectId(project.id)}
           />
-        </div>
-
-        {activeProjectId && (
-          <div className="w-full shrink-0 lg:w-[400px]">
-            <ProjectDetailPanel projectId={activeProjectId} employees={employees} goals={goals} />
-          </div>
         )}
-      </div>
+      />
     );
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <ProjectsSubtabs />
-      <div className="flex-1 overflow-y-auto scrollbar-thin">{renderSubview()}</div>
+    <div className="rack">
+      <ViewHeader
+        title="Projects"
+        description="Drag a project to change its status."
+        actions={
+          <Button size="xs" onClick={() => setCreateOpen(true)} disabled={!companyId}>
+            Create Project
+          </Button>
+        }
+      />
+      {body(projects)}
+
+      <DetailSheet
+        open={activeProjectId !== null}
+        onClose={() => setActiveProjectId(null)}
+        label="Project"
+        description="Status, lead, goal and tickets for one project."
+      >
+        {activeProjectId ? (
+          <ProjectDetailPanel
+            key={activeProjectId}
+            projectId={activeProjectId}
+            employees={employees}
+            goals={goals}
+            tickets={tickets}
+          />
+        ) : null}
+      </DetailSheet>
 
       <CreateProjectDialog
         open={createOpen}

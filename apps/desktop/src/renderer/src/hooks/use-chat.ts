@@ -1,17 +1,14 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DashboardEvent, SendChatRequest } from '@team-x/shared-types';
+import type {
+  DashboardEvent,
+  SendChatRequest,
+  StopChatRequest,
+  Thread,
+} from '@team-x/shared-types';
 import { useEffect } from 'react';
 
 import { ipc } from '@/lib/ipc.js';
 import { useAppStore } from '@/store/app-store.js';
-
-interface StopChatRequest {
-  threadId: string;
-}
-
-interface StopChatResponse {
-  stopped: boolean;
-}
 
 export function useChatMessages(threadId: string | null) {
   return useQuery({
@@ -39,33 +36,19 @@ export function useSendMessage() {
 }
 
 export function useStopChat() {
-  return useMutation<StopChatResponse, Error, StopChatRequest>({
-    mutationFn: async (req) => {
-      const chatApi = ipc.chat as typeof ipc.chat & {
-        stop?: (input: StopChatRequest) => Promise<StopChatResponse>;
-      };
-      if (typeof chatApi.stop !== 'function') {
-        return { stopped: false };
-      }
-      return chatApi.stop(req);
-    },
-  });
+  return useMutation({ mutationFn: (req: StopChatRequest) => ipc.chat.stop(req) });
+}
+
+/** The thread an event took place in, if it names one. */
+function eventThreadId(event: DashboardEvent): string | null {
+  const payload = event.payload as { threadId?: unknown } | null;
+  return typeof payload?.threadId === 'string' ? payload.threadId : null;
 }
 
 /**
- * Fetch all threads for the given company. Used by the thread list
- * sidebar in the chat drawer to show all conversations (user↔employee
- * DMs, employee↔employee agent threads, etc.).
- *
- * M32 T0 / F2 — subscribe to the dashboard event bus and invalidate
- * the `['threads', companyId]` query when an agentic-loop run
- * completes. Without this, a thread list opened before the run
- * finishes shows stale "No threads yet" copy (or a missing Copilot
- * row) until the next manual refetch. Architectural invariant #11
- * spells the rule out: IPC mutations must emit a bus event and
- * renderer caches subscribe to the bus for invalidation. The
- * system-agent thread is created by the main process (not the
- * renderer), so nothing else invalidates this cache.
+ * Every thread in the company. Most are opened by the main process (a ticket,
+ * a meeting, two employees talking), so the list refreshes as soon as an event
+ * names a thread it does not hold, and when a Copilot run ends.
  */
 export function useThreadList(companyId: string | null) {
   const qc = useQueryClient();
@@ -73,7 +56,11 @@ export function useThreadList(companyId: string | null) {
   useEffect(() => {
     if (!companyId) return;
     const unsubscribe = ipc.events.onDashboard((event: DashboardEvent) => {
-      if (event.type === 'agentic.completed' || event.type === 'agentic.failed') {
+      if (event.companyId !== companyId || event.type === 'token.delta') return;
+      const threadId = eventThreadId(event);
+      const known = qc.getQueryData<Thread[]>(['threads', companyId]);
+      const isNew = threadId !== null && known?.some(({ id }) => id === threadId) === false;
+      if (isNew || event.type === 'agentic.completed' || event.type === 'agentic.failed') {
         qc.invalidateQueries({ queryKey: ['threads', companyId] });
       }
     });
