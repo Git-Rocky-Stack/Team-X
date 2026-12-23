@@ -793,7 +793,7 @@ describe('query_events — typed-enum schema (H6 audit 2026-05-07)', () => {
       // path-scoped error the LLM can reason about.
       const typeIssue = parsed.error.issues.find((i) => i.path[0] === 'type');
       expect(typeIssue).toBeDefined();
-      expect(typeIssue?.code).toBe('invalid_enum_value');
+      expect(typeIssue?.code).toBe('invalid_value');
     }
   });
 

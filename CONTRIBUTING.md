@@ -37,7 +37,7 @@ Thank you for your interest in contributing to Team-X. This guide covers everyth
 git clone https://github.com/Git-Rocky-Stack/Team-X.git
 cd Team-X
 
-# Install dependencies (triggers electron-rebuild postinstall)
+# Install dependencies
 pnpm install
 
 # Start the dev server with HMR

@@ -291,7 +291,7 @@ Team-X includes comprehensive documentation across 142 files:
 ## Development
 
 ```bash
-# Install dependencies (runs electron-rebuild postinstall)
+# Install dependencies
 pnpm install
 
 # Start dev server with HMR

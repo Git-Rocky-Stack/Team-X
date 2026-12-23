@@ -129,7 +129,7 @@ export function createToolRegistry(tools: readonly Tool[]): ToolRegistry {
 // ---------------------------------------------------------------------------
 
 interface ZodLikeIssue {
-  readonly path: readonly (string | number)[];
+  readonly path: readonly PropertyKey[];
   readonly message: string;
 }
 
@@ -137,7 +137,7 @@ function formatZodIssues(issues: readonly ZodLikeIssue[]): string {
   if (issues.length === 0) return 'invalid args';
   return issues
     .map((i) => {
-      const path = i.path.length > 0 ? i.path.join('.') : '(root)';
+      const path = i.path.length > 0 ? i.path.map(String).join('.') : '(root)';
       return `${path}: ${i.message}`;
     })
     .join('; ');

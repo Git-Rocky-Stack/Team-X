@@ -21,7 +21,7 @@ pnpm --version   # must be >= 9
 ```bash
 git clone https://github.com/Git-Rocky-Stack/Team-X.git
 cd Team-X
-pnpm install     # runs electron-rebuild for native modules + fetches llama.cpp binaries (soft)
+pnpm install     # fetches the native modules' ready-made binaries and llama.cpp (soft)
 ```
 
 ## Development build (hot reload, no installer)
@@ -74,7 +74,7 @@ pnpm -F @team-x/desktop test:e2e    # builds, then runs the Playwright E2E suite
 
 - **electron-vite** — builds and bundles main / preload / renderer
 - **electron-builder** — creates platform-specific installers
-- **electron-rebuild** — rebuilds native modules (better-sqlite3, keytar) on install
+- **better-sqlite3, keytar** — ship ready-made Node-API binaries, so an install needs no compiler; electron-builder rebuilds them for the target when packaging
 - **`scripts/fetch-llama-binaries.mjs`** — fetches SHA-verified llama.cpp binaries
   (pinned release in root `package.json` → `llamaCppRelease`); soft-fails during
   `pnpm install`, fetches all targets during `prepack`

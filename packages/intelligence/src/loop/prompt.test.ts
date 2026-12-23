@@ -204,6 +204,26 @@ describe('buildProviderToolDescriptors', () => {
     expect(props.order.enum).toEqual(['asc', 'desc']);
   });
 
+  it('describes what the model has to send: no defaults required, nothing extra allowed', () => {
+    const [d] = buildProviderToolDescriptors([
+      {
+        name: 'filtered',
+        description: 'Filtered read.',
+        schema: z.object({
+          query: z.string(),
+          limit: z.number().default(10),
+          filter: z.object({ level: z.string() }).optional(),
+        }),
+      },
+    ]);
+    expect(d.jsonSchema).not.toHaveProperty('$schema');
+    expect(d.jsonSchema).toMatchObject({
+      required: ['query'],
+      additionalProperties: false,
+      properties: { filter: { additionalProperties: false } },
+    });
+  });
+
   it('returns an empty array when no tools are passed', () => {
     expect(buildProviderToolDescriptors([])).toEqual([]);
   });

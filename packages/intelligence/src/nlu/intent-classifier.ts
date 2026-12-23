@@ -321,7 +321,7 @@ const intentNameSchema = z.enum(INTENT_NAMES);
 
 const llmResponseSchema = z.object({
   intent: intentNameSchema,
-  entities: z.record(z.string()).default({}),
+  entities: z.record(z.string(), z.string()).default({}),
   confidence: z.number().min(0).max(1),
   missingSlots: z.array(z.string()).default([]),
 });
