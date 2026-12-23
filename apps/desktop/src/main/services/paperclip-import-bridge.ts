@@ -20,6 +20,8 @@ import type {
 } from '@team-x/shared-types';
 import { validateCompanyPackage } from '@team-x/shared-types';
 
+import { HUMAN_USER_ID } from '../db/human-user.js';
+
 import { collectRuntimeSecretRefs } from './runtime-secret-refs.js';
 
 export interface PaperclipExportBundle {
@@ -33,11 +35,8 @@ export interface PaperclipExportBundle {
   sourcePath?: string | null;
 }
 
-// The preview shape moved to `@team-x/shared-types/paperclip.ts` when this
-// bridge was wired to IPC: the renderer shows the operator what an import would
-// produce, so both sides of the boundary need it. The raw `PaperclipExportBundle`
-// deliberately did NOT move — the untyped shape of someone else's export folder
-// is not something the renderer should ever reason about.
+// The renderer shows what an import would produce, so the preview shape is
+// shared. The raw export above is not: only this file reads that untyped data.
 export type {
   PaperclipImportBridgePreview,
   PaperclipUnsupportedAdapter,
@@ -93,7 +92,6 @@ interface SkillRecord {
 
 const TEAMX_PACKAGE_VERSION = 1;
 const DEFAULT_SOURCE_APP_VERSION = 'paperclip-import-bridge';
-const DEFAULT_OPERATOR_ID = 'rocky';
 const SECRET_REF_VERSION = 'runtime-secret-ref-v1';
 const SUPPORTED_ADAPTER_KIND_BY_TYPE: Array<[RegExp, RuntimeProfileKind]> = [
   [/^(teamx|internal|teamx-internal)$/i, 'teamx-internal'],
@@ -558,7 +556,7 @@ export function previewPaperclipImportBridge(
       status: item.status,
       priority: item.priority,
       assigneeId,
-      reporterId: assigneeId ?? DEFAULT_OPERATOR_ID,
+      reporterId: assigneeId ?? HUMAN_USER_ID,
       reporterKind: assigneeId ? 'employee' : 'user',
       labelsJson: JSON.stringify(item.labels),
       dependenciesJson: JSON.stringify(item.dependencies),
@@ -638,7 +636,7 @@ export function previewPaperclipImportBridge(
           : typeof bundle.exportedAt === 'number'
             ? new Date(bundle.exportedAt).toISOString()
             : nowDate.toISOString(),
-      exportedByOperatorId: options.exportedByOperatorId ?? DEFAULT_OPERATOR_ID,
+      exportedByOperatorId: options.exportedByOperatorId ?? HUMAN_USER_ID,
       sharingMode: 'local',
       sections: [],
       redactions: [],

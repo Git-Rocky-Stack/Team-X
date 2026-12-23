@@ -44,6 +44,8 @@ import {
 interface Fixture {
   ctx: TestDbHandle;
   bus: ReturnType<typeof createEventBus>;
+  /** Everything the bus sent out, live-only events included. */
+  seen: DashboardEvent[];
   messages: ReturnType<typeof createMessagesRepo>;
   runs: ReturnType<typeof createRunsRepo>;
   events: ReturnType<typeof createEventsRepo>;
@@ -64,6 +66,8 @@ async function buildFixture(): Promise<Fixture> {
   const runs = createRunsRepo(ctx.db);
   const events = createEventsRepo(ctx.db);
   const bus = createEventBus({ repo: events });
+  const seen: DashboardEvent[] = [];
+  bus.subscribe((event) => seen.push(event));
 
   const companyId = companies.create({
     name: 'Strategia-X',
@@ -98,6 +102,7 @@ async function buildFixture(): Promise<Fixture> {
   return {
     ctx,
     bus,
+    seen,
     messages,
     runs,
     events,
@@ -275,8 +280,8 @@ describe('runAgent', () => {
         },
       ]);
 
-      // -- Event sequence (replayed from the DB) --
-      const events = f.bus.replaySince(0);
+      // -- Event sequence (as subscribers saw it) --
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual([
         'work.started',
         'token.delta',
@@ -560,7 +565,7 @@ describe('runAgent', () => {
 
       // Bus emitted work.started + token.delta (for the partial chunk)
       // + work.failed — but NO work.completed.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       const types = events.map((e) => e.type);
       expect(types).toContain('work.started');
       expect(types).toContain('work.failed');
@@ -599,7 +604,7 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('error');
       expect(runRows[0]?.error).toMatch(/usage record/);
 
-      const types = f.bus.replaySince(0).map((e) => e.type);
+      const types = f.seen.map((e) => e.type);
       expect(types).toContain('work.failed');
       expect(types).not.toContain('work.completed');
     });
@@ -638,7 +643,7 @@ describe('runAgent', () => {
       expect(messages[0]?.content).toMatch(/couldn't complete that reply/i);
       expect(messages[0]?.content).toMatch(/no assistant text/i);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       const types = events.map((e) => e.type);
       expect(types).toEqual(['work.started', 'work.failed']);
       expect(types).not.toContain('work.completed');
@@ -731,7 +736,7 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('cancelled');
       expect(runRows[0]?.error).toMatch(/canceled|aborted/i);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.failed']);
       expect(events.map((e) => e.type)).not.toContain('work.completed');
 
@@ -784,7 +789,7 @@ describe('runAgent', () => {
       expect(messages[0]?.content).toMatch(/provider stalled/i);
       expect(messages[0]?.content).toMatch(/please retry/i);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.failed']);
       expect(events.map((e) => e.type)).not.toContain('work.completed');
       expect(f.costCalls).toHaveLength(0);
@@ -844,7 +849,7 @@ describe('runAgent', () => {
       const messages = f.messages.listByThread(f.threadId);
       expect(messages[0]?.content).toBe('cold start reply');
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.completed']);
       expect(f.costCalls).toHaveLength(1);
     });
@@ -897,7 +902,7 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('success');
       expect(runRows[0]?.toolCallsCount).toBe(1);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'tool.called', 'work.completed']);
       expect(f.costCalls).toHaveLength(1);
       expect(f.costCalls[0]).toMatchObject({ promptTokens: 20, completionTokens: 4 });
@@ -952,7 +957,7 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('success');
       expect(runRows[0]?.toolCallsCount).toBe(1);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'tool.called', 'work.completed']);
     });
   });
@@ -1131,7 +1136,7 @@ describe('runAgent', () => {
 
       // No work.failed emitted — the user-visible event sequence looks
       // identical to a clean first-attempt success.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual([
         'work.started',
         'token.delta',
@@ -1184,7 +1189,7 @@ describe('runAgent', () => {
       // The renderer-visible event for the retry-exhausted case is the
       // same single `work.failed` it would have seen in any other
       // failure mode — only the message text changes.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'work.failed']);
     });
 
@@ -1375,7 +1380,7 @@ describe('runAgent', () => {
 
       // Every event emitted during the run shares the trace ID — the
       // audit's "reconstruct end-to-end run from logs" requirement.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.length).toBeGreaterThan(0);
       for (const e of events) {
         expect(e.traceId).toBe(result.traceId);
@@ -1549,7 +1554,7 @@ describe('runAgent', () => {
         },
       );
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       const tokenDeltas = events.filter((e) => e.type === 'token.delta');
       // One event per chunk — batching is DB-only.
       expect(tokenDeltas).toHaveLength(deltas.length);

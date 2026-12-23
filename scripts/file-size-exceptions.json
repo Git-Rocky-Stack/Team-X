@@ -6,7 +6,7 @@
       "reason": "Declarative: one Drizzle table definition per entity. Splitting by table would scatter the relations drizzle-kit reads from one schema module."
     },
     "apps/desktop/src/main/ipc/register.ts": {
-      "maxLines": 1534,
+      "maxLines": 1499,
       "reason": "Declarative: one ipcMain.handle binding per channel, held in parity with the preload, REQUEST_CHANNELS and the shared-types IpcContract by channel-parity.test.ts. Split candidate by the same bounded contexts as ipc/handlers/."
     },
     "apps/desktop/src/main/orchestrator/execution-tools.ts": {
@@ -46,7 +46,7 @@
       "reason": "Pending decomposition: separate the parse pipeline (classifier, resolver, slot filler) from execute dispatch."
     },
     "apps/desktop/src/main/services/company-portability-service.ts": {
-      "maxLines": 2049,
+      "maxLines": 1849,
       "reason": "Pending decomposition: split export, import preview, import apply and template library into separate modules behind the service facade."
     },
     "apps/desktop/src/main/services/context-assembler-service.ts": {
@@ -78,39 +78,11 @@
       "reason": "Pending decomposition: separate skill installation (fetch, verify) from the registry."
     },
     "apps/desktop/src/preload/api.ts": {
-      "maxLines": 1327,
+      "maxLines": 1324,
       "reason": "Declarative: the CHANNELS table and one window.teamx binding per channel, held in parity by channel-parity.test.ts. Split candidate by the same bounded contexts as shared-types ipc/bridge-*.ts."
     },
-    "apps/desktop/src/renderer/src/features/autonomy/autonomy-view.tsx": {
-      "maxLines": 1103,
-      "reason": "Pending decomposition: each autonomy tab body becomes its own component."
-    },
-    "apps/desktop/src/renderer/src/features/autonomy/runtime-profiles-panel.tsx": {
-      "maxLines": 1056,
-      "reason": "Pending decomposition: split the profile editor form from the profile list and bindings."
-    },
-    "apps/desktop/src/renderer/src/features/command/command-palette.tsx": {
-      "maxLines": 1145,
-      "reason": "Pending decomposition: split the parse/clarify/confirm state machine into a hook and the result panes into components."
-    },
-    "apps/desktop/src/renderer/src/features/dashboard/mission-control-dashboard.tsx": {
-      "maxLines": 1764,
-      "reason": "Pending decomposition: each dashboard panel becomes its own component file under features/dashboard/."
-    },
-    "apps/desktop/src/renderer/src/features/projects/schedule-view.tsx": {
-      "maxLines": 817,
-      "reason": "Pending decomposition: split the calendar grid from the item editor."
-    },
-    "apps/desktop/src/renderer/src/features/settings/extensions-section.tsx": {
-      "maxLines": 846,
-      "reason": "Pending decomposition: split the MCP server list from the extension install flow."
-    },
-    "apps/desktop/src/renderer/src/features/settings/portability-section.tsx": {
-      "maxLines": 1066,
-      "reason": "Pending decomposition: export, import and templates panels become separate components."
-    },
     "apps/desktop/src/renderer/src/features/user-guide/guide-content.ts": {
-      "maxLines": 1598,
+      "maxLines": 1081,
       "reason": "Static content: the User Guide copy (sections, tasks, actions). Data, not logic; the checklist tasks already live apart in guide-tasks.ts."
     },
     "packages/intelligence/src/knowledge/graph.ts": {

@@ -281,7 +281,7 @@ export function createEndpointService(deps: EndpointServiceDeps): EndpointServic
             },
           },
           status: 'unreachable',
-          lastError: `HTTP ${response.status} redirect${location ? ` to ${location}` : ''} — endpoints must answer /v1/models directly; redirects are not followed.`,
+          lastError: `HTTP ${response.status} redirect${location ? ` to ${location}` : ''}. Endpoints must answer /v1/models directly: redirects are not followed.`,
         };
       }
 
@@ -297,7 +297,7 @@ export function createEndpointService(deps: EndpointServiceDeps): EndpointServic
             error: { kind: 'endpoint-auth-failed', url: endpoint.baseUrl },
           },
           status: 'auth-failed',
-          lastError: `HTTP ${response.status} — authentication rejected.`,
+          lastError: `HTTP ${response.status}: authentication rejected.`,
         };
       }
 
@@ -312,7 +312,7 @@ export function createEndpointService(deps: EndpointServiceDeps): EndpointServic
           },
         },
         status: 'unreachable',
-        lastError: `HTTP ${response.status} — ${response.statusText || 'request failed'}.`,
+        lastError: `HTTP ${response.status}: ${response.statusText || 'request failed'}.`,
       };
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);

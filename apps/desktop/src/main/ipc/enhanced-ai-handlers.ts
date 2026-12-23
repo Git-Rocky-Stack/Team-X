@@ -119,7 +119,7 @@ export function buildEnhancedAiHandlers(deps: EnhancedAiHandlersDeps): EnhancedA
 
     async query(input) {
       if (!service) {
-        throw new Error('Enhanced AI service not available — configure LLM provider first');
+        throw new Error('Enhanced AI is not available. Set up a model provider first.');
       }
       // `companyId` and `usePlanning` used to be dropped here, so every query
       // ran against a company that does not exist and returned no context.
@@ -136,7 +136,7 @@ export function buildEnhancedAiHandlers(deps: EnhancedAiHandlersDeps): EnhancedA
 
     async indexWithSemanticChunking(input) {
       if (!service) {
-        throw new Error('Enhanced AI service not available — configure LLM provider first');
+        throw new Error('Enhanced AI is not available. Set up a model provider first.');
       }
       return service.indexWithSemanticChunking({
         companyId: input.companyId,
@@ -148,7 +148,7 @@ export function buildEnhancedAiHandlers(deps: EnhancedAiHandlersDeps): EnhancedA
 
     async extractAndStoreFacts(input) {
       if (!service) {
-        throw new Error('Enhanced AI service not available — configure LLM provider first');
+        throw new Error('Enhanced AI is not available. Set up a model provider first.');
       }
       return service.extractAndStoreFacts(input.conversation, {
         sourceId: input.sourceId,
@@ -169,7 +169,7 @@ export function buildEnhancedAiHandlers(deps: EnhancedAiHandlersDeps): EnhancedA
 
     async createPlan(input) {
       if (!service) {
-        throw new Error('Enhanced AI service not available — configure LLM provider first');
+        throw new Error('Enhanced AI is not available. Set up a model provider first.');
       }
       return service.createPlan(input.query);
     },

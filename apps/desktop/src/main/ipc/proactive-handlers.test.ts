@@ -120,7 +120,6 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
     copilotAnalyzerService: noop,
     copilotEventWindow: noop,
     bus,
-    ensurePostRestoreBootstrap: noop,
     ensureSystemForCompany: noop,
     getHardwareProfile: noop,
     proactiveTriggerService,

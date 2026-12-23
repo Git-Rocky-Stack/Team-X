@@ -51,6 +51,7 @@ import type {
   ReviewAuthorityRequestRequest,
   SelectDirectoryResponse,
   SelectFileResponse,
+  SelectFilesResponse,
   TestMcpConnectionRequest,
   TestMcpConnectionResponse,
   UpsertSkillAssignmentRequest,
@@ -140,6 +141,8 @@ export interface TeamXApiWorkspace {
      * selected path. Feeds `localGguf.library.addFile`.
      */
     selectGgufFile(options?: { title?: string }): Promise<SelectFileResponse>;
+    /** Open a native picker for one or more files of any type. Feeds `vault.upload`. */
+    selectFiles(options?: { title?: string }): Promise<SelectFilesResponse>;
   };
   companies: {
     /** Return every company. Phase 1 + Phase 5.6 onwards may return many. */
@@ -173,7 +176,7 @@ export interface TeamXApiWorkspace {
      * `companiesRepo.create`, then synchronously invokes
      * `ensureSystemForCompany(companyId)` which delegates to
      * `ensureSystemAgent` + `ensureSystemCopilot` (same path used by
-     * `seed.ts::seedIfEmpty` and `backupService.ensurePostRestoreSystemEmployees`).
+     * `seed.ts::seedIfEmpty` and the per-company pass at start-up).
      * After the bootstrap returns, the handler emits a `company.created`
      * bus event with the new company id + the two system employee ids
      * (architectural invariant #11) so renderer caches can invalidate.

@@ -898,7 +898,7 @@ async function dispatch(req: ExecuteRequest, h: CommandHandlers): Promise<Dispat
       const employees = await h.employeesList({ companyId: req.companyId });
       const active = employees.filter((emp) => (emp.status ?? 'active') === 'active');
       if (active.length === 0) {
-        throw new Error('No active employees — hire someone before calling a meeting');
+        throw new Error('There are no active employees. Hire someone before calling a meeting.');
       }
       const firstActive = active[0];
       if (!firstActive) {

@@ -318,7 +318,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         (ticket): ScheduleItem => ({
           id: `ticket-due-${ticket.id}`,
           companyId,
-          title: `Ticket due: ${ticket.title}`,
+          title: ticket.title,
           description: ticket.description,
           kind: 'deadline',
           status: ticket.status === 'done' ? 'completed' : 'scheduled',
@@ -348,7 +348,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         (project): ScheduleItem => ({
           id: `project-target-${project.id}`,
           companyId,
-          title: `Project target: ${project.title}`,
+          title: project.title,
           description: project.description,
           kind: 'milestone',
           status:
@@ -381,7 +381,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         (goal): ScheduleItem => ({
           id: `goal-target-${goal.id}`,
           companyId,
-          title: `Goal target: ${goal.title}`,
+          title: goal.title,
           description: goal.description,
           kind: 'milestone',
           status:

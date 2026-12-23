@@ -47,7 +47,7 @@ export interface GovernedCompletionInput {
 /** Thrown when the company is over a budget hard cap; nothing was called. */
 export class BudgetBlockedCompletionError extends Error {
   constructor(companyId: string) {
-    super(`budget hard cap reached for company "${companyId}" — model call skipped`);
+    super(`budget hard cap reached for company "${companyId}", so the model was not called`);
     this.name = 'BudgetBlockedCompletionError';
   }
 }

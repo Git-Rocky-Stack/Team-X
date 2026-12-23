@@ -658,20 +658,7 @@ export function createPlanExecutor(options: {
       ];
 
       for (const step of plan.steps) {
-        const statusIcon =
-          step.status === 'completed'
-            ? '✅'
-            : step.status === 'failed'
-              ? '❌'
-              : step.status === 'in_progress'
-                ? '🔄'
-                : step.status === 'blocked'
-                  ? '🚫'
-                  : step.status === 'skipped'
-                    ? '⏭️'
-                    : '⏳';
-
-        lines.push(`  ${statusIcon} ${step.description}`);
+        lines.push(`  [${step.status.replace('_', ' ')}] ${step.description}`);
 
         if (step.tool) {
           lines.push(`     Tool: ${step.tool}`);

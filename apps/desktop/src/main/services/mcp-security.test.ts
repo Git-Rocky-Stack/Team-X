@@ -258,7 +258,7 @@ describe('validateExecutable (C5)', () => {
     if (!out.ok) {
       expect(out.reason).toBe('bare-name-not-absolute');
       expect(out.message).toMatch(/absolute path/);
-      expect(out.message).toMatch(/PATH lookup is attacker-controlled/);
+      expect(out.message).toMatch(/could control the PATH lookup/);
     }
   });
 

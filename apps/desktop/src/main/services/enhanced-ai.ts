@@ -517,7 +517,7 @@ export function createEnhancedAiService(options: EnhancedAiServiceOptions): Enha
       const executor = getPlanner();
       if (!executor) {
         throw new Error(
-          'Enhanced AI planning is disabled — enable Multi-Turn Planning in Settings → Enhanced AI and configure an LLM provider.',
+          'Planning is off. Turn on multi-turn planning in Settings, Enhanced AI, and set up a model provider.',
         );
       }
 

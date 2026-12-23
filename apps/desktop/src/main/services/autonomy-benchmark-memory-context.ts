@@ -4,6 +4,7 @@ import type {
   RuntimeProfileKind,
   TicketCheckoutStatus,
 } from '@team-x/shared-types';
+import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 
 import { createArtifactsRepo } from '../db/repos/artifacts.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
@@ -15,7 +16,7 @@ import { createRuntimeProfilesRepo } from '../db/repos/runtime-profiles.js';
 import { createRuntimeSessionsRepo } from '../db/repos/runtime-sessions.js';
 import { createTicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
-import { makeTestDb } from '../db/test-helpers.js';
+import type * as schema from '../db/schema.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 
 import { createArtifactService } from './artifact-service.js';
@@ -70,23 +71,43 @@ function safeSlug(value: string): string {
     .toLowerCase();
 }
 
-export async function createInMemoryAutonomyBenchmarkScenarioContext(input: {
+/** An empty, migrated database that lives as long as one scenario. */
+export interface BenchmarkDb<TRunResult> {
+  db: BaseSQLiteDatabase<'sync', TRunResult, typeof schema>;
+  close(): void;
+}
+
+interface ScenarioInput {
   runtimeKind: RuntimeProfileKind;
   scenarioId: AutonomyBenchmarkScenarioId;
   mode: AutonomyBenchmarkMode;
   now?: number;
-}): Promise<AutonomyBenchmarkScenarioContext> {
-  const testDb = await makeTestDb();
-  const companiesRepo = createCompaniesRepo(testDb.db);
-  const employeesRepo = createEmployeesRepo(testDb.db);
-  const runtimeProfilesRepo = createRuntimeProfilesRepo(testDb.db);
-  const ticketsRepo = createTicketsRepo(testDb.db);
-  const runsRepo = createRunsRepo(testDb.db);
-  const eventsRepo = createEventsRepo(testDb.db);
-  const toolCallsRepo = createToolCallsRepo(testDb.db);
-  const runtimeSessionsRepo = createRuntimeSessionsRepo(testDb.db);
-  const ticketCheckoutsRepo = createTicketCheckoutsRepo(testDb.db);
-  const artifactsRepo = createArtifactsRepo(testDb.db);
+}
+
+/**
+ * Runs scenarios against a database of their own. The caller opens it: the app
+ * uses its native SQLite, tests and the CLI use one that runs under plain Node.
+ */
+export function createBenchmarkContextFactory<TRunResult>(
+  openDb: () => BenchmarkDb<TRunResult> | Promise<BenchmarkDb<TRunResult>>,
+) {
+  return async (input: ScenarioInput) => createScenarioContext(await openDb(), input);
+}
+
+function createScenarioContext<TRunResult>(
+  scenarioDb: BenchmarkDb<TRunResult>,
+  input: ScenarioInput,
+): AutonomyBenchmarkScenarioContext {
+  const companiesRepo = createCompaniesRepo(scenarioDb.db);
+  const employeesRepo = createEmployeesRepo(scenarioDb.db);
+  const runtimeProfilesRepo = createRuntimeProfilesRepo(scenarioDb.db);
+  const ticketsRepo = createTicketsRepo(scenarioDb.db);
+  const runsRepo = createRunsRepo(scenarioDb.db);
+  const eventsRepo = createEventsRepo(scenarioDb.db);
+  const toolCallsRepo = createToolCallsRepo(scenarioDb.db);
+  const runtimeSessionsRepo = createRuntimeSessionsRepo(scenarioDb.db);
+  const ticketCheckoutsRepo = createTicketCheckoutsRepo(scenarioDb.db);
+  const artifactsRepo = createArtifactsRepo(scenarioDb.db);
   const bus = createEventBus({ repo: eventsRepo });
   const artifactService = createArtifactService({ artifactsRepo });
   const runtimeAuditNormalizer = createRuntimeAuditNormalizer({
@@ -257,7 +278,7 @@ export async function createInMemoryAutonomyBenchmarkScenarioContext(input: {
       };
     },
     close() {
-      testDb.close();
+      scenarioDb.close();
     },
   };
 }

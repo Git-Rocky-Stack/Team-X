@@ -93,12 +93,7 @@ import type {
   IpcVaultService,
 } from './deps-services.js';
 
-/**
- * Hardcoded id of the (single) human user in Phase 1. Replaced by a
- * real users table in Phase 2 — the constant is exported so the IPC
- * register layer and any future settings UI can reference one source.
- */
-export const HUMAN_USER_ID = 'rocky';
+export { HUMAN_USER_ID } from '../../db/human-user.js';
 
 /**
  * Re-export shared-types symbols that handler consumers (tests, the
@@ -476,6 +471,10 @@ export interface IpcHandlerDeps {
   secretsStore: IpcSecretsStore;
   settingsRepo: IpcSettingsRepo;
   vaultService: IpcVaultService;
+  /** Show a path in the operating system's file manager (Electron `shell.showItemInFolder`). */
+  revealInFolder: (absolutePath: string) => void;
+  /** Folder that exported files are written to. */
+  exportDir: () => string;
   backupService: IpcBackupService;
   auditRepo: IpcAuditRepo;
   updaterService: IpcUpdaterService;
@@ -505,27 +504,10 @@ export interface IpcHandlerDeps {
    */
   bus?: IpcEventBus;
   /**
-   * Post-restore bootstrap callback — invoked by `backup.restore`
-   * AFTER the DB + vault files have been swapped in. Composition
-   * root captures `db` + `companiesRepo` + `roleLookup` in the
-   * closure and delegates to
-   * `backupService.ensurePostRestoreSystemEmployees`. Optional so
-   * existing tests + pre-F4 callers don't need to wire it; the
-   * handler passes the counts through to the response as
-   * `undefined` when the dep is missing. Phase 5 — M33 F4.
-   */
-  ensurePostRestoreBootstrap?: () => {
-    companiesScanned: number;
-    agentsCreated: number;
-    copilotsCreated: number;
-    skipped: Array<{ companyId: string; reason: string }>;
-  };
-  /**
    * Per-company system-employee bootstrap callback — invoked by
    * `companies.create` AFTER the new company row inserts and BEFORE
    * the `company.created` bus event fires. Composition root captures
-   * `db` + `roleLookup` (the same handles the F4 post-restore sweep
-   * uses) and delegates to `ensureSystemAgent` + `ensureSystemCopilot`
+   * `db` + `roleLookup` and delegates to `ensureSystemAgent` + `ensureSystemCopilot`
    * from `services/system-agent-bootstrap.ts`.
    *
    * Returns the seeded employee ids so the IPC response can hand them

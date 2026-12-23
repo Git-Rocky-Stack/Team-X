@@ -7,7 +7,8 @@
  * the event bus (invariant #6).
  */
 
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import type { AuditFilter, AuditStats } from '@team-x/shared-types';
+import { and, count, desc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 
 import type { Schema } from '../client.js';
@@ -15,125 +16,101 @@ import { events } from '../schema.js';
 
 export type { EventRow } from './events.js';
 
-export interface AuditFilter {
-  companyId: string;
-  eventTypes?: string[];
-  actorId?: string;
-  fromMs?: number;
-  toMs?: number;
-  limit?: number;
-  offset?: number;
-}
-
-export interface AuditStats {
-  totalEvents: number;
-  eventsToday: number;
-  topEventTypes: Array<{ eventType: string; count: number }>;
-}
-
 type AuditDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
+const DEFAULT_LIMIT = 100;
+const TOP_EVENT_TYPES = 10;
+
+const CSV_COLUMNS = [
+  'id',
+  'companyId',
+  'actorId',
+  'actorKind',
+  'eventType',
+  'createdAt',
+] as const satisfies ReadonlyArray<keyof typeof events.$inferSelect>;
+
+function csvField(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+/** What a company did. Pieces of a reply still being written are not actions. */
+function recordedBy(companyId: string) {
+  return and(eq(events.companyId, companyId), ne(events.eventType, 'token.delta'));
+}
+
+function whereFilter(filter: AuditFilter) {
+  return and(
+    recordedBy(filter.companyId),
+    filter.actorId ? eq(events.actorId, filter.actorId) : undefined,
+    filter.actorKinds?.length ? inArray(events.actorKind, filter.actorKinds) : undefined,
+    filter.eventTypes?.length ? inArray(events.eventType, filter.eventTypes) : undefined,
+    filter.fromMs === undefined ? undefined : gte(events.createdAt, filter.fromMs),
+    filter.toMs === undefined ? undefined : lte(events.createdAt, filter.toMs),
+  );
+}
+
 export function createAuditRepo<TRunResult>(db: AuditDb<TRunResult>) {
-  // Named so sibling calls resolve lexically instead of through the receiver:
-  // `this.x()` breaks the moment a method is destructured or passed as a
-  // callback, which is a trap this object literal has no reason to carry.
-  const impl = {
-    /**
-     * Filtered, paginated event listing for the audit log.
-     * Supports filtering by event type, actor, and date range.
-     */
+  /** Every event that matches, newest first. Exports ignore the page being viewed. */
+  function listAll(filter: AuditFilter) {
+    return db
+      .select()
+      .from(events)
+      .where(whereFilter(filter))
+      .orderBy(desc(events.createdAt), desc(events.id))
+      .all();
+  }
+
+  return {
+    /** One page of the audit log. */
     list(filter: AuditFilter) {
-      const conditions = [eq(events.companyId, filter.companyId)];
-
-      if (filter.actorId) {
-        conditions.push(eq(events.actorId, filter.actorId));
-      }
-      if (filter.fromMs !== undefined) {
-        conditions.push(gte(events.createdAt, filter.fromMs));
-      }
-      if (filter.toMs !== undefined) {
-        conditions.push(lte(events.createdAt, filter.toMs));
-      }
-
-      let rows = db
+      return db
         .select()
         .from(events)
-        .where(and(...conditions))
+        .where(whereFilter(filter))
         .orderBy(desc(events.createdAt), desc(events.id))
+        .limit(filter.limit ?? DEFAULT_LIMIT)
+        .offset(filter.offset ?? 0)
         .all();
-
-      // Filter by event types in-memory (Drizzle doesn't have IN() for dynamic arrays easily)
-      if (filter.eventTypes && filter.eventTypes.length > 0) {
-        const types = new Set(filter.eventTypes);
-        rows = rows.filter((r) => types.has(r.eventType));
-      }
-
-      // Apply offset + limit
-      const offset = filter.offset ?? 0;
-      const limit = filter.limit ?? 100;
-      return rows.slice(offset, offset + limit);
     },
 
-    /**
-     * Aggregate statistics for the audit summary cards.
-     */
+    /** Totals for the audit header and its event-type filters. */
     stats(companyId: string): AuditStats {
-      const allEvents = db.select().from(events).where(eq(events.companyId, companyId)).all();
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
 
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todayMs = todayStart.getTime();
-      const eventsToday = allEvents.filter((e) => e.createdAt >= todayMs).length;
+      const inCompany = recordedBy(companyId);
+      const total = db.select({ value: count() }).from(events).where(inCompany).get();
+      const sinceMidnight = db
+        .select({ value: count() })
+        .from(events)
+        .where(and(inCompany, gte(events.createdAt, today.getTime())))
+        .get();
 
-      // Count by event type
-      const typeCounts = new Map<string, number>();
-      for (const e of allEvents) {
-        typeCounts.set(e.eventType, (typeCounts.get(e.eventType) ?? 0) + 1);
-      }
-      const topEventTypes = Array.from(typeCounts.entries())
-        .map(([eventType, count]) => ({ eventType, count }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 10);
-
+      const byType = count();
       return {
-        totalEvents: allEvents.length,
-        eventsToday,
-        topEventTypes,
+        totalEvents: total?.value ?? 0,
+        eventsToday: sinceMidnight?.value ?? 0,
+        topEventTypes: db
+          .select({ eventType: events.eventType, count: byType })
+          .from(events)
+          .where(inCompany)
+          .groupBy(events.eventType)
+          .orderBy(desc(byType), events.eventType)
+          .limit(TOP_EVENT_TYPES)
+          .all(),
       };
     },
 
-    /**
-     * Export events as JSON string (for file save).
-     */
     exportJson(filter: AuditFilter): string {
-      const rows = impl.list({ ...filter, limit: 10000 });
-      return JSON.stringify(rows, null, 2);
+      return JSON.stringify(listAll(filter), null, 2);
     },
 
-    /**
-     * Export events as CSV string (for file save).
-     */
     exportCsv(filter: AuditFilter): string {
-      const rows = impl.list({ ...filter, limit: 10000 });
-      const header = 'id,companyId,actorId,actorKind,eventType,createdAt,payload';
-      const lines = rows.map((r) => {
-        const payload = r.payloadJson.replace(/"/g, '""');
-        return `${r.id},${r.companyId},${r.actorId},${r.actorKind},${r.eventType},${r.createdAt},"${payload}"`;
-      });
-      return [header, ...lines].join('\n');
-    },
-
-    /**
-     * Get distinct event types for a company (for filter chip population).
-     */
-    distinctEventTypes(companyId: string): string[] {
-      const rows = db
-        .select({ eventType: events.eventType })
-        .from(events)
-        .where(eq(events.companyId, companyId))
-        .all();
-      return [...new Set(rows.map((r) => r.eventType))].sort();
+      const lines = listAll(filter).map((row) =>
+        [...CSV_COLUMNS.map((column) => String(row[column])), csvField(row.payloadJson)].join(','),
+      );
+      return [[...CSV_COLUMNS, 'payload'].join(','), ...lines].join('\n');
     },
   };
-  return impl;
 }

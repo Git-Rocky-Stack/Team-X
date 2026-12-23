@@ -395,6 +395,10 @@ export interface IpcContractOperations {
     request: { fileId: string };
     response: VaultDownloadResponse;
   };
+  'vault.reveal': {
+    request: { fileId: string };
+    response: undefined;
+  };
   'vault.list': {
     request: { companyId: string };
     response: VaultFile[];

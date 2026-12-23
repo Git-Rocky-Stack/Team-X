@@ -322,15 +322,9 @@ describe('buildOrchestrator', () => {
       // -- History mapping: the one existing user message is delivered as role='user' --
       expect(captured.messages).toEqual([{ role: 'user', content: 'hi iris' }]);
 
-      // -- Event sequence --
+      // -- Stored events: the token deltas in between are live only --
       const events = orchestrator.bus.replaySince(0).map((e) => e.type);
-      expect(events).toEqual([
-        'work.started',
-        'token.delta',
-        'token.delta',
-        'token.delta',
-        'work.completed',
-      ]);
+      expect(events).toEqual(['work.started', 'work.completed']);
       // Silence an "unused" lint warning if it crops up.
       void runRows;
     });

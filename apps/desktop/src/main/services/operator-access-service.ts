@@ -12,6 +12,7 @@ import type {
   SharedOperatorAuthMode,
 } from '@team-x/shared-types';
 
+import { HUMAN_USER_ID } from '../db/human-user.js';
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { OperatorInviteRow, OperatorRow, OperatorsRepo } from '../db/repos/operators.js';
 
@@ -24,7 +25,7 @@ import type { OperatorInviteRow, OperatorRow, OperatorsRepo } from '../db/repos/
  * operators table lands. A later migration can rename the public-facing
  * label without rewriting every historical row.
  */
-export const LOCAL_OWNER_OPERATOR_ID = 'rocky';
+export const LOCAL_OWNER_OPERATOR_ID = HUMAN_USER_ID;
 export const LOCAL_OWNER_OPERATOR_NAME = 'Local Owner';
 
 function rowToOperatorInvite(row: OperatorInviteRow): OperatorInvite {

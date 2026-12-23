@@ -451,7 +451,7 @@ describe('privacy-tier enforcement', () => {
 
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only. Choose a local provider (Ollama) or raise the privacy tier.',
+        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) or raise the privacy tier.',
       );
       // Refused before the adapter is built — no client, no key handed out.
       expect(calls.makeAnthropic).toEqual([]);
@@ -538,7 +538,7 @@ describe('privacy-tier enforcement', () => {
 
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only. Choose a local provider (Ollama) for this employee or raise the privacy tier.',
+        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) for this employee or raise the privacy tier.',
       );
       expect(calls.makeAnthropic).toEqual([]);
     });
@@ -589,7 +589,7 @@ describe('privacy-tier enforcement', () => {
       await expect(
         makeFactory().resolveForEmployee(makeEmployee({ providerPref: null })),
       ).rejects.toThrow(
-        /Provider "Anthropic \(.+\)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only/,
+        /Provider "Anthropic \(.+\)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only/,
       );
     });
 
@@ -661,7 +661,7 @@ describe('privacy-tier enforcement', () => {
       const attempt = adapter?.embed(['confidential board memo']);
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only. Choose a local provider (Ollama) in Settings → Retrieval or raise the privacy tier.',
+        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Retrieval, or raise the privacy tier.',
       );
       expect(calls.embedded).toEqual([]);
     });

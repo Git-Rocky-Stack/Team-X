@@ -20,6 +20,7 @@ import type {
   EventType,
 } from '@team-x/shared-types';
 
+import { HUMAN_USER_ID } from '../db/human-user.js';
 import type {
   ApprovalDecisionRow,
   ApprovalItemRow,
@@ -291,7 +292,7 @@ export function createBudgetGovernanceService(
     runtimeProfilesService,
     bus,
     orchestrator,
-    operatorId = 'rocky',
+    operatorId = HUMAN_USER_ID,
     now = () => Date.now(),
     logger = console,
   } = deps;
@@ -313,14 +314,11 @@ export function createBudgetGovernanceService(
 
   function getSummary(policy: BudgetPolicy, referenceMs: number): BudgetPolicySummary {
     const window = currentMonthlyWindow(referenceMs);
-    const currentSpendUsd = budgetsRepo.sumLedgerAmount(
-      policy.companyId,
-      policy.scopeKind,
-      policy.scopeRefId,
-      window.startAt,
-      window.endAt,
+    const { companyId, scopeKind, scopeRefId } = policy;
+    return summarizePolicy(
+      policy,
+      budgetsRepo.sumLedgerAmount(companyId, scopeKind, scopeRefId, window.startAt, window.endAt),
     );
-    return summarizePolicy(policy, currentSpendUsd);
   }
 
   function hydrateApprovalItem(row: ApprovalItemRow): ApprovalItem {

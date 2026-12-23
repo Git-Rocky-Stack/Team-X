@@ -183,7 +183,7 @@ describe('MCP IPC handlers', () => {
             name: 'Context7',
             slug: 'context7-company',
             sourceKind: 'template',
-            sourceRef: 'Built-in template · Context7',
+            sourceRef: 'Built-in template, Context7',
             version: null,
             updateChannel: null,
             manifestJson: JSON.stringify({ templateId: 'template-1' }),
@@ -294,7 +294,7 @@ describe('MCP IPC handlers', () => {
       'server-2',
       expect.objectContaining({
         sourceKind: 'template',
-        sourceRef: 'Built-in template · Context7',
+        sourceRef: 'Built-in template, Context7',
         manifestPatch: expect.objectContaining({
           templateId: 'template-1',
           templateName: 'Context7',

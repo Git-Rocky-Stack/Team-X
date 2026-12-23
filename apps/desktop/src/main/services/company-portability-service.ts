@@ -28,14 +28,11 @@ function isHostSpecificNativePath(value: string): boolean {
 import {
   type AuthorityGrant,
   type BudgetPolicy,
-  COMPANY_PACKAGE_IMPORT_PLAN_ACTIONS,
   COMPANY_PACKAGE_MODES,
   COMPANY_PACKAGE_SECTIONS,
   type CompanyImportPreview,
   type CompanyPackage,
   type CompanyPackageCompanySnapshot,
-  type CompanyPackageImportPlan,
-  type CompanyPackageImportPlanAction,
   type CompanyPackageManifest,
   type CompanyPackageMissingSecretRef,
   type CompanyPackageMode,
@@ -75,6 +72,7 @@ import type { CreateRoutineInput } from '../db/repos/routines.js';
 import type { CreateRuntimeProfileInput } from '../db/repos/runtime-profiles.js';
 import type { TicketRow } from '../db/repos/tickets.js';
 
+import { buildImportPlan } from './company-import-plan.js';
 import { collectRuntimeSecretRefs, isRuntimeSecretRef } from './runtime-secret-refs.js';
 
 export const PORTABILITY_PACKAGE_VERSION = 1;
@@ -1165,205 +1163,6 @@ function createImportWarnings(
   return warnings;
 }
 
-function planTotals(items: CompanyPackageImportPlan['items']) {
-  const totals = Object.fromEntries(
-    COMPANY_PACKAGE_IMPORT_PLAN_ACTIONS.map((action) => [action, 0]),
-  ) as Record<CompanyPackageImportPlanAction, number>;
-  for (const item of items) {
-    totals[item.action] += 1;
-  }
-  return totals;
-}
-
-function formatCount(count: number, singular: string, plural = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : plural}`;
-}
-
-function buildImportPlan(input: {
-  packageData: CompanyPackage;
-  source: CompanyPackageSourceRef;
-  suggestedSlug: string;
-  missingSecretRefs: CompanyPackageMissingSecretRef[];
-}): CompanyPackageImportPlan {
-  const { packageData, source, suggestedSlug, missingSecretRefs } = input;
-  const items: CompanyPackageImportPlan['items'] = [];
-  const originalSlug = normalizeSlugCandidate(packageData.company.slug);
-  const companyAction = suggestedSlug === originalSlug ? 'create' : 'rename';
-
-  items.push({
-    id: 'company',
-    section: 'company',
-    action: companyAction,
-    label: companyAction === 'rename' ? 'Create renamed workspace' : 'Create workspace',
-    detail:
-      companyAction === 'rename'
-        ? `Workspace slug "${packageData.company.slug}" is taken locally, so dry-run will create "${suggestedSlug}".`
-        : `Workspace "${packageData.company.name}" will be created with slug "${suggestedSlug}".`,
-    count: 1,
-  });
-
-  const employees = packageData.employees?.length ?? 0;
-  items.push({
-    id: 'employees',
-    section: 'employees',
-    action: employees > 0 ? 'create' : 'skip',
-    label: employees > 0 ? 'Create employees' : 'Skip employees',
-    detail:
-      employees > 0
-        ? `${formatCount(employees, 'employee')} will be recreated with new local ids.`
-        : 'No employee section is present in this package.',
-    count: employees,
-  });
-
-  const orgEdges = packageData.orgEdges?.length ?? 0;
-  items.push({
-    id: 'org',
-    section: 'org',
-    action: orgEdges > 0 ? 'create' : 'skip',
-    label: orgEdges > 0 ? 'Create org chart edges' : 'Skip org chart',
-    detail:
-      orgEdges > 0
-        ? `${formatCount(orgEdges, 'reporting edge')} will be remapped after employee ids are created.`
-        : 'No org chart edges are present in this package.',
-    count: orgEdges,
-  });
-
-  const runtimeProfiles = packageData.autonomy?.runtimeProfiles?.length ?? 0;
-  items.push({
-    id: 'runtime-profiles',
-    section: 'autonomy',
-    action: runtimeProfiles > 0 ? 'create' : 'skip',
-    label: runtimeProfiles > 0 ? 'Create runtime profiles' : 'Skip runtime profiles',
-    detail:
-      runtimeProfiles > 0
-        ? `${formatCount(runtimeProfiles, 'runtime profile')} will be imported and revalidated on this host.`
-        : 'No runtime profiles are present in this package.',
-    count: runtimeProfiles,
-  });
-
-  const runtimeBindings = (packageData.autonomy?.runtimeProfiles ?? []).reduce(
-    (total, profile) => total + profile.boundEmployeeIds.length,
-    0,
-  );
-  if (runtimeProfiles > 0) {
-    items.push({
-      id: 'runtime-bindings',
-      section: 'runtime-bindings',
-      action: runtimeBindings > 0 ? 'create' : 'skip',
-      label: runtimeBindings > 0 ? 'Create runtime bindings' : 'Skip runtime bindings',
-      detail:
-        runtimeBindings > 0
-          ? `${formatCount(runtimeBindings, 'employee binding')} will be remapped onto imported employee ids.`
-          : 'Runtime profiles have no employee bindings to remap.',
-      count: runtimeBindings,
-    });
-  }
-
-  const routines = packageData.autonomy?.routines?.length ?? 0;
-  items.push({
-    id: 'routines',
-    section: 'autonomy',
-    action: routines > 0 ? 'create' : 'skip',
-    label: routines > 0 ? 'Create routines' : 'Skip routines',
-    detail:
-      routines > 0
-        ? `${formatCount(routines, 'routine')} will be recreated with volatile run state reset.`
-        : 'No routines are present in this package.',
-    count: routines,
-  });
-
-  const budgetPolicies = packageData.autonomy?.budgetPolicies?.length ?? 0;
-  items.push({
-    id: 'budget-policies',
-    section: 'budget-policies',
-    action: budgetPolicies > 0 ? 'create' : 'skip',
-    label: budgetPolicies > 0 ? 'Create budget policies' : 'Skip budget policies',
-    detail:
-      budgetPolicies > 0
-        ? `${formatCount(budgetPolicies, 'budget policy', 'budget policies')} will be remapped to the imported company, employee, runtime, or routine ids.`
-        : 'No budget policies are present in this package.',
-    count: budgetPolicies,
-  });
-
-  const extensions = packageData.extensions?.extensions?.length ?? 0;
-  const globalExtensions = (packageData.extensions?.extensions ?? []).filter(
-    (extension) => extension.companyId === null,
-  ).length;
-  items.push({
-    id: 'extensions',
-    section: 'extensions',
-    action: extensions - globalExtensions > 0 ? 'create' : 'skip',
-    label: extensions - globalExtensions > 0 ? 'Create extensions' : 'Skip extensions',
-    detail:
-      extensions - globalExtensions > 0
-        ? `${formatCount(extensions - globalExtensions, 'workspace extension')} will be recreated. ${globalExtensions} global/template extension row(s) will be skipped.`
-        : 'No workspace-scoped extensions are present in this package.',
-    count: extensions - globalExtensions,
-  });
-
-  const goals = packageData.goals?.length ?? 0;
-  const projects = packageData.projects?.length ?? 0;
-  const tickets = packageData.tickets?.length ?? 0;
-  const liveStateCount = goals + projects + tickets;
-  items.push({
-    id: 'work-state',
-    section: 'projects',
-    action: liveStateCount > 0 ? 'create' : 'skip',
-    label: liveStateCount > 0 ? 'Create work state' : 'Skip live work state',
-    detail:
-      liveStateCount > 0
-        ? `${formatCount(goals, 'goal')}, ${formatCount(projects, 'project')}, and ${formatCount(tickets, 'ticket')} will be recreated with remapped ids.`
-        : 'Template packages intentionally omit live goals, projects, and tickets.',
-    count: liveStateCount,
-  });
-
-  const starterAssets = packageData.starterAssets?.length ?? 0;
-  if (starterAssets > 0) {
-    items.push({
-      id: 'starter-assets',
-      section: 'starter-assets',
-      action: 'skip',
-      label: 'Skip starter asset materialization',
-      detail: `${formatCount(starterAssets, 'starter asset')} will stay as package metadata until file materialization lands.`,
-      count: starterAssets,
-    });
-  }
-
-  if (missingSecretRefs.length > 0) {
-    const bindable = missingSecretRefs.filter((secret) => secret.bindable).length;
-    const manual = missingSecretRefs.length - bindable;
-    items.push({
-      id: 'secret-bindings',
-      section: 'secret-bindings',
-      action: 'replace',
-      label: 'Replace missing local secrets',
-      detail: `${formatCount(bindable, 'bindable secret')} can be written to the OS keychain during install or import. ${formatCount(manual, 'redacted field')} still require manual configuration.`,
-      count: missingSecretRefs.length,
-      blocking: false,
-    });
-  }
-
-  if (packageData.manifest.mode === 'template') {
-    items.push({
-      id: 'template-library',
-      section: 'template-library',
-      action: 'create',
-      label: 'Install template card',
-      detail:
-        'Template mode can be installed into the local library and reused from the workspace create flow.',
-      count: 1,
-    });
-  }
-
-  return {
-    source,
-    items,
-    totals: planTotals(items),
-    canImport: true,
-    canInstallTemplate: packageData.manifest.mode === 'template',
-  };
-}
-
 async function readPackageFromDisk(packagePath: string): Promise<CompanyPackage> {
   let raw: string;
   try {
@@ -1504,6 +1303,7 @@ function buildImportPreview(
       packageData,
       source,
       suggestedSlug,
+      renamed: suggestedSlug !== normalizeSlugCandidate(packageData.company.slug),
       missingSecretRefs,
     }),
     source,

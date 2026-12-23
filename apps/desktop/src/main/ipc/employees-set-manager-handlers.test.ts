@@ -545,8 +545,7 @@ describe('IPC: employees.setManager — defensive guards', () => {
     // BUG-003 + BUG-004 hardening: the handler no longer pre-checks
     // wouldCycle; the repo's setManager throws with a `[org-edges]
     // setManager: would create cycle` prefix and the handler catches +
-    // rewraps to surface the friendlier `would create reporting cycle`
-    // message. The fake's `shouldThrowCycleOnSetManager` flag drives
+    // rewraps to say who already reports to whom. The fake's `shouldThrowCycleOnSetManager` flag drives
     // the throw path.
     const fx = buildFixture();
     fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
@@ -554,7 +553,7 @@ describe('IPC: employees.setManager — defensive guards', () => {
     fx.orgEdges.shouldThrowCycleOnSetManager = true;
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
-    ).rejects.toThrow(/would create reporting cycle/);
+    ).rejects.toThrow(/already reports to .+, directly or through someone else/);
     // setManager IS invoked (the repo is what throws now); previously
     // the handler-side pre-check short-circuited before the repo call.
     // No bus event because the throw cascades out of the handler.
@@ -645,7 +644,7 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
     fx.employees.put(makeEmployeeRow({ id: 'peer', level: 'ic' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'peer' }),
-    ).rejects.toThrow(/level inversion — manager \(ic\) must be at a strictly more senior level/);
+    ).rejects.toThrow(/is not senior enough to manage/);
     expect(fx.orgEdges.setManagerCalls).toEqual([]);
     expect(fx.bus.emitted).toEqual([]);
   });
@@ -656,7 +655,7 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
     fx.employees.put(makeEmployeeRow({ id: 'ic-mgr', level: 'ic' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'officer', managerId: 'ic-mgr' }),
-    ).rejects.toThrow(/level inversion/);
+    ).rejects.toThrow(/is not senior enough to manage/);
     expect(fx.orgEdges.setManagerCalls).toEqual([]);
   });
 
@@ -677,7 +676,7 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
     fx.employees.put(makeEmployeeRow({ id: 'cfo', level: 'officer' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'ceo', managerId: 'cfo' }),
-    ).rejects.toThrow(/level inversion/);
+    ).rejects.toThrow(/is not senior enough to manage/);
   });
 
   it('normalizes case-and-whitespace differences (Senior Management = senior-management)', async () => {

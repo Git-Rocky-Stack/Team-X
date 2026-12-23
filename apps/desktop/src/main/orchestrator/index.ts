@@ -66,6 +66,7 @@ import {
   RUN_CHECKPOINT_RESUMABLE_KINDS,
 } from '@team-x/shared-types';
 
+import { HUMAN_USER_ID } from '../db/human-user.js';
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
@@ -84,8 +85,6 @@ import { markWorkFailureReported } from './work-failure-reports.js';
 // ---------------------------------------------------------------------------
 // Repo shapes
 // ---------------------------------------------------------------------------
-
-const HUMAN_USER_ID = 'rocky';
 
 /**
  * Narrowed repo interfaces. Each one declares exactly the methods the

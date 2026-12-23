@@ -3,6 +3,7 @@
  * providers, vault, backup, attachments, audit log, updater, RAG management.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { ActorKind } from '../entities.js';
 import type { PrivacyTier, ProviderKind } from '../providers.js';
 
 // ---------------------------------------------------------------------------
@@ -173,6 +174,12 @@ export interface SelectDirectoryResponse {
 export interface SelectFileResponse {
   canceled: boolean;
   filePath: string | null;
+}
+
+/** Result of the native multi-file picker (`system.selectFiles`). */
+export interface SelectFilesResponse {
+  canceled: boolean;
+  filePaths: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -413,27 +420,9 @@ export interface BackupDeleteResponse {
   deletedPath: string;
 }
 
+/** Sent just before the app restarts, which is when the backup is put in place. */
 export interface BackupRestoreResponse {
   manifest: BackupManifest;
-  /**
-   * Post-restore system-employee bootstrap counts (M33 follow-up F4).
-   * Either or both `agentsCreated` / `copilotsCreated` are non-zero
-   * only when the restored backup pre-dates the migration that
-   * introduced the corresponding system row (M31 for agent, M33 for
-   * copilot). `skipped` captures per-company ensure failures without
-   * aborting the restore — callers surface a user-facing warning
-   * when non-empty.
-   *
-   * Optional for forward-compatibility with older handler
-   * implementations that predate F4; renderer consumers should
-   * tolerate `undefined`.
-   */
-  postRestoreSystemEmployees?: {
-    companiesScanned: number;
-    agentsCreated: number;
-    copilotsCreated: number;
-    skipped: Array<{ companyId: string; reason: string }>;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -491,6 +480,8 @@ export interface AuditFilter {
   companyId: string;
   eventTypes?: string[];
   actorId?: string;
+  /** Match who caused the event by kind: the operator, or the app's own services. */
+  actorKinds?: ActorKind[];
   fromMs?: number;
   toMs?: number;
   limit?: number;

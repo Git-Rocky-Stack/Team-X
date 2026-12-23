@@ -288,7 +288,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
       // for malformed-by-construction slugs.
       if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) {
         throw new Error(
-          `[ipc] companies.create: slug "${slug}" must match /^[a-z0-9][a-z0-9-]{0,62}$/ (lowercase alphanumerics + hyphen, 1–63 chars, no leading hyphen)`,
+          `[ipc] companies.create: slug "${slug}" must match /^[a-z0-9][a-z0-9-]{0,62}$/ (1 to 63 lowercase letters, digits and hyphens, not starting with a hyphen)`,
         );
       }
       if (
@@ -533,7 +533,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
       if (req.slug !== undefined) {
         if (typeof req.slug !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(req.slug)) {
           throw new Error(
-            `[ipc] companies.update: slug "${String(req.slug)}" must match /^[a-z0-9][a-z0-9-]{0,62}$/ (lowercase alphanumerics + hyphen, 1–63 chars, no leading hyphen)`,
+            `[ipc] companies.update: slug "${String(req.slug)}" must match /^[a-z0-9][a-z0-9-]{0,62}$/ (1 to 63 lowercase letters, digits and hyphens, not starting with a hyphen)`,
           );
         }
         patch.slug = req.slug;

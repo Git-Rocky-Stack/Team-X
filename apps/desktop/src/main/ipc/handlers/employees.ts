@@ -512,7 +512,7 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
           }
         } else if (managerRank >= reportRank) {
           throw new Error(
-            `[ipc] employees.setManager: level inversion — manager (${manager.level}) must be at a strictly more senior level than report (${employee.level})`,
+            `[ipc] employees.setManager: ${manager.name} is not senior enough to manage ${employee.name}.`,
           );
         }
 
@@ -532,7 +532,7 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.includes('[org-edges] setManager: would create cycle')) {
             throw new Error(
-              `[ipc] employees.setManager: would create reporting cycle — ${managerId} already reports (directly or transitively) to ${employeeId}`,
+              `[ipc] employees.setManager: ${manager.name} already reports to ${employee.name}, directly or through someone else.`,
             );
           }
           throw err;

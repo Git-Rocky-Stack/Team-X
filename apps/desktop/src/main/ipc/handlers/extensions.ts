@@ -255,7 +255,7 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
 
       extensionsRegistry?.syncMcpServer(serverId, {
         sourceKind: 'template',
-        sourceRef: `Built-in template · ${template.name}`,
+        sourceRef: `Built-in template, ${template.name}`,
         manifestPatch: {
           templateId: template.id,
           templateName: template.name,

@@ -275,6 +275,23 @@ describe('events repo', () => {
       expect(result.every((e) => e.companyId === 'co-1')).toBe(true);
     });
 
+    it('leaves token deltas out, so they cannot crowd a page', () => {
+      const append = (eventType: string) =>
+        events.append({
+          companyId: 'co-1',
+          actorId: 'a',
+          actorKind: 'system',
+          eventType,
+          payload: {},
+        });
+      append('work.started');
+      append('token.delta');
+      append('token.delta');
+      expect(events.listByCompany('co-1', undefined, 2).map((e) => e.eventType)).toEqual([
+        'work.started',
+      ]);
+    });
+
     it('returns events newest-first', async () => {
       const { id: a } = events.append({
         companyId: 'co-1',

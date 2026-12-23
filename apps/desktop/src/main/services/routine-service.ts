@@ -478,12 +478,12 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
           });
 
           console.log(
-            `[routines] ✅ Agent wakeup queued for ${routine.workConfig.assigneeId} - routine completed, ticket created: ${ticketResult.ticketId}`,
+            `[routines] Agent wakeup queued for ${routine.workConfig.assigneeId} - routine completed, ticket created: ${ticketResult.ticketId}`,
           );
         } catch (wakeupError) {
           // Log but don't fail the routine run if wakeup fails
           logger?.error(
-            `[routines] ⚠️ Failed to queue agent wakeup for ${routine.workConfig.assigneeId}:`,
+            `[routines] Failed to queue agent wakeup for ${routine.workConfig.assigneeId}:`,
             wakeupError,
           );
         }

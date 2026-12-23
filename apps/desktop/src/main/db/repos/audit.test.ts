@@ -1,3 +1,4 @@
+import type { ActorKind } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
@@ -84,6 +85,36 @@ describe('audit repo', () => {
       expect(rows[0]?.actorId).toBe('emp-1');
     });
 
+    it('filters by actor kind', () => {
+      seedEvents();
+      const kindsOf = (actorKinds: ActorKind[]) =>
+        audit.list({ companyId: 'co-1', actorKinds }).map((row) => row.actorKind);
+      expect(kindsOf(['user'])).toEqual(['user']);
+      expect(kindsOf(['system', 'orchestrator'])).toEqual(['orchestrator']);
+    });
+
+    it('leaves streamed text chunks out of the log and its totals', () => {
+      seedEvents();
+      events.append({
+        companyId: 'co-1',
+        actorId: 'emp-1',
+        actorKind: 'employee',
+        eventType: 'token.delta',
+        payload: { delta: 'Hel' },
+      });
+      expect(audit.list({ companyId: 'co-1' })).toHaveLength(3);
+      expect(audit.stats('co-1')).toMatchObject({ totalEvents: 3, eventsToday: 3 });
+      expect(audit.stats('co-1').topEventTypes.map((type) => type.eventType)).not.toContain(
+        'token.delta',
+      );
+    });
+
+    it('fills a page after filtering, not before', () => {
+      seedEvents();
+      const rows = audit.list({ companyId: 'co-1', eventTypes: ['employee.hired'], limit: 1 });
+      expect(rows.map((row) => row.eventType)).toEqual(['employee.hired']);
+    });
+
     it('respects limit and offset', () => {
       seedEvents();
       const page1 = audit.list({ companyId: 'co-1', limit: 2, offset: 0 });
@@ -155,6 +186,13 @@ describe('audit repo', () => {
       expect(parsed).toHaveLength(3);
     });
 
+    it('exports every match, whichever page is on screen', () => {
+      seedEvents();
+      const page = { companyId: 'co-1', limit: 1, offset: 2 };
+      expect(JSON.parse(audit.exportJson(page))).toHaveLength(3);
+      expect(audit.exportCsv(page).split('\n')).toHaveLength(4);
+    });
+
     it('respects filters in export', () => {
       seedEvents();
       const json = audit.exportJson({
@@ -189,19 +227,6 @@ describe('audit repo', () => {
       // The stored payloadJson contains: {"key":"value with \"quotes\""}
       // After CSV escaping (replace " with ""): {""key"":""value with \""quotes\""}
       expect(csv).toContain('""key""');
-    });
-  });
-
-  describe('distinctEventTypes', () => {
-    it('returns sorted unique event types for a company', () => {
-      seedEvents();
-      const types = audit.distinctEventTypes('co-1');
-      expect(types).toEqual(['employee.hired', 'ticket.created', 'work.completed']);
-    });
-
-    it('returns empty array for unknown company', () => {
-      const types = audit.distinctEventTypes('co-nonexistent');
-      expect(types).toHaveLength(0);
     });
   });
 });

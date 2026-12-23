@@ -360,7 +360,7 @@ export function validateExecutable(
     return {
       ok: false,
       reason: 'empty-command',
-      message: 'Empty MCP command — config must specify a `command` string.',
+      message: 'Empty MCP command. The config must have a `command`.',
     };
   }
   const trimmed = command.trim();
@@ -382,7 +382,7 @@ export function validateExecutable(
     return {
       ok: false,
       reason: 'bare-name-not-absolute',
-      message: `MCP command must be an absolute path. Got "${trimmed}". Bare names like "node" or "npx" are refused because PATH lookup is attacker-controlled — list the absolute path of the binary in mcp-allowlist.json.`,
+      message: `MCP command must be an absolute path. Got "${trimmed}". Bare names like "node" or "npx" are refused because someone else could control the PATH lookup. List the absolute path of the binary in mcp-allowlist.json.`,
     };
   }
 
@@ -392,7 +392,7 @@ export function validateExecutable(
       ok: false,
       reason: 'allowlist-empty',
       message:
-        'MCP executable allowlist is empty — no servers can spawn. Add an entry to mcp-allowlist.json to authorize a binary.',
+        'The MCP executable allowlist is empty, so no server can start. Add an entry to mcp-allowlist.json to authorize a binary.',
     };
   }
 

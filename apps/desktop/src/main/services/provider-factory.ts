@@ -184,7 +184,7 @@ export class PrivacyTierViolationError extends Error {
       args.remedyScope === 'employee'
         ? ' for this employee'
         : args.remedyScope === 'retrieval'
-          ? ' in Settings → Retrieval'
+          ? ' in Settings, Retrieval,'
           : '';
     const subject =
       args.purpose === 'embedding'
@@ -194,7 +194,7 @@ export class PrivacyTierViolationError extends Error {
           : 'Provider';
     const reason = args.reason ? ` ${args.reason}` : '';
     super(
-      `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings → Privacy allows ${maxLabel}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
+      `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${maxLabel}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
     );
     this.name = 'PrivacyTierViolationError';
     this.providerId = provider.id;

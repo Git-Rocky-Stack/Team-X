@@ -162,6 +162,30 @@ describe('tickets repo', () => {
     });
   });
 
+  describe('update status', () => {
+    it('stamps closedAt when a status change finishes the ticket, and clears it on the way back', () => {
+      const id = tickets.create({ companyId, title: 'Drag me', reporterId: 'rocky' });
+
+      tickets.update(id, { status: 'done' });
+      const closedAt = tickets.getById(id)?.closedAt;
+      expect(closedAt).toBeTypeOf('number');
+
+      tickets.update(id, { status: 'done', title: 'Still done' });
+      expect(tickets.getById(id)?.closedAt).toBe(closedAt);
+
+      tickets.update(id, { status: 'in-progress' });
+      expect(tickets.getById(id)?.closedAt).toBeNull();
+    });
+
+    it('leaves closedAt alone when the status is not part of the change', () => {
+      const id = tickets.create({ companyId, title: 'Done', reporterId: 'rocky' });
+      tickets.close(id);
+      const closedAt = tickets.getById(id)?.closedAt;
+      tickets.update(id, { priority: 'high' });
+      expect(tickets.getById(id)?.closedAt).toBe(closedAt);
+    });
+  });
+
   describe('close', () => {
     it('sets status to done and stamps closedAt', () => {
       const id = tickets.create({ companyId, title: 'T', reporterId: 'rocky' });

@@ -213,6 +213,7 @@ import type {
   ScheduleItem,
   SelectDirectoryResponse,
   SelectFileResponse,
+  SelectFilesResponse,
   SendChatRequest,
   SendChatResponse,
   SettingsGetAgenticResponse,
@@ -321,6 +322,7 @@ export interface IpcRendererLike {
 const CHANNELS = {
   systemSelectDirectory: 'system.selectDirectory',
   systemSelectGgufFile: 'system.selectGgufFile',
+  systemSelectFiles: 'system.selectFiles',
   companiesList: 'companies.list',
   companiesExportPackage: 'companies.exportPackage',
   companiesPreviewImportPackage: 'companies.previewImportPackage',
@@ -481,6 +483,7 @@ const CHANNELS = {
   // Vault management (Phase 4 — M21)
   vaultUpload: 'vault.upload',
   vaultDownload: 'vault.download',
+  vaultReveal: 'vault.reveal',
   vaultList: 'vault.list',
   vaultSearch: 'vault.search',
   vaultDelete: 'vault.delete',
@@ -598,25 +601,18 @@ function telemetryEmployeeStatsRequest(
  * method routes through the same transport.
  */
 export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
+  // A bare call crosses the bridge with no argument at all, not `undefined`.
+  const openDialog = <Response>(channel: string, options?: { title?: string }) =>
+    (options ? ipc.invoke(channel, options) : ipc.invoke(channel)) as Promise<Response>;
+
   return {
     system: {
-      // Forward `options` only when the caller supplied it, so a bare
-      // `selectDirectory()` still crosses the bridge with an empty argument
-      // list rather than an explicit `undefined`. Behaviourally identical —
-      // the handler defaults either way — but it keeps the wire payload
-      // minimal and the channel's no-arg contract intact for the callers that
-      // predate the option.
       selectDirectory: (options?: { title?: string }) =>
-        (options === undefined
-          ? ipc.invoke(CHANNELS.systemSelectDirectory)
-          : ipc.invoke(
-              CHANNELS.systemSelectDirectory,
-              options,
-            )) as Promise<SelectDirectoryResponse>,
+        openDialog<SelectDirectoryResponse>(CHANNELS.systemSelectDirectory, options),
       selectGgufFile: (options?: { title?: string }) =>
-        (options === undefined
-          ? ipc.invoke(CHANNELS.systemSelectGgufFile)
-          : ipc.invoke(CHANNELS.systemSelectGgufFile, options)) as Promise<SelectFileResponse>,
+        openDialog<SelectFileResponse>(CHANNELS.systemSelectGgufFile, options),
+      selectFiles: (options?: { title?: string }) =>
+        openDialog<SelectFilesResponse>(CHANNELS.systemSelectFiles, options),
     },
     companies: {
       list: () => ipc.invoke(CHANNELS.companiesList) as ReturnType<TeamXApi['companies']['list']>,
@@ -1038,6 +1034,7 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.vaultUpload, req) as Promise<VaultUploadResponse>,
       download: (fileId: string) =>
         ipc.invoke(CHANNELS.vaultDownload, { fileId }) as Promise<VaultDownloadResponse>,
+      reveal: (fileId: string) => ipc.invoke(CHANNELS.vaultReveal, { fileId }) as Promise<void>,
       list: (companyId: string) =>
         ipc.invoke(CHANNELS.vaultList, { companyId }) as Promise<VaultFile[]>,
       search: (companyId: string, query: string) =>

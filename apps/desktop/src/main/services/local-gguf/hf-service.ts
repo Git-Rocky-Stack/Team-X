@@ -853,7 +853,7 @@ export function createHfService(deps: HfServiceDeps = {}): HfService {
     if (record.state === 'cancelled') return;
     if (record.state === 'completed') {
       throw new HfServiceError(
-        'Cannot cancel a completed download — delete the file from the library instead.',
+        'This download has finished. Delete the file from the library instead.',
       );
     }
     record.pauseRequested = false;

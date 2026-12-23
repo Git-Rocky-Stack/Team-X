@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 
 import type { CopilotExportRequest, CopilotExportResponse } from '@team-x/shared-types';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
 
@@ -14,7 +15,7 @@ type CopilotExportRepoHarness = {
   listActiveForExport: ReturnType<typeof vi.fn>;
 };
 
-const writtenPaths: string[] = [];
+let exportDir: string;
 
 function asCopilotExportHandlers(handlers: ReturnType<typeof createIpcHandlers>) {
   return handlers as CopilotExportHandlers;
@@ -78,16 +79,20 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
     auditRepo: noop,
     updaterService: noop,
     copilotInsightsRepo,
+    revealInFolder: vi.fn(),
+    exportDir: () => exportDir,
     bus,
     getHardwareProfile: () => ({}) as never,
     ...overrides,
   } as unknown as IpcHandlerDeps;
 }
 
+beforeEach(() => {
+  exportDir = mkdtempSync(join(tmpdir(), 'team-x-export-test-'));
+});
+
 afterEach(() => {
-  for (const filePath of writtenPaths.splice(0)) {
-    rmSync(filePath, { force: true });
-  }
+  rmSync(exportDir, { recursive: true, force: true });
 });
 
 describe('copilot.export IPC handler', () => {
@@ -173,7 +178,6 @@ describe('copilot.export IPC handler', () => {
       category: 'cost',
       severity: 'warning',
     });
-    writtenPaths.push(result.filePath);
 
     expect(result).toMatchObject({
       rowCount: 1,
@@ -182,8 +186,9 @@ describe('copilot.export IPC handler', () => {
       scope: 'company',
     });
     expect(basename(result.filePath)).toMatch(/^copilot-insights-export-.+\.json$/);
-    expect(result.filePath).toContain('team-x-exports');
+    expect(dirname(result.filePath)).toBe(exportDir);
     expect(existsSync(result.filePath)).toBe(true);
+    expect(deps.revealInFolder).toHaveBeenCalledWith(result.filePath);
     expect(repo.listActiveForExport).toHaveBeenCalledWith({
       scope: 'company',
       companyId: 'company-1',
@@ -214,7 +219,6 @@ describe('copilot.export IPC handler', () => {
       format: 'csv',
       scope: 'all',
     });
-    writtenPaths.push(result.filePath);
 
     expect(result).toMatchObject({
       rowCount: 1,

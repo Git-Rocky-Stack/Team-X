@@ -79,7 +79,7 @@ export function classifyHost(host: string): 'local' | 'public' | 'resolve' {
 }
 
 const LOCAL_TIER_RULE =
-  'Endpoints are Local privacy tier — they may only point at loopback, an RFC1918 / link-local address, or a .local / bare LAN hostname that resolves only to such addresses.';
+  'Endpoints count as local, so they may only point at this computer, a private or link-local address, or a .local or bare LAN hostname that resolves only to such addresses.';
 
 /**
  * Why `hostname` is not provably on the local network, or null when it is.

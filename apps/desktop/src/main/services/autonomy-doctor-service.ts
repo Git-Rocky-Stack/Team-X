@@ -152,8 +152,7 @@ function errorCheck(
         severity: 'blocked',
         title: `${label} failed`,
         detail,
-        action:
-          'Inspect the main-process logs and rerun Autonomy Doctor after the underlying read succeeds.',
+        action: 'Check again. If it keeps failing, the log of the main process says why.',
       }),
     ],
   });
@@ -183,8 +182,8 @@ function collectInlineSensitiveValues(
   return refs;
 }
 
-function statusWord(status: RuntimeProfileStatus): string {
-  return status === 'unknown' ? 'not validated' : status;
+function statusPhrase(status: RuntimeProfileStatus): string {
+  return status === 'unknown' ? 'has not been checked' : `is ${status}`;
 }
 
 function profileIsExecutionCapable(profile: RuntimeProfileSummary): boolean {
@@ -197,8 +196,13 @@ function backupAgeMs(entry: BackupEntry, now: number): number | null {
   return Math.max(0, now - parsed);
 }
 
+/** `1 budget`, `3 budgets`. */
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
 function daysText(ms: number): string {
-  return `${Math.floor(ms / (24 * 60 * 60 * 1000))}d`;
+  return count(Math.floor(ms / (24 * 60 * 60 * 1000)), 'day');
 }
 
 export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
@@ -257,10 +261,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'db-integrity.quick-check',
           severity: 'blocked',
-          title: 'SQLite quick-check failed',
+          title: 'The database file is damaged',
           detail: result,
-          action:
-            'Create a backup, stop the app, and inspect the SQLite file before launching more autonomous work.',
+          action: 'Restore the latest backup in Settings, Data before you start more work.',
         }),
       ],
     });
@@ -305,9 +308,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: `migrations.${table}`,
           severity: 'blocked',
-          title: `Missing table: ${table}`,
-          detail: `Autonomous runtime mechanics require the ${table} table.`,
-          action: 'Run the migration bootstrap before using external runtimes in this workspace.',
+          title: `The ${table} table is missing`,
+          detail: 'Runtimes cannot work without it.',
+          action: 'Restart Team-X. It updates the database when it starts.',
         }),
       ),
     });
@@ -345,10 +348,8 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
             id: 'backup-posture.none',
             severity: 'warning',
             title: 'No backup exists',
-            detail:
-              'Autonomous runtime work should have a current recovery point before long-running agents are allowed to mutate state.',
-            action:
-              'Create a backup from Settings > Backup before running unattended external agents.',
+            detail: 'Without one, there is no way back from a mistake an agent makes on its own.',
+            action: 'Create a backup in Settings, Data.',
           }),
         ],
       });
@@ -362,9 +363,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'backup-posture.manifest',
           severity: 'warning',
-          title: 'Latest backup has no manifest',
-          detail: `${latest.filename} exists but its manifest could not be parsed.`,
-          action: 'Create a fresh backup so restore metadata is deterministic.',
+          title: 'The latest backup is incomplete',
+          detail: `${latest.filename} does not list what it holds, so it may not restore.`,
+          action: 'Create a new backup in Settings, Data.',
           refs: [latest.path],
         }),
       );
@@ -374,9 +375,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'backup-posture.age.blocked',
           severity: 'blocked',
-          title: 'Latest backup is stale',
-          detail: `Latest backup is ${daysText(age)} old.`,
-          action: 'Create a fresh backup before starting new long-running autonomous work.',
+          title: 'The latest backup is out of date',
+          detail: `It is ${daysText(age)} old.`,
+          action: 'Create a new backup in Settings, Data.',
           refs: latest ? [latest.path] : [],
         }),
       );
@@ -385,9 +386,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'backup-posture.age.warning',
           severity: 'warning',
-          title: 'Latest backup is aging',
-          detail: `Latest backup is ${daysText(age)} old.`,
-          action: 'Create a fresh backup before the next unattended runtime session.',
+          title: 'The latest backup is getting old',
+          detail: `It is ${daysText(age)} old.`,
+          action: 'Create a new backup in Settings, Data.',
           refs: latest ? [latest.path] : [],
         }),
       );
@@ -417,10 +418,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'runtime-profiles.none',
           severity: 'warning',
-          title: 'No runtime profiles exist',
-          detail: 'The workspace has no execution profiles for internal or external agents.',
-          action:
-            'Create at least one runtime profile and bind it to the employees expected to run autonomous work.',
+          title: 'There are no runtimes',
+          detail: 'A runtime says where an employee’s work is carried out.',
+          action: 'Create one in Autonomy, Runtimes and assign it to employees.',
         }),
       );
     } else if (nativeProfiles.length === 0) {
@@ -428,10 +428,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'runtime-profiles.no-native',
           severity: 'warning',
-          title: 'No native external runtime is enabled',
-          detail: 'All configured runtime profiles are disabled or planned-only.',
-          action:
-            'Enable a Bash, HTTP, or Codex runtime profile when this workspace should execute outside Team-X internal providers.',
+          title: 'All work runs inside Team-X',
+          detail: 'No command line, HTTP or coding agent runtime is turned on.',
+          action: 'Turn one on in Autonomy, Runtimes if employees should work outside Team-X.',
         }),
       );
     }
@@ -442,10 +441,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `runtime-profiles.${profile.id}.unbound`,
             severity: 'warning',
-            title: `${profile.name} has no employee binding`,
-            detail:
-              'Enabled runtime profiles should be bound explicitly so operators know which employees may use them.',
-            action: 'Bind this profile to the intended employee seats or disable it.',
+            title: `Nobody uses ${profile.name}`,
+            detail: 'This runtime is turned on, but no employee is assigned to it.',
+            action: 'Assign it to someone in Autonomy, Runtimes, or turn it off.',
             refs: [profile.id],
           }),
         );
@@ -455,9 +453,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `runtime-profiles.${profile.id}.health-error`,
             severity: 'blocked',
-            title: `${profile.name} validation failed`,
-            detail: profile.lastHealthMessage ?? 'Runtime profile health is error.',
-            action: 'Fix the runtime profile configuration and rerun validation.',
+            title: `${profile.name} does not work`,
+            detail: profile.lastHealthMessage ?? 'The last check of this runtime failed.',
+            action: 'Correct its setup in Autonomy, Runtimes, then check it again.',
             refs: [profile.id],
           }),
         );
@@ -469,11 +467,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `runtime-profiles.${profile.id}.health-${profile.lastHealthStatus}`,
             severity: 'warning',
-            title: `${profile.name} is ${statusWord(profile.lastHealthStatus)}`,
-            detail:
-              profile.lastHealthMessage ??
-              'Runtime profile health should be validated before unattended use.',
-            action: 'Validate this runtime profile from Autonomy > Runtimes.',
+            title: `${profile.name} ${statusPhrase(profile.lastHealthStatus)}`,
+            detail: profile.lastHealthMessage ?? 'Check that it works before employees rely on it.',
+            action: 'Check it in Autonomy, Runtimes.',
             refs: [profile.id],
           }),
         );
@@ -510,10 +506,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `runtime-secrets.${profile.id}.inline.${inline.key}`,
             severity: 'blocked',
-            title: `${profile.name} stores inline sensitive config`,
-            detail: `${inline.path} should use a secret_ref instead of a literal value.`,
-            action:
-              'Move the value into the OS keychain and replace the config value with a runtime secret reference.',
+            title: `${profile.name} keeps a secret in plain text`,
+            detail: `The value of ${inline.path} is readable by anyone who can open the database.`,
+            action: 'Save the value in the system keychain and refer to it from the runtime.',
             refs: [profile.id, inline.path],
           }),
         );
@@ -540,10 +535,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
             makeFinding({
               id: `runtime-secrets.${profile.id}.missing.${ref.providerId}.${ref.key}`,
               severity: 'blocked',
-              title: `${profile.name} is missing a runtime secret`,
-              detail: `${path} references provider "${ref.providerId}" key "${ref.key}", but the keychain has no value.`,
-              action:
-                'Add the missing provider secret in Settings > Providers before launching this runtime.',
+              title: `${profile.name} is missing a secret`,
+              detail: `${path} refers to ${ref.key} of ${ref.providerId}, which is not in the system keychain.`,
+              action: 'Add it in Settings, Providers.',
               refs: [profile.id, path],
             }),
           );
@@ -572,11 +566,8 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
             id: `runtime-sessions.${session.id}.${session.status}`,
             severity: 'warning',
             title: `Runtime session ${session.status}`,
-            detail:
-              session.failureReason ??
-              `Session ${session.id} is ${session.status} and may require operator review.`,
-            action:
-              'Review the session in Autonomy > Runtimes and recover or close the underlying work.',
+            detail: session.failureReason ?? 'It stopped reporting and may need you to look at it.',
+            action: 'Recover it in Autonomy, Runtimes.',
             refs: [session.id],
           }),
         );
@@ -587,11 +578,8 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
             id: `runtime-sessions.${session.id}.${session.status}`,
             severity: 'blocked',
             title: `Runtime session ${session.status}`,
-            detail:
-              session.failureReason ??
-              `Session ${session.id} is ${session.status} and should be reconciled before more work is launched.`,
-            action:
-              'Inspect the run and runtime logs, then relaunch only after the failure is explained.',
+            detail: session.failureReason ?? 'It ended without finishing its work.',
+            action: 'Find out why in Audit before you start it again.',
             refs: [session.id],
           }),
         );
@@ -608,10 +596,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `runtime-sessions.${session.id}.expired-lease`,
             severity: 'warning',
-            title: 'Runtime session lease is expired',
-            detail: `Session ${session.id} still appears live, but its lease expired before this doctor run.`,
-            action:
-              'Refresh the runtime operations snapshot so stale leases are expired, then recover the work if needed.',
+            title: 'A runtime session ran out of time',
+            detail: 'It is still shown as running, but it stopped reporting.',
+            action: 'Refresh Autonomy, Runtimes, then recover the work if needed.',
             refs: [session.id],
           }),
         );
@@ -637,10 +624,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: `ticket-checkouts.${checkout.id}.expired`,
           severity: 'blocked' as const,
-          title: 'Active checkout lease is expired',
-          detail: `Ticket ${checkout.ticketId} is still marked active even though checkout ${checkout.id} expired.`,
-          action:
-            'Refresh runtime operations to expire the lease before another runtime claims the ticket.',
+          title: 'A ticket is held past its time',
+          detail: 'The runtime that took it stopped reporting, so nobody else can pick it up.',
+          action: 'Refresh Autonomy, Runtimes to release it.',
           refs: [checkout.id, checkout.ticketId],
         }),
       );
@@ -667,10 +653,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `workspace-paths.session.${session.id}`,
             severity: 'blocked',
-            title: 'Runtime session workspace is missing',
-            detail: `Session ${session.id} references a workspace path that is not available on disk.`,
-            action:
-              'Recover or close the runtime session before assigning more work to that runtime profile.',
+            title: 'The folder of a runtime session is gone',
+            detail: `${session.workspacePath} is not on this computer.`,
+            action: 'Recover the session in Autonomy, Runtimes.',
             refs: [session.id, session.workspacePath],
           }),
         );
@@ -685,10 +670,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
             makeFinding({
               id: `workspace-paths.profile.${profile.id}`,
               severity: 'warning',
-              title: `${profile.name} working directory is unavailable`,
-              detail: 'The configured workingDirectory path does not exist on this machine.',
-              action:
-                'Use a managed runtime workspace or update the workingDirectory before validating this profile.',
+              title: `${profile.name} has no working folder`,
+              detail: `${workingDirectory} is not on this computer.`,
+              action: 'Choose another folder in Autonomy, Runtimes.',
               refs: [profile.id, workingDirectory],
             }),
           );
@@ -737,10 +721,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: `mcp-health.${server.id}`,
           severity: 'warning' as const,
-          title: `${server.name} MCP health is degraded`,
-          detail: server.lastHealth ?? 'Enabled MCP server has a degraded health status.',
-          action:
-            'Test or disable this MCP server before launching runtime work that depends on tools.',
+          title: `${server.name} is not responding properly`,
+          detail: server.lastHealth ?? 'The last check of this MCP server failed.',
+          action: 'Test it in Settings, Extensions, or turn it off.',
           refs: [server.id],
         }),
       );
@@ -782,8 +765,8 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
           makeFinding({
             id: `provider-health.${provider.id}.unconfigured`,
             severity: provider.privacyTier === 'local' ? 'warning' : 'blocked',
-            title: `${provider.name} is enabled but not configured`,
-            detail: 'Enabled providers should be usable before autonomous runtime work starts.',
+            title: `${provider.name} is on but not set up`,
+            detail: 'Work sent to it will fail.',
             action:
               provider.privacyTier === 'local'
                 ? 'Start the local provider or disable it until it is available.'
@@ -798,9 +781,8 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
             id: `provider-health.${provider.id}.model`,
             severity: 'warning',
             title: `${provider.name} has no default model`,
-            detail:
-              'Provider routing may still work through explicit employee preferences, but support reports are clearer with a default model.',
-            action: 'Set a default model in Settings > Providers.',
+            detail: 'Only employees with a model of their own can use it.',
+            action: 'Set a default model in Settings, Providers.',
             refs: [provider.id],
           }),
         );
@@ -843,9 +825,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'budget-blockers.exceeded',
           severity: 'blocked',
-          title: 'Budget policies are exceeded',
-          detail: `${overview.exceededCount} active budget policy/policies are over hard cap.`,
-          action: 'Review Autonomy > Budgets before launching more runtime work.',
+          title: 'A budget is used up',
+          detail: `${count(overview.exceededCount, 'budget')} over the limit. Work charged there is stopped.`,
+          action: 'Raise the limit in Autonomy, Budgets, or wait for the next period.',
         }),
       );
     }
@@ -854,9 +836,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'budget-blockers.pending-approvals',
           severity: 'warning',
-          title: 'Budget approvals are pending',
-          detail: `${overview.pendingApprovalCount} budget approval(s) are waiting for operator review.`,
-          action: 'Review Autonomy > Approvals so runtime work does not block unexpectedly.',
+          title: 'Spending is waiting for approval',
+          detail: `${count(overview.pendingApprovalCount, 'request')} waiting for you.`,
+          action: 'Decide in Autonomy, Approvals.',
         }),
       );
     }
@@ -865,9 +847,9 @@ export function createAutonomyDoctorService(deps: AutonomyDoctorServiceDeps) {
         makeFinding({
           id: 'budget-blockers.warnings',
           severity: 'warning',
-          title: 'Budget policies are near threshold',
-          detail: `${overview.warningCount} active budget policy/policies are above warning threshold.`,
-          action: 'Inspect spend before starting long-running external agents.',
+          title: 'A budget is running low',
+          detail: `${count(overview.warningCount, 'budget')} past the warning level.`,
+          action: 'See what was spent in Autonomy, Budgets.',
         }),
       );
     }

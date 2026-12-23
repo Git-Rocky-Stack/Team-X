@@ -211,7 +211,7 @@ export function createBenchmarkService(deps: BenchmarkServiceDeps): BenchmarkSer
     }
     if (model.sourceType === 'remote-endpoint') {
       throw new BenchmarkServiceError(
-        `Model ${modelId} is served by a remote endpoint. Benchmarks measure a local llama-server this app started — backend, context and VRAM are not ours to report for someone else’s machine.`,
+        `Model ${modelId} is served by a remote endpoint. Benchmarks measure a llama-server this app started, not someone else’s machine.`,
       );
     }
 

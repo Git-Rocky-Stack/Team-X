@@ -51,7 +51,7 @@ function makeMockVaultService(): IpcVaultService {
 // We build handlers with a minimal deps object that only fills the
 // vault-related slots. The non-vault handlers are never invoked in these
 // tests so we can safely use `as any` stubs.
-function buildTestHandlers(vaultService: IpcVaultService) {
+function buildTestHandlers(vaultService: IpcVaultService, revealInFolder = vi.fn()) {
   const noop = {} as Record<string, unknown>;
   return createIpcHandlers({
     companiesRepo: noop as never,
@@ -73,6 +73,7 @@ function buildTestHandlers(vaultService: IpcVaultService) {
     secretsStore: noop as never,
     settingsRepo: noop as never,
     vaultService,
+    revealInFolder,
     getHardwareProfile: () => ({ cpuCores: 4, ramGb: 16, gpuName: null, gpuVramGb: null }),
   });
 }
@@ -128,6 +129,32 @@ describe('vault IPC handlers', () => {
 
     it('throws on empty fileId', async () => {
       await expect(handlers.vaultDownload({ fileId: '' })).rejects.toThrow('fileId is required');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // vault.reveal
+  // -------------------------------------------------------------------------
+
+  describe('vaultReveal', () => {
+    it('reveals the path the vault resolves, not one the caller supplies', async () => {
+      const revealInFolder = vi.fn();
+      await buildTestHandlers(vaultService, revealInFolder).vaultReveal({ fileId: 'file-1' });
+      expect(vaultService.retrieve).toHaveBeenCalledWith('file-1');
+      expect(revealInFolder).toHaveBeenCalledWith('/tmp/vault/abc_readme.md');
+    });
+
+    it('reveals nothing when the file is gone', async () => {
+      const revealInFolder = vi.fn();
+      vi.mocked(vaultService.retrieve).mockRejectedValue(new Error('file not found'));
+      await expect(
+        buildTestHandlers(vaultService, revealInFolder).vaultReveal({ fileId: 'file-9' }),
+      ).rejects.toThrow('file not found');
+      expect(revealInFolder).not.toHaveBeenCalled();
+    });
+
+    it('throws on empty fileId', async () => {
+      await expect(handlers.vaultReveal({ fileId: '' })).rejects.toThrow('fileId is required');
     });
   });
 

@@ -322,7 +322,7 @@ export function verifyPackDirectory(
   if (computed.treeHash !== envelope.treeHash) {
     return {
       valid: false,
-      error: `Tree hash mismatch (computed=${computed.treeHash.slice(0, 16)}…, envelope=${envelope.treeHash.slice(0, 16)}…) — pack contents have changed since signing`,
+      error: `Tree hash mismatch (computed=${computed.treeHash.slice(0, 16)}…, envelope=${envelope.treeHash.slice(0, 16)}…): the pack has changed since it was signed`,
       computedTreeHash: computed.treeHash,
       envelopeTreeHash: envelope.treeHash,
     };

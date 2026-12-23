@@ -8,6 +8,7 @@
  */
 
 import type { PrivacyTier } from '@team-x/shared-types';
+import { app } from 'electron';
 
 import type { TeamXDb } from '../db/client.js';
 import { createArtifactsRepo } from '../db/repos/artifacts.js';
@@ -70,6 +71,11 @@ export function createRepositories(db: TeamXDb) {
   const authorityResolver = createAuthorityResolverService({
     employeesRepo,
     authorityRepo,
+    knownFolders: {
+      documents: app.getPath('documents'),
+      desktop: app.getPath('desktop'),
+      downloads: app.getPath('downloads'),
+    },
   });
   const extensionsRegistry = createExtensionsRegistryService({
     extensionsRepo,

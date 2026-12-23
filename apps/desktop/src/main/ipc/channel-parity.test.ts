@@ -45,6 +45,7 @@ import { LOCAL_GGUF_HF_CHANNELS } from './local-gguf-hf-handlers.js';
 import { LOCAL_GGUF_LIBRARY_CHANNELS } from './local-gguf-library-handlers.js';
 import { LOCAL_GGUF_RUNTIME_CHANNELS } from './local-gguf-runtime-handlers.js';
 import { SYSTEM_DIALOG_CHANNELS } from './system-dialogs.js';
+import { VAULT_CHANNELS } from './vault-channels.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mainDir = join(here, '..');
@@ -91,6 +92,7 @@ const SPREADABLE: Record<string, readonly string[]> = {
   LOCAL_GGUF_HF_CHANNELS,
   LOCAL_GGUF_BENCHMARK_CHANNELS,
   LOCAL_GGUF_ENDPOINT_CHANNELS,
+  VAULT_CHANNELS,
 };
 
 function mainSources(): string {

@@ -19,7 +19,7 @@ export function createEmbeddingRefusalReporter(
     if (!reported.has(scope)) {
       reported.add(scope);
       warn(
-        `[rag] ${scope}: ${err.message} Until then, retrieval runs without semantic search and new content is not indexed (Settings → Retrieval → Rebuild catches up afterwards).`,
+        `[rag] ${scope}: ${err.message} Until then, retrieval runs without semantic search and new content is not indexed (Rebuild, in Settings, Retrieval, catches up afterwards).`,
       );
     }
     return true;

@@ -244,7 +244,7 @@ describe('a hired Senior Management employee clears every level gate', () => {
     const vp = vps[0] as EmployeeRow;
     await expect(
       handlers.employeesSetManager({ employeeId: ceo.id, managerId: vp.id }),
-    ).rejects.toThrow(/level inversion/);
+    ).rejects.toThrow(/is not senior enough to manage/);
     expect(orgEdgesRepo.getByReport(ceo.id)).toBeNull();
   });
 
@@ -252,7 +252,7 @@ describe('a hired Senior Management employee clears every level gate', () => {
     const [first, second] = vps as [EmployeeRow, EmployeeRow];
     await expect(
       handlers.employeesSetManager({ employeeId: first.id, managerId: second.id }),
-    ).rejects.toThrow(/level inversion/);
+    ).rejects.toThrow(/is not senior enough to manage/);
     expect(orgEdgesRepo.getByReport(first.id)).toBeNull();
   });
 

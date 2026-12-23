@@ -48,6 +48,17 @@ export interface VaultSearchResult {
   rank: number;
 }
 
+/**
+ * What someone typed, as an FTS5 query: every word has to appear, and the last
+ * letters may be missing. Quoting each word keeps `foo-bar`, `C++` or a stray
+ * quote from being read as query syntax. Null when there is no word in it.
+ */
+export function toMatchQuery(input: string): string | null {
+  const words = input.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+  if (words.length === 0) return null;
+  return words.map((word) => `"${word.replaceAll('"', '""')}"*`).join(' ');
+}
+
 type VaultDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
 export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
@@ -128,12 +139,14 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
      * the error gracefully or skip FTS in test mode.
      */
     search(companyId: string, query: string): VaultSearchResult[] {
+      const match = toMatchQuery(query);
+      if (match === null) return [];
       try {
         const stmt = sql`
           SELECT fv.id, fv.original_name, fv.mime_type, fv.size_bytes, fts.rank
           FROM file_vault_fts fts
           JOIN file_vault fv ON fv.rowid = fts.rowid
-          WHERE file_vault_fts MATCH ${query}
+          WHERE file_vault_fts MATCH ${match}
             AND fv.company_id = ${companyId}
           ORDER BY fts.rank
           LIMIT 50
@@ -164,7 +177,7 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
           .from(fileVault)
           .where(eq(fileVault.companyId, companyId))
           .all()
-          .filter((r) => r.originalName.toLowerCase().includes(query.toLowerCase()) || false)
+          .filter((r) => r.originalName.toLowerCase().includes(query.trim().toLowerCase()))
           .map((r) => ({ ...r, rank: 0 }));
       }
     },

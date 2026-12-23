@@ -15,7 +15,7 @@
  * persistence-only.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -147,11 +147,16 @@ export function createTicketsRepo<TRunResult>(
      * are overwritten — the rest are untouched. Always bumps `updatedAt`.
      */
     update(id: string, input: UpdateTicketInput): void {
-      const set: Record<string, unknown> = { updatedAt: Date.now() };
+      const now = Date.now();
+      const set: Record<string, unknown> = { updatedAt: now };
       if (input.title !== undefined) set.title = input.title;
       if (input.description !== undefined) set.description = input.description;
       if (input.priority !== undefined) set.priority = input.priority;
-      if (input.status !== undefined) set.status = input.status;
+      if (input.status !== undefined) {
+        set.status = input.status;
+        // A board drag finishes or reopens a ticket too, so closedAt follows the status here.
+        set.closedAt = input.status === 'done' ? sql`coalesce(${tickets.closedAt}, ${now})` : null;
+      }
       if (input.labelsJson !== undefined) set.labelsJson = input.labelsJson;
       if (input.slaHours !== undefined) set.slaHours = input.slaHours;
       if (input.dueAt !== undefined) set.dueAt = input.dueAt;
