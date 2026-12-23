@@ -187,7 +187,7 @@ test.describe('Team-X Phase 6 — M41 integration', () => {
     await dialog
       .getByRole('textbox', { name: 'Command input' })
       .fill('decompose the frontend redesign into tickets');
-    await expect(dialog.locator('[aria-label^="Intent:"]')).toHaveAccessibleName(/Route to Agent/);
+    await expect(dialog.locator('[aria-label^="Intent:"]')).toHaveAccessibleName(/Route to agent/);
     await window.keyboard.press('Enter');
     await expect(dialog.getByText('Confirm write-side agentic run')).toBeVisible({
       timeout: 10_000,

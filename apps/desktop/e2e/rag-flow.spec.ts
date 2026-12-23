@@ -153,7 +153,7 @@ test.describe('Team-X rag-flow', () => {
     // --- 1. App shell -----------------------------------------------------
     await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
     log('Strategia-X visible ✓');
-    // M35 T9 stable-selector anchor — top-bar Copilot Sparkles button
+    // M35 T9 stable-selector anchor — top-bar Copilot key
     // (data-copilot-toolbar-toggle) proves the Phase 5 UI mounted.
     // Required by apps/desktop/src/e2e-regression-guards.test.ts.
     await expect(window.locator('[data-copilot-toolbar-toggle]')).toBeVisible();
@@ -200,9 +200,7 @@ test.describe('Team-X rag-flow', () => {
     // Scope to the CEO drawer — the marker also surfaces on the Mission
     // Control dashboard event stream once persisted, so an unscoped
     // `getByText` matches both the chat bubble and the dashboard card.
-    await expect(
-      window.getByLabel('Iris Kovač', { exact: true }).getByText(RAG_MARKER, { exact: true }),
-    ).toBeVisible({
+    await expect(window.getByRole('dialog').getByText(RAG_MARKER, { exact: true })).toBeVisible({
       timeout: 20_000,
     });
     log('assistant echoed RAG_MARKER ✓');
