@@ -84,7 +84,7 @@ vi.mock('ai', () => ({
   },
 }));
 
-import { makeOllamaStream, makePatchedOllamaCloudLanguageModel } from './ollama.js';
+import { makeOllamaLanguageModel, makeOllamaStream } from './ollama.js';
 
 async function* iterableOf(chunks: string[]): AsyncIterable<FullStreamPart> {
   for (const c of chunks) yield { type: 'text-delta', textDelta: c };
@@ -199,7 +199,7 @@ describe('makeOllamaStream', () => {
         system: string;
         messages: unknown[];
       };
-      expect(arg.model).toBe(fakeModel);
+      expect(arg.model).toHaveProperty('doStream');
       expect(arg.system).toBe('You are a poet.');
       expect(arg.messages).toEqual(history);
     });
@@ -483,7 +483,7 @@ describe('makeOllamaStream', () => {
         }),
       ].join('\n');
 
-      const model = makePatchedOllamaCloudLanguageModel({
+      const model = makeOllamaLanguageModel({
         baseModel,
         baseURL: 'http://localhost:11434/api',
         fetchImpl: vi.fn(async () => new Response(responseBody)),

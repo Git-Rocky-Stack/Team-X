@@ -276,7 +276,13 @@ function createOllamaLineStream(
   });
 }
 
-export function makePatchedOllamaCloudLanguageModel(args: {
+/**
+ * The SDK's model with its own reading of Ollama's replies. The SDK's streaming
+ * reader ignores `message.tool_calls`, which is where Ollama puts every tool
+ * call, so a local model could never use a tool; and it rejects a cloud reply
+ * without `eval_duration`.
+ */
+export function makeOllamaLanguageModel(args: {
   baseModel: OllamaLanguageModelWithArgs;
   baseURL?: string;
   headers?: Record<string, string>;
@@ -451,13 +457,11 @@ export function makeOllamaStream(options: OllamaAdapterOptions): ProviderStreamF
   }
   const provider = createOllama(providerOptions);
   const baseModel = provider(options.model) as OllamaLanguageModelWithArgs;
-  const model = isCloudOllamaModel(options.model)
-    ? makePatchedOllamaCloudLanguageModel({
-        baseModel,
-        baseURL: providerOptions.baseURL,
-        headers: providerOptions.headers,
-      })
-    : baseModel;
+  const model = makeOllamaLanguageModel({
+    baseModel,
+    baseURL: providerOptions.baseURL,
+    headers: providerOptions.headers,
+  });
 
   return async function* ollamaStream({ system, messages, tools, maxSteps, signal }) {
     const effectiveMaxSteps =
