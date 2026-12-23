@@ -58,7 +58,7 @@ You'll immediately see the Dashboard, with both employees in the **Team** rail o
 2. Switch **Ollama** on (if you have Ollama installed locally)
    - Team-X auto-detects Ollama at `http://127.0.0.1:11434`
    - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider
-3. Click **Configure**, then **Test connection** (Ollama) or **Check setup** (cloud providers)
+3. Click **Configure**, then **Test connection**
 4. Your API key is stored in your OS keychain, never in plain text
 
 **Step 2: Start Your First Conversation (1 min)**
@@ -176,7 +176,7 @@ Use the workspace switcher in the top bar. Each workspace maintains complete iso
 
 Both are in workspace settings, and both ask first:
 
-- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, but the app cannot bring the workspace back
+- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, and its routines stop. **Restore** under **Settings → Data → Archived workspaces** brings it back
 - **Delete**: Permanently removes the workspace and all associated data. You type the workspace name to confirm
 
 ### Workspace Settings
@@ -259,8 +259,8 @@ Open **Org** in the left rail to see the full hierarchy:
 
 1. In the org chart, click the employee to show their actions
 2. Click **Fire**, then type the employee's name to confirm
-3. The employee is soft-deleted (archived) for audit purposes
-4. Active tickets can be reassigned
+3. Their name stays on the work they finished, their conversations and their costs
+4. Their open tickets, projects and planned items lose their owner, work waiting for them stops, and their reports move up to their manager
 
 ### Employee Profiles
 
@@ -395,9 +395,9 @@ Shows recent agentic loop executions with live status updates.
 **Failed (red lamp)**
 - The row shows the reason in place of the run's numbers
 - Common reasons:
-  - `budget_exhausted`: Hit step/token/timeout ceiling → increase in Settings → Agents → Run limits
-  - `timeout`: Wall-clock deadline exceeded → check provider latency or increase timeout
-  - `canceled`: User aborted → expected if intentional
+  - **Reached the limit of steps per run**, or of tokens: raise it in Settings → Agents → Run limits
+  - **Reached the time limit per run**: check how fast the provider answers, or raise the limit
+  - **Stopped before it finished**: somebody pressed Stop, or Team-X was closed
   - `provider_error`: API failure → test connection in Settings → Providers
   - `tool_error`: Repo or tool implementation issue → check console, file bug
 
@@ -656,7 +656,7 @@ Evening: Open work: 8, Blocked: 1, Cost: $4.50 total
 Symptom: Open work: 67, Live runs: 0, Working: 0
 Diagnosis:
   1. Check provider enabled (Settings → Providers)
-  2. Test it (**Configure**, then **Test connection** or **Check setup**)
+  2. Test it (**Configure**, then **Test connection**)
   3. Check employee status lamps (any red Error lamps?)
   4. Check for blocked tickets preventing flow
 Resolution:
@@ -669,7 +669,7 @@ Resolution:
 Symptom: Multiple runs failing with provider_error, live runs stuck
 Diagnosis:
   1. Open Agent Runs panel → click failed run → see error
-  2. Settings → Providers → **Configure** → **Test connection** or **Check setup**
+  2. Settings → Providers → **Configure** → **Test connection**
   3. Check status dashboard for provider (Anthropic/OpenAI/Ollama)
 Resolution:
   - Wait for provider recovery OR switch to backup provider
@@ -2209,6 +2209,7 @@ The **Schedule** tab in Projects shows one week at a time, with overdue entries 
 **Schedule Features:**
 - **Previous**, **Today** and **Next** move between weeks
 - Click an entry to see its details or open what it is linked to
+- **Edit** changes an entry you scheduled, until it is marked done
 - Entries you scheduled can be deleted, after a confirmation
 - Assigned employee wakes automatically at scheduled time
 
@@ -2320,7 +2321,7 @@ The meeting opens in a drawer on the right. It carries on while the drawer is cl
 
 1. **Orchestrator Pauses**: No new agent work dispatches while meeting is live
 2. **Status lamp**: The **Meetings** lamp at the bottom of the window is blue while a meeting is live
-3. **Turn-Taking**: Employees speak one at a time, automatically scheduled
+3. **Turn-Taking**: Everyone speaks once when the meeting starts, the chair first, and once more after each interjection
 4. **Your Interjections**: Type in the meeting composer and click **Interject**, or press **Ctrl/Cmd+Enter**
 5. **Minutes Generation**: Click **End Meeting**, then **End and write minutes**
 
@@ -2328,7 +2329,7 @@ The meeting opens in a drawer on the right. It carries on while the drawer is cl
 
 **During the Meeting:**
 - Live thread shows all contributions
-- Employees take turns based on agenda and expertise
+- Attendees speak one at a time and have no tools during the meeting
 - You can interject at any time
 
 **After the Meeting:**
@@ -2590,7 +2591,7 @@ dependency (3 tickets).
 
 **Example insights:**
 - "4 of 5 daily standups ended without minutes" (process gap)
-- "3 work.failed events with same error: budget_exhausted" (repeated failure)
+- "3 failed runs in a row reached their token limit" (repeated failure)
 - "Insight 'blocked tickets' surfaced 5 times this week; consider root cause fix" (feedback loop)
 
 **When to act:** Review workflow insights when you see them. Process issues compound over time.
@@ -3385,6 +3386,10 @@ Routines integrate with the Autonomy governance system:
 | **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
 | **Off** (unlit) | The budget is not enforced | None |
 
+A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. Work that is already running when a cap is reached is allowed to finish.
+
+Failed and stopped runs count too, because the provider bills them. When it had not reported a count yet, the amount is marked as an estimate. A model without a known price shows **No price**, and a total that contains one starts with **At least**.
+
 ### Reading the Budget Panel
 
 - **This month**: total spend.
@@ -3714,18 +3719,32 @@ Access via **Settings → Extensions**.
 
 **MCP Servers** (Model Context Protocol) provide tools and resources to agents.
 
-**Built-in MCP Templates:**
-- Filesystem access
-- Database connections
-- API integrations
-- Development tools
-
 **Adding an MCP Server:**
 
 1. Navigate to **Settings → Extensions**
 2. Under **MCP servers**, click **Add server**
 3. Choose **Start from**: a template, or your own settings. Enter the **Name**, how it **Runs**, then a **Command**, **Arguments** and **Environment** for a local server, or an **Address** for a remote one
 4. Click **Add server**
+
+**Allow a program (local servers only):**
+
+Team-X starts only programs you have listed, by full path. A bare name such as `npx` is refused, because it could resolve to someone else's program.
+
+1. Open `mcp-allowlist.json` in the Team-X data folder (`%APPDATA%\Team-X` on Windows)
+2. Add the program:
+
+```json
+{
+  "version": 1,
+  "entries": [{ "command": "C:\\Program Files\\nodejs\\node.exe" }]
+}
+```
+
+3. Enter the same path as the **Command** of the server
+
+The list is read each time a server starts, so Team-X does not need a restart.
+
+Add a `sha256` to an entry to accept only that exact file. The server is then refused after the program updates, until you change the value.
 
 **Authority Review:**
 After adding it, review what the server can access:
@@ -3743,7 +3762,17 @@ After adding it, review what the server can access:
 2. Review each pending request
 3. **Approve** or **Deny** it
 
-**Extension permissions** sets what every extension in the workspace may do. **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
+**Extension permissions** sets what employees may do in the workspace, with the tools of extensions and with Team-X's own:
+
+| Level | Allows |
+|-------|--------|
+| **Safe** | Read Documents, search the vault |
+| **Standard** | Read and write in Documents, Desktop and Downloads, run shell commands, search the vault |
+| **Advanced** | Everything, in any folder until you allow one |
+
+Safe and Standard keep web pages closed. **Open web pages** allows them. With no level chosen, employees have what their role gives them.
+
+**Permissions in force** lists what has been granted, and **Remove** takes a permission away.
 
 **Authority Types:**
 - **Filesystem access**: Read/write paths
@@ -3809,6 +3838,7 @@ Open **Settings → App → Performance**:
 1. Choose your max tier in Settings → Privacy; **Provider access** shows which configured providers it blocks
 2. Every model call (runs, Copilot, Enhanced AI, minutes, the palette, retrieval embeddings, external runtimes) is checked at call time
 3. A refused provider is not swapped for another: the run fails with a reason naming the provider and the fix, shown in the chat and on the timeline
+4. Under **Local Only**, employees cannot open web pages, and an MCP server with a web address works only when it is on your network. After you raise the tier, switch such a server off and on to connect it again. A local MCP server is a program you allowed yourself: Team-X cannot see where it sends data
 
 ### RAG Configuration
 
@@ -3920,8 +3950,13 @@ What each operator may approve or manage is in **Autonomy → Access**.
 5. Import
 
 **What's Included/Excluded:**
-- Included: Companies, employees, org structure, tickets, projects, goals, meetings, files, settings
-- Excluded: Provider API keys (re-enter after import)
+- Included: Employees, org structure, goals, projects, tickets, runtimes, routines, budgets, extensions, settings
+- Excluded: Conversations, comments, meetings, files, schedule, telemetry, the audit log, and API keys. A backup holds all of these except the keys
+
+**After an import:**
+- Everything that could act on its own is switched off: runtimes, routines, extensions and proactive mode. The preview lists each with what it would do, and you turn on what you want
+- The workspace starts on the **Safe** permission level, whatever the package allows
+- MCP servers have to be set up again, because their commands and addresses are left out of packages
 
 ### Copilot Settings
 
@@ -4106,7 +4141,7 @@ Each event shows:
 
 Check:
 1. Is a provider enabled? (Settings → Providers)
-2. Is the provider working? (**Configure**, then **Test connection** or **Check setup**)
+2. Is the provider working? (**Configure**, then **Test connection**)
 3. Is the employee a ticket participant? (Ticket thread wakes only participants)
 4. Is the provider API key valid?
 
@@ -4139,7 +4174,7 @@ Check:
 3. Are topics switched on? (Switching the last one off switches all of them back on)
 4. Check audit for `copilot.analyzed` errors
 
-**"Run completed with 'budget_exhausted'"**
+**"Reached the limit of steps per run"**
 
 Adjust:
 1. Increase **Steps per run** (Settings → Agents → Run limits)

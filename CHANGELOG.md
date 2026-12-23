@@ -52,6 +52,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `glm-5p3-flash` (Fireworks). Ollama and OpenRouter keep Llama 3.1 8B.
 - **OpenAI is told not to store conversations.** It keeps every reply unless
   asked not to.
+- **A custom server needs a default model.** Without one, every employee on it
+  failed on the first turn.
+- **Firing an employee keeps their name on what they did.** Firing deleted the
+  record. It failed for anyone who had a ticket or led a project, and took the
+  runs and their costs with it for everyone else. Open tickets, projects
+  and planned items now lose their owner, waiting work stops, and reports move
+  up to the next manager, all in one step. Their chats open read only.
+- **The Supabase server template is gone**, because the npm package it named
+  has nothing to do with Supabase. **Context7 connects to its own address**
+  instead of a local command that Team-X always refused. Remove and add it
+  again if you had it switched on.
+- **MCP servers on the web can use the current protocol** (streamable HTTP),
+  with the older one as a fallback.
+
+### Added
+
+- **A schedule entry can be edited**, from the entry itself, until it is done.
+- **An archived workspace can be restored**, from Settings, Data.
+- **"Test connection" for every provider.** It sends one tiny request to the
+  provider with the key you saved, and says what the provider answered. Before,
+  only Ollama was contacted.
+- **"Open web pages" in Extension permissions**, for the Safe and Standard
+  levels, which leave web pages closed.
 
 ### Security
 
@@ -62,6 +85,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks each call, and each path in it, against `tool-permissions.ts` and
   refuses it with the reason. "Ask first" is a refusal until you allow it,
   because nothing can ask in the middle of a run.
+- **Permissions cover Team-X's own tools too.** Files, shell, git, documents
+  and web pages ignored every permission, folder limit and role. An employee
+  now gets only the tools their permissions cover, and each call is checked
+  again. When everything that was allowed is also denied, nothing is allowed;
+  it used to mean no limit.
+- **An imported workspace does nothing until you say so.** A package could
+  bring runtimes, routines, servers and permissions that were live the moment
+  it was imported. They now arrive switched off, proactive mode is off, the
+  workspace starts on the Safe level, and the preview lists what each part
+  would do. An import is one transaction, so a bad package leaves nothing
+  behind.
+- **Exports leave out more that could be a secret:** every plain environment
+  value of a runtime, and the command line or address of every MCP server you
+  added. The command of a runtime is still exported as you typed it.
+- **Commands run by an employee do not see your API keys.** Shell and git
+  inherited the whole environment of the app. They now get a short list of
+  harmless variables, have a time limit, and end, with everything they started,
+  when the run is stopped.
+- **Web pages and downloads cannot reach your computer or network.** The
+  address is checked where the connection is made, on every redirect. Skills
+  and packages are downloaded over https only, with a size and time limit.
+- **A link inside a workspace folder cannot lead out of it.**
+- **Local Only covers tools.** Employees could still open web pages and use MCP
+  servers on the web. Both are refused now, apart from servers on your own
+  network.
+- **An installed app ignores `NODE_ENV`**, which could weaken signature checks.
+- **A role pack's signature covers every role file the app loads**, including
+  ones in hidden folders.
 
 ### Fixed
 
@@ -99,6 +150,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An audit export holds everything the filter matches.** It stopped at 10,000
   events and left out the pages before the one on screen.
 - **A closed ticket records when it was closed**, whichever way it was closed.
+- **Commands such as `npm` start on Windows.** They are batch files, which the
+  shell tool could not run.
+- **A wakeup that keeps failing stops.** After the fourth failure it was still
+  counted as due, so every heartbeat ran it again, for good. Team-X now tries
+  four times in all, and leaves alone the ones an older version gave up on.
+- **Editing a schedule entry does not repeat its work.** Any edit after the
+  start time woke the employee again. Only a new time or assignee does now.
+- **Moving a ticket to Done counts as closing it.** On the board and in the
+  drawer it was recorded as an ordinary edit, so the Copilot and the search
+  index did not notice.
+- **A tool that fails tells the employee why.** The error ended the whole turn,
+  and a failure an MCP server reported about itself counted as a success.
+- **Each reply appears in its own conversation**, and someone with two jobs
+  stays "Working" until both end. Queued messages, Stop and send errors belong
+  to one conversation too.
+- **Every list and lamp follows the work, whichever view is open.** Agent runs
+  no longer vanish from Mission Control, routine runs update live, and a new
+  model file appears in the library within seconds.
+- **Changing one workspace setting leaves the others alone**, and switching
+  workspace closes forms and selections that belong to the last one.
+- **Spend without a known price says so.** It was added up as zero, so a model
+  with no price looked free. It now reads "No price" or "At least $1.20" in
+  Telemetry, on the dashboard and in the budgets.
+- **Failed and stopped runs count against the budgets.** What they had used was
+  billed by the provider and left out here. Where the provider had not reported
+  its count yet, the amount is marked as an estimate.
+- **A budget pause ends when its reason does**: a raised or removed budget, an
+  approval or a new month. The workspace stayed paused until someone resumed it.
+- **Messages and tickets survive a restart.** A message nobody had answered and
+  a ticket nobody had started are picked up again at the next launch. Quitting
+  gives running replies about three seconds to finish.
+- **A message that has to wait says why**, and a reply cut off by the model's
+  length limit says so. A turn whose tools failed no longer ends with "Done".
+- **Fired employees get no more work.** Writing to one says that they have left.
+- **Meetings take turns.** Everyone speaks once, the chair first, and once more
+  after each thing you say. A round that a budget or a privacy setting refuses
+  says so, a second meeting waits for the first to end, and a failed call no
+  longer leaves the workspace paused.
+- **Schedule entries start work at their time.** The employee was woken without
+  being told what for. A routine keeps its hour when the clocks change, and one
+  without an assignee says so instead of doing nothing.
+- **Stopping an external runtime stops everything it started.** Its child
+  processes kept running. More than 10 MB of output also ends it.
+- **Starting Team-X twice shows the window that is already open.** The second
+  copy opened the same database.
+- **A failed search of the knowledge base no longer costs the reply its
+  context.** The employee answers with what it has.
+- **Days in Telemetry follow your clock**, not UTC.
+- **The timeline keeps the older pages you opened** while new events arrive.
+- **Long chats stay smooth.** Every piece of a streamed reply redrew the whole
+  conversation.
+- **Model tuning shows what is saved.** It always opened on "automatic", and
+  saving from there replaced your settings.
+- **Hire and Promote read the roles from the role pack.** They showed a copied
+  list, so a new role file never appeared.
+- **Names and words in place of ids and codes**, in the timeline, the audit log,
+  routines, budget messages and the reason a run ended early.
+- **Local models use the graphics card on Vulkan and Metal.** Its memory was
+  read as 0 MB, so models always ran on the processor. A model server that
+  crashed no longer stays listed as loaded, and quitting never leaves one
+  running.
+- **Rebuilding the search index says when it failed**, and how many items it
+  could not read. An embedding provider that does not answer no longer blocks
+  a chat turn for good.
+- **Prices are current**, include cached tokens and long-prompt rates, and use
+  the charge OpenRouter reports.
+- **Changing a workspace's short name moves its files along.** The files stayed
+  in the old folder and looked lost.
+- **Deleting anything another record points to works**, or says what is in the
+  way.
+- **Lists stay fast as a workspace grows.** The database had no index for most
+  of them.
+- **Names with symbols in them are found**, such as "C++ migration", and
+  confirmations name a ticket or meeting by its title.
+- **"Check for updates" does not offer an older version.**
 - **One unreadable file no longer stops a whole upload.**
 - **Editing a runtime profile keeps the settings the form does not show**,
   including its reference to a stored secret.
@@ -144,6 +270,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `apps/desktop/src/main/services/copilot-event-trigger.ts` now accepts all
   four, and still ignores provider errors, tool errors and cancellations.
 
+- **Copilot analyses can be traced, stopped and counted.** The last event of an
+  analysis lacked the trace id its run carries, so Audit could not put the two
+  together. Two analyses of one workspace could overlap, and Stop then reached
+  only the newer one; now the running one is shared. What a stopped analysis
+  had already used counts against the budgets.
+- **One damaged row no longer breaks a list.** Meeting attendees, action items
+  and file tags were read from the database without checking that they are
+  lists. All stored JSON now goes through `apps/desktop/src/main/db/json-columns.ts`,
+  which reads damaged values as nothing.
+
 ### Removed
 
 - **The unpublished project site and its Pages workflow.** `docs/site/` was
@@ -153,7 +289,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at `configure-pages` with "Get Pages site failed". team-x.app is the
   project's one public site.
 
+### Internal
+
+- Sixteen files over the 800-line limit are split along the seams their
+  exceptions named, and the exceptions are gone: the orchestrator and its run,
+  the IPC registration, the command service, the Copilot analyzer, the agentic
+  loop, the planner tools, the context assembler, the budgets, the external
+  runtimes, the autonomy checks and benchmark, the Hugging Face downloads, the
+  Paperclip import, the text chunker and the enhanced AI service. A channel
+  without a handler no longer compiles.
+- `pnpm typecheck` covers the tests of the main process and of every package.
+  Only the renderer's were checked before, and some tests called things that no
+  longer existed.
+- No module imports itself through another any more.
+- The text chunker no longer looks for the `tiktoken` package, which was never a
+  dependency. It estimates tokens from the length of the text, as it always did.
+- Three unused dependencies are removed: `@electron/rebuild` from the desktop
+  app, and one workspace link each from `intelligence` and `telemetry-core`.
+- The tool set the end-to-end tests use is compared with the real one, name by
+  name and argument by argument. It had kept level rules the app dropped.
+- The planner's own copy of the ticket hand-over is removed. Nothing had called
+  it since delegations wait for approval.
+
 ### Documentation corrections
+
+- **The planner guide described tickets that appear at once.** Delegating files
+  a request in Autonomy, Approvals, and the ticket is created when you approve
+  it. The guide, the FAQ and the example run now say so, and no longer promise
+  that a rejected review reopens its ticket or that work moves up the org chart.
+- **The docs promised a way to install role packs.** There is none: the app
+  loads the pack it ships with, and nothing else. The API reference, FAQ and
+  demo walkthrough now say how to add a role in a build from source.
 
 - **The README dropped its em dashes and three stale claims.** It now gives
   4,718 unit tests across 376 files (it said 4,682 across 372), links the

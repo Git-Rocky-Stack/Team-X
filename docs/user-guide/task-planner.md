@@ -7,10 +7,11 @@ You don't trigger the planner directly. You ask the palette a write-shaped quest
 ## Overview
 
 - **Decompose, delegate, review**: three write-side tools running on the M31 agentic-loop harness. Decomposition is the planner's job; delegation finds the best employee using a no-LLM scoring function; review closes the loop on a deliverable
-- **Level-gated tool registry**: IC employees get the read-only tools only. Officers, Senior Management, and Management get `decompose_project`. Management, Supervisor, and Lead get `delegate_subtask` and `review_deliverable`. The system-agent (which runs `complex_request`) gets all three. Levels are checked at composition root, not in the prompt
+- **You decide who may plan**: every employee has the three tools, but `decompose_project` refuses anyone below the level in **Who may plan** (Management by default). The system-agent, which runs `complex_request` for you, may always plan. The check is code, not a line in the prompt
+- **Nothing is delegated behind your back**: `delegate_subtask` puts a request in **Autonomy > Approvals**. The ticket is created, and the employee starts, when you approve it
 - **Deterministic workload scoring**: `delegate_subtask` picks an assignee with a four-term scoring function (role-fit, load, availability, past performance) with locked weights. No LLM call, no non-determinism, fully auditable
 - **Confirmation gates**: the palette asks you to confirm write-side runs, under an amber **Needs you** lamp. Destructive structured commands like `fire_employee` ask too, with a red **Confirm** button. You see the rephrased intent and can Cancel before any write fires
-- **Six new event types** on the append-only `events` bus (`plan.proposed`, `plan.approved`, `task.delegated`, `task.escalated`, `review.requested`, `review.completed`) plus three new step-card kinds in the palette (`ticket_created`, `delegation_made`, `review_pending`)
+- **Six new event types** on the append-only `events` bus (`plan.proposed`, `task.delegation_pending`, `task.delegated`, `task.escalated`, `review.requested`, `review.completed`) plus three new step-card kinds in the palette (`ticket_created`, `delegation_made`, `review_pending`)
 - **File deliverables fit the same review loop**: employees can create `txt`, `md`, `csv`, `json`, `html`, `docx`, `xlsx`, and `pptx` files from assigned work; vault-backed outputs appear in Files and Artifacts before review
 - **Honors every existing invariant**: provider router is the only LLM touch-point, orchestrator is the only scheduler, append-only event stream, zero phone-home, OS keychain for secrets
 
@@ -18,7 +19,7 @@ You don't trigger the planner directly. You ask the palette a write-shaped quest
 
 The classifier routes to the agentic loop on the same `complex_request` path M31 documented. The Task Planner is what runs *inside* that loop when:
 
-1. The actor is a **planner-eligible employee** (Officer / Senior Management / Management for decomposition; Management / Supervisor / Lead for delegation and review). The hidden `system-agent` is always planner-eligible; it has every tool
+1. The actor may plan: their level is at or above **Who may plan**. The hidden `system-agent` always may
 2. The user's prompt contains **write-side keywords**: *decompose*, *delegate*, *create tickets*, *assign owners*, *review*, *approve*. The palette detects these client-side and asks you to confirm before dispatching
 
 The loop itself is the same `createAgenticLoop` factory M31 ships. The only difference is the tool set the composition root injects when it builds the registry per run.
@@ -44,7 +45,7 @@ The palette's step-log mode (introduced in M31) gains three new card kinds for w
 | `tool_call` | The agent is calling one of the planner tools | Tool name (`decompose_project` / `delegate_subtask` / `review_deliverable`) + arguments JSON |
 | `tool_result` | The tool's `{rows, truncated}` envelope or write-result payload | Full envelope, summarized |
 | `ticket_created` | A new ticket landed in the DB | Title + assignee handle + plan reference |
-| `delegation_made` | An employee was assigned to a subtask | Assignee name + plan reference |
+| `delegation_made` | An employee was proposed for a subtask, or your approval assigned them | Assignee name + plan reference |
 | `review_pending` | A `review_deliverable` call was scored | Outcome + ticket ref + reviewer handle |
 | `answer` | The final summary paragraph from the loop | Multi-paragraph markdown |
 | `error` | Budget exhausted, timeout, canceled, provider error, or tool error | Reason code + detail |
@@ -53,13 +54,13 @@ The palette transitions through the same six states as the M31 read-side loop (`
 
 ## The Three Write-Side Tools
 
-| Tool | Required level | What it does |
-|------|----------------|--------------|
-| `decompose_project` | Officer, Senior Mgmt, Management, system-agent | Takes a goal or project brief and returns a proposed subtask tree. Each subtask carries a recommended assignee derived from `delegate_subtask`'s scoring function. Subject to `planner_max_tickets` and `planner_max_depth` clamps |
-| `delegate_subtask` | Management, Supervisor, Lead, system-agent | Creates an actual ticket and assigns it to a specific employee (or to the highest-scoring candidate from the workload-scoring function). Records the assignment as a `task.delegated` event. Tracks delegation attempts per subtask; after `planner_escalation_threshold` failed delegations, the subtask is escalated up the org chart |
-| `review_deliverable` | Management, Supervisor, Lead, system-agent | Marks a closed ticket as approved or rejected with a freeform reviewer note. A reject pushes the ticket back to `in-progress` and records a `review.completed` event with `outcome: 'reject'`. Three rejects in a row escalate the deliverable per the same threshold |
+| Tool | What it does |
+|------|--------------|
+| `decompose_project` | Takes a goal or project brief and returns a proposed subtask tree. Each subtask carries the best-scoring assignee. Subject to `planner_max_tickets`, `planner_max_depth` and `planner_approval_level` |
+| `delegate_subtask` | Checks that the proposed employee can take the work, or takes the next one from the fallback list, and files a request in the approval inbox with the score behind the choice (`task.delegation_pending`). Approving it creates the ticket, assigns it and starts the employee (`task.delegated`). When nobody is available `planner_escalation_threshold` times for one plan, it records `task.escalated` |
+| `review_deliverable` | Records a verdict on a ticket that is `done`: approved, changes requested or rejected, with a short written reason (`review.completed`). It does not change the ticket, so reopen it yourself when more work is needed. Rejections count toward the same escalation threshold |
 
-Every tool returns a JSON-safe envelope. `decompose_project` returns the proposed tree before any tickets are created; the loop typically calls `delegate_subtask` per leaf subtask in the next steps to actually file the work. `delegate_subtask` and `review_deliverable` are both write-on-success: the DB row lands before the tool returns, and the bus event fires inside the same transaction boundary.
+Every tool returns a JSON-safe envelope. `decompose_project` only proposes: the loop then calls `delegate_subtask` for each subtask, and each call waits for you in the inbox.
 
 ## File Deliverables
 
@@ -83,11 +84,11 @@ score(employee, subtask) =
 + 0.1 * past_performance(employee, subtask.type)     // 0-1, completion-speed percentile
 ```
 
-The weights are locked in `apps/desktop/src/main/services/agentic-tools-write.ts` and verified in 25 unit tests. Sum-to-1.0 is asserted at boot. Archived, fired, and system employees score zero across the board (so the tool never surfaces them).
+The weights are fixed in `apps/desktop/src/main/services/planner-tools/scoring.ts` and covered by unit tests. Archived, fired, and system employees score zero across the board (so the tool never surfaces them).
 
 **Role-fit** is capability-backed when the employee's official role card and the subtask both expose capabilities. The scorer compares those capability sets and keeps the M32 keyword heuristic (engineer → implement, designer → design, manager → coordinate, etc.) as the fallback for generic subtasks, legacy outputs, and roles without capability metadata. **Past performance** falls back to 0.5 for employees with no completed agentic-runs of the same type, so newly hired employees aren't penalized.
 
-The scoring function is exposed in the `decompose_project` tool's projected `recommendedAssigneeId` field for each leaf subtask, so the loop can preview assignments in the plan before any ticket lands.
+`decompose_project` returns the winner for each subtask as `assigneeId`, with its `assigneeScore`, so the loop sees the assignments before it delegates anything.
 
 ## Settings
 
@@ -97,8 +98,8 @@ Four keys live in **Settings → Agents → Task planning**, where they read **T
 |-----|---------|-------|---------|
 | `planner_max_tickets` | 10 | 1-50 | Hard cap on tickets a single `decompose_project` call can propose. Exceeded subtasks are dropped before return |
 | `planner_max_depth` | 2 | 1-4 | Max nesting depth of the subtask tree. Depth 1 = flat list, depth 2 = subtasks-of-subtasks, depth 4 = deep hierarchy |
-| `planner_approval_level` | `'management'` | `officer` / `senior-mgmt` / `management` / `supervisor` / `lead` | Min level required to auto-approve a `decompose_project` proposal. Below the threshold the proposal is surfaced for human review |
-| `planner_escalation_threshold` | 3 | 1-10 | Number of delegation failures (or rejects) before the subtask escalates up the org chart |
+| `planner_approval_level` | `'management'` | `officer` / `senior-management` / `management` / `supervisor` / `lead` | Lowest level that may use `decompose_project`. Anyone below it gets a refusal and no plan |
+| `planner_escalation_threshold` | 3 | 1-10 | Failed delegations and rejections on one plan before `task.escalated` is recorded |
 
 All four are clamped server-side on write; the UI surfaces inline validation errors, and the main process re-validates regardless. Changes take effect on the next agentic-loop run; in-flight runs use the snapshot at `start()` time.
 
@@ -107,7 +108,7 @@ All four are clamped server-side on write; the UI surfaces inline validation err
 - **Small org (< 10 employees)**: defaults work. Most decomposition runs propose 3-6 subtasks regardless of cap
 - **Mid-sized org (10-50 employees)**: bump `planner_max_tickets` to 20 and `planner_max_depth` to 3 if you regularly decompose multi-team projects. The loop will use more `delegate_subtask` calls before converging
 - **Large org (50+ employees)**: workload scoring scales linearly with employee count. The 50-row cap on `query_employees` (M31) means the loop may need multiple `query_employees` calls to find the best assignee; bump `agentic_max_steps` (M31 setting) to 12-16 alongside `planner_max_tickets`
-- **Tight quality bar**: set `planner_approval_level` to `senior-mgmt` so only Officers and Senior Management can auto-approve. Everyone else's `decompose_project` calls surface as `plan.proposed` events for human review before any ticket is filed
+- **Tight quality bar**: set **Who may plan** to Senior Management, so only Officers and Senior Management can decompose a project
 
 ## Confirmation Gates
 
@@ -134,8 +135,8 @@ The `task-planner.spec.ts` E2E spec asserts the write-side gate fires AND that t
 The Task Planner inherits every invariant the rest of the loop honors:
 
 - **Provider router is the only LLM touch-point**: the loop's `decompose_project` calls run on whatever provider the actor (typically the `system-agent`) is configured for. With Ollama at the Local privacy tier, no decomposition data leaves your machine
-- **Orchestrator is the only scheduler**: the pause-aware wrapper from M31 still applies. Calling a meeting mid-decomposition pauses the loop's provider calls until the meeting ends; tickets are not created behind a meeting
-- **Append-only event stream**: every write surfaces six event types (`plan.proposed` / `plan.approved` / `task.delegated` / `task.escalated` / `review.requested` / `review.completed`) on the bus. They show up in the **Audit** tab with planner-aware chips and per-event payload summaries (subtask count, assignee, outcome, escalation reason)
+- **Orchestrator is the only scheduler**: the pause-aware wrapper from M31 still applies. Calling a meeting mid-decomposition pauses the loop's provider calls until the meeting ends
+- **Append-only event stream**: every write surfaces six event types (`plan.proposed` / `task.delegation_pending` / `task.delegated` / `task.escalated` / `review.requested` / `review.completed`) on the bus. They show up in the **Audit** tab with planner-aware chips and per-event payload summaries (subtask count, assignee, outcome, escalation reason)
 - **Cross-company isolation**: the loop's actor resolution rejects any `employeeId` that does not belong to the requested `companyId`, so a planner run can never write to another workspace
 - **Zero phone-home**: same posture as the rest of the app
 
@@ -143,17 +144,17 @@ The Task Planner inherits every invariant the rest of the loop honors:
 
 Input (typed into `Cmd+K`): *"Decompose the frontend redesign into tickets"*
 
-Step-by-step (a typical 7-step run with the canned test seam):
+Step by step:
 
-1. **plan**: "I'll decompose this into ~5 leaf subtasks: design tokens, layout primitives, navigation, content components, and accessibility audit. I'll use `decompose_project` to propose the tree and recommend assignees, then delegate each leaf in turn."
-2. **tool_call**: `decompose_project({ projectId: 'proj-frontend-redesign', maxTickets: 10, maxDepth: 2 })`
-3. **tool_result**: `{ planId: 'plan-test-1', subtasks: [{ id: 'st-1', title: 'Design tokens', recommendedAssigneeId: 'emp-test-swe', score: 0.84 }, …], truncated: false }`
-4. **tool_call**: `delegate_subtask({ planId: 'plan-test-1', subtaskId: 'st-1', assigneeId: 'emp-test-swe' })`
-5. **tool_result**: `{ ticketId: 'tkt-test-1', assignee: 'Mateo Reyes', status: 'open' }`
-6. **(more delegate_subtask + tool_result pairs per leaf)**
-7. **answer**: "Decomposed the frontend redesign into 5 subtasks and delegated each: Mateo Reyes owns design tokens (#tkt-test-1), Priya Singh owns layout primitives (#tkt-test-2), Lin Yu owns navigation (#tkt-test-3), Asha Mensah owns content components (#tkt-test-4), and Jordan Park owns the accessibility audit (#tkt-test-5). All five tickets are open and assigned. Plan id: plan-test-1."
+1. **plan**: "I'll break this into five subtasks: design tokens, layout primitives, navigation, content components, and an accessibility audit. I'll propose the tree with `decompose_project`, then delegate each one."
+2. **tool_call**: `decompose_project({ brief: 'Redesign the frontend…', projectId: 'proj-1', maxSubtasks: 10 })`
+3. **tool_result**: `{ planId: 'plan-1', subtasks: [{ title: 'Design tokens', assigneeId: 'emp-7', assigneeName: 'Mateo Reyes', assigneeScore: 0.84, … }, …], truncated: false }`
+4. **tool_call**: `delegate_subtask({ planId: 'plan-1', subtaskTitle: 'Design tokens', assigneeId: 'emp-7' })`
+5. **tool_result**: `{ pendingDelegationId: 'pd-1', assigneeName: 'Mateo Reyes', status: 'pending_approval', … }`
+6. **(more delegate_subtask + tool_result pairs, one per subtask)**
+7. **answer**: "I proposed five subtasks and put each one in your approval inbox: Mateo Reyes for design tokens, Priya Singh for layout primitives, Lin Yu for navigation, Asha Mensah for content components, and Jordan Park for the accessibility audit."
 
-Every claim is grounded in a tool result. The bracketed citation reflects ticket IDs the loop actually created. The palette step log shows two `tool_call` cards for `decompose_project` + 5 `tool_call` cards for `delegate_subtask`, plus the corresponding `ticket_created` and `delegation_made` cards rendered in the new step-card variants.
+Open **Autonomy > Approvals** to decide. Each approval creates the ticket and starts the employee.
 
 ## Troubleshooting
 
@@ -167,17 +168,17 @@ Every claim is grounded in a tool result. The bracketed citation reflects ticket
 
 **"My `decompose_project` returned a `truncated: true` envelope."** The plan exceeded `planner_max_tickets`. Trailing subtasks were dropped before return. Either bump the setting or rephrase the prompt to ask for fewer leaves up front; the loop almost never re-queries with a higher cap on its own.
 
-**"A subtask escalated and I don't know why."** Three failed delegations (or three consecutive rejects on the same review) trigger an escalation. The `task.escalated` event payload includes the reason (`fallback_chain_exhausted` / `repeated_rejects`) and the original subtask. Filter the Audit tab on `task.escalated` and expand the row for the full payload.
+**"A subtask escalated and I don't know why."** On one plan, `planner_escalation_threshold` delegations found nobody available, or that many reviews rejected the work. The `task.escalated` payload has the plan and the reason. Filter the Audit tab on `task.escalated` and expand the row.
 
-**"I got `agentic.failed { reason: 'budget_exhausted' }` mid-decomposition."** The M31 step / token / wall-clock budgets apply to the planner runs too. Decomposition runs that fan out into many `delegate_subtask` calls burn the step budget faster than read-only Q&A runs. Raise **Steps per run** to 16 and **Tokens per run** to 16000 in Settings → Agents → Run limits for large decompositions.
+**"The run reached its limit in the middle of a decomposition."** The M31 step / token / wall-clock budgets apply to the planner runs too. Decomposition runs that fan out into many `delegate_subtask` calls burn the step budget faster than read-only Q&A runs. Raise **Steps per run** to 16 and **Tokens per run** to 16000 in Settings → Agents → Run limits for large decompositions.
 
 **"The write-side gate shows but Confirm dispatches a destructive run anyway."** The gate's `gateKind` field is part of the `needs_confirmation` response shape. If the palette ever showed the write-side gate but submitted a destructive intent, that's a `command-service.ts` regression; file it. The `task-planner.spec.ts` E2E spec asserts the gate kind explicitly to guard against this.
 
 **"The Copilot thread shows the planner run, but my dashboard kanban hasn't updated."** Known regression class: IPC channels that mutate state must emit a bus event (architectural invariant #11). The `task.delegated` event triggers ticket-list invalidation in `use-ticket-list.ts`. If the kanban is stale, the bus event likely didn't fire (check the Audit tab: if the event row exists, the renderer-side cache is the bug; if not, the tool implementation didn't emit). Refresh the dashboard or switch tabs and back as a workaround.
 
-**"How do I stop a planner run mid-decomposition?"** Same as M31: click **Stop** in the palette while the run is going. The `command.stop` IPC channel fires the `AbortController`. Already-created tickets stay (writes are not rolled back), but no new tickets are created after the abort. The terminal step is `error { reason: 'canceled' }` and `agentic.failed { reason: 'canceled' }` fires on the bus.
+**"How do I stop a planner run mid-decomposition?"** Same as M31: click **Stop** in the palette while the run is going. The `command.stop` IPC channel fires the `AbortController`. Requests already in the approval inbox stay there for you to approve or reject, and nothing new is added. The terminal step is `error { reason: 'canceled' }` and `agentic.failed { reason: 'canceled' }` fires on the bus.
 
-**"Can I write my own planner tool?"** Not yet. The three tools are main-process closures over existing repos with hard-coded level gates: intentionally built in, not plugin-loaded, so they bypass the MCP host and can't accidentally spawn external write paths. Custom planner tools are not part of the Phase 6 surface.
+**"Can I write my own planner tool?"** Not yet. The three tools are built in on purpose, not loaded from a plugin, so they bypass the MCP host and can't accidentally spawn external write paths. Custom planner tools are not part of the Phase 6 surface.
 
 ## Privacy
 

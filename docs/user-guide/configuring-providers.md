@@ -8,7 +8,7 @@ Team-X supports 9 LLM providers. This guide covers adding providers, setting pri
 |----------|-------------|-------|
 | **Ollama** | Local | Runs on your machine. No data leaves your network. |
 | **Anthropic** | Proprietary Cloud | Claude models (Opus, Sonnet, Haiku) |
-| **OpenAI** | Proprietary Cloud | GPT-4o, GPT-4, GPT-3.5 |
+| **OpenAI** | Proprietary Cloud | GPT models |
 | **Google** | Proprietary Cloud | Gemini models |
 | **Groq** | Open-Source Cloud | Fast inference for open models |
 | **OpenRouter** | Proprietary Cloud | Multi-model router |
@@ -24,14 +24,14 @@ Team-X supports 9 LLM providers. This guide covers adding providers, setting pri
 4. Enter your **API key**, if the provider needs one
 5. Check the rest:
    - **Privacy tier**: filled in for you; change it if your setup differs
-   - **Server address** (for Ollama and OpenAI-compatible endpoints)
+   - **Server address** and **Default model** (for OpenAI-compatible endpoints)
 6. Click **Add provider**
 
 Your API key is stored in the OS keychain (macOS Keychain, Windows Credential Manager, or Linux Secret Service). It never touches a config file.
 
 ## Testing a Connection
 
-Click **Configure** on the provider. For Ollama, **Test connection** contacts the server. For every other provider, **Check setup** confirms that a key is stored; it does not call the provider, so a wrong key only shows up on the first run.
+Click **Configure** on the provider, then **Test connection**. For Ollama, Team-X reads the list of models on the server. For every other provider, it asks the default model for a one-word answer, so a pass means that the key, your credit and the model all work. That answer is billed like any other request and costs a tiny fraction of a cent.
 
 ## Enabling/Disabling Providers
 
@@ -55,7 +55,7 @@ Privacy tiers control which providers your agents are allowed to use. There are 
 
 In **Settings > Privacy**, set the maximum allowed tier:
 
-- **Local Only**: agents can only use Ollama. No data leaves your machine.
+- **Local Only**: agents use only models on this machine or your network, cannot open web pages, and reach an MCP server with a web address only on your network.
 - **Open-Source Cloud**: agents can use local or open-source cloud providers.
 - **All Providers**: agents can use any provider (default).
 

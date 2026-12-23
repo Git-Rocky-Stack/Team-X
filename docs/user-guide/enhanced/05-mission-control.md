@@ -120,9 +120,9 @@ Shows recent agentic loop executions with live status updates.
 **Failed (red lamp)**
 - The row shows the reason in place of the run's numbers
 - Common reasons:
-  - `budget_exhausted`: Hit step/token/timeout ceiling → increase in Settings → Agents → Run limits
-  - `timeout`: Wall-clock deadline exceeded → check provider latency or increase timeout
-  - `canceled`: User aborted → expected if intentional
+  - **Reached the limit of steps per run**, or of tokens: raise it in Settings → Agents → Run limits
+  - **Reached the time limit per run**: check how fast the provider answers, or raise the limit
+  - **Stopped before it finished**: somebody pressed Stop, or Team-X was closed
   - `provider_error`: API failure → test connection in Settings → Providers
   - `tool_error`: Repo or tool implementation issue → check console, file bug
 
@@ -381,7 +381,7 @@ Evening: Open work: 8, Blocked: 1, Cost: $4.50 total
 Symptom: Open work: 67, Live runs: 0, Working: 0
 Diagnosis:
   1. Check provider enabled (Settings → Providers)
-  2. Test it (**Configure**, then **Test connection** or **Check setup**)
+  2. Test it (**Configure**, then **Test connection**)
   3. Check employee status lamps (any red Error lamps?)
   4. Check for blocked tickets preventing flow
 Resolution:
@@ -394,7 +394,7 @@ Resolution:
 Symptom: Multiple runs failing with provider_error, live runs stuck
 Diagnosis:
   1. Open Agent Runs panel → click failed run → see error
-  2. Settings → Providers → **Configure** → **Test connection** or **Check setup**
+  2. Settings → Providers → **Configure** → **Test connection**
   3. Check status dashboard for provider (Anthropic/OpenAI/Ollama)
 Resolution:
   - Wait for provider recovery OR switch to backup provider

@@ -73,8 +73,8 @@ Open **Org** in the left rail to see the full hierarchy.
 
 1. Click an employee in the org chart
 2. Click **Fire**, then type the name to confirm
-3. The employee is soft-deleted (archived); their data remains in the database for audit purposes
-4. Active tickets assigned to them can be reassigned
+3. Their name stays on the work they finished, their conversations and their costs
+4. Their open tickets, projects and planned items lose their owner, work waiting for them stops, and their reports move up to their manager
 
 ## Best Practices
 

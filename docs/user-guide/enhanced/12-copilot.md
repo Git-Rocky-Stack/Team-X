@@ -154,7 +154,7 @@ dependency (3 tickets).
 
 **Example insights:**
 - "4 of 5 daily standups ended without minutes" (process gap)
-- "3 work.failed events with same error: budget_exhausted" (repeated failure)
+- "3 failed runs in a row reached their token limit" (repeated failure)
 - "Insight 'blocked tickets' surfaced 5 times this week; consider root cause fix" (feedback loop)
 
 **When to act:** Review workflow insights when you see them. Process issues compound over time.

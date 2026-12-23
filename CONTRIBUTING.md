@@ -198,7 +198,7 @@ These are non-negotiable. Violating them requires a design-doc amendment:
 1. **One logical change per PR.** Don't bundle unrelated changes.
 2. **All checks must pass:** `pnpm test`, `pnpm typecheck`, `pnpm lint`.
 3. **Write tests** for new features and bug fixes. Unit tests at minimum; E2E for user-facing workflows.
-4. **Update types.** If you add or modify IPC channels, update `packages/shared-types/src/ipc.ts` and the preload bridge.
+4. **Update types.** If you add or modify IPC channels, follow [IPC Channel Conventions](#ipc-channel-conventions).
 5. **No new `any` types.** Use `unknown` and narrow with type guards if needed.
 6. **Run the full E2E suite** before submitting: `pnpm -F @team-x/desktop test:e2e`.
 
@@ -337,13 +337,15 @@ Community packs will support Ed25519 signature verification (M27). Pack structur
 
 ## IPC Channel Conventions
 
-All IPC channels follow a typed contract defined in `packages/shared-types/src/ipc.ts`. When adding a new channel:
+All IPC channels follow the typed contract in `packages/shared-types/src/ipc/`. When adding a new channel:
 
-1. **Define the type** in the `TeamXApi` interface
-2. **Implement the handler** in `apps/desktop/src/main/ipc/handlers/`
-3. **Register the channel** in `register-channels.ts`
-4. **Expose via preload** in `preload/index.ts`
-5. **Create a React hook** in `src/renderer/src/hooks/`
+1. **Define the types** there: the request and response in `shapes-*.ts`, the channel in `contract-*.ts`, and the `window.teamx` method in `bridge-*.ts`.
+2. **Implement the handler** in `apps/desktop/src/main/ipc/handlers/`, and declare it in `handlers/contract-*.ts`. Its name follows from the channel: `tickets.addComment` is answered by `ticketsAddComment`.
+3. **Register the channel** by adding its name to `HANDLER_CHANNELS` in `apps/desktop/src/main/ipc/register.ts`. A name without a handler does not compile.
+4. **Expose it** in `apps/desktop/src/preload/api.ts`.
+5. **Create a React hook** in `apps/desktop/src/renderer/src/hooks/`.
+
+`channel-parity.test.ts` fails when these places disagree.
 
 Channel naming: `namespace.verb` (e.g., `vault.upload`, `meetings.call`).
 

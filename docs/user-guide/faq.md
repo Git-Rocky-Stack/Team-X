@@ -126,7 +126,7 @@ What leaves your machine is exactly what you send to whichever LLM provider you 
 ### Where is my data stored?
 
 - **On your device:** workspace data, tickets, configurations, and deliverables are stored locally, metadata in a SQLite database and files as blobs in a filesystem vault.
-- **Backups are local archives:** the built-in backup writes a signed archive (SQLite database plus vault files plus a manifest) to a location you pick. Team-X hosts no remote backup and syncs nothing to any server, because there is no Team-X server to sync to.
+- **Backups are local archives:** the built-in backup copies the database and the vault files into a dated folder on this machine. Team-X hosts no remote backup and syncs nothing to any server, because there is no Team-X server to sync to.
 - **LLM providers:** only the conversation context needed for a given turn is sent to whichever provider you have configured. Team-X itself stores nothing off your machine.
 
 ### Can I use Team-X offline?
@@ -185,9 +185,7 @@ Employees are AI agents with **curated roles**: specialized personas with skills
 Yes, at two levels:
 
 - **Per employee:** adjust the name, preferred provider, runtime profile, and personality on any hire.
-- **Custom role packs:** roles are plain Markdown files with YAML frontmatter, so you can author or import your own role packs alongside the curated Strategia pack. Custom roles are available to every user; there is no paid tier and no gate on them.
-
-The curated role pack is a starting point, not a ceiling.
+- **Your own roles:** roles are plain Markdown files with YAML frontmatter. The app cannot import them yet, so adding one takes a build from source; see [Adding a role](../developer-guide/api-reference.md#adding-a-role).
 
 ### Can employees collaborate?
 
@@ -221,8 +219,9 @@ Yes. Open **Org**, click the employee, click **Fire**, and type the name to conf
 
 **What happens when you fire an employee:**
 - Employee removed from workspace roster
-- No longer assigned to new tickets
-- Past work remains in tickets and audit trail
+- Open tickets, projects and planned items lose their owner, and waiting work stops
+- Past work, conversations and costs keep their name
+- Writing in one of their conversations tells you that they have left
 - Can rehire same role (with new name) anytime
 
 **Fired employees do not affect:** Completed tickets, artifacts, or deliverables.
@@ -248,7 +247,7 @@ A ticket is a **work unit** assigned to one or more employees. Each ticket has:
 
 1. **Manual:** Tickets → **Create Ticket** → Fill form
 2. **Command Palette:** `Ctrl+K` / `Cmd+K` → "Create a ticket for..."
-3. **Task Planner:** "Decompose this project into tickets" → Auto-generates ticket structure
+3. **Task Planner:** "Decompose this project into tickets" → Proposes the tickets and who should take them
 
 ### What is the Task Planner?
 
@@ -258,7 +257,7 @@ The Task Planner is an AI-powered tool that **decomposes large projects into tic
 ```
 You: "Build a React dashboard with user authentication"
 
-Task Planner creates:
+Task Planner proposes, and each ticket is created when you approve it:
 ├── #1: Design dashboard mockups (Designer)
 ├── #2: Set up React project (Full Stack Engineer)
 ├── #3: Implement authentication (Backend Engineer)
@@ -481,7 +480,7 @@ terminal output and your `lsb_release -a`.
 **Troubleshooting provider connections:**
 
 1. **Check internet connection:** Ensure you're online
-2. **Check API keys:** Settings → Providers → **Configure** → **Check setup** confirms a key is stored; paste it again if you are not sure it is right
+2. **Check API keys:** Settings → Providers → **Configure** → **Test connection** asks the provider for an answer and shows its reason when it refuses
 3. **Check provider status:** Anthropic/OpenAI status pages
 4. **Test Ollama:** Settings → Providers → **Configure** → **Test connection**
 5. **Switch providers:** Temporarily use backup provider

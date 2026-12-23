@@ -31,13 +31,17 @@ You can set:
 - Optional **assignee**
 - Optional link to a ticket, project, or goal
 
-Manual schedule items appear in the week calendar. Click one to open it, then mark it done or delete it.
+Manual schedule items appear in the week calendar. Click one to open it, then edit it, mark it done or delete it.
 
 ## Future Agent Wakeups
 
 Assign a manual schedule item to an employee when that item should wake an agent at the scheduled time.
 
 When an assignee is present, Team-X creates a durable wakeup request tied to the schedule item. The wakeup includes the company context plus any linked ticket, project, or goal so the agent wakes with the right work context.
+
+Editing an item moves its wakeup with it. Once the employee has been woken, only a new start time or a new assignee wakes somebody again; correcting the title or the notes does not repeat the work.
+
+A wakeup that fails is tried again up to three times, with longer waits in between. After that Team-X stops trying.
 
 If no assignee is selected, the schedule item remains visible on the calendar but does not queue an agent wakeup.
 

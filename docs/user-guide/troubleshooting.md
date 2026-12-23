@@ -125,8 +125,8 @@
 
 **Common errors and solutions:**
 
-**Error: "budget_exhausted"**
-- **Cause:** Per-ticket or monthly budget exceeded
+**"The budget is used up"**
+- **Cause:** A budget in Autonomy → Budgets has reached its cap
 - **Solution:**
   1. Look for a waiting request: Autonomy → Approvals
   2. Raise the cap: Autonomy → Budgets
@@ -322,7 +322,7 @@
 ### Budget exhausted unexpectedly
 
 **Symptoms:**
-- "budget_exhausted" error on active ticket
+- Work on a ticket is refused because a budget is used up
 - Monthly budget exceeded early in month
 
 **Solutions:**

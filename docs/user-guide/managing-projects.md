@@ -153,7 +153,7 @@ The **Schedule** tab under Projects gives operators one calendar for time-bound 
 - Optional assignment: assign a manual schedule item to an employee when Team-X should queue a future agent wakeup.
 - Optional links: connect a manual schedule item to a ticket, project, or goal so the calendar item keeps its business context.
 
-The calendar shows one week, with **Overdue** entries above it and entries **After this week** below it. Manual items can be marked done or deleted from the entry itself. Derived ticket, project, and goal entries stay read-only because their source record owns the date.
+The calendar shows one week, with **Overdue** entries above it and entries **After this week** below it. Manual items can be edited, marked done or deleted from the entry itself. Derived ticket, project, and goal entries stay read-only because their source record owns the date.
 
 ## Workflow Example
 

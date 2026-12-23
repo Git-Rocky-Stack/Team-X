@@ -65,7 +65,7 @@ Critical, Operational
 
 Routine "daily-code-review" failed execution.
 
-Error: budget_exhausted
+Its budget is used up.
 ```
 
 **Operator recognizes:** Cascading failure incident. Multiple systems affected simultaneously.

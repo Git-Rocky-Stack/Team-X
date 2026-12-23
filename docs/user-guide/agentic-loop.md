@@ -54,7 +54,7 @@ When the loop starts, the palette switches from classification view to **step-lo
 | `tool_call` | The agent is calling one of the 6 read-only query tools | Tool name (`query_employees`, `query_tickets`, etc.) + arguments JSON |
 | `tool_result` | The tool returned data from the repo | `{rows, truncated}` envelope: rows are row previews with a 200-char summary cap per row; `truncated: true` means the result hit the 50-row cap |
 | `answer` | The final grounded answer | Multi-paragraph markdown, rendered inline |
-| `error` | Something went wrong (budget, timeout, provider error, tool error) | Reason code (`budget_exhausted`, `timeout`, `canceled`, `provider_error`, `tool_error`) + detail |
+| `error` | Something went wrong (budget, timeout, provider error, tool error) | A sentence such as "Reached the limit of steps per run", and the detail |
 
 The palette's footer shows the steps, tokens, and cost of the run so far. The selector surface in the DOM uses stable `data-step-kind` attributes, convenient if you want to script against the palette in your own tooling.
 
@@ -184,7 +184,7 @@ Every claim is grounded in a tool result. The final answer's bracketed citation 
 
 ## Troubleshooting
 
-**"The run took forever and ended with `budget_exhausted`."** Small local models (7B range) sometimes loop on malformed tool calls. Raise **Steps per run** to 12-16 in Settings → Agents → Run limits, or switch to a larger local model (14B+) or a cloud provider. The palette footer shows how many steps the run has taken.
+**"The run took forever and reached the limit of steps per run."** Small local models (7B range) sometimes loop on malformed tool calls. Raise **Steps per run** to 12-16 in Settings → Agents → Run limits, or switch to a larger local model (14B+) or a cloud provider. The palette footer shows how many steps the run has taken.
 
 **"It canceled itself with `reason: 'timeout'` but hadn't finished."** Wall-clock budget exceeded. Bump `agentic_timeout_ms` to 300000 (5 minutes) for deep investigations, or switch to a faster provider. Cloud providers typically complete in 30-60 seconds; local Ollama on modest hardware can take 2-5 minutes for 8-step runs.
 

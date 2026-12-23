@@ -160,9 +160,9 @@ Request/response and event streaming between main and renderer:
 
 **Request Channels** (invoke/handle):
 - `companies.*`, `employees.*`, `tickets.*`, `goals.*`, `projects.*`
-- `meetings.*`, `vault.*`, `backup.*`, `providers.*`
+- `roles.*`, `meetings.*`, `vault.*`, `backup.*`, `providers.*`
 - `command.*`, `copilot.*`, `rag.*`
-- `localGguf.*` (36 channels, registered by the `registerLocalGguf*Handlers` functions)
+- `localGguf.*` (37 channels, registered by the `registerLocalGguf*Handlers` functions)
 - `paperclip.*` (preview + save a converted Paperclip export), `privateOperator.*` (read-only access plan + snapshot)
 - `enhancedAi.*` (7 channels registered in main but not bridged to the renderer)
 
@@ -170,7 +170,7 @@ Request/response and event streaming between main and renderer:
 - `events.dashboard` — Fanned out to all BrowserWindows
 
 **Key Files:**
-- `apps/desktop/src/main/ipc/register.ts` — Channel registration
+- `apps/desktop/src/main/ipc/register.ts` — The list of channels and who answers them
 - `apps/desktop/src/main/ipc/handlers.ts` — Composes the pure handler modules
 - `apps/desktop/src/main/ipc/handlers/` — One handler module per bounded context (companies, employees, chat, tickets, schedule, planning, autonomy, extensions, settings, providers and data, operators and cloud, proactive and updater), plus the contract, dependency shapes, shared context and row mappers
 - `apps/desktop/src/preload/index.ts` — ContextBridge glue
@@ -410,7 +410,7 @@ pnpm dist:linux  # Linux
 
 **Unreleased (on `main` since v3.4.0):**
 - **Models tab** — Library / Discover (Hugging Face) / Endpoints / Runtime panels plus per-model
-  benchmarks over the 36 `localGguf.*` channels. The `@team-x/local-gguf-runtime` package holds
+  benchmarks over the 37 `localGguf.*` channels. The `@team-x/local-gguf-runtime` package holds
   GPU probing (CUDA / ROCm / Vulkan / Metal / CPU), llama.cpp server lifecycle, LRU model pool,
   GGUF metadata parser and folder scanning + network-share-resilient watchers; the Hugging Face
   client and the benchmark runner live in `apps/desktop/src/main/services/local-gguf/`

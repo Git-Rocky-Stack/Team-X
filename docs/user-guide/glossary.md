@@ -259,7 +259,7 @@ An AI model provider that powers agents. Team-X supports nine provider kinds: Ol
 | Provider | Models | Strength | Cost |
 |----------|--------|----------|------|
 | Anthropic | Claude Opus, Sonnet, Haiku | Complex reasoning | $$ |
-| OpenAI | GPT-4o, GPT-4o-mini | Balanced | $ |
+| OpenAI | GPT models | Balanced | $ |
 | Ollama | LLaMA, Mistral (local) | Privacy, free | Free |
 
 **See also:** [Agent](#agent), [Runtime](#runtime)
@@ -339,12 +339,12 @@ Knowledge transfer process between operators. Handoffs ensure operational contin
 ## T
 
 ### Task Planner
-AI-powered tool that decomposes large projects into tickets. The Task Planner analyzes requirements, identifies dependencies, and creates a ticket hierarchy.
+Breaks a large piece of work into subtasks and suggests who should take each one. Nothing is assigned until you approve it in **Autonomy > Approvals**; the approval creates the ticket and starts the employee.
 
-**Input:** Project description, requirements, constraints
-**Output:** Structured ticket list with dependencies and assignees
+**Input:** What you want done, and the project it belongs to
+**Output:** Subtasks with their order, priority and a suggested assignee
 
-**Example:** "Build a React dashboard" → 12 tickets with dependencies
+**Example:** "Build a React dashboard" becomes a list of subtasks, each waiting for your approval
 
 **See also:** [Ticket](#ticket), [Dependency](#dependency)
 

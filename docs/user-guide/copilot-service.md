@@ -33,7 +33,7 @@ Each tick produces a structured prompt of ≤ 2000 characters of event summary. 
 | `cost` | Provider spend anomalies, runaway loops, cheaper-tier opportunities | "Spend on Anthropic doubled this hour vs the prior 6h average" |
 | `org` | Reporting gaps, overloaded employees, unbalanced manager spans | "Mateo Reyes has 14 open tickets, 3× the team average" |
 | `workflow` | Process drift, recurring meeting interjections, stale meetings without minutes | "Daily standups have ended without minutes 4 of the last 5 days" |
-| `anomaly` | Pattern breaks the analyzer can't classify but flags as worth a human look | "Three back-to-back `agentic.failed { budget_exhausted }` events on system-agent in 12 minutes" |
+| `anomaly` | Pattern breaks the analyzer can't classify but flags as worth a human look | "Three runs in a row on system-agent hit their token cap within 12 minutes" |
 
 The five categories live in `COPILOT_CATEGORIES` (shared-types) and are mirrored in the analyzer prompt, the settings UI, the dedup scope, and the `query_copilot_insights` tool's filter parameter. Adding a sixth category requires a code change in lockstep across all four sites: intentional friction so the taxonomy stays stable.
 
@@ -178,7 +178,7 @@ The focused spec is part of the desktop Playwright surface, which currently cove
 
 **"`copilot.dismiss` succeeded but the insight is still in the list."** The dismiss flag is `dismissedAt = <ts>`, not a row delete. `copilot.insights` defaults to `includeDismissed: false`, so dismissed rows are filtered out. If you're seeing a dismissed row, either (a) you're explicitly passing `includeDismissed: true`, or (b) the cache hasn't invalidated. Check the Audit tab for `copilot.dismissed`; if the event row exists, the renderer-side cache is the bug; if not, the IPC mutation didn't fire (rare).
 
-**"`agentic.failed { budget_exhausted }` keeps firing on system-copilot."** The `copilot.ask` path inherits the same `agentic_max_steps` / `agentic_max_tokens` / `agentic_timeout_ms` clamps as M31. Small local models sometimes burn the step budget on `query_copilot_insights` parsing. Raise **Steps per run** to 12-16 (Settings → Agents → Run limits) for 7-8 B models, or switch to a larger model via Settings → Providers. The periodic analyzer ticks are NOT subject to these clamps; they run a single `providerRouter.complete` per tick with a one-shot nudge retry on malformed output.
+**"Copilot questions keep failing with a budget reason."** The `copilot.ask` path inherits the same `agentic_max_steps` / `agentic_max_tokens` / `agentic_timeout_ms` clamps as M31. Small local models sometimes burn the step budget on `query_copilot_insights` parsing. Raise **Steps per run** to 12-16 (Settings → Agents → Run limits) for 7-8 B models, or switch to a larger model via Settings → Providers. The periodic analyzer ticks are NOT subject to these clamps; they run a single `providerRouter.complete` per tick with a one-shot nudge retry on malformed output.
 
 **"How do I stop the analyzer for a company permanently?"** Switch off **Watch this workspace** in **Settings → Agents → Copilot**. The analyzer's `restart(companyId)` will clear the per-company timer; the trigger subscription stays attached but its debounced calls become no-ops because the periodic tick is the only path that produces insights. To stop only the event triggers, the answer today is the same toggle; there's no separate trigger flag.
 

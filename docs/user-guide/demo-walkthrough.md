@@ -104,7 +104,7 @@ stable contracts) or open an issue.
 - **Want to learn the command palette?** Review the keyboard shortcuts and command-palette sections in the user guide.
 - **Want to try the copilot without reading the tour?** Open the Copilot drawer and review the Copilot Service behavior described in the guide.
 - **Want to run the task planner yourself?** Use `Cmd+K` / `Ctrl+K` and ask Team-X to decompose a project into tickets.
-- **Building your own F10 role pack?** Use the role-spec schema and signing workflow documented with the role-pack tooling.
+- **Writing your own roles?** See [Adding a role](../developer-guide/api-reference.md#adding-a-role). It takes a build from source.
 
 The Phase 6 add-on tour keeps Copilot advisory: role-fit evidence,
 feedback weights, telemetry filters, and export make the system easier
