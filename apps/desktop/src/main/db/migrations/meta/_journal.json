@@ -267,6 +267,20 @@
       "when": 1779168000000,
       "tag": "0037_enhanced_ai_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1779254400000,
+      "tag": "0038_run_cost_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1779340800000,
+      "tag": "0039_list_indexes",
+      "breakpoints": true
     }
   ]
 }

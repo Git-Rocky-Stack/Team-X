@@ -1,8 +1,9 @@
 import type { AuthorityGrant } from '@team-x/shared-types';
 import { and, eq, isNull } from 'drizzle-orm';
+import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
-import type { getDb } from '../client.js';
+import type { Schema } from '../client.js';
 import {
   authorityGrants,
   authorityRequests,
@@ -11,7 +12,7 @@ import {
   skillAssignments,
 } from '../schema.js';
 
-type DB = ReturnType<typeof getDb>;
+type ExtensionsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
 export type ExtensionRow = typeof extensions.$inferSelect;
 export type SkillAssignmentRow = typeof skillAssignments.$inferSelect;
@@ -93,7 +94,10 @@ export interface ReviewAuthorityRequestInput {
   reviewedAt?: number | null;
 }
 
-function listExtensionIdsForCompany(db: DB, companyId: string): Set<string> {
+function listExtensionIdsForCompany<TRunResult>(
+  db: ExtensionsDb<TRunResult>,
+  companyId: string,
+): Set<string> {
   const rows = db
     .select({ id: extensions.id })
     .from(extensions)
@@ -105,7 +109,10 @@ function listExtensionIdsForCompany(db: DB, companyId: string): Set<string> {
   return new Set(rows.map((row) => row.id));
 }
 
-function listEmployeeIdsForCompany(db: DB, companyId: string): Set<string> {
+function listEmployeeIdsForCompany<TRunResult>(
+  db: ExtensionsDb<TRunResult>,
+  companyId: string,
+): Set<string> {
   return new Set(
     db
       .select({ id: employees.id })
@@ -116,7 +123,7 @@ function listEmployeeIdsForCompany(db: DB, companyId: string): Set<string> {
   );
 }
 
-export function createExtensionsRepo(db: DB) {
+export function createExtensionsRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   return {
     create(input: CreateExtensionInput): string {
       const id = nanoid();
@@ -216,7 +223,7 @@ export function createExtensionsRepo(db: DB) {
 
 export type ExtensionsRepo = ReturnType<typeof createExtensionsRepo>;
 
-export function createSkillAssignmentsRepo(db: DB) {
+export function createSkillAssignmentsRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   // Named so sibling calls resolve lexically instead of through the receiver:
   // `this.x()` breaks the moment a method is destructured or passed as a
   // callback, which is a trap this object literal has no reason to carry.
@@ -310,7 +317,7 @@ export function createSkillAssignmentsRepo(db: DB) {
 
 export type SkillAssignmentsRepo = ReturnType<typeof createSkillAssignmentsRepo>;
 
-export function createAuthorityRepo(db: DB) {
+export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   function toAuthorityGrantRow(row: typeof authorityGrants.$inferSelect): AuthorityGrantRow {
     return {
       ...row,

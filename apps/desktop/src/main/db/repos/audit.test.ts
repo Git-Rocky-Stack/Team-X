@@ -1,6 +1,7 @@
 import type { ActorKind } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { present } from '../../test-utils/present.js';
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
 import { createAuditRepo } from './audit.js';
@@ -67,7 +68,7 @@ describe('audit repo', () => {
       seedEvents();
       const rows = audit.list({ companyId: 'co-1' });
       for (let i = 1; i < rows.length; i++) {
-        expect(rows[i - 1]?.createdAt).toBeGreaterThanOrEqual(rows[i]?.createdAt);
+        expect(rows[i - 1]?.createdAt).toBeGreaterThanOrEqual(present(rows[i]).createdAt);
       }
     });
 
@@ -131,7 +132,7 @@ describe('audit repo', () => {
     it('filters by date range', () => {
       seedEvents();
       const all = audit.list({ companyId: 'co-1' });
-      const midTime = all[1]?.createdAt;
+      const midTime = present(all[1], 'a second event').createdAt;
       const filtered = audit.list({ companyId: 'co-1', fromMs: midTime });
       expect(filtered.length).toBeGreaterThanOrEqual(1);
       for (const r of filtered) {

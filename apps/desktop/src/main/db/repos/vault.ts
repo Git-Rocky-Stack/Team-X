@@ -12,12 +12,12 @@
  *   Drizzle doesn't model FTS5 tables, so we use raw SQL for search ops.
  */
 
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { fileVault } from '../schema.js';
+import { fileVault, ticketAttachments } from '../schema.js';
 
 export type FileVaultRow = typeof fileVault.$inferSelect;
 
@@ -53,7 +53,7 @@ export interface VaultSearchResult {
  * letters may be missing. Quoting each word keeps `foo-bar`, `C++` or a stray
  * quote from being read as query syntax. Null when there is no word in it.
  */
-export function toMatchQuery(input: string): string | null {
+function toMatchQuery(input: string): string | null {
   const words = input.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
   if (words.length === 0) return null;
   return words.map((word) => `"${word.replaceAll('"', '""')}"*`).join(' ');
@@ -124,9 +124,35 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
       db.update(fileVault).set(sets).where(eq(fileVault.id, id)).run();
     },
 
-    /** Delete a vault entry by id. Caller must also remove the file from disk. */
+    /**
+     * Delete a vault entry and its ticket attachments. The caller removes the
+     * file from disk, unless `isPathInUse` says another entry still needs it.
+     */
     delete(id: string): void {
-      db.delete(fileVault).where(eq(fileVault.id, id)).run();
+      db.transaction((tx) => {
+        tx.delete(ticketAttachments).where(eq(ticketAttachments.fileId, id)).run();
+        tx.delete(fileVault).where(eq(fileVault.id, id)).run();
+      });
+    },
+
+    /**
+     * True when an entry of the company is stored at this path. Two uploads of
+     * the same content share one path, and a path in other letter case is the
+     * same file on Windows and macOS.
+     */
+    isPathInUse(companyId: string, vaultPath: string): boolean {
+      const row = db
+        .select({ id: fileVault.id })
+        .from(fileVault)
+        .where(
+          and(
+            eq(fileVault.companyId, companyId),
+            sql`lower(${fileVault.vaultPath}) = lower(${vaultPath})`,
+          ),
+        )
+        .limit(1)
+        .get();
+      return row !== undefined;
     },
 
     /**
@@ -184,18 +210,22 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
 
     /** Count total files for a company. */
     count(companyId: string): number {
-      const rows = db.select().from(fileVault).where(eq(fileVault.companyId, companyId)).all();
-      return rows.length;
+      const row = db
+        .select({ total: count() })
+        .from(fileVault)
+        .where(eq(fileVault.companyId, companyId))
+        .get();
+      return row?.total ?? 0;
     },
 
     /** Get total size in bytes for a company. */
     totalSize(companyId: string): number {
-      const rows = db
-        .select({ sizeBytes: fileVault.sizeBytes })
+      const row = db
+        .select({ total: sql<number>`coalesce(sum(${fileVault.sizeBytes}), 0)` })
         .from(fileVault)
         .where(eq(fileVault.companyId, companyId))
-        .all();
-      return rows.reduce((sum, r) => sum + r.sizeBytes, 0);
+        .get();
+      return row?.total ?? 0;
     },
   };
 }

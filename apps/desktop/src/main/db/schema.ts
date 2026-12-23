@@ -1,13 +1,7 @@
 /**
- * Team-X SQLite schema (Phase 1 + Phase 2 + Phase 3 + Phase 4).
- *
- * Phase 1 tables: companies, employees, threads, threadMembers, messages,
- * events, runs, providers, settings.
- * Phase 2 additions: mcpServers, toolCalls (M10), tickets (M12),
- * threads.ticketId FK (M12).
- * Phase 3 additions: goals, projects, projectTickets (M15),
- * meetings + companies.status (M16).
- * Phase 4 additions: fileVault (M21).
+ * Team-X SQLite schema. Every table, column and index here is created by a
+ * hand-written file in `migrations/`; `schema-indexes.test.ts` compares the
+ * indexes.
  *
  * Design notes:
  * - Primary keys are text-typed to hold nanoid values (see packages/shared-types).
@@ -17,10 +11,8 @@
  *   fractional-cent values. Parse with `Number()` or a bigdecimal library at
  *   the edge, never inside aggregate SQL.
  * - JSON blobs are stored as text with a `_json` suffix. Callers are
- *   responsible for JSON.parse/stringify. Drizzle's `.$type<T>()` helper will
- *   be wired up in Task 20+ alongside the typed query helpers.
- * - Foreign keys are declared but will only be enforced once the DB init
- *   helper runs `PRAGMA foreign_keys = ON` (landing in Task 20).
+ *   responsible for JSON.parse/stringify.
+ * - Foreign keys are enforced: `createDb` runs `PRAGMA foreign_keys = ON`.
  */
 
 import { sql } from 'drizzle-orm';
@@ -36,7 +28,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
-/** One row per AI company the user has created (multi-company is Phase 2+). */
+/** One row per AI company the user has created. */
 export const companies = sqliteTable(
   'companies',
   {
@@ -189,7 +181,7 @@ export const employees = sqliteTable('employees', {
   level: text('level').notNull(),
   name: text('name').notNull(),
   title: text('title').notNull(),
-  /** idle | thinking | streaming | blocked | meeting | offline. */
+  /** idle | thinking | streaming | blocked | meeting | offline | fired. */
   status: text('status').notNull().default('idle'),
   /** Optional model override (otherwise the role's preferred_model_tier wins). */
   modelPref: text('model_pref'),
@@ -492,6 +484,8 @@ export const budgetLedgerEntries = sqliteTable(
     model: text('model').notNull(),
     /** Decimal string to preserve sub-cent precision. */
     amountUsd: text('amount_usd').notNull(),
+    /** The status of the run's cost: known | estimated | unknown. */
+    costStatus: text('cost_status').notNull().default('known'),
     occurredAt: integer('occurred_at').notNull(),
     createdAt: integer('created_at').notNull(),
   },
@@ -663,35 +657,47 @@ export const threads = sqliteTable('threads', {
 });
 
 /** Membership edge: which users / employees belong to each thread. */
-export const threadMembers = sqliteTable('thread_members', {
-  threadId: text('thread_id')
-    .notNull()
-    .references(() => threads.id),
-  memberId: text('member_id').notNull(),
-  /** user | employee — distinguishes the shape of memberId. */
-  memberKind: text('member_kind').notNull(),
-  /** Optional role inside this thread (e.g. "facilitator" in a meeting). */
-  roleInThread: text('role_in_thread'),
-});
+export const threadMembers = sqliteTable(
+  'thread_members',
+  {
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    memberId: text('member_id').notNull(),
+    /** user | employee — distinguishes the shape of memberId. */
+    memberKind: text('member_kind').notNull(),
+    /** Optional role inside this thread (e.g. "facilitator" in a meeting). */
+    roleInThread: text('role_in_thread'),
+  },
+  (table) => ({
+    threadIdx: index('idx_thread_members_thread').on(table.threadId),
+  }),
+);
 
 /** Chat + tool-call log. One row per message; tool calls nest via toolCallsJson. */
-export const messages = sqliteTable('messages', {
-  id: text('id').primaryKey(),
-  threadId: text('thread_id')
-    .notNull()
-    .references(() => threads.id),
-  authorId: text('author_id').notNull(),
-  /** user | employee | system. */
-  authorKind: text('author_kind').notNull(),
-  content: text('content').notNull(),
-  /** Serialized tool call array (name, args, result) when the author emitted tools. */
-  toolCallsJson: text('tool_calls_json'),
-  /** Optional parent message id for threading (e.g. replies inside a meeting). */
-  parentId: text('parent_id'),
-  /** True when the message was sent by an agent to another agent (M11). */
-  isAgentInitiated: integer('is_agent_initiated', { mode: 'boolean' }).notNull().default(false),
-  createdAt: integer('created_at').notNull(),
-});
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: text('id').primaryKey(),
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    authorId: text('author_id').notNull(),
+    /** user | employee | system. */
+    authorKind: text('author_kind').notNull(),
+    content: text('content').notNull(),
+    /** Serialized tool call array (name, args, result) when the author emitted tools. */
+    toolCallsJson: text('tool_calls_json'),
+    /** Optional parent message id for threading (e.g. replies inside a meeting). */
+    parentId: text('parent_id'),
+    /** True when the message was sent by an agent to another agent. */
+    isAgentInitiated: integer('is_agent_initiated', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => ({
+    threadCreatedIdx: index('idx_messages_thread_created').on(table.threadId, table.createdAt),
+  }),
+);
 
 /**
  * Append-only event log — source of truth for the live cockpit dashboard.
@@ -711,17 +717,14 @@ export const events = sqliteTable(
     payloadJson: text('payload_json').notNull(),
     createdAt: integer('created_at').notNull(),
     /**
-     * W3C-format trace ID (32-char hex) propagated by the orchestrator
-     * across every event emitted during a single logical request. Lets
-     * the dashboard reconstruct an end-to-end run by selecting
-     * `events WHERE trace_id = ?` and joining the same value against the
-     * `runs.trace_id` column. Nullable for legacy rows written before
-     * migration 0035. Audit 2026-05-07 H4.
+     * W3C-format trace ID (32-char hex) shared by every event of one logical
+     * request and by its `runs.trace_id`. Null on rows older than the column.
      */
     traceId: text('trace_id'),
   },
   (table) => ({
     traceIdx: index('idx_events_trace_id').on(table.traceId),
+    companyCreatedIdx: index('idx_events_company_created').on(table.companyId, table.createdAt),
   }),
 );
 
@@ -733,29 +736,27 @@ export const runs = sqliteTable('runs', {
   provider: text('provider').notNull(),
   model: text('model').notNull(),
   /**
-   * FRESH input tokens — i.e. `response.usage.input_tokens` after
-   * Anthropic prompt caching is enabled (C3, audit 2026-05-07). Cache
-   * read and cache write portions are tracked in their own columns
-   * below so the Telemetry tab can break a run's cost down by source.
-   * For non-Anthropic / non-cached calls, this is the full input count.
+   * FRESH input tokens. What a prompt cache served or stored is counted in
+   * the two columns below, because it is priced differently. Without a
+   * cache this is the full input count.
    */
   promptTokens: integer('prompt_tokens').notNull().default(0),
   completionTokens: integer('completion_tokens').notNull().default(0),
   /**
    * Anthropic prompt-caching: tokens served from a previously cached
-   * prefix at the discounted rate (~10% of base input). Added by
-   * migration 0033. Defaults to 0 so legacy rows remain readable.
+   * prefix at the discounted rate (~10% of base input).
    */
   cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
   /**
    * Anthropic prompt-caching: tokens written to the ephemeral cache
-   * this turn at the premium rate (~125% of base input). Added by
-   * migration 0033. Defaults to 0 so legacy rows remain readable.
+   * this turn at the premium rate (~125% of base input).
    */
   cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
   latencyMs: integer('latency_ms').notNull().default(0),
   /** Decimal string to avoid float drift on sub-cent values. */
   costUsd: text('cost_usd').notNull().default('0'),
+  /** known | estimated | unknown. An unknown cost is stored as 0 and is not free. */
+  costStatus: text('cost_status').notNull().default('known'),
   toolCallsCount: integer('tool_calls_count').notNull().default(0),
   startedAt: integer('started_at').notNull(),
   endedAt: integer('ended_at'),
@@ -763,19 +764,13 @@ export const runs = sqliteTable('runs', {
   status: text('status').notNull().default('running'),
   error: text('error'),
   /**
-   * Run discriminator — `work` (Phase 1 chat), `agentic` (M31 agentic
-   * loop), `copilot` (M33 analyzer). Added by migration 0012. Defaults
-   * to `work` at the SQL layer so unspecified legacy writers land in
-   * the right bucket. The narrow `RunKind` union below keeps new
-   * callers honest; widening it later costs a migration, not a
-   * schema-wide rewrite.
+   * `work` (chat and tickets), `agentic` (the palette's agent loop) or
+   * `copilot` (the analyzer). See `RunKind` below.
    */
   kind: text('kind').notNull().default('work'),
   /**
-   * W3C-format trace ID (32-char hex) propagated by the orchestrator that
-   * opened this run. Joined against `events.trace_id` to reconstruct an
-   * end-to-end agentic / chat / copilot run from logs. Nullable for legacy
-   * rows written before migration 0035. Audit 2026-05-07 H4.
+   * W3C-format trace ID (32-char hex), joined against `events.trace_id` to
+   * rebuild one run from the log. Null on rows older than the column.
    */
   traceId: text('trace_id'),
 });
@@ -1056,7 +1051,7 @@ export const tickets = sqliteTable(
     dueAt: integer('due_at'),
     /** FK to the discussion thread (created on first assignment). */
     threadId: text('thread_id').references(() => threads.id),
-    /** Optional goal FK for goal ancestry (Phase 5: M31 proactive execution). */
+    /** Optional goal FK for goal ancestry. */
     goalId: text('goal_id').references(() => goals.id),
     /** Optional parent ticket FK for task decomposition hierarchies. */
     parentTicketId: text('parent_ticket_id').references((): AnySQLiteColumn => tickets.id),
@@ -1071,7 +1066,7 @@ export const tickets = sqliteTable(
 );
 
 /**
- * C4 (audit 2026-05-07) — pending delegations holding table.
+ * Delegations waiting for the operator's approval.
  *
  * `delegate_subtask` writes here instead of inserting directly into
  * `tickets`. The approval-inbox-service materializes these into real
@@ -1082,8 +1077,7 @@ export const tickets = sqliteTable(
  * the existing `tickets.create` + `queueDelegatedTicket` paths without
  * holding any data in memory across the approval window. The four
  * scoring component columns (`role_fit`, `load_ratio`, `availability`,
- * `past_performance`) carry the audit's "WHY this assignee?" answer
- * that was previously absent from `task.delegated`.
+ * `past_performance`) answer why this assignee was chosen.
  */
 export const pendingDelegations = sqliteTable(
   'pending_delegations',
@@ -1201,7 +1195,7 @@ export const ticketCheckouts = sqliteTable(
 );
 
 // ---------------------------------------------------------------------------
-// Phase 3 — M15: Goals & Projects
+// Goals & Projects
 // ---------------------------------------------------------------------------
 
 /**
@@ -1265,7 +1259,7 @@ export const projectTickets = sqliteTable('project_tickets', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 6 — Scheduler / Calendar
+// Scheduler / Calendar
 // ---------------------------------------------------------------------------
 
 /**
@@ -1324,7 +1318,7 @@ export const scheduleItems = sqliteTable(
 );
 
 // ---------------------------------------------------------------------------
-// Phase 3 — M16: Meetings
+// Meetings
 // ---------------------------------------------------------------------------
 
 /**
@@ -1337,7 +1331,7 @@ export const scheduleItems = sqliteTable(
  * resumes on end. Architectural invariant #2 makes this race-free.
  */
 // ---------------------------------------------------------------------------
-// Phase 4 — M21: File Vault
+// File Vault
 // ---------------------------------------------------------------------------
 
 /**
@@ -1376,7 +1370,7 @@ export const fileVault = sqliteTable('file_vault', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 4 — M22: Ticket Attachments
+// Ticket Attachments
 // ---------------------------------------------------------------------------
 
 /**
@@ -1396,7 +1390,7 @@ export const ticketAttachments = sqliteTable('ticket_attachments', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 5 — M31: Proactive Execution Engine
+// Proactive Execution Engine
 // ---------------------------------------------------------------------------
 
 /**
@@ -1463,7 +1457,7 @@ export const agentWakeupRequests = sqliteTable(
 );
 
 // ---------------------------------------------------------------------------
-// Phase 3 — M16: Meetings (continued from above)
+// Meetings (continued from above)
 // ---------------------------------------------------------------------------
 
 export const meetings = sqliteTable('meetings', {
@@ -1495,7 +1489,7 @@ export const meetings = sqliteTable('meetings', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 5 — M28: Embeddings (RAG)
+// Embeddings (RAG)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1532,7 +1526,7 @@ export const embeddings = sqliteTable('embeddings', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 5 — M30: Command history (Cmd+K palette)
+// Command history (Cmd+K palette)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1568,7 +1562,7 @@ export const commandHistory = sqliteTable('command_history', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 5 — M33: Copilot Insights
+// Copilot Insights
 // ---------------------------------------------------------------------------
 
 /**
@@ -1621,20 +1615,11 @@ export const copilotInsights = sqliteTable('copilot_insights', {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 2 — M9: Org Chart (restored in Phase 5.6 M-C, migration 0013)
+// Org Chart
 // ---------------------------------------------------------------------------
 
 /**
  * Org chart edges. One row per (manager → report) reporting relationship.
- *
- * Originally shipped on the `worktree-phase-2-the-org` branch as part of
- * M9 but never merged into main (audit row 2.16, P0). Restored here under
- * Phase 5.6 M-C with two design upgrades over the worktree original:
- *   1. `ON DELETE CASCADE` on every FK (worktree had bare FKs) — keeps
- *      hard-deletes safe when companies.delete (M-C step e) ships.
- *   2. Composite index on `(company_id, manager_id)` — accelerates the
- *      hot-path `orgchart.get` tree projection (walking the org from CEO
- *      down requires repeated "list reports of manager X" queries).
  *
  * The UNIQUE constraint on `report_id` enforces single-manager-per-report
  * at the SQL layer (no diamond inheritance, no orphan reports).
@@ -1647,11 +1632,8 @@ export const copilotInsights = sqliteTable('copilot_insights', {
  * CASCADE behavior:
  * - `company_id`: when a company is hard-deleted, every org edge for
  *   that company drops cleanly.
- * - `manager_id` / `report_id`: hard-deleting an employee row (test
- *   fixtures, M-G branch cleanup) cascades the edge. Production
- *   `employees.fire` is a soft-delete (firedAt column); soft-deleted
- *   managers retain edges, surfacing as "fired but still appears as
- *   manager" — the repo's tree projection filters these at read time.
+ * - `manager_id` / `report_id`: deleting an employee row drops its edges.
+ *   `employees.fire` keeps the row and moves the reports up itself.
  */
 export const orgEdges = sqliteTable(
   'org_edges',

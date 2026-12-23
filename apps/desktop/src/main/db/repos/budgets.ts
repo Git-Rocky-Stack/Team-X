@@ -6,8 +6,9 @@ import type {
   ApprovalSubjectKind,
   BudgetPolicyPeriod,
   BudgetScopeKind,
+  CostStatus,
 } from '@team-x/shared-types';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, ne, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -58,7 +59,16 @@ export interface CreateBudgetLedgerEntryInput {
   provider: string;
   model: string;
   amountUsd: string;
+  /** Defaults to `known`. */
+  costStatus?: CostStatus;
   occurredAt: number;
+}
+
+/** What the amounts of one scope and period leave out or only estimate. */
+export interface UncertainSpend {
+  unpricedRunCount: number;
+  unpricedModels: string[];
+  estimatedRunCount: number;
 }
 
 export interface ListBudgetLedgerEntriesInput {
@@ -227,6 +237,7 @@ export function createBudgetsRepo<TRunResult>(db: BudgetsDb<TRunResult>) {
           provider: input.provider,
           model: input.model,
           amountUsd: input.amountUsd,
+          costStatus: input.costStatus ?? 'known',
           occurredAt: input.occurredAt,
           createdAt: now,
         })
@@ -277,6 +288,44 @@ export function createBudgetsRepo<TRunResult>(db: BudgetsDb<TRunResult>) {
         )
         .get();
       return String(row?.amountUsd ?? '0');
+    },
+
+    uncertainSpend(
+      companyId: string,
+      scopeKind: BudgetScopeKind,
+      scopeRefId: string,
+      fromMs: number,
+      toMs: number,
+    ): UncertainSpend {
+      const rows = db
+        .select({
+          costStatus: budgetLedgerEntries.costStatus,
+          model: budgetLedgerEntries.model,
+          runCount: sql<number>`count(*)`.as('run_count'),
+        })
+        .from(budgetLedgerEntries)
+        .where(
+          and(
+            eq(budgetLedgerEntries.companyId, companyId),
+            eq(budgetLedgerEntries.scopeKind, scopeKind),
+            eq(budgetLedgerEntries.scopeRefId, scopeRefId),
+            gte(budgetLedgerEntries.occurredAt, fromMs),
+            lte(budgetLedgerEntries.occurredAt, toMs),
+            ne(budgetLedgerEntries.costStatus, 'known'),
+          ),
+        )
+        .groupBy(budgetLedgerEntries.costStatus, budgetLedgerEntries.model)
+        .orderBy(budgetLedgerEntries.model)
+        .all();
+      const unpriced = rows.filter((row) => row.costStatus === 'unknown');
+      const estimated = rows.filter((row) => row.costStatus === 'estimated');
+      const countRuns = (group: typeof rows) =>
+        group.reduce((total, row) => total + Number(row.runCount), 0);
+      return {
+        unpricedRunCount: countRuns(unpriced),
+        unpricedModels: unpriced.map((row) => row.model),
+        estimatedRunCount: countRuns(estimated),
+      };
     },
 
     providerMix(
@@ -396,6 +445,14 @@ export function createBudgetsRepo<TRunResult>(db: BudgetsDb<TRunResult>) {
         .where(and(...conditions))
         .orderBy(desc(approvalItems.createdAt))
         .all();
+    },
+
+    /** Brings a waiting approval up to date with what it is about now. */
+    updateApprovalItem(
+      id: string,
+      changes: { priority: ApprovalPriority; summary: string; payloadJson: string },
+    ): void {
+      db.update(approvalItems).set(changes).where(eq(approvalItems.id, id)).run();
     },
 
     resolveApprovalItem(input: ResolveApprovalItemInput): void {

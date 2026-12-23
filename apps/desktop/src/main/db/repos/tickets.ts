@@ -50,14 +50,9 @@ export interface UpdateTicketInput {
   slaHours?: number | null;
   dueAt?: number | null;
   assigneeId?: string | null;
-}
-
-export interface AssignTicketInput {
-  ticketId: string;
-  assigneeId: string;
-  assignedBy: string;
-  companyId: string;
-  goalId?: string;
+  goalId?: string | null;
+  parentTicketId?: string | null;
+  dependenciesJson?: string;
 }
 
 type TicketsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
@@ -161,6 +156,9 @@ export function createTicketsRepo<TRunResult>(
       if (input.slaHours !== undefined) set.slaHours = input.slaHours;
       if (input.dueAt !== undefined) set.dueAt = input.dueAt;
       if (input.assigneeId !== undefined) set.assigneeId = input.assigneeId;
+      if (input.goalId !== undefined) set.goalId = input.goalId;
+      if (input.parentTicketId !== undefined) set.parentTicketId = input.parentTicketId;
+      if (input.dependenciesJson !== undefined) set.dependenciesJson = input.dependenciesJson;
       db.update(tickets).set(set).where(eq(tickets.id, id)).run();
     },
 
@@ -218,3 +216,5 @@ export function createTicketsRepo<TRunResult>(
     },
   };
 }
+
+export type TicketsRepo = ReturnType<typeof createTicketsRepo>;

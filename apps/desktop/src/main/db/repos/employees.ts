@@ -12,14 +12,32 @@
  * scalar fields (status, name, title) can avoid the parse cost.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { employees } from '../schema.js';
+import {
+  agentWakeupRequests,
+  employeeRuntimeBindings,
+  employees,
+  orgEdges,
+  projects,
+  scheduleItems,
+  skillAssignments,
+  ticketCheckouts,
+  tickets,
+} from '../schema.js';
 
 export type EmployeeRow = typeof employees.$inferSelect;
+
+/** Fired people keep their row, so history can name them, and leave every list. */
+export const FIRED_STATUS = 'fired';
+
+export interface ListEmployeesOptions {
+  /** Also return people who were fired. Default false. */
+  includeFired?: boolean;
+}
 
 export interface CreateEmployeeInput {
   companyId: string;
@@ -87,6 +105,9 @@ export interface UpdateEmployeeProfileInput {
 
 type EmployeesDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
+const isListed = ({ includeFired = false }: ListEmployeesOptions) =>
+  includeFired ? undefined : ne(employees.status, FIRED_STATUS);
+
 export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
   return {
     /**
@@ -130,10 +151,15 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
      * Return every employee belonging to a given company — system employees
      * included. Callers that should NOT surface system employees (the
      * `employees.list` IPC handler, org-chart builder, NLU entity resolver)
-     * must use `listVisibleByCompany` instead.
+     * must use `listVisibleByCompany` instead. Fired people are left out
+     * unless asked for.
      */
-    listByCompany(companyId: string): EmployeeRow[] {
-      return db.select().from(employees).where(eq(employees.companyId, companyId)).all();
+    listByCompany(companyId: string, options: ListEmployeesOptions = {}): EmployeeRow[] {
+      return db
+        .select()
+        .from(employees)
+        .where(and(eq(employees.companyId, companyId), isListed(options)))
+        .all();
     },
 
     /**
@@ -142,13 +168,15 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
      * chart, delegation pickers, entity resolver. System pseudo-employees
      * (e.g., the agentic-loop `system-agent`) are filtered out by the
      * `is_system = 0` predicate, backed by the partial index added in
-     * migration 0010.
+     * migration 0010. Fired people are left out unless asked for.
      */
-    listVisibleByCompany(companyId: string): EmployeeRow[] {
+    listVisibleByCompany(companyId: string, options: ListEmployeesOptions = {}): EmployeeRow[] {
       return db
         .select()
         .from(employees)
-        .where(and(eq(employees.companyId, companyId), eq(employees.isSystem, false)))
+        .where(
+          and(eq(employees.companyId, companyId), eq(employees.isSystem, false), isListed(options)),
+        )
         .all();
     },
 
@@ -231,21 +259,63 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
     },
 
     /**
-     * Permanently delete an employee row (the "fire" operation).
-     * No-op when the id does not exist.
-     *
-     * Note: the schema has FK references from `tickets.assignee_id`
-     * and `projects.lead_id` into `employees.id`, both nullable.
-     * Callers that fire an employee with live assignments must first
-     * null out those FKs — the palette / CommandService path fires
-     * only freshly-hired employees in the M30 spec, so in practice
-     * this delete is always FK-clean. Surfaced as `delete` rather
-     * than a soft-delete to keep the repo surface symmetric with
-     * `create` and to mirror the UX semantics: fire removes them
-     * from every list, not merely flips an archive flag.
+     * Fire an employee. The row stays, so finished work keeps its name; all
+     * that is still ahead is handed back in the same transaction: open tickets,
+     * projects and planned items lose them, their reports move up to their
+     * manager, and work waiting for them stops. No-op for an unknown id.
      */
-    delete(id: string): void {
-      db.delete(employees).where(eq(employees.id, id)).run();
+    fire(id: string): void {
+      const now = Date.now();
+      db.transaction((tx) => {
+        const manager = tx.select().from(orgEdges).where(eq(orgEdges.reportId, id)).get();
+        if (manager) {
+          tx.update(orgEdges)
+            .set({ managerId: manager.managerId })
+            .where(eq(orgEdges.managerId, id))
+            .run();
+          tx.delete(orgEdges).where(eq(orgEdges.reportId, id)).run();
+        } else {
+          tx.delete(orgEdges).where(eq(orgEdges.managerId, id)).run();
+        }
+
+        tx.update(tickets)
+          .set({ assigneeId: null, updatedAt: now })
+          .where(and(eq(tickets.assigneeId, id), ne(tickets.status, 'done')))
+          .run();
+        tx.update(projects)
+          .set({ leadId: null, updatedAt: now })
+          .where(
+            and(eq(projects.leadId, id), notInArray(projects.status, ['completed', 'archived'])),
+          )
+          .run();
+        tx.update(scheduleItems)
+          .set({ assigneeId: null, updatedAt: now })
+          .where(and(eq(scheduleItems.assigneeId, id), eq(scheduleItems.status, 'scheduled')))
+          .run();
+
+        tx.update(agentWakeupRequests)
+          .set({ status: 'cancelled', completedAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(agentWakeupRequests.agentId, id),
+              inArray(agentWakeupRequests.status, ['pending', 'processing']),
+            ),
+          )
+          .run();
+        tx.update(ticketCheckouts)
+          .set({
+            status: 'released',
+            releasedAt: now,
+            releaseReason: 'the employee was fired',
+            updatedAt: now,
+          })
+          .where(and(eq(ticketCheckouts.employeeId, id), eq(ticketCheckouts.status, 'active')))
+          .run();
+        tx.delete(employeeRuntimeBindings).where(eq(employeeRuntimeBindings.employeeId, id)).run();
+        tx.delete(skillAssignments).where(eq(skillAssignments.employeeId, id)).run();
+
+        tx.update(employees).set({ status: FIRED_STATUS }).where(eq(employees.id, id)).run();
+      });
     },
   };
 }

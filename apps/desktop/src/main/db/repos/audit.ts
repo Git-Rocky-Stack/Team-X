@@ -14,8 +14,6 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import type { Schema } from '../client.js';
 import { events } from '../schema.js';
 
-export type { EventRow } from './events.js';
-
 type AuditDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
 const DEFAULT_LIMIT = 100;

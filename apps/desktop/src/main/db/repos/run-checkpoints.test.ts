@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { present } from '../../test-utils/present.js';
 import { companies, employees, runCheckpoints, runs, threads } from '../schema.js';
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
@@ -118,9 +119,8 @@ describe('run checkpoints repo', () => {
     );
 
     const scopedCheckpoints = repo.listByCompanyThread('company-1', 'thread-1', 10);
-    const priorCheckpoint = scopedCheckpoints[1];
-    expect(priorCheckpoint).toBeDefined();
-    expect(repo.getById(priorCheckpoint?.id)).toEqual(
+    const priorCheckpoint = present(scopedCheckpoints[1], 'an earlier checkpoint');
+    expect(repo.getById(priorCheckpoint.id)).toEqual(
       expect.objectContaining({
         resumeOriginJson:
           '{"checkpointId":"checkpoint-0","checkpointKind":"stopped","createdAt":9}',

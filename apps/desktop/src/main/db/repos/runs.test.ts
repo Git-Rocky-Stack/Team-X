@@ -214,7 +214,37 @@ describe('runs repo', () => {
     });
   });
 
-  describe('recoverInterruptedWorkRuns', () => {
+  describe('cost status', () => {
+    const usage = { promptTokens: 10, completionTokens: 5, latencyMs: 1 };
+
+    function finishedStatus(input: Partial<Parameters<typeof runs.finish>[1]>): string | undefined {
+      const id = runs.start({ employeeId: 'emp', provider: 'openai', model: 'new-model' });
+      runs.finish(id, { status: 'success', costUsd: '0', ...usage, ...input });
+      return runs.getById(id)?.costStatus;
+    }
+
+    beforeEach(() => {
+      runs = createRunsRepo(ctx.db, { isPriceKnown: (_provider, model) => model !== 'new-model' });
+    });
+
+    it('marks a run on a model without a price as unknown', () => {
+      expect(finishedStatus({})).toBe('unknown');
+      expect(finishedStatus({ status: 'cancelled' })).toBe('unknown');
+    });
+
+    it('keeps a cost that was given, and a run that failed before using a token', () => {
+      expect(finishedStatus({ costUsd: '0.01' })).toBe('known');
+      expect(finishedStatus({ status: 'error', promptTokens: 0, completionTokens: 0 })).toBe(
+        'known',
+      );
+    });
+
+    it('stores an estimate as an estimate', () => {
+      expect(finishedStatus({ costUsd: '0.01', costStatus: 'estimated' })).toBe('estimated');
+    });
+  });
+
+  describe('recoverInterruptedRuns', () => {
     it('closes stale running work rows and fills the empty assistant message', () => {
       const companyId = companies.create({ name: 'Acme', slug: 'acme' });
       const employeeId = employees.create({
@@ -241,11 +271,11 @@ describe('runs repo', () => {
         content: '',
       });
 
-      const recovered = runs.recoverInterruptedWorkRuns({
+      const recovered = runs.recoverInterruptedRuns({
         now: (runBefore?.startedAt ?? Date.now()) + 60_000,
       });
 
-      expect(recovered).toBe(1);
+      expect(recovered).toEqual([runId]);
       const runAfter = runs.getById(runId);
       expect(runAfter?.status).toBe('error');
       expect(runAfter?.error).toBe(INTERRUPTED_WORK_RUN_ERROR);
@@ -256,7 +286,7 @@ describe('runs repo', () => {
       );
     });
 
-    it('does not modify terminal or non-work rows', () => {
+    it('closes agentic and copilot runs too and leaves finished runs alone', () => {
       const workRunId = runs.start({ employeeId: 'emp', provider: 'p', model: 'm' });
       runs.finish(workRunId, {
         status: 'success',
@@ -272,9 +302,28 @@ describe('runs repo', () => {
         kind: 'copilot',
       });
 
-      expect(runs.recoverInterruptedWorkRuns()).toBe(0);
+      const agenticRunId = runs.start({
+        employeeId: 'emp',
+        provider: 'p',
+        model: 'm',
+        kind: 'agentic',
+      });
+
+      expect(runs.recoverInterruptedRuns().sort()).toEqual([copilotRunId, agenticRunId].sort());
       expect(runs.getById(workRunId)?.status).toBe('success');
-      expect(runs.getById(copilotRunId)?.status).toBe('running');
+      expect(runs.getById(copilotRunId)?.status).toBe('error');
+      expect(runs.getById(agenticRunId)?.status).toBe('error');
+    });
+
+    it('does not know what an interrupted run cost, unless its model is free', () => {
+      runs = createRunsRepo(ctx.db, { isFree: (provider) => provider === 'ollama-local' });
+      const paid = runs.start({ employeeId: 'emp', provider: 'anthropic', model: 'm' });
+      const free = runs.start({ employeeId: 'emp', provider: 'ollama-local', model: 'm' });
+
+      runs.recoverInterruptedRuns();
+
+      expect(runs.getById(paid)?.costStatus).toBe('unknown');
+      expect(runs.getById(free)?.costStatus).toBe('known');
     });
   });
 

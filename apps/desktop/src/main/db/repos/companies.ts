@@ -18,7 +18,7 @@
  * accessors land in later tasks alongside the first consumers.
  */
 
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -39,6 +39,7 @@ import {
   memoryFacts,
   memorySummaries,
   messages,
+  pendingDelegations,
   projectTickets,
   projects,
   runs,
@@ -46,6 +47,7 @@ import {
   threads,
   ticketAttachments,
   tickets,
+  toolCalls,
 } from '../schema.js';
 
 export type CompanyRow = typeof companies.$inferSelect;
@@ -138,10 +140,14 @@ export function createCompaniesRepo<TRunResult>(db: CompaniesDb<TRunResult>) {
     /**
      * Set the orchestrator-level status for a company.
      * Used by the meeting primitive: 'meeting' pauses dispatch,
-     * 'running' resumes it.
+     * 'running' resumes it. An archived company stays archived.
      */
     setStatus(id: string, status: string): void {
-      db.update(companies).set({ status }).where(eq(companies.id, id)).run();
+      // A meeting that ends after its workspace was archived must not bring it back.
+      db.update(companies)
+        .set({ status })
+        .where(and(eq(companies.id, id), ne(companies.status, 'archived')))
+        .run();
     },
 
     /**
@@ -164,6 +170,14 @@ export function createCompaniesRepo<TRunResult>(db: CompaniesDb<TRunResult>) {
      */
     archive(id: string): void {
       db.update(companies).set({ status: 'archived' }).where(eq(companies.id, id)).run();
+    },
+
+    /** Make an archived company live again. Leaves any other company alone. */
+    restore(id: string): void {
+      db.update(companies)
+        .set({ status: 'running' })
+        .where(and(eq(companies.id, id), eq(companies.status, 'archived')))
+        .run();
     },
 
     /**
@@ -213,43 +227,10 @@ export function createCompaniesRepo<TRunResult>(db: CompaniesDb<TRunResult>) {
      * Destructive sibling of `archive()`; the `companies.delete` IPC
      * handler routes here for user-intent "permanently remove".
      *
-     * Integrity contract:
-     *
-     *   - Runs inside a single `db.transaction(tx => …)` so either every
-     *     table loses its company-scoped rows atomically or nothing does.
-     *     A mid-sweep throw rolls the whole batch back — callers never
-     *     see a half-deleted company.
-     *
-     *   - `PRAGMA foreign_keys = ON` is active in production + tests, so
-     *     deletion order MUST respect FK dependencies (children first,
-     *     parents last). The order below is reverse-topological across
-     *     the 15 company-scoped tables + their indirect leaves. Order
-     *     matters inside the "cross-referencing children" band because
-     *     `meetings.threadId` + `tickets.threadId` point at `threads`,
-     *     and `meetings.chairId` / `tickets.assigneeId` / `projects.leadId`
-     *     point at `employees`:
-     *
-     *       1. Indirect leaves:     thread_members, messages, runs (via
-     *                               thread_id subquery), project_tickets,
-     *                               ticket_attachments.
-     *       2. Cross-referencing:   meetings + tickets + projects BEFORE
-     *                               threads/goals/employees so their
-     *                               FK targets remain valid until they
-     *                               themselves are gone.
-     *       3. Direct children:     threads, goals, file_vault, embeddings,
-     *                               command_history.
-     *       4. Loose-reference rows: mcp_servers (company-scoped only —
-     *                               NULL company_id is a global server
-     *                               and MUST be preserved), events (no FK,
-     *                               cleaned for data hygiene only).
-     *       5. employees — CASCADE-deletes `org_edges` rows on both the
-     *          manager and report sides via migration 0013's FKs.
-     *       6. copilot_insights + Enhanced AI memory (memory_facts,
-     *          memory_summaries, knowledge_edges, knowledge_nodes) —
-     *          CASCADE-delete automatically when the company row drops;
-     *          explicit DELETEs here are belt-and-suspenders for audit-log
-     *          parity with the other tables.
-     *       7. companies (the target row).
+     * One transaction, so a failure leaves the company whole. Foreign keys are
+     * on, so rows go before the rows they point at. Most tables that name the
+     * company with ON DELETE CASCADE need no line here. Left on purpose: global
+     * MCP servers (no company id).
      *
      * No-op on unknown id (the inner DELETE WHERE id = ? matches zero rows
      * and returns cleanly). The handler should pre-check via `getById()`
@@ -259,52 +240,45 @@ export function createCompaniesRepo<TRunResult>(db: CompaniesDb<TRunResult>) {
      */
     delete(id: string): void {
       db.transaction((tx) => {
-        // --- Phase 1: indirect leaves (scoped via children) ------------
-        // thread_members + messages cascade from threads, but FK enforcement
-        // requires them gone BEFORE threads drop. Same for runs (no FK but
-        // threadId points at threads — cleaning here keeps runs from
-        // becoming zombies that reference a dead thread id).
-        const threadIdRows = tx
+        // --- Phase 1: leaves that name the company only through a parent ---
+        const threadIds = tx
           .select({ id: threads.id })
           .from(threads)
-          .where(eq(threads.companyId, id))
-          .all();
-        const threadIds = threadIdRows.map((r) => r.id);
-        if (threadIds.length > 0) {
-          tx.delete(threadMembers).where(inArray(threadMembers.threadId, threadIds)).run();
-          tx.delete(messages).where(inArray(messages.threadId, threadIds)).run();
-          tx.delete(runs).where(inArray(runs.threadId, threadIds)).run();
-        }
-
-        // ticket_attachments + project_tickets cascade from tickets +
-        // projects, but FK enforcement requires them gone BEFORE the
-        // parent tables drop.
-        const ticketIdRows = tx
+          .where(eq(threads.companyId, id));
+        const ticketIds = tx
           .select({ id: tickets.id })
           .from(tickets)
-          .where(eq(tickets.companyId, id))
-          .all();
-        const ticketIds = ticketIdRows.map((r) => r.id);
-        if (ticketIds.length > 0) {
-          tx.delete(ticketAttachments).where(inArray(ticketAttachments.ticketId, ticketIds)).run();
-          tx.delete(projectTickets).where(inArray(projectTickets.ticketId, ticketIds)).run();
-        }
-        const projectIdRows = tx
+          .where(eq(tickets.companyId, id));
+        const projectIds = tx
           .select({ id: projects.id })
           .from(projects)
-          .where(eq(projects.companyId, id))
-          .all();
-        const projectIds = projectIdRows.map((r) => r.id);
-        if (projectIds.length > 0) {
-          tx.delete(projectTickets).where(inArray(projectTickets.projectId, projectIds)).run();
-        }
+          .where(eq(projects.companyId, id));
+        const employeeIds = tx
+          .select({ id: employees.id })
+          .from(employees)
+          .where(eq(employees.companyId, id));
+        // Runs name neither table with a foreign key, so nothing else removes them.
+        const ofCompany = or(
+          inArray(runs.employeeId, employeeIds),
+          inArray(runs.threadId, threadIds),
+        );
+        const runIds = tx.select({ id: runs.id }).from(runs).where(ofCompany);
+        tx.delete(toolCalls).where(inArray(toolCalls.runId, runIds)).run();
+        tx.delete(runs).where(ofCompany).run();
+        tx.delete(threadMembers).where(inArray(threadMembers.threadId, threadIds)).run();
+        tx.delete(messages).where(inArray(messages.threadId, threadIds)).run();
+        tx.delete(ticketAttachments).where(inArray(ticketAttachments.ticketId, ticketIds)).run();
+        tx.delete(projectTickets)
+          .where(
+            or(
+              inArray(projectTickets.ticketId, ticketIds),
+              inArray(projectTickets.projectId, projectIds),
+            ),
+          )
+          .run();
 
-        // --- Phase 2: cross-referencing children ---------------------
-        // meetings.threadId + chairId → threads, employees (NOT NULL FKs).
-        // tickets.threadId → threads (nullable); assigneeId → employees.
-        // projects.goalId → goals (nullable); leadId → employees.
-        // All three must drop BEFORE threads / goals / employees so
-        // their FK targets remain valid until they themselves are gone.
+        // --- Phase 2: rows that point at threads, goals and employees ---
+        tx.delete(pendingDelegations).where(eq(pendingDelegations.companyId, id)).run();
         tx.delete(meetings).where(eq(meetings.companyId, id)).run();
         tx.delete(tickets).where(eq(tickets.companyId, id)).run();
         tx.delete(projects).where(eq(projects.companyId, id)).run();

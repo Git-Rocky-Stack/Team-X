@@ -12,6 +12,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { present } from '../../test-utils/present.js';
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
 import { createCompaniesRepo } from './companies.js';
@@ -52,8 +53,9 @@ describe('runs repo — telemetry aggregates', () => {
     completionTokens: number;
     latencyMs: number;
     costUsd: string;
+    costStatus?: 'known' | 'unknown';
     toolCallsCount?: number;
-    status?: 'success' | 'error';
+    status?: 'success' | 'error' | 'cancelled';
     startedAt?: number;
     kind?: 'work' | 'agentic' | 'copilot';
   }): string {
@@ -69,6 +71,7 @@ describe('runs repo — telemetry aggregates', () => {
       completionTokens: opts.completionTokens,
       latencyMs: opts.latencyMs,
       costUsd: opts.costUsd,
+      costStatus: opts.costStatus,
       toolCallsCount: opts.toolCallsCount ?? 0,
     });
     if (opts.startedAt !== undefined) {
@@ -164,6 +167,45 @@ describe('runs repo — telemetry aggregates', () => {
       expect(stats.totalRuns).toBe(2);
       expect(stats.totalTokens).toBe(200);
       expect(Number(stats.totalCostUsd)).toBeCloseTo(0.006, 4);
+    });
+
+    it('includes what a cancelled run cost, in every aggregate', () => {
+      const cid = seedCompany('Corp C');
+      const emp = seedEmployee(cid, 'swe', 'Cam');
+      seedRun({
+        employeeId: emp,
+        provider: 'anthropic',
+        model: 'claude-opus-4-6',
+        promptTokens: 100,
+        completionTokens: 50,
+        latencyMs: 200,
+        costUsd: '0.25',
+        status: 'cancelled',
+      });
+
+      expect(Number(runs.companyStats(cid).totalCostUsd)).toBeCloseTo(0.25, 4);
+      expect(Number(runs.employeeStats(cid)[0]?.costUsd)).toBeCloseTo(0.25, 4);
+      expect(Number(runs.costBreakdown(cid)[0]?.costUsd)).toBeCloseTo(0.25, 4);
+      expect(Number(runs.dailyUsage(cid, 0, Date.now())[0]?.costUsd)).toBeCloseTo(0.25, 4);
+    });
+
+    it('counts the runs without a price, in every aggregate', () => {
+      const cid = seedCompany('Corp D');
+      const emp = seedEmployee(cid, 'swe', 'Dee');
+      const run = {
+        employeeId: emp,
+        provider: 'openrouter',
+        promptTokens: 100,
+        completionTokens: 50,
+        latencyMs: 200,
+      };
+      seedRun({ ...run, model: 'priced', costUsd: '0.25', costStatus: 'known' });
+      seedRun({ ...run, model: 'new', costUsd: '0', costStatus: 'unknown' });
+
+      expect(runs.companyStats(cid)).toMatchObject({ totalRuns: 2, unpricedRuns: 1 });
+      expect(runs.employeeStats(cid)).toMatchObject([{ totalRuns: 2, unpricedRuns: 1 }]);
+      expect(runs.dailyUsage(cid, 0, Date.now())).toMatchObject([{ unpricedRuns: 1 }]);
+      expect(runs.companyStats(seedCompany('Empty')).unpricedRuns).toBe(0);
     });
 
     it('isolates companies — does not include runs from other companies', () => {
@@ -298,6 +340,21 @@ describe('runs repo — telemetry aggregates', () => {
       expect(result[0]?.totalTokens).toBe(300);
     });
 
+    it("uses this computer's own days", () => {
+      const cid = seedCompany('Corp');
+      const emp = seedEmployee(cid, 'swe', 'Alice');
+      const run = { employeeId: emp, provider: 'p', model: 'm', latencyMs: 1, costUsd: '0' };
+      const usage = { promptTokens: 1, completionTokens: 1 };
+      const beforeMidnight = new Date(2026, 5, 10, 23, 30).getTime();
+      const afterMidnight = new Date(2026, 5, 11, 0, 30).getTime();
+      seedRun({ ...run, ...usage, startedAt: beforeMidnight });
+      seedRun({ ...run, ...usage, startedAt: afterMidnight });
+
+      const days = runs.dailyUsage(cid, beforeMidnight - 1, afterMidnight + 1).map((r) => r.day);
+
+      expect(days).toEqual(['2026-06-10', '2026-06-11']);
+    });
+
     it('returns days in chronological order', () => {
       const cid = seedCompany('Corp');
       const emp = seedEmployee(cid, 'swe', 'Alice');
@@ -327,7 +384,8 @@ describe('runs repo — telemetry aggregates', () => {
 
       const result = runs.dailyUsage(cid, now - 5 * DAY_MS, now + DAY_MS);
       expect(result.length).toBe(2);
-      expect(result[0]?.day < result[1]?.day).toBe(true);
+      const [first, second] = result.map((row) => row.day);
+      expect(present(first) < present(second)).toBe(true);
     });
   });
 
@@ -616,6 +674,23 @@ describe('runs repo — telemetry aggregates', () => {
       expect(agenticCost[0]?.totalRuns).toBe(1);
       expect(agenticCost[0]?.totalTokens).toBe(150);
       expect(Number(agenticCost[0]?.costUsd)).toBeCloseTo(0.01, 4);
+    });
+
+    it('counts the runs a cost leaves out because their model has no price', () => {
+      const unpricedRuns = createRunsRepo(ctx.db, { isPriceKnown: () => false });
+      const cid = seedCompany('Corp');
+      const emp = seedEmployee(cid, 'swe', 'Alice');
+      const id = unpricedRuns.start({ employeeId: emp, provider: 'openai', model: 'new' });
+      unpricedRuns.finish(id, {
+        status: 'success',
+        promptTokens: 1,
+        completionTokens: 1,
+        latencyMs: 1,
+        costUsd: '0',
+      });
+
+      expect(unpricedRuns.costBreakdown(cid)[0]?.unpricedRuns).toBe(1);
+      expect(unpricedRuns.recentRuns(cid, 1)[0]?.costStatus).toBe('unknown');
     });
   });
 });
