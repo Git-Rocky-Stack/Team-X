@@ -7,7 +7,7 @@
  * > clients from N workers.
  *
  * This service:
- *   1. Manages a pool of MCP server connections (stdio or SSE)
+ *   1. Manages a pool of MCP server connections (stdio, or over the web)
  *   2. Exposes listTools() and callTool() for the orchestrator
  *   3. Enforces tools_allowed / tools_denied at the host level
  *   4. Tracks health status and auto-reconnects on failure
@@ -22,11 +22,18 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 
 import type { McpServersRepo, ToolCallsRepo } from '../db/repos/mcp-servers.js';
 import type { EventBus } from '../orchestrator/event-bus.js';
 
+import { createLocalNetworkFetch } from './local-gguf/local-network-fetch.js';
+import { classifyHost } from './local-gguf/local-network.js';
 import {
   type McpExecutableAllowlist,
   ensureCwdExists,
@@ -38,12 +45,17 @@ import { type ToolRefusal, pathArguments, toolRefusal } from './tool-permissions
 
 export type McpTransportType = 'stdio' | 'sse';
 
+type TransportFactory = () => Transport;
+
 /**
  * Stand-in server id for `testConnection`. A test connection has no
  * `mcp_servers` row, but the C5 cwd pin derives the child's cwd from an
  * id, so every test connection shares `<userData>/mcp-runtimes/test-connection/`.
  */
 const TEST_CONNECTION_SERVER_ID = 'test-connection';
+
+/** How a server that only speaks the older SSE protocol answers the newer one. */
+const NOT_SPOKEN_HERE: ReadonlySet<number | undefined> = new Set([400, 404, 405]);
 
 export interface McpServerConfig {
   id: string;
@@ -88,6 +100,8 @@ export interface McpHostDeps {
   mcpServersRepo: McpServersRepo;
   toolCallsRepo: ToolCallsRepo;
   bus: EventBus;
+  /** Settings, Privacy. Read on every request, so a change applies to the next one. */
+  isLocalOnly: () => boolean;
   /**
    * C5 (audit 2026-05-07) — required for stdio MCP servers. The host
    * pins the child-process cwd to `<userDataDir>/mcp-runtimes/<id>/`
@@ -117,6 +131,7 @@ export interface McpHostDeps {
  */
 export function createMcpHost(deps: McpHostDeps) {
   const servers = new Map<string, McpServer>();
+  const localNetworkFetch = createLocalNetworkFetch();
 
   const now = deps.now ?? Date.now;
 
@@ -207,10 +222,11 @@ export function createMcpHost(deps: McpHostDeps) {
       return; // Already connected
     }
 
-    let transport: StdioClientTransport | SSEClientTransport;
+    let transports: TransportFactory[];
     if ((config.transport as McpTransportType) === 'stdio') {
       try {
-        transport = createStdioTransport(config);
+        const transport = createStdioTransport(config);
+        transports = [() => transport];
       } catch (err) {
         // Security-gate failures are recorded as authority violations
         // before they bubble — operators see WHY their config was
@@ -227,16 +243,12 @@ export function createMcpHost(deps: McpHostDeps) {
         throw err;
       }
     } else {
-      transport = createSseTransport(config.configJson);
+      transports = remoteTransports(config.configJson);
     }
 
-    const client = new Client({
-      name: 'team-x-mcp-host',
-      version: '0.0.1',
-    });
-
+    let client: Client | undefined;
     try {
-      await client.connect(transport);
+      client = await openClient('team-x-mcp-host', config.name, transports);
       const tools = await client.listTools();
 
       const server: McpServer = {
@@ -254,8 +266,39 @@ export function createMcpHost(deps: McpHostDeps) {
       const message = err instanceof Error ? err.message : String(err);
       console.error(`[mcp] connection failed for ${config.name}:`, message);
       deps.mcpServersRepo.updateHealth(config.id, `error: ${message}`);
+      if (client) await closeAfterError(client, config.name);
       throw err;
     }
+  }
+
+  /**
+   * Connects over the first transport the server speaks. An attempt that fails
+   * is closed: `connect` may already have started a process, and only `close`
+   * ends it.
+   */
+  async function openClient(
+    clientName: string,
+    label: string,
+    [create, ...others]: TransportFactory[],
+  ): Promise<Client> {
+    if (!create) throw new Error('[mcp] no way to reach the server');
+    const client = new Client({ name: clientName, version: '0.0.1' });
+    try {
+      await client.connect(create());
+      return client;
+    } catch (err) {
+      await closeAfterError(client, label);
+      const speaksAnother = err instanceof StreamableHTTPError && NOT_SPOKEN_HERE.has(err.code);
+      if (!speaksAnother || others.length === 0) throw err;
+      return openClient(clientName, label, others);
+    }
+  }
+
+  /** The caller must see the first error, so one while closing is only logged. */
+  async function closeAfterError(client: Client, label: string): Promise<void> {
+    await client.close().catch((closeErr: unknown) => {
+      console.error(`[mcp] ${label}: close failed after an earlier error:`, closeErr);
+    });
   }
 
   /**
@@ -325,9 +368,32 @@ export function createMcpHost(deps: McpHostDeps) {
     });
   }
 
-  function createSseTransport(configJson: string): SSEClientTransport {
-    const config = JSON.parse(configJson) as { url: string };
-    return new SSEClientTransport(new URL(config.url));
+  /** The ways to reach a server on the web, the likeliest first. */
+  function remoteTransports(configJson: string): TransportFactory[] {
+    const url = remoteAddress(configJson);
+    const options = { fetch: fetchWithinTier };
+    const sse = () => new SSEClientTransport(url, options);
+    // By convention an address that ends in /sse is one for the older protocol.
+    if (url.pathname.endsWith('/sse')) return [sse];
+    return [() => new StreamableHTTPClientTransport(url, options), sse];
+  }
+
+  /** Every request to a server on the web goes through here. */
+  const fetchWithinTier: FetchLike = async (address, init) => {
+    if (!deps.isLocalOnly()) return fetch(address, init);
+    const { hostname } = new URL(address);
+    if (classifyHost(hostname) === 'public') {
+      throw new Error(`Team-X is set to Local Only, and ${hostname} is not on your network.`);
+    }
+    return localNetworkFetch(address, init);
+  };
+
+  /** Whether this workspace can use the server now. */
+  function isUsable(server: McpServer, companyId: string): boolean {
+    if (!server.connected || !server.enabled) return false;
+    if (server.companyId !== null && server.companyId !== companyId) return false;
+    if (server.transport === 'stdio' || !deps.isLocalOnly()) return true;
+    return classifyHost(remoteAddress(server.configJson).hostname) !== 'public';
   }
 
   /**
@@ -336,7 +402,7 @@ export function createMcpHost(deps: McpHostDeps) {
    * IPC, whose config JSON comes straight from the renderer.
    *
    * The transport is built by the same `createStdioTransport` /
-   * `createSseTransport` the pool uses, so a stdio test connection clears
+   * `remoteTransports` the pool uses, so a stdio test connection clears
    * the C5 gates (allowlist, env scrub, cwd pin) before any process is
    * spawned, and fails closed when `executableAllowlist` or `userDataDir`
    * is unwired. Throws on any refusal or connection failure.
@@ -349,37 +415,25 @@ export function createMcpHost(deps: McpHostDeps) {
     transport: McpTransportType;
     configJson: string;
   }): Promise<{ toolCount: number }> {
-    const transport =
+    const transports =
       args.transport === 'stdio'
-        ? createStdioTransport({ id: TEST_CONNECTION_SERVER_ID, configJson: args.configJson })
-        : createSseTransport(args.configJson);
+        ? [
+            () =>
+              createStdioTransport({ id: TEST_CONNECTION_SERVER_ID, configJson: args.configJson }),
+          ]
+        : remoteTransports(args.configJson);
 
-    const client = new Client({
-      name: 'team-x-test-connection',
-      version: '0.0.1',
-    });
-    let failed = true;
+    const client = await openClient('team-x-test-connection', 'test connection', transports);
+    let toolCount: number;
     try {
-      await client.connect(transport);
-      const tools = await client.listTools();
-      failed = false;
-      return { toolCount: tools.tools?.length ?? 0 };
-    } finally {
-      // Always close, whichever step threw. A stdio transport spawns its
-      // child inside `connect`, and `close` is what terminates it; the SDK
-      // does not await a close of its own on any `connect` failure.
-      //
-      // A rejection out of `finally` replaces the error already in flight,
-      // so when the work above failed the close failure is logged instead:
-      // the caller must see why the test failed, not why cleanup did. With
-      // nothing in flight a close failure still surfaces, as it always has.
-      const closed = client.close();
-      await (failed
-        ? closed.catch((closeErr: unknown) => {
-            console.error('[mcp] test connection: close failed after an earlier error:', closeErr);
-          })
-        : closed);
+      toolCount = (await client.listTools()).tools?.length ?? 0;
+    } catch (err) {
+      await closeAfterError(client, 'test connection');
+      throw err;
     }
+    // With no earlier error to report, a failure to close is the result.
+    await client.close();
+    return { toolCount };
   }
 
   /**
@@ -387,15 +441,9 @@ export function createMcpHost(deps: McpHostDeps) {
    * Filters by company (global + company-specific servers).
    */
   function listTools(companyId: string): Tool[] {
-    const allTools: Tool[] = [];
-    for (const server of servers.values()) {
-      if (!server.connected || !server.enabled) continue;
-      // Include global servers (companyId=null) and company-specific servers
-      if (server.companyId === null || server.companyId === companyId) {
-        allTools.push(...server.tools);
-      }
-    }
-    return allTools;
+    return [...servers.values()]
+      .filter((server) => isUsable(server, companyId))
+      .flatMap((server) => server.tools);
   }
 
   /**
@@ -467,12 +515,14 @@ export function createMcpHost(deps: McpHostDeps) {
       });
 
       const latencyMs = now() - startTime;
-      const callResult: CallToolResult = {
-        success: true,
-        output: result.content,
-        latencyMs,
-        status: 'success',
-      };
+      const callResult: CallToolResult = result.isError
+        ? {
+            success: false,
+            error: textOf(result.content) || `Tool '${args.toolName}' failed without saying why.`,
+            latencyMs,
+            status: 'error',
+          }
+        : { success: true, output: result.content, latencyMs, status: 'success' };
 
       recordToolCall(args, callResult);
       return callResult;
@@ -558,14 +608,11 @@ export function createMcpHost(deps: McpHostDeps) {
    * Returns the serverId or null if no connected server offers the tool.
    */
   function findServerForTool(toolName: string, companyId: string): string | null {
-    for (const server of servers.values()) {
-      if (!server.connected || !server.enabled) continue;
-      if (server.companyId !== null && server.companyId !== companyId) continue;
-      if (server.tools.some((t) => t.name === toolName)) {
-        return server.id;
-      }
-    }
-    return null;
+    const server = [...servers.values()].find(
+      (candidate) =>
+        isUsable(candidate, companyId) && candidate.tools.some((tool) => tool.name === toolName),
+    );
+    return server?.id ?? null;
   }
 
   return {
@@ -580,6 +627,20 @@ export function createMcpHost(deps: McpHostDeps) {
     findServerForTool,
     shutdown,
   };
+}
+
+function remoteAddress(configJson: string): URL {
+  return new URL((JSON.parse(configJson) as { url: string }).url);
+}
+
+/** The words in a tool result, which can also hold images and files. */
+function textOf(content: unknown): string {
+  if (!Array.isArray(content)) return '';
+  return content
+    .flatMap((part: { type?: string; text?: string }) =>
+      part.type === 'text' && part.text ? [part.text] : [],
+    )
+    .join('\n');
 }
 
 export type McpHost = ReturnType<typeof createMcpHost>;

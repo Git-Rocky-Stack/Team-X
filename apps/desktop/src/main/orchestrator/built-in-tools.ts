@@ -1,9 +1,9 @@
 /**
  * Built-in orchestrator tools — tools injected into every agent's
- * tool set alongside MCP tools. These are NOT subject to
- * tools_allowed/tools_denied (which filter MCP tools only).
+ * tool set alongside MCP tools.
  *
- * M11 ships two built-ins:
+ * Two are for talking to colleagues. Every employee has them, whatever
+ * their tools_allowed/tools_denied say:
  *
  *   1. `send_message_to_colleague` — lets an agent message another
  *      employee. The orchestrator handles thread resolution, message
@@ -12,6 +12,9 @@
  *   2. `list_colleagues` — lets an agent discover who else works in
  *      the same company (id, name, title, level) so it can decide
  *      whom to message.
+ *
+ * The rest act on files, commands and the web. They obey the same rules
+ * as MCP tools; see `execution-tools.ts`.
  *
  * Built-in tools use the same `ToolSpec` shape from provider-router
  * so they merge seamlessly with MCP-derived specs inside
@@ -22,9 +25,10 @@
 import type { ToolSpec } from '@team-x/provider-router';
 import type { AgentMessagePayload } from '@team-x/shared-types';
 
-import type { EmployeeRow } from '../db/repos/employees.js';
+import { type EmployeeRow, FIRED_STATUS } from '../db/repos/employees.js';
 import type { AppendMessageInput } from '../db/repos/messages.js';
 import type { GetOrCreateEmployeeDmThreadInput } from '../db/repos/threads.js';
+import type { ToolAccess } from '../services/tool-permissions.js';
 
 import type { EventBus } from './event-bus.js';
 import type { ExecutionToolDeps } from './execution-tools.js';
@@ -100,6 +104,8 @@ export interface BuiltInToolDeps {
   materializeColleagueAssignment?: MaterializeColleagueAssignmentFn;
   /** Execution-tool deps — optional so tests that only need messaging tools stay minimal. */
   execution?: ExecutionToolDeps;
+  /** What the employee may do. Without it the execution tools are not offered. */
+  access?: ToolAccess;
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +246,7 @@ export function buildSendMessageTool(
 
       // 1. Validate recipient exists and is in the same company.
       const recipient = deps.employees.getById(args.recipientEmployeeId);
-      if (!recipient) {
+      if (!recipient || recipient.status === FIRED_STATUS) {
         return { success: false, error: `Employee '${args.recipientEmployeeId}' not found.` };
       }
       if (recipient.companyId !== companyId) {
@@ -392,8 +398,8 @@ export function buildBuiltInTools(
     buildSendMessageTool(deps, employeeId, companyId),
     buildListColleaguesTool(deps, employeeId, companyId),
   ];
-  if (deps.execution) {
-    core.push(...buildExecutionTools(deps.execution));
+  if (deps.execution && deps.access) {
+    core.push(...buildExecutionTools(deps.execution, deps.access));
   }
   return core;
 }

@@ -12,6 +12,7 @@ import {
 import { companies, employees } from '../db/schema.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
+import type { SkillFetch } from './skill-sources.js';
 import { createSkillsService } from './skills-service.js';
 
 const COMPANY_ID = 'company-1';
@@ -77,7 +78,7 @@ async function writeLocalSkill(
 
 function createService(args?: {
   autonomyMode?: 'balanced' | 'conservative' | 'autonomous';
-  fetchFn?: typeof fetch;
+  fetchFn?: SkillFetch;
 }) {
   const extensionsRepo = createExtensionsRepo(ctx.db);
   const skillAssignmentsRepo = createSkillAssignmentsRepo(ctx.db);
@@ -334,7 +335,7 @@ describe('skills-service', () => {
   });
 
   it('applies employee overrides over workspace defaults during prompt materialization', async () => {
-    const skillDir = join(tempRoot, 'manual-skill');
+    const skillDir = join(skillsRoot, 'manual-skill');
     await mkdir(skillDir, { recursive: true });
     await writeFile(join(skillDir, 'alpha.md'), 'Alpha skill prompt.', 'utf8');
     await writeFile(join(skillDir, 'beta.md'), 'Beta skill prompt.', 'utf8');
@@ -410,5 +411,75 @@ describe('skills-service', () => {
     expect(bundle).not.toContain('Alpha skill prompt.');
     expect(bundle).toContain('Beta skill prompt.');
     expect(bundle).toContain('Installed Skill: Beta Skill');
+  });
+
+  it('never puts a file from outside the installed copy into a prompt', async () => {
+    const secret = join(tempRoot, 'id_rsa');
+    await writeFile(secret, 'PRIVATE KEY', 'utf8');
+    const installed = join(skillsRoot, 'installed');
+    await mkdir(installed, { recursive: true });
+    const { service, extensionsRepo, skillAssignmentsRepo } = createService();
+    const manifests = [
+      { snapshotDir: tempRoot, promptFile: 'id_rsa' },
+      { snapshotDir: skillsRoot, promptFile: '../id_rsa' },
+      { snapshotDir: installed, promptFile: '../../id_rsa' },
+      { snapshotDir: installed, promptFile: secret },
+    ];
+    for (const [index, manifest] of manifests.entries()) {
+      const extensionId = extensionsRepo.create({
+        companyId: COMPANY_ID,
+        kind: 'skill',
+        name: `Skill ${index}`,
+        slug: `skill-${index}`,
+        sourceKind: 'local',
+        sourceRef: 'package',
+        manifestJson: JSON.stringify({ instructionFiles: [], ...manifest }),
+        enabled: true,
+        trustState: 'trusted',
+      });
+      skillAssignmentsRepo.upsert({
+        extensionId,
+        companyId: COMPANY_ID,
+        employeeId: null,
+        enabled: true,
+        source: 'workspace-default',
+      });
+    }
+
+    await expect(
+      service.materializePromptBundle({ companyId: COMPANY_ID, employeeId: EMPLOYEE_ID }),
+    ).resolves.toBe('');
+  });
+
+  it('downloads only from public https addresses', async () => {
+    const { service } = createService();
+    const install = (sourceUrl: string) =>
+      service.installGithub({ companyId: COMPANY_ID, sourceUrl });
+
+    await expect(install('https://localhost/skill/')).rejects.toThrow(/local network/);
+    await expect(install('https://192.168.1.1/skill/')).rejects.toThrow(/local network/);
+    await expect(install('http://example.com/skill/')).rejects.toThrow(/https/);
+  });
+
+  it('refuses a skill that would download file after file', async () => {
+    const fetchFn = vi.fn(async (address: string) =>
+      address.endsWith('teamx-skill.json')
+        ? Response.json({
+            name: 'Endless',
+            promptFile: 'prompt.md',
+            instructionFiles: Array.from({ length: 101 }, (_, i) => `${i}.md`),
+          })
+        : new Response('text'),
+    );
+    const { service, extensionsRepo } = createService({ fetchFn });
+
+    await expect(
+      service.installGithub({
+        companyId: COMPANY_ID,
+        sourceUrl: 'https://skills.example.test/endless/',
+      }),
+    ).rejects.toThrow(/101 files/);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(extensionsRepo.listByCompany(COMPANY_ID)).toEqual([]);
   });
 });

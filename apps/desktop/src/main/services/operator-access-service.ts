@@ -1,7 +1,6 @@
 import type {
   AcceptOperatorInviteResponse,
   CompanyCloudLinkStatus,
-  CompanySettings,
   CompanySharingModeReadiness,
   CompanySharingReadiness,
   CompanySharingReadinessSummary,
@@ -13,6 +12,7 @@ import type {
 } from '@team-x/shared-types';
 
 import { HUMAN_USER_ID } from '../db/human-user.js';
+import { parseCompanySettings } from '../db/json-columns.js';
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { OperatorInviteRow, OperatorRow, OperatorsRepo } from '../db/repos/operators.js';
 
@@ -58,18 +58,6 @@ export interface OperatorAccessServiceDeps {
     getWorkspaceLink(companyId: string): CompanyCloudLinkStatus;
   };
   operatorsRepo: OperatorsRepo;
-}
-
-function parseCompanySettings(settingsJson: string): CompanySettings {
-  try {
-    const parsed = JSON.parse(settingsJson);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as CompanySettings;
-    }
-  } catch {
-    // Fall through to the empty settings object.
-  }
-  return {};
 }
 
 function effectiveModeFromEntries(entries: readonly OperatorAccessEntry[]): OperatorAuthMode {

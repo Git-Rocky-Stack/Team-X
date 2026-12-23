@@ -26,11 +26,6 @@ export type {
   PrivateOperatorAccessStatus,
   PrivateOperatorMissionControlSnapshot,
 };
-export {
-  PRIVATE_OPERATOR_ACCESS_ACTIONS,
-  PRIVATE_OPERATOR_ACCESS_MODES,
-} from '@team-x/shared-types';
-
 export interface PrivateOperatorAccessServiceDeps {
   operatorAccessService: Pick<
     OperatorAccessService,

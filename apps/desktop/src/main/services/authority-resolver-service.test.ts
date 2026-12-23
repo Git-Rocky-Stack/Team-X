@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAuthorityResolverService } from './authority-resolver-service.js';
+import { toolRefusal } from './tool-permissions.js';
 
 function makeEmployee(
   overrides: Partial<{
@@ -306,6 +307,92 @@ describe('createAuthorityResolverService', () => {
     });
   });
 
+  describe('when denials cover everything that was allowed', () => {
+    const safe = ['filesystem.read', 'vault.search'];
+    const resolve = (
+      grants: Array<Parameters<typeof makeGrant>[0]>,
+      employee: Parameters<typeof makeEmployee>[0] = {},
+    ) =>
+      createAuthorityResolverService({
+        employeesRepo: { getById: () => makeEmployee(employee) },
+        authorityRepo: { listForEmployee: () => grants.map(makeGrant) },
+      });
+    const refusal = (service: ReturnType<typeof resolve>, toolName: string) => {
+      const { toolsAllowed, toolsDenied } = service.resolveEmployee('company-1', 'employee-1');
+      return toolRefusal({ toolName }, { allowed: toolsAllowed, denied: toolsDenied });
+    };
+
+    it.each(['deny', 'prompt'] as const)('allows nothing: Safe, all of it %s', (permission) => {
+      const service = resolve([
+        ...safe.map((resourceId) => ({ resourceId })),
+        ...safe.map((resourceId) => ({
+          resourceId,
+          permission,
+          scopeKind: 'employee' as const,
+          scopeId: 'employee-1',
+        })),
+      ]);
+      for (const tool of ['shell', 'git', 'read_file', 'write_file', 'anything']) {
+        expect(refusal(service, tool)).toBe('explicit-deny');
+      }
+    });
+
+    it('allows nothing when a role loses the only tool it had', () => {
+      const service = resolve([{ resourceId: 'browse', permission: 'deny' }], {
+        toolsAllowedJson: '["browse"]',
+      });
+      expect(refusal(service, 'shell')).toBe('explicit-deny');
+    });
+
+    it('still allows the rest of the list', () => {
+      const service = resolve([
+        { resourceId: 'shell' },
+        { resourceId: 'browse' },
+        { resourceId: 'browse', permission: 'deny' },
+      ]);
+      expect(refusal(service, 'shell')).toBeNull();
+      expect(refusal(service, 'browse')).toBe('explicit-deny');
+    });
+
+    it('limits nothing when nothing was ever allowed by name', () => {
+      const service = resolve([{ resourceId: 'browse', permission: 'deny' }]);
+      expect(refusal(service, 'shell')).toBeNull();
+    });
+
+    it('opens no other folder', () => {
+      const work = { resourceKind: 'path' as const, resourceId: 'C:/Work' };
+      const service = resolve([
+        work,
+        { ...work, permission: 'deny', scopeKind: 'employee', scopeId: 'employee-1' },
+      ]);
+      expect(service.isPathAllowed('company-1', 'employee-1', 'C:/Work/plan.md')).toBe(false);
+      expect(service.isPathAllowed('company-1', 'employee-1', 'C:/Users/Ada/key.txt')).toBe(false);
+    });
+  });
+
+  it('takes the strictest of two permissions for one thing, whichever was stored first', () => {
+    for (const [weaker, stricter] of [
+      ['allow', 'prompt'],
+      ['prompt', 'deny'],
+      ['allow', 'deny'],
+    ] as const) {
+      for (const order of [
+        [weaker, stricter],
+        [stricter, weaker],
+      ]) {
+        const service = createAuthorityResolverService({
+          employeesRepo: { getById: () => makeEmployee() },
+          authorityRepo: {
+            listForEmployee: () =>
+              order.map((permission) => makeGrant({ resourceId: 'shell', permission })),
+          },
+        });
+        const { entries } = service.resolveEmployee('company-1', 'employee-1');
+        expect(entries.map(({ permission }) => permission)).toEqual([stricter]);
+      }
+    }
+  });
+
   it('refuses a capability that has to be asked for', () => {
     const service = createAuthorityResolverService({
       employeesRepo: { getById: () => makeEmployee({ toolsAllowedJson: '["shell"]' }) },
@@ -315,7 +402,7 @@ describe('createAuthorityResolverService', () => {
     });
     const result = service.resolveEmployee('company-1', 'employee-1');
     expect(result.toolsAllowed).toEqual([]);
-    expect(result.toolsDenied).toEqual(['shell']);
+    expect(result.toolsDenied).toEqual(['*', 'shell']);
   });
 
   it('enforces hard platform denies last', () => {
@@ -339,7 +426,7 @@ describe('createAuthorityResolverService', () => {
     const result = service.resolveEmployee('company-1', 'employee-1');
 
     expect(result.toolsAllowed).toEqual([]);
-    expect(result.toolsDenied).toEqual(['shell']);
+    expect(result.toolsDenied).toEqual(['*', 'shell']);
     expect(result.entries).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

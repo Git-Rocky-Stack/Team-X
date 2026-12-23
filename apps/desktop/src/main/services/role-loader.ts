@@ -54,6 +54,7 @@ import {
 } from '@team-x/role-schema';
 import type { RoleSpec } from '@team-x/shared-types';
 
+import { parseCompanySettings } from '../db/json-columns.js';
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 
@@ -197,29 +198,6 @@ export interface RoleLoader {
    * without perturbing the loader's own index.
    */
   listRoles(): RoleSpec[];
-}
-
-interface CompanySettings {
-  mission?: string;
-  values?: string[];
-}
-
-/**
- * Defensively parse the `companies.settings_json` text column.
- * The repo stores arbitrary JSON; we only need `mission` + `values`
- * here, and a corrupted blob must NOT crash the loader — fall back
- * to an empty object so the renderer fills `company.mission` with
- * an empty string and the body's `{{company.mission}}` substitutions
- * become empty strings rather than throwing.
- */
-function parseCompanySettings(json: string): CompanySettings {
-  try {
-    const parsed = JSON.parse(json) as CompanySettings;
-    if (parsed && typeof parsed === 'object') return parsed;
-    return {};
-  } catch {
-    return {};
-  }
 }
 
 /**

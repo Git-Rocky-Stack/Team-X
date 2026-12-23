@@ -21,6 +21,11 @@ describe('capabilityOf', () => {
     ['bash', 'shell'],
     ['execute_command', 'shell'],
     ['run_terminal_cmd', 'shell'],
+    ['browse', 'network'],
+    ['fetch', 'network'],
+    ['fetch_url', 'network'],
+    ['web_search', 'network'],
+    ['download_file', 'filesystem.write'],
     ['search_documentation', null],
     ['create_issue', null],
     ['profile_user', null],
@@ -58,6 +63,17 @@ describe('toolRefusal', () => {
     expect(refusal('read_file', [], ['shell', 'filesystem_write'])).toBeNull();
   });
 
+  it('goes by what a tool is known to do before what its name suggests', () => {
+    const git = { toolName: 'git', capability: 'shell' } as const;
+    expect(toolRefusal(git, { allowed: [], denied: ['shell'] })).toBe('explicit-deny');
+    expect(toolRefusal(git, { allowed: ['shell'], denied: [] })).toBeNull();
+    expect(toolRefusal(git, { allowed: ['filesystem.read'], denied: [] })).toBe('not-allowlisted');
+
+    const list = { toolName: 'filesystem', capability: 'filesystem.read' } as const;
+    expect(toolRefusal(list, { allowed: ['filesystem.read'], denied: [] })).toBeNull();
+    expect(toolRefusal(list, { allowed: [], denied: ['filesystem_write'] })).toBeNull();
+  });
+
   it('covers every tool of a server named in the list', () => {
     expect(refusal('query-docs', ['context7'], [], 'Context7')).toBeNull();
     expect(refusal('query-docs', ['episodic-memory'], [], 'Episodic Memory')).toBeNull();
@@ -90,5 +106,6 @@ describe('pathArguments', () => {
 
   it('leaves tools that do not touch the disk alone', () => {
     expect(pathArguments('create_issue', { path: '/triage' })).toEqual([]);
+    expect(pathArguments('fetch', { path: '/v1/status' })).toEqual([]);
   });
 });

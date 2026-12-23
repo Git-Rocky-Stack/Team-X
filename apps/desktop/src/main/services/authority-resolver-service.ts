@@ -6,6 +6,8 @@ import type {
   EffectiveAuthoritySnapshot,
 } from '@team-x/shared-types';
 
+import { parseRecord, parseStringArray } from '../db/json-columns.js';
+
 interface AuthorityResolverEmployeeRow {
   id: string;
   companyId: string;
@@ -56,6 +58,7 @@ export interface AuthorityResolverService {
 }
 
 type ResolverSourceKind = EffectiveAuthorityEntry['sourceKind'];
+type ResourceKind = EffectiveAuthorityEntry['resourceKind'];
 
 interface LayeredEntry extends EffectiveAuthorityEntry {
   precedence: number;
@@ -86,37 +89,15 @@ const PERMISSION_WEIGHT: Record<AuthorityGrant['permission'], number> = {
   deny: 2,
 };
 
-function parseStringArray(json: string | null | undefined): string[] {
-  if (!json) return [];
-  try {
-    const parsed = JSON.parse(json);
-    if (!Array.isArray(parsed)) return [];
-    const seen = new Set<string>();
-    const values: string[] = [];
-    for (const value of parsed) {
-      if (typeof value !== 'string') continue;
-      const trimmed = value.trim();
-      if (!trimmed || seen.has(trimmed)) continue;
-      seen.add(trimmed);
-      values.push(trimmed);
-    }
-    return values;
-  } catch {
-    return [];
-  }
+/** The closer scope decides. Within one scope the stricter permission does. */
+function overrides(next: LayeredEntry, current: LayeredEntry): boolean {
+  if (next.precedence !== current.precedence) return next.precedence > current.precedence;
+  return PERMISSION_WEIGHT[next.permission] >= PERMISSION_WEIGHT[current.permission];
 }
 
-function parseMetadata(json: string | null): Record<string, unknown> | null {
-  if (!json) return null;
-  try {
-    const parsed = JSON.parse(json);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Fall through to null.
-  }
-  return null;
+function uniqueNames(json: string | null | undefined): string[] {
+  const names = parseStringArray(json).map((name) => name.trim());
+  return [...new Set(names)].filter((name) => name.length > 0);
 }
 
 function sortEntries(a: EffectiveAuthorityEntry, b: EffectiveAuthorityEntry): number {
@@ -167,7 +148,11 @@ export function createAuthorityResolverService(
   const hardDeniedCapabilities = Array.from(new Set(deps.hardDeniedCapabilities ?? []));
   const hardDeniedPaths = Array.from(new Set(deps.hardDeniedPaths ?? []));
 
-  function resolveEmployee(companyId: string, employeeId: string): EffectiveAuthoritySnapshot {
+  /** The rules in force, and the kinds of thing some rule allows by name. */
+  function resolveRules(
+    companyId: string,
+    employeeId: string,
+  ): { snapshot: EffectiveAuthoritySnapshot; allowedByName: ReadonlySet<ResourceKind> } {
     const employee = deps.employeesRepo.getById(employeeId);
     if (!employee) {
       throw new Error(`[authority] resolveEmployee: employee not found: ${employeeId}`);
@@ -181,17 +166,17 @@ export function createAuthorityResolverService(
     const effective = new Map<string, LayeredEntry>();
     const allowlist = new Set<string>();
     const denylist = new Set<string>();
+    const allowedByName = new Set<ResourceKind>();
 
     function apply(entry: EffectiveAuthorityEntry) {
       const key = `${entry.resourceKind}:${entry.resourceId}`;
       const layered: LayeredEntry = { ...entry, precedence: PRECEDENCE[entry.sourceKind] };
+      if (entry.permission === 'allow') allowedByName.add(entry.resourceKind);
       const existing = effective.get(key);
-      if (!existing || layered.precedence >= existing.precedence) {
-        effective.set(key, layered);
-      }
+      if (!existing || overrides(layered, existing)) effective.set(key, layered);
     }
 
-    for (const toolName of parseStringArray(employee.toolsAllowedJson)) {
+    for (const toolName of uniqueNames(employee.toolsAllowedJson)) {
       apply({
         resourceKind: 'capability',
         resourceId: toolName,
@@ -200,7 +185,7 @@ export function createAuthorityResolverService(
         sourceId: employeeId,
       });
     }
-    for (const toolName of parseStringArray(employee.toolsDeniedJson)) {
+    for (const toolName of uniqueNames(employee.toolsDeniedJson)) {
       apply({
         resourceKind: 'capability',
         resourceId: toolName,
@@ -211,7 +196,7 @@ export function createAuthorityResolverService(
     }
 
     for (const grant of deps.authorityRepo.listForEmployee(companyId, employeeId)) {
-      parseMetadata(grant.metadataJson);
+      parseRecord(grant.metadataJson);
       apply({
         resourceKind: grant.resourceKind,
         resourceId: grant.resourceId,
@@ -254,14 +239,21 @@ export function createAuthorityResolverService(
       }
       if (!denylist.has(entry.resourceId)) allowlist.add(entry.resourceId);
     }
+    // An empty allow list means "no limit", so one that denials emptied has to say "nothing".
+    if (allowlist.size === 0 && allowedByName.has('capability')) denylist.add('*');
 
-    return {
+    const snapshot = {
       companyId,
       employeeId,
       entries,
       toolsAllowed: Array.from(allowlist).sort(),
       toolsDenied: Array.from(denylist).sort(),
     };
+    return { snapshot, allowedByName };
+  }
+
+  function resolveEmployee(companyId: string, employeeId: string): EffectiveAuthoritySnapshot {
+    return resolveRules(companyId, employeeId).snapshot;
   }
 
   function expandKnownFolder(path: string): string {
@@ -298,15 +290,13 @@ export function createAuthorityResolverService(
   }
 
   function isPathAllowed(companyId: string, employeeId: string, candidatePath: string): boolean {
-    const folders = resolveEmployee(companyId, employeeId).entries.filter(
-      (entry) => entry.resourceKind === 'path',
-    );
-    if (folders.length === 0) return true;
+    const { snapshot, allowedByName } = resolveRules(companyId, employeeId);
+    if (!snapshot.entries.some((entry) => entry.resourceKind === 'path')) return true;
     // A relative path could be anywhere, a denied folder included.
     if (!posix.isAbsolute(candidatePath) && !pathWin32.isAbsolute(candidatePath)) return false;
     const { permission } = evaluatePath(companyId, employeeId, candidatePath);
     if (permission !== 'inherit') return permission === 'allow';
-    return !folders.some((entry) => entry.permission === 'allow');
+    return !allowedByName.has('path');
   }
 
   return {

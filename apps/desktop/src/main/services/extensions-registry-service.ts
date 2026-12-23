@@ -1,3 +1,4 @@
+import { parseRecord } from '../db/json-columns.js';
 import type { ExtensionRow, ExtensionsRepo } from '../db/repos/extensions.js';
 import type { McpServerRow, McpServersRepo } from '../db/repos/mcp-servers.js';
 
@@ -63,26 +64,13 @@ function buildRequestedCapabilities(row: McpServerRow): string[] {
   return Array.from(capabilities).sort();
 }
 
-function parseManifestJson(value: string | null): Record<string, unknown> {
-  if (!value) return {};
-  try {
-    const parsed = JSON.parse(value);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Ignore malformed persisted manifest metadata.
-  }
-  return {};
-}
-
 function buildManifestJson(
   row: McpServerRow,
   existing: ExtensionRow | null,
   options?: SyncMcpServerOptions,
 ): string {
   return JSON.stringify({
-    ...parseManifestJson(existing?.manifestJson ?? null),
+    ...(parseRecord(existing?.manifestJson ?? null) ?? {}),
     bridgeKind: 'mcp-server',
     transport: row.transport,
     runtimeServerId: row.id,

@@ -7,12 +7,14 @@
  * is offered and what the host lets through cannot disagree.
  */
 
-export type ToolCapability = 'filesystem.read' | 'filesystem.write' | 'shell';
+export type ToolCapability = 'filesystem.read' | 'filesystem.write' | 'shell' | 'network';
 
 export interface ToolRef {
   toolName: string;
   /** The name of the server that offers it, e.g. "Context7". */
   serverName?: string;
+  /** What it does, when that is known. Otherwise its name decides. */
+  capability?: ToolCapability;
 }
 
 export interface ToolRules {
@@ -22,6 +24,19 @@ export interface ToolRules {
 }
 
 export type ToolRefusal = 'explicit-deny' | 'not-allowlisted';
+
+/** Everything that limits what one employee's tools may do. */
+export interface ToolAccess extends ToolRules {
+  /** Whether their tools may touch a path on disk. Give it a full path. */
+  isPathAllowed: (path: string) => boolean;
+  /** Under Local Only nothing may leave this machine. */
+  isLocalOnly: () => boolean;
+}
+
+export type ResolveToolAccess = (args: {
+  employee: { id: string };
+  company: { id: string };
+}) => ToolAccess;
 
 const SHELL_WORDS = new Set([
   'bash',
@@ -33,6 +48,16 @@ const SHELL_WORDS = new Set([
   'powershell',
   'shell',
   'terminal',
+]);
+const NETWORK_WORDS = new Set([
+  'browse',
+  'browser',
+  'fetch',
+  'http',
+  'https',
+  'url',
+  'urls',
+  'web',
 ]);
 const FILE_WORDS = new Set([
   'dir',
@@ -97,14 +122,15 @@ export function capabilityOf(toolName: string): ToolCapability | null {
       parts.some((word) => READ_WORDS.has(word)) && !parts.some((word) => WRITE_WORDS.has(word));
     return onlyReads ? 'filesystem.read' : 'filesystem.write';
   }
-  return parts.some((word) => SHELL_WORDS.has(word)) ? 'shell' : null;
+  if (parts.some((word) => SHELL_WORDS.has(word))) return 'shell';
+  return parts.some((word) => NETWORK_WORDS.has(word)) ? 'network' : null;
 }
 
-function matches(rule: string, { toolName, serverName }: ToolRef): boolean {
+function matches(rule: string, tool: ToolRef): boolean {
+  const { toolName, serverName, capability = capabilityOf(toolName) } = tool;
   if (rule === '*' || rule === toolName) return true;
   const spoken = words(rule).join(' ');
   if (serverName !== undefined && spoken === words(serverName).join(' ')) return true;
-  const capability = capabilityOf(toolName);
   return capability !== null && spoken === words(capability).join(' ');
 }
 
@@ -117,7 +143,8 @@ export function toolRefusal(tool: ToolRef, { allowed, denied }: ToolRules): Tool
 
 /** The places on disk a call would touch: only for file and shell tools. */
 export function pathArguments(toolName: string, args: Record<string, unknown>): string[] {
-  if (capabilityOf(toolName) === null) return [];
+  const capability = capabilityOf(toolName);
+  if (capability === null || capability === 'network') return [];
   return Object.entries(args)
     .filter(([key]) => PATH_KEY.test(key))
     .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))

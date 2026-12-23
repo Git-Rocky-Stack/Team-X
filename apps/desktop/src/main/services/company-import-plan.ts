@@ -72,7 +72,7 @@ export function buildImportPlan(input: {
     label: runtimeProfiles > 0 ? 'Create runtimes' : 'Skip runtimes',
     detail:
       runtimeProfiles > 0
-        ? `${formatCount(runtimeProfiles, 'runtime')}. Check them here before use.`
+        ? `${formatCount(runtimeProfiles, 'runtime')}, switched off.`
         : 'The package has none.',
     count: runtimeProfiles,
   });
@@ -89,7 +89,7 @@ export function buildImportPlan(input: {
       label: runtimeBindings > 0 ? 'Assign runtimes' : 'Skip runtime assignments',
       detail:
         runtimeBindings > 0
-          ? `${formatCount(runtimeBindings, 'employee')} will use an imported runtime.`
+          ? `${formatCount(runtimeBindings, 'employee')} will use an imported runtime once it is on.`
           : 'No employee uses an imported runtime.',
       count: runtimeBindings,
     });
@@ -103,7 +103,7 @@ export function buildImportPlan(input: {
     label: routines > 0 ? 'Create routines' : 'Skip routines',
     detail:
       routines > 0
-        ? `${formatCount(routines, 'routine')}, without past runs.`
+        ? `${formatCount(routines, 'routine')}, switched off and without past runs.`
         : 'The package has none.',
     count: routines,
   });
@@ -130,13 +130,30 @@ export function buildImportPlan(input: {
     label: extensions - globalExtensions > 0 ? 'Create extensions' : 'Skip extensions',
     detail:
       extensions - globalExtensions > 0
-        ? `${formatCount(extensions - globalExtensions, 'extension')}.${
+        ? `${formatCount(extensions - globalExtensions, 'extension')}, switched off.${
             globalExtensions > 0
               ? ` ${globalExtensions} shared by every workspace will be left out.`
               : ''
           }`
         : 'The package has none for this workspace.',
     count: extensions - globalExtensions,
+  });
+
+  items.push({
+    id: 'permissions',
+    section: 'extensions',
+    action: 'create',
+    label: 'Start on the Safe level',
+    detail:
+      'Employees may read Documents and search the vault, whatever the package allows. Change this in Settings, under Extensions, in Extension permissions.',
+  });
+
+  items.push({
+    id: 'proactive',
+    section: 'autonomy',
+    action: 'create',
+    label: 'Keep proactive mode off',
+    detail: 'Employees start no work on their own. You can turn it on from the Dashboard.',
   });
 
   const goals = packageData.goals?.length ?? 0;
