@@ -125,6 +125,8 @@ export interface VerifyPackDirectoryResult extends VerifyResult {
 
 const DEFAULT_SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
 const SIGNATURE_FILENAME = 'pack.sig';
+const ROLES_DIR = 'roles';
+const ROLE_FILE_EXT = '.md';
 
 /**
  * Options for `canonicalTreeHash` / `signPackDirectory` /
@@ -150,7 +152,9 @@ export interface TreeHashOptions {
  *
  * The signature file itself (`pack.sig`) is always skipped to avoid
  * the chicken-and-egg problem. Hidden files (starting with `.`),
- * `node_modules`, `dist`, and `.git` are skipped by default.
+ * `node_modules`, `dist`, and `.git` are skipped by default, except for
+ * the `.md` files among them under `roles/`: the role loader reads every
+ * `.md` file there, so the signature has to cover every one.
  *
  * Returns both the final hash AND the manifest text so callers can
  * diff the manifest when verification fails.
@@ -165,7 +169,7 @@ export function canonicalTreeHash(
 
   const entries: { posixRelPath: string; hash: string }[] = [];
 
-  function walk(dir: string): void {
+  function walk(dir: string, inRoles: boolean, roleFilesOnly: boolean): void {
     let names: string[];
     try {
       names = readdirSync(dir).sort();
@@ -173,16 +177,19 @@ export function canonicalTreeHash(
       throw new Error(`[pack-signature] cannot read directory "${dir}": ${(err as Error).message}`);
     }
     for (const name of names) {
-      if (skipHidden && name.startsWith('.')) continue;
-      if (skipDirs.has(name)) continue;
+      const isSkipped = (skipHidden && name.startsWith('.')) || skipDirs.has(name);
+      if (isSkipped && !inRoles) continue;
+      const countRoleFilesOnly = roleFilesOnly || isSkipped;
       const full = join(dir, name);
       const st = statSync(full);
       if (st.isDirectory()) {
-        walk(full);
+        const entersRoles = dir === packRoot && name === ROLES_DIR;
+        walk(full, inRoles || entersRoles, countRoleFilesOnly);
         continue;
       }
       if (!st.isFile()) continue;
       if (skipFiles.has(name)) continue;
+      if (countRoleFilesOnly && !name.endsWith(ROLE_FILE_EXT)) continue;
       const buf = readFileSync(full);
       const hash = createHash('sha256').update(buf).digest('hex');
       // Normalize to POSIX separators for cross-OS determinism.
@@ -191,7 +198,7 @@ export function canonicalTreeHash(
     }
   }
 
-  walk(packRoot);
+  walk(packRoot, false, false);
   // Re-sort: the per-directory sort above does not produce a globally
   // sorted list once subdirectories are interleaved. Sort the final
   // list lexicographically by POSIX path so the manifest is identical
