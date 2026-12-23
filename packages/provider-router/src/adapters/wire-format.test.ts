@@ -1,12 +1,18 @@
-/**
- * Runs each adapter through the real AI SDK against the bytes its provider
- * sends. The per-adapter suites mock the SDK, so they cannot notice an SDK that
- * no longer reads its provider's replies, for example after a Zod upgrade.
- */
+/** Every adapter, through the real AI SDK, against what its provider sends. */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProviderStreamFn } from '../stream.js';
+import {
+  ANTHROPIC_REPLIES,
+  ARGS,
+  GEMINI_REPLIES,
+  RESPONSES_REPLIES,
+  type Replies,
+  chatReplies,
+  run,
+  serve,
+} from '../testing/wire.js';
 import { buildProviderTools } from '../tools.js';
 
 import { makeAnthropicStream } from './anthropic.js';
@@ -20,217 +26,356 @@ import { makeOpenRouterStream } from './openrouter.js';
 import { makeTogetherStream } from './together.js';
 
 const auth = { apiKey: 'test-key', model: 'test-model' };
-const ARGS = { path: 'notes.md' };
+const bearer = { authorization: 'Bearer test-key' };
+const own = 'http://localhost:1234/v1';
 
-const sse = (events: object[], end = '') =>
-  events
-    .map((event) => {
-      const name = 'type' in event ? `event: ${event.type}\n` : '';
-      return `${name}data: ${JSON.stringify(event)}\n\n`;
-    })
-    .join('') + end;
+interface Case {
+  make: (options: typeof auth) => ProviderStreamFn;
+  replies: Replies;
+  url: string;
+  headers?: Record<string, string>;
+}
 
-const chunk = (delta: object, finish_reason: string | null = null, extra: object = {}) => ({
-  id: 'c1',
-  object: 'chat.completion.chunk',
-  created: 1,
-  model: 'test-model',
-  choices: [{ index: 0, delta, finish_reason }],
-  ...extra,
-});
-
-const usage = { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 };
-
-const openAiText = sse(
-  [
-    chunk({ role: 'assistant', content: 'Hel' }),
-    chunk({ content: 'lo' }),
-    chunk({}, 'stop', { usage, x_groq: { id: 'g1', usage } }),
-  ],
-  'data: [DONE]\n\n',
-);
-
-const openAiTool = sse(
-  [
-    chunk({
-      role: 'assistant',
-      content: null,
-      tool_calls: [
-        {
-          index: 0,
-          id: 'call_1',
-          type: 'function',
-          function: { name: 'read_file', arguments: JSON.stringify(ARGS) },
-        },
-      ],
-    }),
-    chunk({}, 'tool_calls', { usage, x_groq: { id: 'g1', usage } }),
-  ],
-  'data: [DONE]\n\n',
-);
-
-const anthropicReply = (block: object, deltas: object[], stop_reason: string) =>
-  sse([
-    {
-      type: 'message_start',
-      message: {
-        id: 'm1',
-        type: 'message',
-        role: 'assistant',
-        model: 'test-model',
-        content: [],
-        stop_reason: null,
-        usage: { input_tokens: 12, output_tokens: 1, cache_read_input_tokens: 5 },
-      },
-    },
-    { type: 'content_block_start', index: 0, content_block: block },
-    ...deltas.map((delta) => ({ type: 'content_block_delta', index: 0, delta })),
-    { type: 'content_block_stop', index: 0 },
-    {
-      type: 'message_delta',
-      delta: { stop_reason, stop_sequence: null },
-      usage: { output_tokens: 3 },
-    },
-    { type: 'message_stop' },
-  ]);
-
-const geminiReply = (parts: object[]) =>
-  sse([
-    {
-      candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP', index: 0 }],
-      usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 3, totalTokenCount: 15 },
-    },
-  ]);
-
-const ollamaReply = (messages: object[]) =>
-  [
-    ...messages.map((message) => ({
-      model: 'test-model',
-      created_at: '2026-01-01T00:00:00Z',
-      message,
-      done: false,
-    })),
-    {
-      model: 'test-model',
-      created_at: '2026-01-01T00:00:00Z',
-      message: { role: 'assistant', content: '' },
-      done: true,
-      done_reason: 'stop',
-      total_duration: 1,
-      load_duration: 1,
-      prompt_eval_count: 12,
-      prompt_eval_duration: 1,
-      eval_count: 3,
-      eval_duration: 1,
-    },
-  ]
-    .map((line) => `${JSON.stringify(line)}\n`)
-    .join('');
-
-const openAiShaped = { text: openAiText, tool: openAiTool };
-
-const PROVIDERS: Record<
-  string,
-  { stream: ProviderStreamFn; replies: { text: string; tool: string } }
-> = {
-  OpenAI: { stream: makeOpenAIStream(auth), replies: openAiShaped },
-  'OpenAI-compatible': {
-    stream: makeOpenAICompatStream({ ...auth, baseURL: 'http://localhost:1/v1' }),
-    replies: openAiShaped,
+const PROVIDERS: Record<string, Case> = {
+  OpenAI: {
+    make: makeOpenAIStream,
+    replies: RESPONSES_REPLIES,
+    url: 'https://api.openai.com/v1/responses',
+    headers: bearer,
   },
-  Together: { stream: makeTogetherStream(auth), replies: openAiShaped },
-  Fireworks: { stream: makeFireworksStream(auth), replies: openAiShaped },
-  Groq: { stream: makeGroqStream(auth), replies: openAiShaped },
-  OpenRouter: { stream: makeOpenRouterStream(auth), replies: openAiShaped },
+  'OpenAI through a proxy': {
+    make: (options) => makeOpenAIStream({ ...options, baseURL: own }),
+    replies: chatReplies(),
+    url: `${own}/chat/completions`,
+    headers: bearer,
+  },
+  'OpenAI-compatible': {
+    make: (options) => makeOpenAICompatStream({ ...options, baseURL: own }),
+    replies: chatReplies(),
+    url: `${own}/chat/completions`,
+    headers: bearer,
+  },
+  Together: {
+    make: makeTogetherStream,
+    replies: chatReplies(),
+    url: 'https://api.together.xyz/v1/chat/completions',
+    headers: bearer,
+  },
+  Fireworks: {
+    make: makeFireworksStream,
+    replies: chatReplies(),
+    url: 'https://api.fireworks.ai/inference/v1/chat/completions',
+    headers: bearer,
+  },
+  Groq: {
+    make: makeGroqStream,
+    replies: chatReplies(),
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    headers: bearer,
+  },
+  OpenRouter: {
+    make: makeOpenRouterStream,
+    replies: chatReplies(),
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    headers: bearer,
+  },
   Anthropic: {
-    stream: makeAnthropicStream(auth),
-    replies: {
-      text: anthropicReply(
-        { type: 'text', text: '' },
-        [
-          { type: 'text_delta', text: 'Hel' },
-          { type: 'text_delta', text: 'lo' },
-        ],
-        'end_turn',
-      ),
-      tool: anthropicReply(
-        { type: 'tool_use', id: 'call_1', name: 'read_file', input: {} },
-        [{ type: 'input_json_delta', partial_json: JSON.stringify(ARGS) }],
-        'tool_use',
-      ),
-    },
+    make: makeAnthropicStream,
+    replies: ANTHROPIC_REPLIES,
+    url: 'https://api.anthropic.com/v1/messages',
+    headers: { 'x-api-key': 'test-key' },
   },
   Google: {
-    stream: makeGoogleStream(auth),
-    replies: {
-      text: geminiReply([{ text: 'Hel' }, { text: 'lo' }]),
-      tool: geminiReply([{ functionCall: { name: 'read_file', args: ARGS } }]),
-    },
+    make: makeGoogleStream,
+    replies: GEMINI_REPLIES,
+    url: 'https://generativelanguage.googleapis.com/v1beta/models/test-model:streamGenerateContent?alt=sse',
+    headers: { 'x-goog-api-key': 'test-key' },
   },
   Ollama: {
-    stream: makeOllamaStream({ model: 'test-model' }),
-    replies: {
-      text: ollamaReply([
-        { role: 'assistant', content: 'Hel' },
-        { role: 'assistant', content: 'lo' },
-      ]),
-      tool: ollamaReply([
-        {
-          role: 'assistant',
-          content: '',
-          tool_calls: [{ function: { name: 'read_file', arguments: ARGS } }],
-        },
-      ]),
-    },
+    make: ({ model }) => makeOllamaStream({ model }),
+    replies: chatReplies(),
+    url: 'http://localhost:11434/v1/chat/completions',
   },
 };
 
-async function run(stream: ProviderStreamFn, body: string, tools?: Record<string, unknown>) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })),
-  );
-  let text = '';
-  const calls: { toolName: string; args: unknown }[] = [];
-  let used: { promptTokens: number; completionTokens: number } | undefined;
-  for await (const part of stream({
-    system: 'Be brief.',
-    messages: [{ role: 'user', content: 'Hello' }],
-    ...(tools ? { tools } : {}),
-  })) {
-    if ('delta' in part) text += part.delta;
-    else if ('toolCall' in part) {
-      calls.push({ toolName: part.toolCall.toolName, args: part.toolCall.args });
-    } else if ('done' in part) used = part.usage;
-  }
-  return { text, calls, used };
-}
+const readFile = (execute?: () => Promise<unknown>) =>
+  buildProviderTools([
+    {
+      name: 'read_file',
+      description: 'Read a file.',
+      inputSchema: {
+        type: 'object',
+        properties: { path: { type: 'string' } },
+        required: ['path'],
+      },
+      execute,
+    },
+  ]);
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe.each(Object.entries(PROVIDERS))('%s replies', (_name, { stream, replies }) => {
-  it('reads streamed text and token counts', async () => {
-    const { text, used } = await run(stream, replies.text);
-    expect(text).toBe('Hello');
-    expect(used).toMatchObject({ promptTokens: 12, completionTokens: 3 });
+describe.each(Object.entries(PROVIDERS))('%s', (_name, { make, replies, url, headers = {} }) => {
+  it('sends the prompt to the right address with the key', async () => {
+    const sent = serve(replies.text);
+    await run(make(auth));
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe(url);
+    expect(Object.fromEntries(sent[0]?.headers ?? [])).toMatchObject(headers);
+    const body = JSON.stringify(sent[0]?.body);
+    expect(body).toContain('Be brief.');
+    expect(body).toContain('Hello');
   });
 
-  it('reads a tool call and runs the tool', async () => {
-    const execute = vi.fn(async () => 'contents');
-    const tools = buildProviderTools([
-      {
-        name: 'read_file',
-        description: 'Read a file.',
-        inputSchema: {
-          type: 'object',
-          properties: { path: { type: 'string' } },
-          required: ['path'],
-        },
-        execute,
-      },
-    ]);
-    const { calls } = await run(stream, replies.tool, tools);
-    expect(calls).toEqual([{ toolName: 'read_file', args: ARGS }]);
+  it('leaves sampling to the provider, since current models refuse a temperature', async () => {
+    const sent = serve(replies.text);
+    await run(make(auth));
+    expect(JSON.stringify(sent[0]?.body)).not.toContain('temperature');
+  });
+
+  it('reads streamed text and token counts, with cached input apart', async () => {
+    serve(replies.text);
+    const { text, usage, error } = await run(make(auth));
+    expect(error).toBeUndefined();
+    expect(text).toBe('Hello');
+    expect(usage).toMatchObject({ promptTokens: 12, completionTokens: 3, cachedInputTokens: 5 });
+  });
+
+  it('runs a tool, gives the model its result and adds up both requests', async () => {
+    const execute = vi.fn(async () => ({ success: true, text: 'contents' }));
+    const sent = serve(replies.tool, replies.text);
+    const seen = await run(make(auth), { tools: readFile(execute), maxSteps: 2 });
+
+    expect(seen.error).toBeUndefined();
+    expect(seen.calls).toEqual([{ toolName: 'read_file', args: ARGS }]);
     expect(execute).toHaveBeenCalledWith(ARGS, expect.anything());
+    expect(seen.results).toEqual([
+      { toolName: 'read_file', result: { success: true, text: 'contents' } },
+    ]);
+    expect(seen.text).toBe('Hello');
+    expect(seen.usage).toMatchObject({ promptTokens: 24, completionTokens: 6 });
+    expect(JSON.stringify(sent[1]?.body)).toContain('contents');
+  });
+
+  it('moves a system note out of the conversation, where most models refuse one', async () => {
+    const sent = serve(replies.text);
+    const { error } = await run(make(auth), {
+      messages: [
+        { role: 'user', content: 'Hello' },
+        { role: 'system', content: 'The ticket was closed.' },
+        { role: 'user', content: 'What now?' },
+      ],
+    });
+    expect(error).toBeUndefined();
+    const body = JSON.stringify(sent[0]?.body);
+    expect(body).toMatch(/Be brief\..*The ticket was closed\./);
+    const { messages, input, contents } = sent[0]?.body as Record<string, { role: string }[]>;
+    const later = (messages ?? input ?? contents ?? []).slice(1);
+    expect(later.map(({ role }) => role)).not.toContain('system');
+  });
+
+  it('continues from tool calls and results that the caller kept', async () => {
+    const sent = serve(replies.text);
+    const { error } = await run(make(auth), {
+      tools: readFile(),
+      messages: [
+        { role: 'user', content: 'Hello' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Reading it.' },
+            { type: 'tool-call', toolCallId: 'call_1', toolName: 'read_file', args: ARGS },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call_1',
+              toolName: 'read_file',
+              result: 'contents',
+            },
+          ],
+        },
+      ],
+    });
+    expect(error).toBeUndefined();
+    const body = JSON.stringify(sent[0]?.body);
+    expect(body).toContain('Reading it.');
+    expect(body).toContain('notes.md');
+    expect(body).toContain('contents');
+  });
+
+  it('fails when the connection closes before the reply is complete', async () => {
+    const [firstEvents = ''] = replies.text.split(/(?<=Hel[^\n]*\n\n)/);
+    serve(firstEvents.replace('"finishReason":"STOP",', ''));
+    const { text, usage, error } = await run(make(auth));
+    expect(text).toMatch(/^Hel/);
+    expect(error).toBeInstanceOf(Error);
+    expect(usage).toBeUndefined();
+  });
+
+  it('fails with the message of a refused request', async () => {
+    const refusal = JSON.stringify({
+      type: 'error',
+      error: { type: 'authentication_error', code: 401, status: 'X', message: 'Key not accepted' },
+    });
+    serve(new Response(refusal, { status: 401, headers: { 'content-type': 'application/json' } }));
+    const { error, usage } = await run(make(auth));
+    expect(error).toMatchObject({ message: expect.stringContaining('Key not accepted') });
+    expect(usage).toBeUndefined();
+  });
+
+  it('refuses to be built without a model', () => {
+    expect(() => make({ ...auth, model: ' ' })).toThrow(/model is required/);
+  });
+});
+
+describe('a missing key', () => {
+  const withKey = Object.entries(PROVIDERS).filter(([, { headers }]) => headers);
+  it.each(withKey)('stops %s from being built', (_name, { make }) => {
+    expect(() => make({ ...auth, apiKey: '' })).toThrow(/apiKey is required/);
+  });
+});
+
+describe('token counts', () => {
+  it('asks for them, which OpenAI-shaped servers send only on request', async () => {
+    for (const make of [makeTogetherStream, makeFireworksStream]) {
+      const sent = serve(chatReplies().text);
+      await run(make(auth));
+      expect(sent[0]?.body.stream_options).toEqual({ include_usage: true });
+    }
+  });
+
+  it('are zero, never NaN, when a server sends none', async () => {
+    serve(chatReplies({ withUsage: false }).text);
+    const { usage } = await run(makeOpenAICompatStream({ ...auth, baseURL: own }));
+    expect(usage).toEqual({ promptTokens: 0, completionTokens: 0 });
+  });
+});
+
+describe('several requests in one turn', () => {
+  it('report the longest prompt, which decides the price of long ones', async () => {
+    const { tool, text } = chatReplies();
+    serve(tool, text, text);
+    const stream = makeGroqStream(auth);
+    const tools = readFile(async () => 'contents');
+    const two = await run(stream, { tools, maxSteps: 2 });
+    expect(two.usage).toMatchObject({ promptTokens: 24, longestPromptTokens: 17 });
+    const one = await run(stream);
+    expect(one.usage).not.toHaveProperty('longestPromptTokens');
+  });
+});
+
+describe('OpenRouter', () => {
+  it('reports what it charged for all requests of the turn', async () => {
+    const { tool, text } = chatReplies({ cost: 0.25 });
+    const sent = serve(tool, text);
+    const { usage } = await run(makeOpenRouterStream(auth), {
+      tools: readFile(async () => 'contents'),
+      maxSteps: 2,
+    });
+    expect(usage?.costUsd).toBe(0.5);
+    expect(sent[0]?.body.stream_options).toEqual({ include_usage: true });
+  });
+
+  it('leaves the cost out when it reports none', async () => {
+    serve(chatReplies().text);
+    const { usage } = await run(makeOpenRouterStream(auth));
+    expect(usage).not.toHaveProperty('costUsd');
+  });
+});
+
+describe('an OpenAI-compatible server', () => {
+  it('needs an address', () => {
+    for (const baseURL of ['', undefined as unknown as string]) {
+      expect(() => makeOpenAICompatStream({ ...auth, baseURL })).toThrow(/baseURL is required/);
+    }
+  });
+});
+
+describe('OpenAI', () => {
+  it('is told not to keep the conversation', async () => {
+    const sent = serve(RESPONSES_REPLIES.text);
+    await run(makeOpenAIStream(auth));
+    expect(sent[0]?.body.store).toBe(false);
+  });
+});
+
+describe('Ollama', () => {
+  it.each([
+    ['http://192.168.1.9:11434/api', 'http://192.168.1.9:11434/v1/chat/completions'],
+    ['http://192.168.1.9:11434/api/', 'http://192.168.1.9:11434/v1/chat/completions'],
+    ['http://192.168.1.9:11434', 'http://192.168.1.9:11434/v1/chat/completions'],
+    ['http://192.168.1.9:11434/v1', 'http://192.168.1.9:11434/v1/chat/completions'],
+    ['https://home.example/ollama/api', 'https://home.example/ollama/v1/chat/completions'],
+  ])('reaches the server stored as %s', async (baseURL, url) => {
+    const sent = serve(chatReplies().text);
+    await run(makeOllamaStream({ model: 'llama3.1:8b', baseURL }));
+    expect(sent[0]?.url).toBe(url);
+    expect(sent[0]?.headers.has('authorization')).toBe(false);
+  });
+
+  it('stops a hosted model after one round of tools', async () => {
+    const { tool } = chatReplies();
+    const sent = serve(tool, tool, tool);
+    const { error } = await run(makeOllamaStream({ model: 'gpt-oss:120b-cloud' }), {
+      tools: readFile(async () => 'contents'),
+      maxSteps: 5,
+    });
+    expect(error).toBeUndefined();
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe('Anthropic', () => {
+  const cached = (body: Record<string, unknown> | undefined) =>
+    JSON.stringify(body?.system).includes('"cache_control":{"type":"ephemeral"}');
+
+  it('caches the system prompt unless told not to', async () => {
+    const sent = serve(ANTHROPIC_REPLIES.text, ANTHROPIC_REPLIES.text);
+    await run(makeAnthropicStream(auth));
+    await run(makeAnthropicStream({ ...auth, enablePromptCache: false }));
+    expect(sent.map(({ body }) => cached(body))).toEqual([true, false]);
+  });
+
+  it('keeps system notes out of the cached part, so a new one costs nothing extra', async () => {
+    const sent = serve(ANTHROPIC_REPLIES.text);
+    await run(makeAnthropicStream(auth), {
+      messages: [
+        { role: 'system', content: 'The ticket was closed.' },
+        { role: 'user', content: 'What now?' },
+      ],
+    });
+    expect(sent[0]?.body.system).toEqual([
+      { type: 'text', text: 'Be brief.', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'The ticket was closed.' },
+    ]);
+  });
+
+  it('counts tokens written to and read from the cache over all steps', async () => {
+    serve(ANTHROPIC_REPLIES.tool, ANTHROPIC_REPLIES.text);
+    const { usage } = await run(makeAnthropicStream(auth), {
+      tools: readFile(async () => 'contents'),
+      maxSteps: 2,
+    });
+    expect(usage).toEqual({
+      promptTokens: 24,
+      completionTokens: 6,
+      cachedInputTokens: 10,
+      cacheWriteTokens: 14,
+      longestPromptTokens: 24,
+    });
+  });
+
+  it('hands the reasoning behind a tool call back to the model', async () => {
+    const sent = serve(ANTHROPIC_REPLIES.tool, ANTHROPIC_REPLIES.text);
+    const { text } = await run(makeAnthropicStream(auth), {
+      tools: readFile(async () => 'contents'),
+      maxSteps: 2,
+    });
+    expect(JSON.stringify(sent[1]?.body.messages)).toContain('"signature":"signed"');
+    expect(text).not.toContain('Let me see.');
   });
 });

@@ -101,27 +101,20 @@ import {
 import { SecretsStore } from './secrets.js';
 
 /**
- * Per-kind default model used when an employee has no `modelPref` and
- * the caller of `create()` did not pass an explicit `model`. Hardcoded
- * for Phase 1; Phase 2 lifts this into a model_registry table populated
- * from a versioned manifest that ships with role packs.
- *
- * The Anthropic default is the haiku tier rather than opus on purpose:
- * Phase 1's demo path is "type a question, watch tokens stream", and
- * haiku is the cheapest, fastest, lowest-friction option for that loop.
- * Roles that need real reasoning depth set `preferred_model_tier: high`
- * in their role.md frontmatter — the orchestrator will start honoring
- * that in Phase 2 when the model registry lands.
+ * The model for an employee or provider without one of its own: the small, fast
+ * and cheap model that each provider recommends and that can use tools. Providers
+ * retire these about once a year, so check this list with every release, and add
+ * each model to `telemetry-core/src/pricing.json`.
  */
-const DEFAULT_MODEL_BY_KIND: Partial<Record<ProviderKind, string>> = {
-  anthropic: 'claude-haiku-4-5',
+export const DEFAULT_MODEL_BY_KIND: Partial<Record<ProviderKind, string>> = {
+  anthropic: 'claude-haiku-5-5',
   ollama: 'llama3.1:8b',
-  openai: 'gpt-4o-mini',
-  google: 'gemini-2.0-flash',
-  groq: 'llama-3.1-8b-instant',
+  openai: 'gpt-6-luna',
+  google: 'gemini-3.5-flash-lite',
+  groq: 'openai/gpt-oss-20b',
   openrouter: 'meta-llama/llama-3.1-8b-instruct',
-  together: 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
-  fireworks: 'accounts/fireworks/models/llama-v3p1-8b-instruct',
+  together: 'zai-org/GLM-5.3-Flash',
+  fireworks: 'accounts/fireworks/models/glm-5p3-flash',
   // custom-openai has no default — the caller must always specify a model
   // because the target endpoint's model catalog is unknown.
 };

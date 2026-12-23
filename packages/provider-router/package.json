@@ -13,14 +13,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^0.0.50",
-    "@ai-sdk/google": "0.0.55",
-    "@ai-sdk/groq": "0.0.3",
-    "@ai-sdk/openai": "0.0.72",
-    "@openrouter/ai-sdk-provider": "0.0.6",
+    "@ai-sdk/anthropic": "^4.0.127",
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/groq": "^4.0.101",
+    "@ai-sdk/openai": "^4.0.143",
+    "@ai-sdk/openai-compatible": "^3.0.111",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@team-x/shared-types": "workspace:*",
-    "ai": "^3.4.33",
-    "ollama-ai-provider": "^0.15.0"
+    "ai": "^7.1.18"
   },
   "devDependencies": {
     "typescript": "5.5.4",

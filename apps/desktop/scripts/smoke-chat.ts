@@ -62,7 +62,7 @@ import { createRoleLoader } from '../src/main/services/role-loader.js';
 
 const PROVIDER_NAME = 'ollama-local';
 const MODEL = 'kimi-k2.5:cloud';
-const OLLAMA_BASE_URL = 'http://localhost:11434/api'; // ollama-ai-provider SDK appends /chat or /embed
+const OLLAMA_BASE_URL = 'http://localhost:11434/api';
 const OLLAMA_HOST = 'http://localhost:11434'; // For manual API calls (Ollama API uses /api prefix)
 const ORCHESTRATOR_SLOTS = 1;
 

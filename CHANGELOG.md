@@ -39,6 +39,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Sans, Departure Mono, Iosevka, `lucide-react` and eight unused packages are
   gone.
 
+- **Model calls run on the current AI SDK** (`ai` 7, was 3.4). Every provider
+  goes through one module, `packages/provider-router/src/sdk-stream.ts`, in
+  place of nine copies of the same loop. Claude 4.7 and later could not work
+  before: the old SDK always sent a temperature, which they refuse, and could
+  not read a reply that starts with thinking.
+- **New default models**, for employees and providers without one of their own.
+  Google's and Groq's were shut down, Together's and Fireworks' are no longer
+  offered, and OpenAI's ends on 2027-01-14. The defaults are now
+  `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`,
+  `openai/gpt-oss-20b` (Groq), `zai-org/GLM-5.3-Flash` (Together) and
+  `glm-5p3-flash` (Fireworks). Ollama and OpenRouter keep Llama 3.1 8B.
+- **OpenAI is told not to store conversations.** It keeps every reply unless
+  asked not to.
+
 ### Security
 
 - **Every permission you set applies to tool calls.** Only a rule that named a
@@ -51,6 +65,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A reply that broke off is no longer stored as finished.** Eight of the nine
+  providers ignored errors in the middle of a reply, so an overloaded provider
+  or a dropped connection looked like a complete answer. The turn now fails and
+  says why. A model that declines, and a reply that reaches its length limit,
+  are told apart from a finished one.
+- **Stopping a run stops the provider.** The request kept running, and
+  charging, after the app stopped reading it.
+- **Token counts are complete.** OpenAI-compatible servers were never asked for
+  them, which stored no count or broke the run record, and Anthropic's cached
+  tokens were counted for the last tool round only.
 - **A restore can no longer damage the open database.** It copied files over
   the database while the app had it open. A restore is now copied and checked
   first, then swapped in on the next start before anything opens the database.

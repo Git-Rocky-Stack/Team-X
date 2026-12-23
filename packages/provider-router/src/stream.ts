@@ -11,14 +11,8 @@
 export type StreamRole = 'system' | 'user' | 'assistant' | 'tool';
 
 /**
- * Structured message content part — mirrors the Vercel AI SDK `CoreMessage`
- * content shape so a tool-call → tool-result round-trip can flow through
- * `ProviderStreamFn` without translation.
- *
- * Most callers send `{ role: 'user' | 'assistant', content: '<string>' }`
- * and never hit this union. The agentic loop's native tool-use wrapper
- * (post-C2) builds structured assistant + tool messages so the model's
- * prior tool-call commitments are preserved verbatim across turns.
+ * Part of a structured message. Most callers send plain strings; the agentic
+ * loop runs tools itself and sends back the calls and results it kept.
  */
 export type StreamContentPart =
   | { type: 'text'; text: string }
@@ -40,35 +34,19 @@ export interface StreamMessage {
   content: string | StreamContentPart[];
 }
 
+/** Token counts for the whole turn, all of its tool rounds included. */
 export interface StreamUsage {
-  /**
-   * Fresh (non-cached, non-cache-write) input tokens. For non-Anthropic
-   * providers and Anthropic calls without `cacheControl`, this is the
-   * full input count. For Anthropic calls with prompt caching enabled,
-   * this is `response.usage.input_tokens` — fresh-only — and the cache
-   * portions are reported separately.
-   */
+  /** Input billed at the full rate: neither read from nor written to a cache. */
   promptTokens: number;
   completionTokens: number;
-  /**
-   * Anthropic prompt-caching: number of input tokens served from a
-   * previously cached prefix at the discounted (~10% of base) rate.
-   * Undefined when caching is disabled or the provider does not support
-   * it. Treated as zero by `calcCostUsd` for cost attribution.
-   *
-   * Source: `providerMetadata.anthropic.cacheReadInputTokens` →
-   *         `response.usage.cache_read_input_tokens` upstream.
-   */
+  /** Input read from the provider's cache. Absent when it reports none. */
   cachedInputTokens?: number;
-  /**
-   * Anthropic prompt-caching: number of input tokens written to the
-   * ephemeral cache this turn at the premium (~125% of base) rate.
-   * Undefined when caching is disabled or unsupported.
-   *
-   * Source: `providerMetadata.anthropic.cacheCreationInputTokens` →
-   *         `response.usage.cache_creation_input_tokens` upstream.
-   */
+  /** Input written to the provider's cache. Absent when it reports none. */
   cacheWriteTokens?: number;
+  /** Prompt length of the largest request, when the counts add up several. */
+  longestPromptTokens?: number;
+  /** What the provider says it charged, in USD. Only OpenRouter reports it. */
+  costUsd?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -93,7 +71,7 @@ export interface StreamToolResult {
 
 export type StreamChunk =
   | { kind: 'delta'; delta: string }
-  | { kind: 'done'; usage: StreamUsage }
+  | { kind: 'done'; usage: StreamUsage; cutShort?: true }
   | { kind: 'tool-call'; toolCallId: string; toolName: string; args: Record<string, unknown> }
   | { kind: 'tool-result'; toolCallId: string; toolName: string; result: unknown };
 
@@ -109,16 +87,22 @@ export interface ProviderStreamEvent {
   delta?: string;
   done?: boolean;
   usage?: StreamUsage;
+  /** The model ran into its output limit, so the reply stops part way. */
+  cutShort?: true;
   toolCall?: StreamToolCall;
   toolResult?: StreamToolResult;
 }
 
 /**
- * Factory that opens a streaming LLM turn. Concrete adapters (Anthropic,
- * Ollama, etc.) close over auth + model config and conform to this shape.
+ * Opens a streaming turn. Adapters close over the key and model.
  *
- * `tools` is typed as `Record<string, unknown>` to keep this module free
- * of AI SDK imports — adapters cast to `Record<string, CoreTool>` internally.
+ * The stream ends with one `done` event. A provider error throws, and an
+ * aborted signal throws its reason, so a turn that did not finish never looks
+ * like one that did. A tool that throws arrives as a tool result
+ * `{ success: false, error }`, and the model goes on from there.
+ *
+ * `tools` comes from `buildProviderTools`; it is untyped here to keep the AI
+ * SDK out of this module.
  */
 export type ProviderStreamFn = (args: {
   system: string;
@@ -184,7 +168,7 @@ export async function* streamAgent(args: StreamAgentArgs): AsyncGenerator<Stream
       yield { kind: 'delta', delta: evt.delta };
     }
     if (evt.done && evt.usage) {
-      yield { kind: 'done', usage: evt.usage };
+      yield { kind: 'done', usage: evt.usage, ...(evt.cutShort ? { cutShort: true } : {}) };
     }
   }
 }
