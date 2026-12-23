@@ -31,10 +31,10 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 | `hire_employee` | "Hire a senior backend engineer", "We need a CTO" |
 | `fire_employee` | "Fire James", "Let go of Sarah Chen" |
 | `promote_employee` | "Promote Mike to VP Engineering", "Move Sarah to tech lead" |
-| `assign_ticket` | "Assign the auth bug to Sarah", "Give ticket #42 to James" |
+| `assign_ticket` | "Assign the auth bug to Sarah", "Give the login bug to James" |
 | `create_ticket` | "File a ticket for the login crash", "New ticket: optimize the dashboard query" |
-| `close_ticket` | "Close ticket #17", "Mark the auth bug as done" |
-| `reopen_ticket` | "Reopen ticket #17", "The login bug is back. Reopen it" |
+| `close_ticket` | "Close the login bug", "Mark the auth bug as done" |
+| `reopen_ticket` | "Reopen the login bug", "The login bug is back. Reopen it" |
 | `create_project` | "Start a project called Onboarding Redesign", "New project for Q2 launch" |
 | `create_goal` | "Add a goal: ship MVP by end of quarter", "Set a goal for 99.9% uptime" |
 | `call_meeting` | "All-hands with the engineering team", "Call a meeting with Sarah and Mike about the launch" |

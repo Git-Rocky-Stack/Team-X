@@ -95,6 +95,18 @@ export function expandQuerySemantically(query: string, variations = 3): Expanded
 }
 
 /**
+ * Puts `replacement` in place of every whole-word occurrence of `term`, or
+ * returns null when there is none. Names are free text: "C++ migration" and
+ * "Site (v2)" are not patterns, and `\b` does not hold next to "+" or ")".
+ */
+function replaceTerm(query: string, term: string, replacement: string): string | null {
+  const literal = term.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, 'giu');
+  const replaced = query.replace(pattern, () => replacement);
+  return replaced === query ? null : replaced;
+}
+
+/**
  * Expand query using domain-specific synonyms.
  */
 export function expandQueryWithSynonyms(query: string, context: EntityContext): ExpandedQuery {
@@ -103,20 +115,11 @@ export function expandQueryWithSynonyms(query: string, context: EntityContext): 
 
   // Replace with synonyms from domain context
   if (context.domainSynonyms) {
-    const modifiedQuery = query;
-    let _synonymCount = 0;
-
     for (const [term, synonyms] of context.domainSynonyms) {
-      const regex = new RegExp(`\\b${term}\\b`, 'gi');
-      if (regex.test(modifiedQuery)) {
-        // Create expansion with synonyms
-        const withSynonyms = modifiedQuery.replace(regex, `(${term}|${synonyms.join('|')})`);
-        if (withSynonyms !== modifiedQuery) {
-          expansions.push(withSynonyms);
-          weights.push(0.9); // Slightly lower weight for expanded queries
-          _synonymCount++;
-        }
-      }
+      const withSynonyms = replaceTerm(query, term, `(${term}|${synonyms.join('|')})`);
+      if (withSynonyms === null) continue;
+      expansions.push(withSynonyms);
+      weights.push(0.9); // Slightly lower weight for expanded queries
     }
   }
 
@@ -135,37 +138,20 @@ export function expandQueryWithEntities(query: string, context: EntityContext): 
   const expansions: string[] = [query];
   const weights = [1.0];
 
-  // Add employee name expansions
-  if (context.employees) {
-    for (const emp of context.employees) {
-      const nameRegex = new RegExp(`\\b${emp.name}\\b`, 'gi');
-      if (nameRegex.test(query)) {
-        // Add ID variant
-        expansions.push(query.replace(nameRegex, emp.id));
-        weights.push(0.8);
+  const addIdVariant = (name: string, id: string): boolean => {
+    const withId = replaceTerm(query, name, id);
+    if (withId === null) return false;
+    expansions.push(withId);
+    weights.push(0.8);
+    return true;
+  };
 
-        // Add alias variants
-        for (const alias of emp.aliases) {
-          const aliasRegex = new RegExp(`\\b${alias}\\b`, 'gi');
-          if (aliasRegex.test(query)) {
-            expansions.push(query.replace(aliasRegex, emp.id));
-            weights.push(0.8);
-          }
-        }
-      }
-    }
+  for (const employee of context.employees ?? []) {
+    if (!addIdVariant(employee.name, employee.id)) continue;
+    for (const alias of employee.aliases) addIdVariant(alias, employee.id);
   }
 
-  // Add project name expansions
-  if (context.projects) {
-    for (const proj of context.projects) {
-      const nameRegex = new RegExp(`\\b${proj.name}\\b`, 'gi');
-      if (nameRegex.test(query)) {
-        expansions.push(query.replace(nameRegex, proj.id));
-        weights.push(0.8);
-      }
-    }
-  }
+  for (const project of context.projects ?? []) addIdVariant(project.name, project.id);
 
   return {
     original: query,

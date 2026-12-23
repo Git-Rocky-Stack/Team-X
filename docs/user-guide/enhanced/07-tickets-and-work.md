@@ -230,7 +230,7 @@ When a human adds a comment to a ticket thread:
 **Example scenario:**
 
 ```
-Ticket #42: "Fix login bug"
+Ticket: "Fix login bug"
 - Created by: You (human)
 - Participants: Mike (SWE), Sarah (QA)
 - Thread history:
@@ -322,7 +322,7 @@ Configure default memory behavior in **Settings → Memory**:
 1. CREATE
    - You: Press Ctrl+K → "File a critical ticket: login crashes on Safari"
    - System: Classifies intent, prompts for priority (you select Critical)
-   - Result: Ticket #47 created in Open, assigned to Mike (SWE)
+   - Result: the ticket is created in Open, assigned to Mike (SWE)
 
 2. ASSIGN & START
    - Mike sees ticket in his queue, status changes to In Progress
@@ -415,8 +415,8 @@ Configure default memory behavior in **Settings → Memory**:
 
 **Method 3: Command Palette**
 ```
-Press Ctrl+K → "Close ticket #47"
-Press Ctrl+K → "Reopen ticket #42"
+Press Ctrl+K → "Close the login bug"
+Press Ctrl+K → "Reopen the auth bug"
 ```
 
 ### Managing Participants

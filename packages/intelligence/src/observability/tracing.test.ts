@@ -366,3 +366,15 @@ describe('component tracers', () => {
     }
   });
 });
+
+describe('createTracer — stored traces', () => {
+  it('keeps the newest traces and drops the oldest', () => {
+    const tracer = createTracer({ name: 't' });
+    for (let i = 0; i < 250; i++) tracer.endSpan(tracer.startSpan(`request-${i}`));
+
+    const names = recordedNames(tracer.exportTraces());
+    expect(names).toHaveLength(200);
+    expect(names[0]).toBe('request-50');
+    expect(names.at(-1)).toBe('request-249');
+  });
+});

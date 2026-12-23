@@ -812,7 +812,7 @@ When troubleshooting, use multiple subviews together:
 
 **Entity Resolution:**
 - Employee names: Fuzzy match against roster (handles typos, partial names)
-- Ticket references: #42 → ticket ID, "the auth bug" → search match
+- Ticket references: "the auth bug" → search match on the title
 - Projects, goals, meetings: Name-based resolution
 - Missing entities: Palette prompts for required values
 
@@ -918,12 +918,12 @@ When troubleshooting, use multiple subviews together:
 
 **Examples:**
 - "Assign the auth bug to Sarah"
-- "Give ticket #42 to James"
+- "Give the login bug to James"
 - "Reassign the login crash to Mike"
 - "Ticket for frontend redesign goes to Priya"
 
 **Entities extracted:**
-- Ticket (required): #42 or "the auth bug" → resolved to ticket ID
+- Ticket (required): "the auth bug" → matched against ticket titles
 - Assignee (required): "Sarah" → resolved to employee ID
 
 **Flow:**
@@ -937,7 +937,7 @@ When troubleshooting, use multiple subviews together:
 **Purpose:** Mark a ticket as Done
 
 **Examples:**
-- "Close ticket #17"
+- "Close the login bug"
 - "Mark the auth bug as done"
 - "Complete the login fix"
 
@@ -954,9 +954,9 @@ When troubleshooting, use multiple subviews together:
 **Purpose:** Return a Done ticket to Open status
 
 **Examples:**
-- "Reopen ticket #17"
+- "Reopen the login bug"
 - "The login bug is back - reopen it"
-- "Ticket #42 needs more work"
+- "The auth bug needs more work"
 
 **Flow:**
 1. Intent classified as `reopen_ticket`
@@ -1223,7 +1223,7 @@ The palette forgives typos and partial names:
 | "Sar" | Sarah Chen, Sarah Park |
 | "Mik" | Mike Reyes, Mike Kim |
 | "backend eng" | Senior Backend Engineer, Backend Engineer |
-| "auth bug" | #47 (Fix auth crash), #52 (Auth API redesign) |
+| "auth bug" | Fix auth crash, Auth API redesign |
 
 **If the match is too broad:** Palette prompts for clarification. If the match is unique, proceeds automatically.
 
@@ -1244,7 +1244,7 @@ The palette forgives typos and partial names:
 ┌─────────────────────────────────────────────────────────────────┐
 │ Recent                                                           │
 │ Why is the frontend team behind?                                 │
-│ Assign ticket #47 to Sarah Chen                                  │
+│ Assign "Fix auth crash" to Sarah Chen                            │
 │ Create a ticket for the login crash                              │
 │ Hire a senior backend engineer                                   │
 │ Show me the team's status                                        │
@@ -1350,7 +1350,7 @@ Loop Step 5 (tool_result):
 { rows: [{ id: 52, title: "Backend API authentication fix", status: "in_progress", assignee: "Mike Chen" }] }
 
 Loop Step 6 (answer):
-"Ticket #47 (Login crash) is blocked because it's waiting on ticket #52 (Backend API authentication fix), which is currently in progress and assigned to Mike Chen. Once Mike completes the API fix, #47 should unblock. [2 tickets, 1 blocker identified]"
+"The Login crash ticket is blocked because it's waiting on Backend API authentication fix, which is currently in progress and assigned to Mike Chen. Once Mike completes the API fix, Login crash should unblock. [2 tickets, 1 blocker identified]"
 ```
 
 **Example 2: Workload Balancing**
@@ -1483,7 +1483,7 @@ All of these work the same:
 
 **Fix:**
 1. Don't confirm; press `Esc` to cancel
-2. Rephrase with more detail: "Close ticket #47 (Login crash)" not "Close the ticket"
+2. Rephrase with more detail: "Close the login crash ticket" not "Close the ticket"
 
 ### "History is gone / Empty"
 
@@ -1563,7 +1563,7 @@ All of these work the same:
 | **Blocked** | Waiting on dependency or decision | External blockage, needs input, cannot proceed |
 | **Done** | Work completed | Verified deliverable, resolved issue, finished task |
 
-**Reopening:** Drag a Done card back into an active lane, or use the palette's reopen intent ("reopen ticket #17"). The audit trail preserves the original completion; reopening creates a new work cycle.
+**Reopening:** Drag a Done card back into an active lane, or use the palette's reopen intent ("reopen the login bug"). The audit trail preserves the original completion; reopening creates a new work cycle.
 
 ### Priority Levels
 
@@ -1719,7 +1719,7 @@ replies carry the employee's name. `Ctrl/Cmd+Enter` or **Comment** sends;
 
 Set **Status** to Done to close the ticket. To reopen it, set **Status** back,
 drag the card out of the Done lane, or use the palette's reopen intent
-("reopen ticket #17"). Every status change, participant change, comment, and
+("reopen the login bug"). Every status change, participant change, comment, and
 attachment lands in the append-only audit log.
 
 ---
@@ -1739,7 +1739,7 @@ When a human adds a comment to a ticket thread:
 **Example scenario:**
 
 ```
-Ticket #42: "Fix login bug"
+Ticket: "Fix login bug"
 - Created by: You (human)
 - Participants: Mike (SWE), Sarah (QA)
 - Thread history:
@@ -1831,7 +1831,7 @@ Configure default memory behavior in **Settings → Memory**:
 1. CREATE
    - You: Press Ctrl+K → "File a critical ticket: login crashes on Safari"
    - System: Classifies intent, prompts for priority (you select Critical)
-   - Result: Ticket #47 created in Open, assigned to Mike (SWE)
+   - Result: the ticket is created in Open, assigned to Mike (SWE)
 
 2. ASSIGN & START
    - Mike sees ticket in his queue, status changes to In Progress
@@ -1922,8 +1922,8 @@ Configure default memory behavior in **Settings → Memory**:
 
 **Method 2: Command Palette**
 ```
-Press Ctrl+K → "Close ticket #47"
-Press Ctrl+K → "Mark ticket #42 as blocked"
+Press Ctrl+K → "Close the login bug"
+Press Ctrl+K → "Mark the auth bug as blocked"
 ```
 
 ### Managing Participants
@@ -1973,7 +1973,7 @@ When an employee creates a deliverable (code, doc, design):
 4. Audit log records closure
 
 **Reopening:**
-1. Set **Status** back, drag the Done card into an active lane, or use the palette ("reopen ticket #17")
+1. Set **Status** back, drag the Done card into an active lane, or use the palette ("reopen the login bug")
 2. Assignee is retained (change it if needed)
 3. Add a comment explaining why it reopened; participants wake on your comment
 4. Audit log shows the original completion plus the reopening

@@ -329,9 +329,9 @@ export interface LlmTracer extends Tracer {
   }): Promise<Span>;
 }
 
-/**
- * In-memory tracer implementation.
- */
+const MAX_STORED_TRACES = 200;
+
+/** In-memory tracer. It keeps the newest `MAX_STORED_TRACES` traces for `exportTraces`. */
 export function createTracer(
   options: TracerOptions & {
     processors?: SpanProcessor[];
@@ -445,9 +445,7 @@ export function createTracer(
 
     endSpan(span, endTime, status) {
       span.endTime = endTime ?? now();
-      if (status) {
-        span.status = status;
-      }
+      if (status) span.status = status;
 
       // Pop from stack
       if (currentContext?.spanId === span.context.spanId) {
@@ -471,7 +469,7 @@ export function createTracer(
           parent.children.push(span);
         }
       } else {
-        rootSpans.push(span);
+        if (rootSpans.push(span) > MAX_STORED_TRACES) rootSpans.shift();
       }
 
       // Notify processors

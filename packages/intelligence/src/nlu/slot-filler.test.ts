@@ -168,7 +168,7 @@ describe('createSlotFiller', () => {
     expect(result.kind).toBe('needs_confirmation');
     if (result.kind === 'needs_confirmation') {
       expect(result.entities.ticketId).toBe('42');
-      expect(result.summary).toBe("Close ticket #42 'Fix login page blank'?");
+      expect(result.summary).toBe('Close ticket "Fix login page blank"?');
     }
   });
 
@@ -235,7 +235,7 @@ describe('createSlotFiller', () => {
     if (result.kind === 'needs_confirmation') {
       expect(result.intent).toBe('end_meeting');
       expect(result.entities.meetingId).toBe('mtg_42');
-      expect(result.summary).toBe("End meeting 'All Hands Q2'?");
+      expect(result.summary).toBe('End meeting "All Hands Q2"?');
     }
   });
 
@@ -308,6 +308,51 @@ describe('createSlotFiller — bonus coverage', () => {
     }
   });
 
+  it.each<[IntentName, string, string]>([
+    [
+      'fire_employee',
+      'employeeQuery',
+      'I couldn\'t find anyone matching "Zebra". Who did you mean?',
+    ],
+    [
+      'close_ticket',
+      'ticketQuery',
+      'I couldn\'t find a ticket matching "Zebra". What is its title?',
+    ],
+    [
+      'end_meeting',
+      'meetingQuery',
+      'I couldn\'t find a meeting matching "Zebra". Which meeting did you mean?',
+    ],
+    [
+      'hire_employee',
+      'roleQuery',
+      'I couldn\'t find a role matching "Zebra". Which role did you mean?',
+    ],
+  ])('%s asks for the kind of thing it could not find', (intentName, queryKey, prompt) => {
+    const intent = makeIntent(intentName, { entities: { [queryKey]: 'Zebra' } });
+    expect(filler.fill(intent, { [queryKey]: notFound() })).toMatchObject({ prompt });
+  });
+
+  it.each<[IntentName, ResolvedEntities, string]>([
+    ['fire_employee', { employeeQuery: unique({ id: 'V1StGXR8_Z5j' }) }, 'Fire this employee?'],
+    ['close_ticket', { ticketQuery: unique({ id: 'V1StGXR8_Z5j' }) }, 'Close this ticket?'],
+    ['end_meeting', { meetingQuery: unique({ id: 'V1StGXR8_Z5j' }) }, 'End this meeting?'],
+    [
+      'promote_employee',
+      {
+        employeeQuery: unique({ id: 'V1StGXR8_Z5j' }),
+        newRoleQuery: unique({ frontmatter: { id: 'role_staff' } }),
+      },
+      'Promote this employee to this role?',
+    ],
+  ])('%s never shows an id when the name is missing', (intentName, resolved, summary) => {
+    expect(filler.fill(makeIntent(intentName, { entities: {} }), resolved)).toMatchObject({
+      kind: 'needs_confirmation',
+      summary,
+    });
+  });
+
   it('missing required slot with no classifier mention at all → generic missing prompt', () => {
     const intent = makeIntent('hire_employee', { entities: {} });
     const resolved: ResolvedEntities = {};
@@ -329,7 +374,7 @@ describe('createSlotFiller — bonus coverage', () => {
     }
   });
 
-  it('promote_employee fully resolved → needs_confirmation with level in summary', () => {
+  it('promote_employee fully resolved → needs_confirmation with the role name in summary', () => {
     const intent = makeIntent('promote_employee', {
       entities: { employeeQuery: 'Sarah', newRoleQuery: 'staff' },
     });
@@ -342,7 +387,7 @@ describe('createSlotFiller — bonus coverage', () => {
     if (result.kind === 'needs_confirmation') {
       expect(result.entities.employeeId).toBe('emp_sarah');
       expect(result.entities.newLevel).toBe('role_staff');
-      expect(result.summary).toBe('Promote Sarah Chen to level role_staff?');
+      expect(result.summary).toBe('Promote Sarah Chen to Staff Engineer?');
     }
   });
 

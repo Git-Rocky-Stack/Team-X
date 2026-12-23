@@ -304,12 +304,12 @@ Date: 2026-05-03
 Attendees: Alex, Jamie, Sam
 
 **What I did yesterday**
-- Fixed login bug (ticket #42)
+- Fixed the login bug
 - Reviewed PR #123
 - Wrote documentation
 
 **What I'll do today**
-- Start ticket #44 (API integration)
+- Start "API integration"
 - Attend design review at 2pm
 
 **Blockers**

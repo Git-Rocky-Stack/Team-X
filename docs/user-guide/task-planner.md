@@ -26,7 +26,7 @@ The loop itself is the same `createAgenticLoop` factory M31 ships. The only diff
 | Example Prompt | Route | Gate |
 |----------------|-------|------|
 | "Decompose the Q2 launch project into tickets" | Agentic loop with planner tools | Write-side confirmation |
-| "Delegate ticket #127 to whoever has the lowest open-ticket count" | Agentic loop with planner tools | Write-side confirmation |
+| "Delegate the login bug to whoever has the lowest open-ticket count" | Agentic loop with planner tools | Write-side confirmation |
 | "Review the design system audit and approve it" | Agentic loop with planner tools | Write-side confirmation |
 | "Why is the frontend team behind?" | Agentic loop with read-only tools (M31) | None (read-only) |
 | "Fire Sarah Chen" | Structured (`fire_employee`) | Destructive confirmation, with a red **Confirm** |
