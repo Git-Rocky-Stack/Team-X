@@ -551,7 +551,7 @@ Pending and resolved approval work items.
 | `id` | TEXT | PK | Nanoid |
 | `company_id` | TEXT | FK → companies.id, NOT NULL | |
 | `kind` | TEXT | NOT NULL | 'authority-request' \| 'planner-request' \| 'runtime-request' \| 'routine-request' \| 'budget-exception' \| 'deliverable-review' \| 'artifact-publish' |
-| `status` | TEXT | NOT NULL, DEFAULT 'pending' | 'pending' \| 'approved' \| 'denied' \| 'dismissed' |
+| `status` | TEXT | NOT NULL, DEFAULT 'pending' | 'pending' \| 'approved' \| 'denied' \| 'dismissed' \| 'expired' |
 | `priority` | TEXT | NOT NULL, DEFAULT 'medium' | 'low' \| 'medium' \| 'high' \| 'critical' |
 | `requested_by_operator_id` | TEXT | | |
 | `requested_by_employee_id` | TEXT | | |
@@ -760,6 +760,24 @@ Proactive execution queue.
 - `idx_agent_wakeup_requests_company_status` on `(company_id, status)`
 - `idx_agent_wakeup_requests_agent_scheduled` on `(agent_id, scheduled_for)`
 - `idx_agent_wakeup_requests_priority_scheduled` on `(priority, scheduled_for)`
+
+### `turn_requests`
+
+Turns that have been asked for and have not started. A row goes once its turn starts, or is stopped or refused.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | INTEGER | PK, AUTOINCREMENT | The order in which they were asked for |
+| `kind` | TEXT | NOT NULL | 'chat' \| 'agent-reply' |
+| `thread_id` | TEXT | FK → threads.id, NOT NULL, ON DELETE CASCADE | |
+| `employee_id` | TEXT | FK → employees.id, NOT NULL, ON DELETE CASCADE | Who is to answer |
+| `message_id` | TEXT | FK → messages.id, NOT NULL, ON DELETE CASCADE | What they are to answer |
+| `created_at` | INTEGER | NOT NULL | UNIX ms |
+
+**Indexes:**
+- `ux_turn_requests_message` UNIQUE on `(thread_id, employee_id, message_id)`
+- `idx_turn_requests_employee` on `(employee_id)`
+- `idx_turn_requests_message` on `(message_id)`
 
 ### `schedule_items`
 
@@ -1003,7 +1021,8 @@ Knowledge-graph relationships.
   [Enhanced AI Memory & Knowledge Graph](#enhanced-ai-memory--knowledge-graph))
 - `0038_run_cost_status.sql`: `cost_status` on `runs` and `budget_ledger_entries`
 - `0039_list_indexes.sql`: indexes on `messages`, `thread_members`, `events` and `tickets`
-- **40 migrations (`0000`–`0039`), every one listed in `migrations/meta/_journal.json`**
+- `0040_turn_requests.sql`: the `turn_requests` table, filled with the direct messages that wait for an answer
+- **41 migrations (`0000`–`0040`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)
 
 ---

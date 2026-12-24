@@ -434,10 +434,12 @@ pnpm dist:linux  # Linux
   provider adapters: errors in the middle of a reply fail the turn, and a stopped run cancels
   the request
 - **Reviews act on tickets**: `review_deliverable` reopens a ticket whose work it rejects
-- **Staged restores**: a restore is validated, then swapped in at the next start before the
-  database opens
+- **Staged restores**: a restore is validated and migrated as a copy, then swapped in at the next
+  start before the database opens
 - **Run costs carry a status** (`0038_run_cost_status`), and lists have indexes
   (`0039_list_indexes`)
+- **The queue of turns is a table** (`0040_turn_requests`): a request is a row until its turn
+  starts, so a restart asks the same person about the same message
 
 ---
 

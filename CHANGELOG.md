@@ -90,7 +90,8 @@ stopped runs do what the screen says.
 - **A schedule entry can be edited**, from the entry itself, until it is done.
 - **An archived workspace can be restored**, from Settings, Data. Nothing starts
   in it while it is archived. Messages that waited for an answer are dropped,
-  and so is a schedule entry whose time passes before the restore.
+  and each says so in its chat. A schedule entry or a routine whose time passes
+  before the restore does not start.
 - **"Test connection" for every provider.** It sends one tiny request to the
   provider with the key you saved, and says what the provider answered. Before,
   only Ollama was contacted.
@@ -183,7 +184,10 @@ stopped runs do what the screen says.
   on half the data: it says so, and finishes at the next start.
 - **A restore checks every file first.** A backup with a missing or changed file
   is refused, and a workspace that had no files when it was backed up has none
-  after the restore.
+  after the restore. A backup from an older version is upgraded before it
+  replaces anything, so an upgrade that fails changes nothing either.
+- **Vault files open after a move from Windows to macOS or Linux.** Their paths
+  were stored with backslashes, so no file was found there.
 - **An employee can delete an empty folder.** The tool offered it, and the call
   always failed.
 - **A backup is complete or it is not kept.** If the database could not be
@@ -235,12 +239,17 @@ stopped runs do what the screen says.
   cost more once a prompt passes a certain length, and that decision belongs to
   each request.
 - **Failed and stopped runs count against the budgets.** What they had used was
-  billed by the provider and left out here. Where the provider had not reported
-  its count yet, the amount is marked as an estimate.
+  billed by the provider and left out here. Every request the provider had
+  finished counts with its own numbers, and only the one that broke off is
+  estimated, and marked so.
 - **A budget pause ends when its reason does**: a raised or removed budget, an
   approval or a new month. The workspace stayed paused until someone resumed it.
   An approval counts for the month and the budget it was asked for, and a
-  request that no longer applies expires.
+  request that no longer applies expires. A budget that is switched off, or that
+  belongs to someone else, no longer holds back suggestions in the command
+  palette and other small helper calls.
+- **The dashboard shows runs that belong to a conversation.** Small helper calls
+  took their places, so a run could drop off the list or stay "Running".
 - **Messages and tickets survive a restart.** A message nobody had answered and
   a ticket nobody had started are picked up again at the next launch. Quitting
   gives running replies about three seconds to finish.
@@ -275,7 +284,7 @@ stopped runs do what the screen says.
 - **Local models use the graphics card on Vulkan and Metal.** Its memory was
   read as 0 MB, so models always ran on the processor. A model server that
   crashed no longer stays listed as loaded, and quitting never leaves one
-  running.
+  running. A model waits until the one before it has left the memory.
 - **Rebuilding the search index says when it failed**, and how many items it
   could not read. An embedding provider that does not answer no longer blocks
   a chat turn for good.

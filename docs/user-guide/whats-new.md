@@ -47,20 +47,20 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **Firing an employee keeps their history.** Their runs, costs and conversations stay under their name. Open work loses its owner, and their reports move up to the next manager.
 - **Work survives a restart.** An unanswered message and a ticket nobody had started are picked up at the next launch.
 - **Meetings take turns.** Everyone speaks once, the chair first, and once more after each thing you say.
-- **An archived workspace can be restored**, from **Settings → Data**. Messages that waited for an answer when you archived it, and schedule entries whose time has passed, do not start.
+- **An archived workspace can be restored**, from **Settings → Data**. Messages that waited for an answer when you archived it are dropped, and schedule entries and routines whose time has passed do not start.
 
 ### Models and costs
 
 - **Claude 4.7 and later work.** They could not run at all before.
 - **New default models**, for providers and employees without one of their own. Several old defaults were shut down by their providers.
 - **"Test connection" for every provider** says what the provider answered.
-- **A reply that breaks off is an error**, not a finished answer, and **Stop** also stops the provider.
-- **Spend without a known price says so** instead of showing zero, and failed and stopped runs count against the budgets.
+- **A reply that breaks off is an error**, not a finished answer, and **Stop** also stops the provider. It waits for the programs a run started, and says so if one may still be running.
+- **Spend without a known price says so** instead of showing zero, and failed and stopped runs count against the budgets. An approval counts for the month it was asked for.
 - **Local models use the graphics card on Vulkan and Metal.** They always ran on the processor before.
 
 ### Backups
 
-- **A restore is checked first**, then swapped in at the next start. If anything fails, your current data stays as it was.
+- **A restore checks every file first**, then swaps everything in at the next start. If anything fails, your current data stays as it was. A backup made on Windows can also be restored on macOS or Linux.
 - **A backup that cannot be completed is not kept**, and the reason is shown.
 
 ### Upgrade notes
@@ -69,7 +69,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **A custom server needs a default model.** Set one in **Settings → Providers**.
 - **Context7 connects to its own address.** If you had it switched on, remove it and add it again. The Supabase server template is gone, because the package it named has nothing to do with Supabase.
 - **"Test connection" sends one tiny request**, which the provider may bill.
-- **Database migrations.** `0038` and `0039` run automatically on first launch.
+- **Database migrations.** `0038` to `0040` run automatically on first launch.
 
 ---
 

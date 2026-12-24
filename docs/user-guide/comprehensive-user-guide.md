@@ -176,7 +176,7 @@ Use the workspace switcher in the top bar. Each workspace maintains complete iso
 
 Both are in workspace settings, and both ask first:
 
-- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, and its routines stop. **Restore** under **Settings → Data → Archived workspaces** brings it back. Messages that wait for an answer are dropped, and so is a schedule entry whose time comes before you restore the workspace. An answer that is being written is finished. After the restore, send the message again or give the entry a new time.
+- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, and its routines stop. **Restore** under **Settings → Data → Archived workspaces** brings it back. Messages that wait for an answer are dropped, and the chat says so. A schedule entry or a routine whose time comes before you restore the workspace does not start. An answer that is being written is finished. After the restore, send the message again or give the entry a new time.
 - **Delete**: Permanently removes the workspace and all associated data. You type the workspace name to confirm
 
 ### Workspace Settings
@@ -3453,7 +3453,7 @@ A decision counts for the month it was asked in and for the line that was reache
 
 ### The Approval Queue
 
-The queue shows requests that are waiting. Use the filters to see decided ones, or one kind only. Each row has the request and a status lamp: Waiting, Approved, Denied, Dismissed, or Expired.
+The queue shows requests that are waiting. Use the filters to see the ones somebody decided, or one kind only. An expired request, which nobody decided in time, is under **All**. Each row has the request and a status lamp: Waiting, Approved, Denied, Dismissed, or Expired.
 
 ### Processing Approvals
 

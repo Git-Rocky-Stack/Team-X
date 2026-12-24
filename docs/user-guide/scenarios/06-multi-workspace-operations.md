@@ -193,14 +193,14 @@ Next steps:
 1. Open **Workspace settings** from the workspace switcher
 2. Click **Archive**, then **Archive workspace**
 
-The workspace leaves the list, and its data stays on this computer. Its routines stop, and nobody in it starts new work. Messages that wait for an answer are dropped, and so is a schedule entry whose time comes before you restore the workspace. An answer that is being written is finished.
+The workspace leaves the list, and its data stays on this computer. Its routines stop, and nobody in it starts new work. Messages that wait for an answer are dropped, and the chat says so. A schedule entry or a routine whose time comes before you restore the workspace does not start. An answer that is being written is finished.
 
 **Operator Action:** Bring the workspace back
 
 1. Open **Settings → Data → Archived workspaces**
 2. Click **Restore** next to the workspace
 
-It is back in the workspace switcher, with its employees, tickets and conversations, and its routines start again. What it missed is not made up for: send a dropped message again, or give the schedule entry a new time.
+It is back in the workspace switcher, with its employees, tickets and conversations, and its routines run again from their next time on. What it missed is not made up for: send a dropped message again, or give the schedule entry a new time.
 
 **Archive, delete, or restore a backup:**
 
