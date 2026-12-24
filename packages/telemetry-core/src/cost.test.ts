@@ -265,10 +265,19 @@ describe('prices that rise with the prompt length', () => {
     expect(result.breakdown.cacheWriteUsd).toBeCloseTo(2.5, 6);
   });
 
-  it('goes by the largest request when the counts add up several', () => {
-    const summed = { promptTokens: 150_000, completionTokens: 0 };
-    expect(price('long-context', { ...summed, longestPromptTokens: 60_000 }).usd).toBeCloseTo(150);
-    expect(price('long-context', { ...summed, longestPromptTokens: 101_000 }).usd).toBeCloseTo(300);
+  it('prices each request by its own prompt when the counts add up several', () => {
+    const total = (...prompts: number[]) => {
+      const requests = prompts.map((promptTokens) => ({ promptTokens, completionTokens: 1000 }));
+      return price('long-context', {
+        promptTokens: prompts.reduce((sum, prompt) => sum + prompt, 0),
+        completionTokens: prompts.length * 1000,
+        requests,
+      });
+    };
+    expect(total(90_000, 60_000).usd).toBeCloseTo(150 + 2 * 2, 6);
+    const mixed = total(49_000, 101_000);
+    expect(mixed.usd).toBeCloseTo(49 + 2 + 101 * 2 + 4, 6);
+    expect(mixed.breakdown.outputUsd).toBeCloseTo(2 + 4, 6);
   });
 
   it('uses the highest tier the prompt passes, whatever their order', () => {

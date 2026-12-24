@@ -1040,7 +1040,13 @@ describe('runAgent', () => {
     });
 
     it('takes the price the provider names, even a price of 0', async () => {
-      const usage = { promptTokens: 5, completionTokens: 5, longestPromptTokens: 5, costUsd: 0 };
+      const request = { promptTokens: 5, completionTokens: 5 };
+      const usage = {
+        promptTokens: 10,
+        completionTokens: 10,
+        requests: [request, request],
+        costUsd: 0,
+      };
       await run(fakeProvider(['ok'], usage));
       expect(f.costCalls.at(-1)).toMatchObject(usage);
       expect(lastRun()?.costStatus).toBe('known');

@@ -256,15 +256,18 @@ describe('token counts', () => {
 });
 
 describe('several requests in one turn', () => {
-  it('report the longest prompt, which decides the price of long ones', async () => {
+  it('are also counted one by one, because the price depends on each prompt', async () => {
     const { tool, text } = chatReplies();
     serve(tool, text, text);
     const stream = makeGroqStream(auth);
     const tools = readFile(async () => 'contents');
     const two = await run(stream, { tools, maxSteps: 2 });
-    expect(two.usage).toMatchObject({ promptTokens: 24, longestPromptTokens: 17 });
+    expect(two.usage).toMatchObject({
+      promptTokens: 24,
+      requests: [{ promptTokens: 12 }, { promptTokens: 12 }],
+    });
     const one = await run(stream);
-    expect(one.usage).not.toHaveProperty('longestPromptTokens');
+    expect(one.usage).not.toHaveProperty('requests');
   });
 });
 
@@ -355,6 +358,12 @@ describe('Anthropic', () => {
   });
 
   it('counts tokens written to and read from the cache over all steps', async () => {
+    const request = {
+      promptTokens: 12,
+      completionTokens: 3,
+      cachedInputTokens: 5,
+      cacheWriteTokens: 7,
+    };
     serve(ANTHROPIC_REPLIES.tool, ANTHROPIC_REPLIES.text);
     const { usage } = await run(makeAnthropicStream(auth), {
       tools: readFile(async () => 'contents'),
@@ -365,7 +374,7 @@ describe('Anthropic', () => {
       completionTokens: 6,
       cachedInputTokens: 10,
       cacheWriteTokens: 14,
-      longestPromptTokens: 24,
+      requests: [request, request],
     });
   });
 

@@ -18,9 +18,9 @@ import {
 import type {
   ProviderStreamEvent,
   ProviderStreamFn,
+  RequestUsage,
   StreamContentPart,
   StreamMessage,
-  StreamUsage,
 } from './stream.js';
 
 type ProviderOptions = NonNullable<SystemModelMessage['providerOptions']>;
@@ -116,7 +116,7 @@ function toUsage({
   inputTokens,
   inputTokenDetails,
   outputTokens,
-}: LanguageModelUsage): StreamUsage {
+}: LanguageModelUsage): RequestUsage {
   const { noCacheTokens, cacheReadTokens, cacheWriteTokens } = inputTokenDetails;
   const cached = count(cacheReadTokens) + count(cacheWriteTokens);
   return {
@@ -154,18 +154,18 @@ export function makeSdkStream(settings: SdkStreamSettings): ProviderStreamFn {
         : {}),
     });
 
-    const prompts: number[] = [];
+    const requests: RequestUsage[] = [];
     let charged: number | undefined;
     try {
       for await (const part of result.stream) {
         if (part.type === 'finish-step') {
-          prompts.push(count(part.usage.inputTokens));
+          requests.push(toUsage(part.usage));
           const charge = readCharge?.(part.providerMetadata);
           if (charge !== undefined) charged = (charged ?? 0) + charge;
         }
         const event = toEvent(part, signal);
         if (event?.usage) {
-          if (prompts.length > 1) event.usage.longestPromptTokens = Math.max(...prompts);
+          if (requests.length > 1) event.usage.requests = requests;
           if (charged !== undefined) event.usage.costUsd = charged;
         }
         if (event) yield event;

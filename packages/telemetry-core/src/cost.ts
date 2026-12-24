@@ -136,10 +136,10 @@ export interface CostInput {
   cachedInputTokens?: number;
   cacheWriteTokens?: number;
   /**
-   * Prompt length of the largest request, when the counts add up several. A
-   * price tier depends on each request, not on their sum.
+   * The counts of each request, when the counts above add up several. A price
+   * tier depends on the prompt of each request, so each is priced on its own.
    */
-  longestPromptTokens?: number;
+  requests?: readonly Omit<CostInput, 'requests'>[];
 }
 
 const ZERO_BREAKDOWN: CostBreakdown = {
@@ -148,6 +148,20 @@ const ZERO_BREAKDOWN: CostBreakdown = {
   cacheWriteUsd: 0,
   outputUsd: 0,
 };
+
+function priceRequest(price: ModelPrice, input: CostInput): CostBreakdown {
+  const freshIn = Math.max(0, input.promptTokens);
+  const out = Math.max(0, input.completionTokens);
+  const cachedIn = Math.max(0, input.cachedInputTokens ?? 0);
+  const cacheWrite = Math.max(0, input.cacheWriteTokens ?? 0);
+  const rates = ratesFor(price, freshIn + cachedIn + cacheWrite);
+  return {
+    freshInputUsd: (freshIn / 1000) * rates.in,
+    cachedInputUsd: (cachedIn / 1000) * (rates.cachedIn ?? rates.in),
+    cacheWriteUsd: (cacheWrite / 1000) * (rates.cacheWrite ?? rates.in),
+    outputUsd: (out / 1000) * rates.out,
+  };
+}
 
 /** Prices one LLM call: `(model, promptTokens, completionTokens)`, or `(model, tokens)` with cache counts. */
 export type CostFunction = (
@@ -170,25 +184,19 @@ export function createCostCalculator(table: PricingTable): CostFunction {
         ? { promptTokens: promptTokensOrInput, completionTokens: completionTokens ?? 0 }
         : promptTokensOrInput;
 
-    const freshInTokens = Math.max(0, input.promptTokens);
-    const outTokens = Math.max(0, input.completionTokens);
-    const cachedInTokens = Math.max(0, input.cachedInputTokens ?? 0);
-    const cacheWriteTokens = Math.max(0, input.cacheWriteTokens ?? 0);
-
     const hit = lookupPrice(modelId, table);
     if (!hit) {
       return { usd: 0, known: false, matchedModel: null, breakdown: { ...ZERO_BREAKDOWN } };
     }
 
-    const promptLength =
-      input.longestPromptTokens ?? freshInTokens + cachedInTokens + cacheWriteTokens;
-    const rates = ratesFor(hit.price, promptLength);
-    const breakdown: CostBreakdown = {
-      freshInputUsd: (freshInTokens / 1000) * rates.in,
-      cachedInputUsd: (cachedInTokens / 1000) * (rates.cachedIn ?? rates.in),
-      cacheWriteUsd: (cacheWriteTokens / 1000) * (rates.cacheWrite ?? rates.in),
-      outputUsd: (outTokens / 1000) * rates.out,
-    };
+    const breakdown: CostBreakdown = { ...ZERO_BREAKDOWN };
+    for (const request of input.requests ?? [input]) {
+      const cost = priceRequest(hit.price, request);
+      breakdown.freshInputUsd += cost.freshInputUsd;
+      breakdown.cachedInputUsd += cost.cachedInputUsd;
+      breakdown.cacheWriteUsd += cost.cacheWriteUsd;
+      breakdown.outputUsd += cost.outputUsd;
+    }
     return {
       usd:
         breakdown.freshInputUsd +

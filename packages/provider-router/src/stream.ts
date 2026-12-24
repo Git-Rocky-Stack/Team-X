@@ -34,8 +34,8 @@ export interface StreamMessage {
   content: string | StreamContentPart[];
 }
 
-/** Token counts for the whole turn, all of its tool rounds included. */
-export interface StreamUsage {
+/** The token counts of one request to a model. */
+export interface RequestUsage {
   /** Input billed at the full rate: neither read from nor written to a cache. */
   promptTokens: number;
   completionTokens: number;
@@ -43,8 +43,12 @@ export interface StreamUsage {
   cachedInputTokens?: number;
   /** Input written to the provider's cache. Absent when it reports none. */
   cacheWriteTokens?: number;
-  /** Prompt length of the largest request, when the counts add up several. */
-  longestPromptTokens?: number;
+}
+
+/** Token counts for the whole turn, all of its tool rounds included. */
+export interface StreamUsage extends RequestUsage {
+  /** Each request on its own, when there were several: long prompts can cost more per token. */
+  requests?: RequestUsage[];
   /** What the provider says it charged, in USD. Only OpenRouter reports it. */
   costUsd?: number;
 }
