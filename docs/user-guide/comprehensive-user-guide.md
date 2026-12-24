@@ -1979,6 +1979,8 @@ When an employee creates a deliverable (code, doc, design):
 3. Add a comment explaining why it reopened; participants wake on your comment
 4. Audit log shows the original completion plus the reopening
 
+When an agent reviews finished work and rejects it, the ticket reopens by itself: back to Open, with the same employee. The Timeline shows the verdict and the reopening. Add a comment to start the employee on it again.
+
 ---
 
 ## Ticket Best Practices
@@ -4480,6 +4482,6 @@ or with the deterministic slash commands:
 ---
 
 **Version**: 1.0
-**Last Updated**: 2026-07-03
+**Last Updated**: 2026-12-23
 **Product Phase**: Phase 6
-**Release**: Current as of v3.4.0 (2026-07)
+**Release**: Current as of v3.6.0 (2026-12)

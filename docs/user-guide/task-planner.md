@@ -58,7 +58,7 @@ The palette transitions through the same six states as the M31 read-side loop (`
 |------|--------------|
 | `decompose_project` | Takes a goal or project brief and returns a proposed subtask tree. Each subtask carries the best-scoring assignee. Subject to `planner_max_tickets`, `planner_max_depth` and `planner_approval_level` |
 | `delegate_subtask` | Checks that the proposed employee can take the work, or takes the next one from the fallback list, and files a request in the approval inbox with the score behind the choice (`task.delegation_pending`). Approving it creates the ticket, assigns it and starts the employee (`task.delegated`). When nobody is available `planner_escalation_threshold` times for one plan, it records `task.escalated` |
-| `review_deliverable` | Records a verdict on a ticket that is `done`: approved, changes requested or rejected, with a short written reason (`review.completed`). It does not change the ticket, so reopen it yourself when more work is needed. Rejections count toward the same escalation threshold |
+| `review_deliverable` | Records a verdict on a ticket that is `done`: approved, changes requested or rejected, with a short written reason (`review.completed`). A rejection reopens the ticket (`ticket.reopened`): it goes back to Open with the same employee, who starts again when you comment on it. The other two verdicts leave it in Done. Rejections count toward the same escalation threshold |
 
 Every tool returns a JSON-safe envelope. `decompose_project` only proposes: the loop then calls `delegate_subtask` for each subtask, and each call waits for you in the inbox.
 

@@ -10,6 +10,8 @@ export interface ReviewResult {
   readonly outcome: 'approved' | 'changes_requested' | 'rejected';
   readonly summary: string;
   readonly escalated: boolean;
+  /** True when the verdict sent the ticket back to `open`. */
+  readonly reopened: boolean;
 }
 
 const reviewDeliverableSchema = z
@@ -33,15 +35,30 @@ export function buildReviewDeliverableTool(
       "Review a completed ticket's output. Required: `ticketId`, `action` " +
       '(approve|request_changes|reject). Optional: `comment` (free-text reason), ' +
       '`planId` (links the review to a decomposition for escalation accounting). ' +
-      'The ticket must be in `done` status. Emits `review.requested` at start ' +
-      'and `review.completed` at finish. On `reject` — and when the linked plan ' +
-      'has hit `planner_escalation_threshold` consecutive failures — also emits ' +
-      '`task.escalated`. Returns `{ticketId, outcome, summary, escalated}`.',
+      'The ticket must be in `done` status. `reject` reopens it, with the same ' +
+      'assignee; `approve` and `request_changes` leave it done. Emits ' +
+      '`review.requested` at start and `review.completed` at finish. On `reject`, ' +
+      'when the linked plan has hit `planner_escalation_threshold` consecutive ' +
+      'failures, also emits `task.escalated`. Returns ' +
+      '`{ticketId, outcome, summary, escalated, reopened}`.',
     schema: reviewDeliverableSchema,
     async execute(args, ctx) {
       checkAborted(ctx);
       const planner = plannerOf(deps);
       const tracker = trackerOf(deps);
+      const emit = (type: EventType, payload: unknown): void => {
+        try {
+          deps.bus.emit({
+            type,
+            companyId: deps.companyId,
+            actorId: deps.actorId,
+            actorKind: deps.actorKind ?? 'agent',
+            payload,
+          });
+        } catch {
+          // non-fatal
+        }
+      };
 
       const ticket = deps.ticketsRepo.getById(args.ticketId);
       if (!ticket || ticket.companyId !== deps.companyId) {
@@ -59,21 +76,11 @@ export function buildReviewDeliverableTool(
 
       // Emit the requested-event up front so the renderer can render a "review pending"
       // step card before the inner provider call returns.
-      try {
-        deps.bus.emit({
-          type: 'review.requested' satisfies EventType,
-          companyId: deps.companyId,
-          actorId: deps.actorId,
-          actorKind: deps.actorKind ?? 'agent',
-          payload: {
-            ticketId: args.ticketId,
-            reviewerId: deps.actorId,
-            planId: args.planId ?? null,
-          },
-        });
-      } catch {
-        // non-fatal
-      }
+      emit('review.requested', {
+        ticketId: args.ticketId,
+        reviewerId: deps.actorId,
+        planId: args.planId ?? null,
+      });
 
       // Inner provider call — short, structured. The model returns a single-line
       // summary the loop transcript can quote; the actual outcome was decided by
@@ -107,47 +114,39 @@ export function buildReviewDeliverableTool(
       } as const;
       const outcome = outcomeMap[args.action];
 
+      // The summary took a model call: reopen only what is still finished.
+      const reopened =
+        args.action === 'reject' && deps.ticketsRepo.getById(args.ticketId)?.status === 'done';
+      if (reopened) deps.ticketsRepo.reopen(args.ticketId);
+
       let escalated = false;
       if (args.action === 'reject' && args.planId !== undefined) {
         const failures = tracker.recordFailure(args.planId);
         if (failures >= planner.escalationThreshold) {
           escalated = true;
-          try {
-            deps.bus.emit({
-              type: 'task.escalated' satisfies EventType,
-              companyId: deps.companyId,
-              actorId: deps.actorId,
-              actorKind: deps.actorKind ?? 'agent',
-              payload: {
-                planId: args.planId,
-                ticketId: args.ticketId,
-                escalatedTo: deps.actorId,
-                reason: `Review rejected; ${failures} consecutive failures on plan.`,
-              },
-            });
-          } catch {
-            // non-fatal
-          }
+          emit('task.escalated', {
+            planId: args.planId,
+            ticketId: args.ticketId,
+            escalatedTo: deps.actorId,
+            reason: `Review rejected; ${failures} consecutive failures on plan.`,
+          });
         }
       }
 
-      try {
-        deps.bus.emit({
-          type: 'review.completed' satisfies EventType,
+      emit('review.completed', {
+        ticketId: args.ticketId,
+        reviewerId: deps.actorId,
+        outcome,
+        summary,
+        planId: args.planId ?? null,
+        escalated,
+      });
+      if (reopened) {
+        emit('ticket.reopened', {
+          ticketId: args.ticketId,
           companyId: deps.companyId,
-          actorId: deps.actorId,
-          actorKind: deps.actorKind ?? 'agent',
-          payload: {
-            ticketId: args.ticketId,
-            reviewerId: deps.actorId,
-            outcome,
-            summary,
-            planId: args.planId ?? null,
-            escalated,
-          },
+          reopenedAt: deps.now?.() ?? Date.now(),
         });
-      } catch {
-        // non-fatal
       }
 
       return {
@@ -155,6 +154,7 @@ export function buildReviewDeliverableTool(
         outcome,
         summary,
         escalated,
+        reopened,
       };
     },
   };

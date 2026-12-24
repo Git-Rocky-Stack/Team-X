@@ -208,6 +208,13 @@ function makeDeps(opts: MakeDepsOpts = {}): {
         t.updatedAt = 1_700_000_000_001;
       }
     },
+    reopen: (id: string) => {
+      const t = ticketIndex.get(id);
+      if (t) {
+        t.status = 'open';
+        t.closedAt = null;
+      }
+    },
     getById: (id: string) => ticketIndex.get(id) ?? null,
   } as unknown as AgenticToolsWriteDeps['ticketsRepo'];
 
@@ -1001,6 +1008,86 @@ describe('review_deliverable', () => {
     )) as ReviewResult;
     expect(result.escalated).toBe(true);
     expect(busCalls.find((c) => c.type === 'task.escalated')).toBeDefined();
+  });
+
+  describe('the ticket after the verdict', () => {
+    const finished = (): FakeTicket => ({
+      id: 't-done',
+      companyId: 'co-1',
+      title: 'Sign-in form',
+      description: '',
+      status: 'done',
+      priority: 'medium',
+      assigneeId: 'emp-worker',
+      reporterId: 'emp-actor',
+      reporterKind: 'user',
+      createdAt: 0,
+      updatedAt: 0,
+      closedAt: 5,
+    });
+
+    it('is open again when the work is rejected, and still with the same employee', async () => {
+      const ticket = finished();
+      const { deps, busCalls } = makeDeps({ providerText: 'Rejected.', tickets: [ticket] });
+      const result = await buildReviewDeliverableTool(deps).execute(
+        { ticketId: 't-done', action: 'reject' },
+        makeCtx(),
+      );
+
+      expect(result).toMatchObject({ outcome: 'rejected', reopened: true });
+      expect(ticket).toMatchObject({ status: 'open', closedAt: null, assigneeId: 'emp-worker' });
+      expect(busCalls.filter((c) => c.type === 'ticket.reopened')).toEqual([
+        {
+          type: 'ticket.reopened',
+          companyId: 'co-1',
+          actorId: 'emp-actor',
+          actorKind: 'agent',
+          payload: { ticketId: 't-done', companyId: 'co-1', reopenedAt: expect.any(Number) },
+        },
+      ]);
+    });
+
+    it.each(['approve', 'request_changes'] as const)('stays done on %s', async (action) => {
+      const ticket = finished();
+      const { deps, busCalls } = makeDeps({ providerText: 'Noted.', tickets: [ticket] });
+      const result = await buildReviewDeliverableTool(deps).execute(
+        { ticketId: 't-done', action },
+        makeCtx(),
+      );
+
+      expect(result).toMatchObject({ reopened: false });
+      expect(ticket).toMatchObject({ status: 'done', closedAt: 5 });
+      expect(busCalls.some((c) => c.type === 'ticket.reopened')).toBe(false);
+    });
+
+    it('is left alone when someone moved it while the summary was written', async () => {
+      const ticket = finished();
+      const { deps, busCalls } = makeDeps({
+        tickets: [ticket],
+        providerImpl: async () => {
+          ticket.status = 'in-progress';
+          return { text: 'Rejected.' };
+        },
+      });
+      const result = await buildReviewDeliverableTool(deps).execute(
+        { ticketId: 't-done', action: 'reject' },
+        makeCtx(),
+      );
+
+      expect(result).toMatchObject({ outcome: 'rejected', reopened: false });
+      expect(ticket.status).toBe('in-progress');
+      expect(busCalls.some((c) => c.type === 'ticket.reopened')).toBe(false);
+    });
+
+    it('reopens even when nobody can hear the event', async () => {
+      const ticket = finished();
+      const { deps } = makeDeps({ providerText: 'No.', tickets: [ticket], busThrows: true });
+      await buildReviewDeliverableTool(deps).execute(
+        { ticketId: 't-done', action: 'reject' },
+        makeCtx(),
+      );
+      expect(ticket.status).toBe('open');
+    });
   });
 });
 

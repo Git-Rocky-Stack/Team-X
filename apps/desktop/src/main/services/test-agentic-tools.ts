@@ -433,6 +433,7 @@ const FIXTURE_REVIEW: ReviewResult = Object.freeze({
   outcome: 'approved',
   summary: 'Test deliverable approved by createTestWriteSideTools.',
   escalated: false,
+  reopened: false,
 }) as ReviewResult;
 
 // ---------------------------------------------------------------------------
@@ -521,7 +522,7 @@ function createTestReviewDeliverableTool(): Tool<TestReviewArgs, ReviewResult> {
     description:
       "Review a completed ticket's output. Required: `ticketId`, `action` " +
       '(approve|request_changes|reject). Optional: `comment`, `planId`. ' +
-      'Returns `{ticketId, outcome, summary, escalated}`. Test-mode mirror of ' +
+      'Returns `{ticketId, outcome, summary, escalated, reopened}`. Test-mode mirror of ' +
       'the production `review_deliverable` tool — schema-identical, deterministic.',
     schema: testReviewSchema,
     async execute(args, ctx) {

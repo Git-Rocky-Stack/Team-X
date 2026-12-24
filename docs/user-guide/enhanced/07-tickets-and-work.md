@@ -212,6 +212,7 @@ The heart of the ticket: the full conversation history, newest at the bottom.
 
 - Set **Status** to Done. The header then shows the date it was closed.
 - To reopen the ticket, set **Status** back to Open or In progress.
+- A ticket whose work an agent reviews and rejects reopens by itself, with the same employee.
 
 ---
 
