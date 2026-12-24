@@ -357,6 +357,8 @@ class FakeOrchestrator implements IpcOrchestrator {
     return true;
   }
 
+  retryHeldTurns(): void {}
+
   updateConcurrency(args: {
     slots?: number;
     providerCaps?: Record<string, number>;

@@ -124,6 +124,7 @@ export function createCompaniesHandlers(ctx: HandlerContext): CompaniesHandlers 
     secretsStore,
     vaultService,
     operatorAccessService,
+    orchestrator,
     routineService,
     copilotAnalyzerService,
     copilotEventWindow,
@@ -274,6 +275,7 @@ export function createCompaniesHandlers(ctx: HandlerContext): CompaniesHandlers 
       // Start-up skips archived workspaces, so this one may have missed a newer system employee.
       startService('system employees', companyId, () => ensureSystemForCompany?.(companyId));
       startBackgroundWork(companyId);
+      orchestrator.retryHeldTurns();
       emitUserAuditEvent('company.restored', companyId, { companyId, restoredAt: Date.now() });
     },
 

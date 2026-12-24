@@ -10,6 +10,7 @@ import { createEventsRepo } from '../db/repos/events.js';
 import { createMessagesRepo } from '../db/repos/messages.js';
 import { createRunsRepo } from '../db/repos/runs.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { type EventBus, createEventBus } from './event-bus.js';
@@ -71,6 +72,7 @@ describe('turns that cannot run now', () => {
       employeesRepo,
       companiesRepo,
       threadsRepo,
+      turnRequestsRepo: createTurnRequestsRepo(ctx.db),
       calcCost: () => '0',
       resolveSystemPrompt: async () => 'system',
       resolveProvider: async () => ({ providerName: 'p', model: 'm', stream: reply }),
@@ -225,6 +227,27 @@ describe('turns that cannot run now', () => {
 
     expect(await outcome).toMatch(/employee not found/);
     expect(runsRepo.listByEmployee(employeeId)).toEqual([]);
+  });
+
+  it('calls no model for a workspace that was archived while its provider was looked up', async () => {
+    let isAsked = false;
+    const orchestrator = build({
+      resolveProvider: async () => {
+        companiesRepo.archive(companyId);
+        const stream: ProviderStreamFn = async function* () {
+          isAsked = true;
+          yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+        };
+        return { providerName: 'p', model: 'm', stream };
+      },
+    });
+    const { outcome } = ask(orchestrator);
+    await nextCycle();
+    await nextCycle();
+    expect(isAsked).toBe(false);
+
+    await orchestrator.shutdown();
+    expect(await outcome).toMatch(/app closed/i);
   });
 
   it('ends a long answer when the app closes', async () => {

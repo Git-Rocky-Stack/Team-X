@@ -28,6 +28,7 @@ import {
   skillAssignments,
   ticketCheckouts,
   tickets,
+  turnRequests,
 } from '../schema.js';
 
 export type EmployeeRow = typeof employees.$inferSelect;
@@ -313,6 +314,7 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
             ),
           )
           .run();
+        tx.delete(turnRequests).where(eq(turnRequests.employeeId, id)).run();
         tx.update(ticketCheckouts)
           .set({
             status: 'released',

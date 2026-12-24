@@ -25,6 +25,7 @@ import { createRunsRepo } from '../db/repos/runs.js';
 import { createThreadDigestsRepo } from '../db/repos/thread-digests.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createRunCheckpointService } from '../services/run-checkpoint-service.js';
 import { createThreadDigestService } from '../services/thread-digest-service.js';
@@ -52,6 +53,7 @@ interface Fixture {
   companiesRepo: ReturnType<typeof createCompaniesRepo>;
   threadsRepo: ReturnType<typeof createThreadsRepo>;
   ticketsRepo: ReturnType<typeof createTicketsRepo>;
+  turnRequestsRepo: ReturnType<typeof createTurnRequestsRepo>;
   companyId: string;
   employeeId: string;
   threadId: string;
@@ -134,6 +136,7 @@ async function buildFixture(): Promise<Fixture> {
     companiesRepo,
     threadsRepo,
     ticketsRepo,
+    turnRequestsRepo: createTurnRequestsRepo(ctx.db),
     companyId,
     employeeId,
     threadId,
@@ -196,6 +199,7 @@ function buildDefaultOrchestrator(
     employeesRepo: f.employeesRepo,
     companiesRepo: f.companiesRepo,
     threadsRepo: f.threadsRepo,
+    turnRequestsRepo: f.turnRequestsRepo,
     ticketsRepo: f.ticketsRepo,
     calcCost: f.calcCost,
     resolveSystemPrompt: defaultResolveSystem,
@@ -1098,7 +1102,7 @@ describe('buildOrchestrator', () => {
         kind: 'dm',
         createdBy: f.employeeId,
       });
-      f.messagesRepo.append({
+      const secondMessageId = f.messagesRepo.append({
         threadId: secondThreadId,
         authorId: 'rocky',
         authorKind: 'user',
@@ -1139,7 +1143,7 @@ describe('buildOrchestrator', () => {
       const p2 = orchestrator.enqueueChat({
         threadId: secondThreadId,
         employeeId: f.employeeId,
-        userMessageId: 'second-user-msg',
+        userMessageId: secondMessageId,
       });
       await Promise.all([p1, p2]);
 
@@ -1284,6 +1288,7 @@ describe('buildOrchestrator', () => {
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
         threadsRepo: f.threadsRepo,
+        turnRequestsRepo: f.turnRequestsRepo,
         calcCost: f.calcCost,
         resolveSystemPrompt: async () => 'system',
         resolveProvider: async (employee) => {
@@ -2078,7 +2083,16 @@ describe('buildOrchestrator', () => {
   });
 
   describe('lookup failures', () => {
+    /** Such a turn cannot be kept for the next start either. */
+    function expectNotKept(): void {
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('would not survive a restart'),
+        expect.any(Error),
+      );
+    }
+
     it('rejects if the thread is missing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const orchestrator = buildDefaultOrchestrator(f);
       await expect(
         orchestrator.enqueueChat({
@@ -2087,9 +2101,11 @@ describe('buildOrchestrator', () => {
           userMessageId: f.userMessageId,
         }),
       ).rejects.toThrow(/thread not found/);
+      expectNotKept();
     });
 
     it('rejects if the employee is missing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const orchestrator = buildDefaultOrchestrator(f);
       await expect(
         orchestrator.enqueueChat({
@@ -2098,6 +2114,7 @@ describe('buildOrchestrator', () => {
           userMessageId: f.userMessageId,
         }),
       ).rejects.toThrow(/employee not found/);
+      expectNotKept();
     });
 
     it('rejects if the employee belongs to a different company than the thread', async () => {

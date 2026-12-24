@@ -13,6 +13,7 @@ describe('workspace lifecycle handlers', () => {
   const routines = { start: vi.fn(), stop: vi.fn() };
   const eventWindow = { clear: vi.fn() };
   const bus = { emit: vi.fn() };
+  const orchestrator = { retryHeldTurns: vi.fn() };
   const vault = { moveWorkspaceFolder: vi.fn(), removeWorkspaceFolder: vi.fn() };
   const ensureSystemForCompany = vi.fn(() => ({
     agentEmployeeId: 'agent',
@@ -35,6 +36,7 @@ describe('workspace lifecycle handlers', () => {
       copilotAnalyzerService: analyzer,
       copilotEventWindow: eventWindow,
       routineService: routines,
+      orchestrator,
       bus,
       ensureSystemForCompany,
     } as unknown as IpcHandlerDeps);
@@ -56,6 +58,7 @@ describe('workspace lifecycle handlers', () => {
       expect(statusOf(companyId)).toBe('running');
       expect(routines.start).toHaveBeenCalledWith(companyId);
       expect(analyzer.start).toHaveBeenCalledWith(companyId);
+      expect(orchestrator.retryHeldTurns).toHaveBeenCalledOnce();
       expect(ensureSystemForCompany).toHaveBeenCalledWith(companyId);
       expect(bus.emit).toHaveBeenLastCalledWith({
         type: 'company.restored',

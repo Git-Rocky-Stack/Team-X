@@ -14,6 +14,7 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 import type { GetOrCreateEmployeeDmThreadInput, ThreadRow } from '../db/repos/threads.js';
+import type { TurnRequestsRepo } from '../db/repos/turn-requests.js';
 import type { ContextAssemblerService } from '../services/context-assembler-service.js';
 import type { ContextPackerService } from '../services/context-packer-service.js';
 import type { RunCheckpointService } from '../services/run-checkpoint-service.js';
@@ -260,7 +261,7 @@ export interface Orchestrator {
   /** Take over the reasons that held before a restart. */
   restoreCompanyPause(companyId: string, reasons: readonly PauseReason[]): void;
 
-  /** Look again at the turns that wait for a budget decision. */
+  /** Look again at the turns that wait: for a budget decision, or an archived workspace. */
   retryHeldTurns(): void;
 
   /**
@@ -314,6 +315,8 @@ export interface BuildOrchestratorOptions {
   companiesRepo: OrchestratorCompaniesRepo;
   threadsRepo: OrchestratorThreadsRepo;
   ticketsRepo?: OrchestratorTicketsRepo;
+  /** Keeps the queue for the next start, should the app close on it. */
+  turnRequestsRepo: Pick<TurnRequestsRepo, 'add' | 'remove'>;
   calcCost: CostCalculator;
   resolveSystemPrompt: ResolveSystemPrompt;
   resolveProvider: ResolveProvider;

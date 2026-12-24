@@ -43,6 +43,7 @@ import { createThreadDigestsRepo } from '../db/repos/thread-digests.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketAttachmentsRepo } from '../db/repos/ticket-attachments.js';
 import { createTicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { createVaultRepo } from '../db/repos/vault.js';
 import { createAuthorityResolverService } from '../services/authority-resolver-service.js';
 import { createExtensionsRegistryService } from '../services/extensions-registry-service.js';
@@ -62,6 +63,7 @@ export function createRepositories(db: TeamXDb) {
   const budgetsRepo = createBudgetsRepo(db);
   const threadsRepo = createThreadsRepo(db);
   const messagesRepo = createMessagesRepo(db);
+  const turnRequestsRepo = createTurnRequestsRepo(db);
   const runsRepo = createRunsRepo(db, priceKnowledge);
   const eventsRepo = createEventsRepo(db);
   const auditRepo = createAuditRepo(db);
@@ -124,6 +126,7 @@ export function createRepositories(db: TeamXDb) {
     budgetsRepo,
     threadsRepo,
     messagesRepo,
+    turnRequestsRepo,
     runsRepo,
     eventsRepo,
     auditRepo,

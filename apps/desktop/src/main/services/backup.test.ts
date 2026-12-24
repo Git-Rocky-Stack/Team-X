@@ -133,7 +133,7 @@ describe('BackupService create and restore', () => {
   /** Rewrites the manifest as the app did before 2026-12: counts and sizes, but no list of files. */
   const makeVersion1 = async (backupPath: string) => {
     const file = path.join(backupPath, 'manifest.json');
-    const { vaults, dbSha256, ...manifest } = JSON.parse(await read(file));
+    const { vaults: _vaults, dbSha256: _dbSha256, ...manifest } = JSON.parse(await read(file));
     const dbSizeBytes = (await fs.stat(path.join(backupPath, 'team-x.sqlite'))).size;
     const totalSizeBytes = manifest.totalSizeBytes - manifest.dbSizeBytes + dbSizeBytes;
     await fs.writeFile(

@@ -13,12 +13,12 @@
  * - Track wakeup history and execution results
  */
 
-import { and, asc, count, desc, eq, inArray, lt, lte, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, lt, lte, ne, or } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { agentWakeupRequests } from '../schema.js';
+import { agentWakeupRequests, companies } from '../schema.js';
 
 export type AgentWakeupRequestRow = typeof agentWakeupRequests.$inferSelect;
 
@@ -302,22 +302,25 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
     },
 
     /**
-     * Return companies that currently have due wakeup work. The heartbeat
-     * loop uses this so it can stay repo-driven instead of depending on
-     * the broader companies table.
+     * The workspaces that have work due. An archived one starts nothing: what
+     * comes due meanwhile stays, and starts once the workspace is restored.
      */
     listCompaniesWithDueWork(): string[] {
       const now = Date.now();
       const rows = db
         .select({ companyId: agentWakeupRequests.companyId })
         .from(agentWakeupRequests)
+        .innerJoin(companies, eq(companies.id, agentWakeupRequests.companyId))
         .where(
-          or(
-            and(
-              eq(agentWakeupRequests.status, 'pending'),
-              lte(agentWakeupRequests.scheduledFor, now),
+          and(
+            ne(companies.status, 'archived'),
+            or(
+              and(
+                eq(agentWakeupRequests.status, 'pending'),
+                lte(agentWakeupRequests.scheduledFor, now),
+              ),
+              and(willRetry, lte(agentWakeupRequests.nextRetryAt, now)),
             ),
-            and(willRetry, lte(agentWakeupRequests.nextRetryAt, now)),
           ),
         )
         .all();

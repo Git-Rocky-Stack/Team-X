@@ -339,6 +339,8 @@ export interface IpcOrchestrator {
     userMessageId: string;
   }): Promise<void>;
   stopThread(threadId: string): boolean;
+  /** Starts the turns that waited for their workspace to be restored. */
+  retryHeldTurns(): void;
   updateConcurrency(args: {
     slots?: number;
     providerCaps?: Record<string, number>;

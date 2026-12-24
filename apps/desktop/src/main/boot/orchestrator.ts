@@ -1,6 +1,6 @@
 /**
  * Boot phase 5h — the role loader, the MCP tool resolver, and the
- * orchestrator itself, followed by the pauses and the unanswered work of the
+ * orchestrator itself, followed by the pauses and the queued turns of the
  * previous session, and the heartbeat that starts scheduled work.
  */
 
@@ -20,10 +20,10 @@ import type { GovernanceServices } from './governance-services.js';
 import { resolveRolePacksRoot } from './paths.js';
 import type { PlatformServices } from './platform-services.js';
 import type { ProviderRouting } from './provider-routing.js';
+import { recoverQueuedTurns } from './queued-turns.js';
 import type { RagAndContext } from './rag.js';
 import type { Repositories } from './repositories.js';
 import { runtime } from './runtime-state.js';
-import { recoverUnansweredWork } from './unanswered-work.js';
 
 const HEARTBEAT_INTERVAL_MS = 60_000;
 
@@ -69,6 +69,7 @@ export interface OrchestratorDeps
       | 'runsRepo'
       | 'companiesRepo'
       | 'threadsRepo'
+      | 'turnRequestsRepo'
       | 'meetingsRepo'
       | 'settingsRepo'
       | 'getMaxPrivacyTier'
@@ -98,6 +99,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     runsRepo,
     companiesRepo,
     threadsRepo,
+    turnRequestsRepo,
     meetingsRepo,
     settingsRepo,
     getMaxPrivacyTier,
@@ -201,6 +203,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     companiesRepo,
     threadsRepo,
     ticketsRepo,
+    turnRequestsRepo,
     calcCost,
     resolveSystemPrompt: async ({ employee, company }) => {
       const rolePrompt = await roleLoader.resolveSystemPrompt({ employee, company });
@@ -248,7 +251,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     orchestrator: runtime.orchestrator,
     budgets: budgetGovernanceService,
   });
-  recoverUnansweredWork({ ...deps, orchestrator: runtime.orchestrator });
+  recoverQueuedTurns({ ...deps, orchestrator: runtime.orchestrator });
   runtime.heartbeatServiceInstance?.start(HEARTBEAT_INTERVAL_MS);
   return runtime.orchestrator;
 }

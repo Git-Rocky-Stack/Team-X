@@ -2,15 +2,18 @@
  * The orchestrator: decides which employee works when.
  *
  * Turns wait in one queue. A turn starts when its conversation is free, its
- * workspace is not paused, its budgets allow it, and both the app and its
- * provider have a free slot. Only this module knows all of that, so the queue
- * lives here. What a turn does is in `run-turn.ts`, what a conversation keeps
- * between turns in `thread-memory.ts`, and the contract in `contracts.ts`.
+ * workspace is neither paused nor archived, its budgets allow it, and both the
+ * app and its provider have a free slot. Only this module knows all of that, so
+ * the queue lives here. What a turn does is in `run-turn.ts`, what a conversation
+ * keeps between turns in `thread-memory.ts`, and the contract in `contracts.ts`.
  *
- * Two rules to keep:
+ * Three rules to keep:
  *   - Everything about a turn is looked up when it starts, not when it is
  *     queued, so a turn that waited sees the world as it is then.
  *   - `shutdown` refuses new turns before it waits for the running ones.
+ *   - A queued turn is also a row, until it starts or is given up. What the app
+ *     closes on keeps its row, and the next start queues it again
+ *     (`boot/queued-turns.ts`). A meeting's turn has none: a meeting ends.
  */
 
 import type { PauseReason, WorkHoldReason, WorkQueuedPayload } from '@team-x/shared-types';
@@ -87,6 +90,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     employeesRepo,
     companiesRepo,
     threadsRepo,
+    turnRequestsRepo,
     resolveProvider,
     runCheckpointService,
     slots,
@@ -229,11 +233,30 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
+  /** Failing to write the row must not keep the person from an answer now. */
+  function remember(task: PendingTask): void {
+    if (task.meetingPrompt !== undefined) return;
+    try {
+      turnRequestsRepo.add(task);
+    } catch (err) {
+      console.error(
+        `[orchestrator] a queued turn would not survive a restart, thread=${task.threadId}:`,
+        err,
+      );
+    }
+  }
+
+  /** The turn started, or never will. */
+  function forget(task: PendingTask): void {
+    if (task.meetingPrompt === undefined) turnRequestsRepo.remove(task);
+  }
+
   /** Takes a turn out of the queue and tells its caller why. */
   function drop(task: PendingTask, err: unknown): void {
     const index = pending.indexOf(task);
     if (index === -1) return;
     pending.splice(index, 1);
+    if (!(err instanceof AppClosingError)) forget(task);
     task.reject(err);
   }
 
@@ -293,7 +316,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     for (const task of canceled) {
       drop(task, new Error('Run canceled by user'));
       if (task.meetingPrompt !== undefined) continue;
-      // The same empty reply a stopped run leaves, so the next start does not answer it after all.
+      // The same empty reply a stopped run leaves.
       messagesRepo.append({
         threadId,
         authorId: task.employeeId,
@@ -308,6 +331,8 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     if (!providerKind) return true;
     return (activeByProviderKind.get(providerKind) ?? 0) < getProviderCap(providerKind);
   }
+
+  const isArchived = (companyId: string) => companiesRepo.getById(companyId)?.status === 'archived';
 
   async function selectNextDispatchable(): Promise<{
     task: PendingTask;
@@ -329,6 +354,12 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         refuse(task, companyId, new Error(describePause(pauseReason)));
       }
       if (pauseReason) continue;
+      if (isArchived(companyId)) {
+        if (task.meetingPrompt !== undefined) {
+          refuse(task, companyId, new Error('This workspace is archived.'));
+        }
+        continue;
+      }
 
       const employee = findStaff(employeesRepo, task.employeeId);
       if (!employee) {
@@ -356,7 +387,9 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       }
 
       if (shuttingDown) return null;
+      // Looked at again: the budget and the provider took a while.
       if (activeByThread.has(task.threadId) || pausesOf(task, companyId).length > 0) continue;
+      if (isArchived(companyId)) continue;
       if (!hasProviderSlot(provider.providerKind)) continue;
 
       const index = pending.indexOf(task);
@@ -401,9 +434,13 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
           let hasRun = false;
           const runPromise = runTurn(next.task, next.provider, controller.signal, () => {
             hasRun = true;
+            forget(next.task);
           }).catch((err: unknown) => {
             // `runAgent` reports the failure of a run. Before there is one, nobody else does.
-            if (!hasRun) reportRefusedTurn(next.task, next.companyId, err);
+            if (!hasRun) {
+              reportRefusedTurn(next.task, next.companyId, err);
+              if (!shuttingDown) forget(next.task);
+            }
             throw err;
           });
 
@@ -469,6 +506,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     return new Promise<void>((resolve, reject) => {
       const queued: PendingTask = { ...task, resolve, reject };
       pending.push(queued);
+      remember(queued);
       const companyId = threadsRepo.getById(task.threadId)?.companyId;
       const [pauseReason] = companyId ? pauses.reasonsFor(companyId) : [];
       if (companyId && pauseReason && task.meetingPrompt === undefined) {

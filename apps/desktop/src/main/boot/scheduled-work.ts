@@ -41,7 +41,7 @@ export function startScheduledWork(deps: ScheduledWorkDeps, wakeup: ScheduledWak
     actorKind: 'user',
     payload: { threadId, messageId },
   });
-  startTurn(deps, { companyId, employeeId, threadId, messageId });
+  startTurn(deps, { kind: 'chat', companyId, employeeId, threadId, messageId });
 }
 
 function findTicketThread(

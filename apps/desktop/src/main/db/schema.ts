@@ -700,6 +700,37 @@ export const messages = sqliteTable(
 );
 
 /**
+ * Turns that have been asked for and have not started: who is to answer which
+ * message. A row goes once its turn starts, or is stopped or refused.
+ */
+export const turnRequests = sqliteTable(
+  'turn_requests',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    kind: text('kind').$type<'chat' | 'agent-reply'>().notNull(),
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    employeeId: text('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => ({
+    messageUniqueIdx: uniqueIndex('ux_turn_requests_message').on(
+      table.threadId,
+      table.employeeId,
+      table.messageId,
+    ),
+    employeeIdx: index('idx_turn_requests_employee').on(table.employeeId),
+    messageIdx: index('idx_turn_requests_message').on(table.messageId),
+  }),
+);
+
+/**
  * Append-only event log — source of truth for the live cockpit dashboard.
  * Orchestrator writes; renderer subscribes via IPC. Invariant #6 in CLAUDE.md.
  * Deliberately not FK-constrained on company_id so we can retain history after

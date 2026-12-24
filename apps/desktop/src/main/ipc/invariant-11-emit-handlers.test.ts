@@ -490,6 +490,7 @@ class FakeOrchestrator implements IpcOrchestrator {
   stopThread(_threadId: string): boolean {
     throw new Error('unused by invariant-11 tests');
   }
+  retryHeldTurns(): void {}
   updateConcurrency(_args: { slots?: number; providerCaps?: Record<string, number> }): void {
     throw new Error('unused by invariant-11 tests');
   }

@@ -14,6 +14,7 @@ import { createMessagesRepo } from '../db/repos/messages.js';
 import { createRunsRepo } from '../db/repos/runs.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { LOCAL_OWNER_OPERATOR_ID } from '../services/operator-access-service.js';
 
@@ -115,6 +116,7 @@ async function buildFixture(
     employeesRepo,
     companiesRepo,
     threadsRepo,
+    turnRequestsRepo: createTurnRequestsRepo(ctx.db),
     calcCost: () => '0.001',
     resolveSystemPrompt: async ({ employee }) => `You are ${employee.name}.`,
     budgetGovernance: {

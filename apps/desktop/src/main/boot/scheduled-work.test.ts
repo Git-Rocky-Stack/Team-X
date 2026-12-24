@@ -33,7 +33,7 @@ describe('work from the schedule', () => {
       threadsRepo: createThreadsRepo(ctx.db),
       messagesRepo: createMessagesRepo(ctx.db),
       ticketsRepo: createTicketsRepo(ctx.db),
-      orchestrator: { enqueueChat },
+      orchestrator: { enqueueChat, enqueueAgentReply: vi.fn() },
       bus: { emit },
     };
     companyId = createCompaniesRepo(ctx.db).create({ name: 'Alpha', slug: 'alpha' });
@@ -122,6 +122,37 @@ describe('work from the schedule', () => {
       ),
     );
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits while the workspace is archived, and starts once it is restored', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'clearInterval', 'clearTimeout'] });
+    const companies = createCompaniesRepo(ctx.db);
+    const wakeups = createAgentWakeupRequestsRepo(ctx.db);
+    const heartbeat = createHeartbeatService({
+      agentWakeupRequestsRepo: wakeups,
+      employeesRepo: createEmployeesRepo(ctx.db),
+      bus: deps.bus as never,
+      startScheduledWork: (request) => startScheduledWork(deps, request),
+    });
+    wakeups.create({
+      companyId,
+      agentId: iris,
+      scheduledFor: Date.now() - 1,
+      triggerType: 'schedule',
+      triggerId: plan(),
+    });
+    companies.archive(companyId);
+    heartbeat.start(60_000);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(enqueueChat).not.toHaveBeenCalled();
+
+    companies.restore(companyId);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(enqueueChat).toHaveBeenCalledTimes(1);
+
+    heartbeat.stop();
+    vi.useRealTimers();
   });
 
   it('runs once when a schedule wakeup is due, and for no other kind of wakeup', async () => {
