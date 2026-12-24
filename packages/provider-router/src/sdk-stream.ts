@@ -168,7 +168,13 @@ export function makeSdkStream(settings: SdkStreamSettings): ProviderStreamFn {
       for await (const part of result.stream) {
         if (part.type === 'finish-step') {
           const costUsd = readCharge?.(part.providerMetadata);
-          requests.push({ ...toUsage(part.usage), ...(costUsd === undefined ? {} : { costUsd }) });
+          const request = {
+            ...toUsage(part.usage),
+            ...(costUsd === undefined ? {} : { costUsd }),
+          };
+          requests.push(request);
+          const isCounted = part.usage.outputTokens !== undefined || costUsd !== undefined;
+          if (isCounted && !hasBrokenOff(part)) yield { request };
         }
         const event = toEvent(part, signal);
         if (event?.usage) {
@@ -184,14 +190,19 @@ export function makeSdkStream(settings: SdkStreamSettings): ProviderStreamFn {
   };
 }
 
+/** Whether the connection closed first. OpenRouter's adapter calls that "other", with no reason. */
+const hasBrokenOff = ({
+  finishReason,
+  rawFinishReason,
+}: Pick<Extract<SdkStreamPart, { type: 'finish' }>, 'finishReason' | 'rawFinishReason'>) =>
+  finishReason === 'interrupted' || (finishReason === 'other' && rawFinishReason === undefined);
+
 function finish(part: Extract<SdkStreamPart, { type: 'finish' }>): ProviderStreamEvent {
-  const { finishReason, rawFinishReason, totalUsage } = part;
+  const { finishReason, totalUsage } = part;
   if (finishReason === 'content-filter') {
     throw new Error('The model declined to answer. Rephrase the request or use another model.');
   }
-  // OpenRouter's adapter reports a closed connection as "other", with no reason.
-  const closed = finishReason === 'other' && rawFinishReason === undefined;
-  if (finishReason === 'interrupted' || closed) {
+  if (hasBrokenOff(part)) {
     throw new Error('The connection closed before the reply was complete.');
   }
   return {
@@ -209,6 +220,9 @@ function toEvent(part: SdkStreamPart, signal?: AbortSignal): ProviderStreamEvent
   switch (part.type) {
     case 'text-delta':
       return { delta: part.text };
+    case 'reasoning-delta':
+      // A signature of the reasoning arrives as an empty part.
+      return part.text === '' ? undefined : { thinking: part.text };
     case 'tool-call':
       return {
         toolCall: {

@@ -6,14 +6,7 @@
 
 import { type StreamAgentArgs, streamAgent } from '@team-x/provider-router';
 
-import {
-  type ModelCall,
-  type PricedModel,
-  type TurnBill,
-  addBills,
-  billCall,
-  countSentChars,
-} from './turn-bill.js';
+import { type PricedModel, type TurnBill, addBills, createCallMeter } from './turn-bill.js';
 
 export interface ModelReply {
   text: string;
@@ -29,39 +22,39 @@ export interface ModelCalls {
 }
 
 export function createModelCalls(model: PricedModel): ModelCalls {
-  const calls: ModelCall[] = [];
+  const bills: Array<() => TurnBill> = [];
 
   return {
     async ask(args) {
-      const call: ModelCall = {
-        usage: null,
-        hasAnswered: false,
-        sentChars: countSentChars(args),
-        receivedChars: 0,
-      };
-      calls.push(call);
+      const { signal } = args;
+      const meter = createCallMeter(model, args);
+      // Nothing goes out once the signal has ended it, nor when the provider turned it away.
+      let isSent = !signal?.aborted;
+      const bill = () => meter.bill({ wasStopped: isSent && signal?.aborted === true });
+      bills.push(bill);
+
       let text = '';
       const toolCalls: ModelReply['toolCalls'] = [];
-      for await (const chunk of streamAgent(args)) {
-        if (chunk.kind === 'done') {
-          call.usage = chunk.usage;
-          continue;
+      try {
+        for await (const chunk of streamAgent(args)) {
+          meter.add(chunk);
+          if (chunk.kind === 'done') continue;
+          if (chunk.kind === 'delta') {
+            text += chunk.delta;
+          } else if (chunk.kind === 'tool-call') {
+            const { toolCallId, toolName, args: toolArgs } = chunk;
+            toolCalls.push({ toolCallId, toolName, args: toolArgs });
+          }
+          // A provider may go on after its signal has ended the call.
+          signal?.throwIfAborted();
         }
-        call.hasAnswered = true;
-        if (chunk.kind === 'delta') {
-          text += chunk.delta;
-          call.receivedChars += chunk.delta.length;
-        } else if (chunk.kind === 'tool-call') {
-          const { toolCallId, toolName, args: toolArgs } = chunk;
-          toolCalls.push({ toolCallId, toolName, args: toolArgs });
-          call.receivedChars += JSON.stringify(toolArgs).length;
-        }
-        // A provider may go on after its signal has ended the call.
-        args.signal?.throwIfAborted();
+      } catch (err) {
+        if (!signal?.aborted) isSent = false;
+        throw err;
       }
-      return { text, toolCalls, bill: billCall(model, call) };
+      return { text, toolCalls, bill: bill() };
     },
 
-    bill: () => addBills(calls.map((call) => billCall(model, call))),
+    bill: () => addBills(bills.map((bill) => bill())),
   };
 }

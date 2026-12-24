@@ -78,6 +78,10 @@ export interface StreamToolResult {
 
 export type StreamChunk =
   | { kind: 'delta'; delta: string }
+  /** What a model thinks before it answers. Billed like the answer, and not shown. */
+  | { kind: 'thinking'; delta: string }
+  /** One request of the turn has ended. `done` counts it as well. */
+  | { kind: 'request'; usage: RequestUsage }
   | { kind: 'done'; usage: StreamUsage; cutShort?: true }
   | { kind: 'tool-call'; toolCallId: string; toolName: string; args: Record<string, unknown> }
   | { kind: 'tool-result'; toolCallId: string; toolName: string; result: unknown };
@@ -92,6 +96,12 @@ export type StreamChunk =
  */
 export interface ProviderStreamEvent {
   delta?: string;
+  thinking?: string;
+  /**
+   * What a request used, as soon as it has ended: a turn that fails or is
+   * stopped later has no `done`, and is still charged for it.
+   */
+  request?: RequestUsage;
   done?: boolean;
   usage?: StreamUsage;
   /** The model ran into its output limit, so the reply stops part way. */
@@ -171,8 +181,14 @@ export async function* streamAgent(args: StreamAgentArgs): AsyncGenerator<Stream
         result: evt.toolResult.result,
       };
     }
+    if (evt.thinking !== undefined) {
+      yield { kind: 'thinking', delta: evt.thinking };
+    }
     if (evt.delta !== undefined) {
       yield { kind: 'delta', delta: evt.delta };
+    }
+    if (evt.request) {
+      yield { kind: 'request', usage: evt.request };
     }
     if (evt.done && evt.usage) {
       yield { kind: 'done', usage: evt.usage, ...(evt.cutShort ? { cutShort: true } : {}) };

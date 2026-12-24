@@ -993,7 +993,10 @@ describe('runAgent', () => {
 
     beforeEach(() => recordRunSpend.mockClear());
 
-    function run(provider: ProviderStreamFn, extra: { signal?: AbortSignal } = {}) {
+    function run(
+      provider: ProviderStreamFn,
+      extra: { signal?: AbortSignal; idleTimeoutMs?: number } = {},
+    ) {
       return runAgent(
         { ...f, budgetGovernance: { recordRunSpend } },
         {
@@ -1038,6 +1041,80 @@ describe('runAgent', () => {
         }),
       ).rejects.toThrow('wrong key');
       expect(lastRun()).toMatchObject({ promptTokens: 0, costUsd: '0', costStatus: 'known' });
+    });
+
+    it('estimates the question of a turn that was stopped before its answer', async () => {
+      const stop = new AbortController();
+      await expect(
+        run(
+          async function* ({ signal }) {
+            yield* [];
+            stop.abort();
+            signal?.throwIfAborted();
+          },
+          { signal: stop.signal },
+        ),
+      ).rejects.toThrow();
+      expect(lastRun()).toMatchObject({
+        status: 'cancelled',
+        promptTokens: 200,
+        completionTokens: 0,
+        costStatus: 'estimated',
+      });
+    });
+
+    it('charges nothing for a turn that was stopped before its question went out', async () => {
+      await expect(
+        run(
+          async function* ({ signal }) {
+            yield* [];
+            signal?.throwIfAborted();
+          },
+          { signal: AbortSignal.abort() },
+        ),
+      ).rejects.toThrow();
+      expect(lastRun()).toMatchObject({ promptTokens: 0, costUsd: '0', costStatus: 'known' });
+    });
+
+    it('keeps what a stopped turn had been charged for its tool rounds', async () => {
+      const stop = new AbortController();
+      const call = { toolCallId: 'c', toolName: 'read_file' };
+      await expect(
+        run(
+          async function* ({ signal }) {
+            for (const promptTokens of [1000, 2000]) {
+              yield { toolCall: { ...call, args: {} } };
+              yield { toolResult: { ...call, result: 'contents' } };
+              yield { request: { promptTokens, completionTokens: 50 } };
+            }
+            yield { delta: 'z'.repeat(40) };
+            stop.abort();
+            signal?.throwIfAborted();
+          },
+          { signal: stop.signal },
+        ),
+      ).rejects.toThrow();
+      const { promptTokens = 0, completionTokens = 0, costStatus } = lastRun() ?? {};
+      expect(promptTokens).toBeGreaterThan(3200);
+      expect(completionTokens).toBe(110);
+      expect(costStatus).toBe('estimated');
+    });
+
+    it('does not take a model that thinks for a long time for a stalled one', async () => {
+      await run(
+        async function* () {
+          yield { delta: 'Let me check. ' };
+          for (let step = 0; step < 6; step++) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            yield { thinking: 'Hm. ' };
+          }
+          yield { delta: 'Done.' };
+          yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+        },
+        { idleTimeoutMs: 40 },
+      );
+      expect(lastRun()?.status).toBe('success');
+      expect(lastText()).toBe('Let me check. Done.');
     });
 
     it('takes the price the provider names, even a price of 0', async () => {

@@ -6,7 +6,7 @@
 
 import { vi } from 'vitest';
 
-import type { ProviderStreamFn, StreamUsage } from '../stream.js';
+import type { ProviderStreamFn, RequestUsage, StreamUsage } from '../stream.js';
 
 // The model "test-model" is unknown to the SDK, which says so on every call.
 (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
@@ -253,17 +253,22 @@ export async function run(stream: ProviderStreamFn, args: Partial<StreamArgs> = 
     text: '',
     calls: [] as { toolName: string; args: unknown }[],
     results: [] as { toolName: string; result: unknown }[],
+    requests: [] as RequestUsage[],
+    thinking: '',
     usage: undefined as StreamUsage | undefined,
     cutShort: false,
     error: undefined as unknown,
   };
   try {
-    for await (const { delta, toolCall, toolResult, usage, cutShort } of stream({
+    for await (const event of stream({
       system: 'Be brief.',
       messages: [{ role: 'user', content: 'Hello' }],
       ...args,
     })) {
+      const { delta, thinking, toolCall, toolResult, request, usage, cutShort } = event;
       if (delta !== undefined) seen.text += delta;
+      if (thinking !== undefined) seen.thinking += thinking;
+      if (request) seen.requests.push(request);
       if (toolCall) seen.calls.push({ toolName: toolCall.toolName, args: toolCall.args });
       if (toolResult) {
         seen.results.push({ toolName: toolResult.toolName, result: toolResult.result });

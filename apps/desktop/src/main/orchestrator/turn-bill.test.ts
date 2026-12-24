@@ -8,8 +8,8 @@ import {
   NOTHING_BILLED,
   type PricedModel,
   addBills,
-  billCall,
   billReportedUsage,
+  createCallMeter,
 } from './turn-bill.js';
 
 const calcCost = createCallPricing(createPriceKnowledge(() => false));
@@ -63,20 +63,98 @@ describe('a turn of several requests', () => {
 });
 
 describe('a call that did not report its usage', () => {
-  const call = { usage: null, hasAnswered: true, sentChars: 4000, receivedChars: 4000 };
+  /** 1,000 tokens. */
+  const text = 'x'.repeat(4000);
+  const meterOf = (model: PricedModel) => createCallMeter(model, { system: text, messages: [] });
+  const toolRound = [
+    { kind: 'tool-call', toolCallId: 'c', toolName: 'read_file', args: {} },
+    { kind: 'tool-result', toolCallId: 'c', toolName: 'read_file', result: text },
+  ] as const;
 
   it('is estimated from its text once the model has answered', () => {
-    expect(billCall(listed, call)).toEqual({
+    const [paid, free] = [meterOf(listed), meterOf(local)];
+    for (const meter of [paid, free]) meter.add({ kind: 'delta', delta: text });
+    expect(paid.bill()).toMatchObject({
       promptTokens: 1000,
       completionTokens: 1000,
       costUsd: '0.018000',
       costStatus: 'estimated',
     });
-    expect(billCall(local, call)).toMatchObject({ promptTokens: 1000, costUsd: '0.000000' });
+    expect(free.bill()).toMatchObject({ promptTokens: 1000, costUsd: '0.000000' });
   });
 
-  it('costs nothing before the model has answered', () => {
-    expect(billCall(listed, { ...call, hasAnswered: false })).toBe(NOTHING_BILLED);
+  it('counts what the model thought, although nobody sees it', () => {
+    const meter = meterOf(listed);
+    meter.add({ kind: 'thinking', delta: text });
+    expect(meter.bill()).toMatchObject({ completionTokens: 1000, costStatus: 'estimated' });
+  });
+
+  it('costs nothing when it was turned away', () => {
+    expect(meterOf(listed).bill()).toBe(NOTHING_BILLED);
+  });
+
+  it('costs its question when it was stopped before the answer', () => {
+    expect(meterOf(listed).bill({ wasStopped: true })).toMatchObject({
+      promptTokens: 1000,
+      completionTokens: 0,
+      costUsd: '0.003000',
+      costStatus: 'estimated',
+    });
+  });
+
+  it('keeps what its earlier requests reported', () => {
+    const meter = meterOf(unlisted);
+    for (const chunk of toolRound) meter.add(chunk);
+    meter.add({ kind: 'request', usage: request(0.5) });
+
+    // The next request, which was sent the tool result as well, was turned away.
+    expect(meter.bill()).toMatchObject({
+      promptTokens: 1000,
+      completionTokens: 1000,
+      costUsd: '0.500000',
+      costStatus: 'known',
+    });
+  });
+
+  it('estimates the request after them with all that it was sent', () => {
+    const meter = meterOf(listed);
+    for (const chunk of toolRound) meter.add(chunk);
+    meter.add({ kind: 'request', usage: request() });
+    const sent = Math.ceil((text.length * 2 + '{}'.length + 2) / 4);
+
+    expect(meter.bill({ wasStopped: true }).promptTokens).toBe(1000 + sent);
+    meter.add({ kind: 'delta', delta: text });
+    expect(meter.bill()).toMatchObject({
+      promptTokens: 1000 + sent,
+      completionTokens: 2000,
+      costStatus: 'estimated',
+    });
+  });
+
+  it('knows of the next request when a tool had nothing to say', () => {
+    const meter = meterOf(listed);
+    meter.add(toolRound[0]);
+    meter.add({ ...toolRound[1], result: undefined });
+    meter.add({ kind: 'request', usage: request() });
+    expect(meter.bill({ wasStopped: true }).promptTokens).toBeGreaterThan(2000);
+  });
+
+  it('adds no request after a reply that needed none', () => {
+    const meter = meterOf(listed);
+    meter.add({ kind: 'delta', delta: text });
+    meter.add({ kind: 'request', usage: request() });
+    expect(meter.bill({ wasStopped: true })).toMatchObject({
+      promptTokens: 1000,
+      costUsd: '0.018000',
+    });
+    expect(meter.bill({ wasStopped: true }).costStatus).toBeUndefined();
+  });
+
+  it('takes the usage of the whole turn once that is there', () => {
+    const meter = meterOf(listed);
+    meter.add({ kind: 'request', usage: request() });
+    meter.add({ kind: 'done', usage: turn(undefined) });
+    expect(meter.bill()).toEqual(billReportedUsage(listed, turn(undefined)));
   });
 });
 
@@ -89,12 +167,9 @@ describe('several calls as one bill', () => {
   });
 
   it('is as uncertain as its least certain call', () => {
-    const estimated = billCall(listed, {
-      usage: null,
-      hasAnswered: true,
-      sentChars: 4,
-      receivedChars: 4,
-    });
+    const meter = createCallMeter(listed, { system: 'four', messages: [] });
+    meter.add({ kind: 'delta', delta: 'four' });
+    const estimated = meter.bill();
     const charged = billReportedUsage(unlisted, request(0.5));
     const unpriced = billReportedUsage(unlisted, request());
     expect(addBills([priced, estimated]).costStatus).toBe('estimated');

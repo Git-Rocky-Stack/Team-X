@@ -47,7 +47,7 @@
  * sub-cent values.
  */
 
-import type { ProviderStreamFn, StreamMessage, StreamUsage } from '@team-x/provider-router';
+import type { ProviderStreamFn, StreamMessage } from '@team-x/provider-router';
 import { streamAgent } from '@team-x/provider-router';
 import type {
   TokenDeltaPayload,
@@ -70,7 +70,7 @@ import {
   isTransientFetchFailure,
 } from './transient-errors.js';
 import { AppClosingError } from './turn-abort.js';
-import { type CostCalculator, type TurnBill, billCall, countSentChars } from './turn-bill.js';
+import { type CostCalculator, type TurnBill, createCallMeter } from './turn-bill.js';
 import { type CompletedToolResult, composeInterruptedReply, composeReply } from './turn-replies.js';
 
 /**
@@ -280,7 +280,12 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
 
   const startTime = now();
   let buffer = '';
-  let usage: StreamUsage | null = null;
+  const meter = createCallMeter(
+    { calcCost: deps.calcCost, provider: input.providerName, model: input.model },
+    input,
+  );
+  const wasSent = input.signal?.aborted !== true;
+  let isDone = false;
   let cutShort = false;
   let toolCallsCount = 0;
   let lengthAfterLastTool = 0;
@@ -419,6 +424,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       })) {
         chunkSeen = true;
         resetIdleTimer();
+        meter.add(chunk);
         if (chunk.kind === 'delta') {
           buffer += chunk.delta;
           // H11 (audit 2026-05-07) — batched DB write, NOT per-chunk.
@@ -463,7 +469,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
           });
           lengthAfterLastTool = buffer.length;
         } else if (chunk.kind === 'done') {
-          usage = chunk.usage;
+          isDone = true;
           cutShort = chunk.cutShort === true;
         }
       }
@@ -529,20 +535,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   }
 
   const latencyMs = Math.max(0, now() - startTime);
-  const pricedModel = {
-    calcCost: deps.calcCost,
-    provider: input.providerName,
-    model: input.model,
-  };
-
   /** Closes the run row with what the turn cost, however it ended. */
   const closeRun = (status: FinishRunInput['status'], error?: string): TurnBill => {
-    const bill = billCall(pricedModel, {
-      usage,
-      hasAnswered: chunkSeen,
-      sentChars: countSentChars(input),
-      receivedChars: buffer.length,
-    });
+    const bill = meter.bill({ wasStopped: wasSent && lastAbortKind !== null });
     deps.runs.finish(runId, {
       status,
       ...bill,
@@ -607,7 +602,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   }
 
   // A provider that closes the stream without a `done` chunk broke its contract.
-  if (usage === null) {
+  if (!isDone) {
     const message = 'provider stream ended without a usage record';
     reportFailure('error', message);
     throw new Error(message);

@@ -64,6 +64,41 @@ describe('a model that declines', () => {
   });
 });
 
+describe('what a turn used until it failed', () => {
+  const used = {
+    promptTokens: 12,
+    completionTokens: 3,
+    cachedInputTokens: 5,
+    cacheWriteTokens: 7,
+  };
+
+  it('is known for every request that had ended', async () => {
+    serve(ANTHROPIC_REPLIES.tool, ANTHROPIC_START + ANTHROPIC_OVERLOADED);
+    const { requests, usage, error } = await run(stream, {
+      tools: readFile(async () => 'contents'),
+      maxSteps: 2,
+    });
+    expect(error).toBeDefined();
+    expect(usage).toBeUndefined();
+    expect(requests).toEqual([used]);
+  });
+
+  it('is known when the model declines', async () => {
+    serve(anthropicReply([], 'refusal'));
+    expect((await run(stream)).requests).toEqual([used]);
+  });
+
+  it('is not taken from a request that broke off, which counted only in part', async () => {
+    serve(ANTHROPIC_START);
+    expect((await run(stream)).requests).toEqual([]);
+  });
+
+  it('includes what the model thought', async () => {
+    serve(ANTHROPIC_REPLIES.text);
+    expect(await run(stream)).toMatchObject({ thinking: 'Let me see.', text: 'Hello' });
+  });
+});
+
 describe('a reply that reaches the output limit', () => {
   it('ends with its token counts and says that it was cut short', async () => {
     serve(ANTHROPIC_CUT_SHORT, ANTHROPIC_REPLIES.text);
@@ -81,6 +116,7 @@ describe('cancelling', () => {
     const sent = serve(unfinishedReply());
     const controller = new AbortController();
     const reply = stream({ ...question, signal: controller.signal });
+    expect(await reply.next()).toMatchObject({ value: { thinking: 'Let me see.' } });
     expect(await reply.next()).toMatchObject({ value: { delta: 'Hel' } });
     controller.abort();
     await expect(drain(reply)).rejects.toMatchObject({ name: 'AbortError' });
@@ -107,8 +143,7 @@ describe('cancelling', () => {
   it('closes the request when the reader stops early', async () => {
     const sent = serve(unfinishedReply());
     for await (const { delta } of stream(question)) {
-      expect(delta).toBe('Hel');
-      break;
+      if (delta === 'Hel') break;
     }
     expect(sent[0]?.signal?.aborted).toBe(true);
   });

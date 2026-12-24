@@ -1,6 +1,11 @@
 /** What a model call cost, ready for its run row: from the usage the provider reported, or estimated. */
 
-import type { StreamMessage, StreamUsage } from '@team-x/provider-router';
+import type {
+  RequestUsage,
+  StreamChunk,
+  StreamMessage,
+  StreamUsage,
+} from '@team-x/provider-router';
 
 import type { FinishRunInput } from '../db/repos/runs.js';
 
@@ -17,6 +22,11 @@ export type TurnBill = Pick<
   | 'costStatus'
 >;
 
+interface CallInput {
+  system: string;
+  messages: readonly StreamMessage[];
+}
+
 export interface PricedModel {
   calcCost: CostCalculator;
   provider: string;
@@ -26,19 +36,7 @@ export interface PricedModel {
 /** The usual rule of thumb for text whose tokens nobody counted. */
 const CHARS_PER_TOKEN = 4;
 
-/** One model call, as far as it has come. */
-export interface ModelCall {
-  /** Null until the provider reports it, which it does at the end. */
-  usage: StreamUsage | null;
-  hasAnswered: boolean;
-  sentChars: number;
-  receivedChars: number;
-}
-
-export function countSentChars({
-  system,
-  messages,
-}: { system: string; messages: readonly StreamMessage[] }): number {
+function countSentChars({ system, messages }: CallInput): number {
   return messages.reduce(
     (sum, { content }) =>
       sum + (typeof content === 'string' ? content : JSON.stringify(content)).length,
@@ -65,8 +63,8 @@ export function billReportedUsage(pricedModel: PricedModel, usage: StreamUsage):
   };
 }
 
-/** For a call that ended before the provider reported its usage. */
-export function billInterruptedCall(
+/** For a request whose usage the provider never reported. */
+function estimateUsage(
   { calcCost, provider, model }: PricedModel,
   text: { sentChars: number; receivedChars: number },
 ): TurnBill {
@@ -82,13 +80,72 @@ export function billInterruptedCall(
   };
 }
 
-/** For a call that failed before the model answered at all. */
+/** For a call that the provider turned away. */
 export const NOTHING_BILLED: TurnBill = { promptTokens: 0, completionTokens: 0, costUsd: '0' };
 
-/** What a call has cost, however it ended, or until now while it still runs. */
-export function billCall(model: PricedModel, call: ModelCall): TurnBill {
-  if (call.usage) return billReportedUsage(model, call.usage);
-  return call.hasAnswered ? billInterruptedCall(model, call) : NOTHING_BILLED;
+export interface CallMeter {
+  add(chunk: StreamChunk): void;
+  /**
+   * What the call has cost until now. Say when it was stopped: the provider
+   * then had the question, unlike with a request that it turned away.
+   */
+  bill(end?: { wasStopped: boolean }): TurnBill;
+}
+
+/**
+ * Follows one model call, so that it can be billed however it ends. The
+ * provider reports the usage of a request when that ends. A call can take
+ * several, one for each round of tools; what it has cost is what they reported,
+ * plus an estimate for the one that is still open.
+ */
+export function createCallMeter(model: PricedModel, input: CallInput): CallMeter {
+  let usage: StreamUsage | null = null;
+  const reported: TurnBill[] = [];
+  const open = { sentChars: countSentChars(input), receivedChars: 0, hasAnswered: false };
+  let isOpen = true;
+  /** They go out with the next request. */
+  let toolResults: string[] = [];
+
+  function receive(text: string): void {
+    open.hasAnswered = true;
+    open.receivedChars += text.length;
+  }
+
+  function endRequest(used: RequestUsage): void {
+    reported.push(billReportedUsage(model, used));
+    // Only a round of tools has another request after it, which is sent everything again.
+    isOpen = toolResults.length > 0;
+    open.sentChars += open.receivedChars + toolResults.join('').length;
+    open.receivedChars = 0;
+    open.hasAnswered = false;
+    toolResults = [];
+  }
+
+  return {
+    add(chunk) {
+      switch (chunk.kind) {
+        case 'delta':
+        case 'thinking':
+          return receive(chunk.delta);
+        case 'tool-call':
+          return receive(JSON.stringify(chunk.args));
+        case 'tool-result':
+          toolResults.push(JSON.stringify(chunk.result) ?? '');
+          return;
+        case 'request':
+          return endRequest(chunk.usage);
+        case 'done':
+          usage = chunk.usage;
+      }
+    },
+
+    bill({ wasStopped } = { wasStopped: false }) {
+      if (usage) return billReportedUsage(model, usage);
+      const isBilled = open.hasAnswered || (isOpen && wasStopped);
+      const bills = isBilled ? [...reported, estimateUsage(model, open)] : reported;
+      return bills.length === 0 ? NOTHING_BILLED : addBills(bills);
+    },
+  };
 }
 
 /** Several calls to the same model as one bill, as uncertain as the least certain of them. */

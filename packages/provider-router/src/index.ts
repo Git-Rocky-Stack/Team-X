@@ -1,5 +1,6 @@
 export {
   streamAgent,
+  type RequestUsage,
   type ProviderStreamEvent,
   type ProviderStreamFn,
   type StreamAgentArgs,
