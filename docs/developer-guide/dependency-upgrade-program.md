@@ -28,7 +28,7 @@ Overrides in the root `package.json` (`pnpm.overrides`) pin patched releases of 
 
 At v3.5.0, whole-graph `pnpm audit` went from 201 findings (6 critical, 90 high) to 1 high. That high is braces, a listed exception with no patched release (see Cohort 2).
 
-## Done (unreleased)
+## Done (v3.6.0)
 
 | Cohort | From | To | Evidence |
 | --- | --- | --- | --- |

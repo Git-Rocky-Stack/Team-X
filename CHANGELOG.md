@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-23
+
+The interface is rebuilt as Solid State, and permissions, budgets, backups and
+stopped runs do what the screen says.
+
 ### Changed
 
 - **A new look: Solid State.** The whole interface was rebuilt as a piece of
@@ -73,6 +78,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lists keep people's names whole.** In the team rail and the employee queues,
   the status now takes its room from the job title. In the queues, the name
   opens the chat.
+- **A rejected review reopens its ticket.** The verdict was only recorded, and the
+  ticket stayed in Done. It now goes back to Open with the same employee, and the
+  timeline shows both. Approving or asking for changes leaves it in Done.
 - **The guides say to give Ollama more context.** With its usual 4,096 tokens,
   an employee's instructions leave almost no room for the answer.
 
@@ -354,7 +362,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The planner guide described tickets that appear at once.** Delegating files
   a request in Autonomy, Approvals, and the ticket is created when you approve
   it. The guide, the FAQ and the example run now say so, and no longer promise
-  that a rejected review reopens its ticket or that work moves up the org chart.
+  that work moves up the org chart.
 - **The docs promised a way to install role packs.** There is none: the app
   loads the pack it ships with, and nothing else. The API reference, FAQ and
   demo walkthrough now say how to add a role in a build from source.

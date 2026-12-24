@@ -6,16 +6,16 @@
 
 [![CI](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml/badge.svg)](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-5%2C578%20passing-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-5%2C584%20passing-brightgreen.svg)](#testing)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
 
 Open-source, privacy-first, local-first desktop app for running AI-agent organizations. You don't manage prompts or pipelines; you run a **company**: hire employees from a curated role library, build an org chart with real hierarchy, set goals, break them into projects, file tickets, schedule future work, watch the team work in real-time, chat with anyone on demand, and pull everyone into an all-hands meeting with one click.
 
 [Download](#installation) | [Quick Start](docs/user-guide/getting-started/quick-start.md) | [User Guide](docs/user-guide/README.md) | [What's New](docs/user-guide/whats-new.md) | [Contributing](CONTRIBUTING.md) | [Changelog](CHANGELOG.md)
 
-https://github.com/user-attachments/assets/bda8d55f-831b-465d-b361-ffe18bc54418
+https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 
-*A real session on v3.5.0: hire a VP of Engineering, check the org chart, open Tickets from the Ctrl+K command palette, file tickets with owners, and watch Mission Control. The recording predates the Solid State interface shown in the pictures below.*
+*A real session: hire a VP of Engineering, set who reports to whom, open Tickets from the Ctrl+K command palette, file tickets with owners, and watch Mission Control as the team starts work.*
 
 </div>
 
@@ -23,15 +23,16 @@ https://github.com/user-attachments/assets/bda8d55f-831b-465d-b361-ffe18bc54418
 
 ## What's new
 
-**v3.5.0** is about trust: every setting now does what its label says.
+**v3.6.0** is a new interface, with permissions that hold.
 
-- **Enforced privacy tiers.** Every model call, embedding and external runtime is checked against Settings → Privacy. A provider above the tier is refused with a reason and is never silently swapped.
-- **Copilot grounded in your company's knowledge**, with long-term memory and a knowledge graph that survive restarts.
-- **The Models tab.** Run GGUF models locally, browse Hugging Face, and connect LAN model servers.
-- **A palette that understands commands**, plus meeting minutes that file action items, a Hire dialog with all 55 roles, and a per-company Proactive Mode that works.
-- **A Linux AppImage with no FUSE 2 requirement.**
+- **Solid State.** Every screen is rebuilt as one instrument: brushed metal for controls, dark glass for what the app reports, amber glass for what you set. Two finishes, black and silver.
+- **Every permission you set applies**, to MCP servers and to Team-X's own files, shell, git, document and web tools. A refusal says why.
+- **You decide whether the CEO may run shell commands.** On by default, one switch to turn it off.
+- **A rejected review reopens its ticket**, with the same employee.
+- **Current models work**, a reply that breaks off is reported, and Stop also stops the provider.
+- **Safe restores and honest costs.** A restore is checked before it replaces anything, and failed or stopped runs count against budgets.
 
-Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.5.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.5.0)**.
+Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.6.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.6.0)**.
 
 ---
 
@@ -237,7 +238,7 @@ Team-X/
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (5,578 tests / 446 files) |
+| Unit tests | Vitest (5,584 tests / 446 files) |
 | E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
@@ -334,7 +335,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **5,578 unit tests** across 446 files and **20 Playwright E2E specs** (30 cases):
+Team-X ships with **5,584 unit tests** across 446 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|

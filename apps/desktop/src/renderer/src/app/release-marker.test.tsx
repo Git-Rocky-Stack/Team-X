@@ -12,7 +12,7 @@ import { StatusStrip } from './status-strip';
 import { installBridge, renderView } from '@/test/harness';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..', '..', '..', '..');
-const RELEASE_VERSION = '3.5.0';
+const RELEASE_VERSION = '3.6.0';
 const VERSIONED = [
   '.',
   'apps/desktop',
@@ -21,6 +21,7 @@ const VERSIONED = [
   'packages/provider-router',
   'packages/intelligence',
   'packages/telemetry-core',
+  'packages/local-gguf-runtime',
 ];
 
 describe('release marker', () => {

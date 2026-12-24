@@ -108,4 +108,4 @@ manifests, and publishes a draft GitHub Release. Local publishing
 
 ---
 
-*Last updated: 2026-07-03*
+*Last updated: 2026-12-23*

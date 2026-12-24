@@ -1,6 +1,6 @@
 # Team-X Architecture
 
-**Version:** 3.4.0 (released 2026-07-11; unreleased work since on `main`)  
+**Version:** 3.6.0 (released 2026-12-23)  
 **Description:** Run an AI company. Not a prompt.
 
 ## Overview
@@ -408,9 +408,9 @@ pnpm dist:linux  # Linux
 - Local GGUF groundwork (the v3.3.0 scope) shipped inside this release as backend-only
   infrastructure: `@team-x/local-gguf-runtime`, `0036_local_gguf`, `localGguf.*` IPC
 
-**Unreleased (on `main` since v3.4.0):**
+**v3.5.0: every switch does what it says** (released 2026-10-08):
 - **Models tab** — Library / Discover (Hugging Face) / Endpoints / Runtime panels plus per-model
-  benchmarks over the 37 `localGguf.*` channels. The `@team-x/local-gguf-runtime` package holds
+  benchmarks over the `localGguf.*` channels. The `@team-x/local-gguf-runtime` package holds
   GPU probing (CUDA / ROCm / Vulkan / Metal / CPU), llama.cpp server lifecycle, LRU model pool,
   GGUF metadata parser and folder scanning + network-share-resilient watchers; the Hugging Face
   client and the benchmark runner live in `apps/desktop/src/main/services/local-gguf/`
@@ -424,6 +424,21 @@ pnpm dist:linux  # Linux
 - **Paperclip Import** (`paperclip.*`) — preview an export folder and save it as a package that
   Portability's `companies.importPackage` commits
 
+**v3.6.0: Solid State, and permissions that hold** (released 2026-12-23):
+- **Solid State**: the renderer is recomposed from `components/console` and the recipes in
+  `globals.css`; `DESIGN.md` is the source of truth and a contract test enforces it
+- **One permission check** (`services/tool-permissions.ts`): MCP tools and Team-X's own tools
+  are checked on every call against grants, folder limits (real paths, so links count) and the
+  role. `authority-resolver-service.ts` resolves the grants, with the CEO shell switch
+- **One model-call path** (`packages/provider-router/src/sdk-stream.ts`, `ai` 7) for all nine
+  provider adapters: errors in the middle of a reply fail the turn, and a stopped run cancels
+  the request
+- **Reviews act on tickets**: `review_deliverable` reopens a ticket whose work it rejects
+- **Staged restores**: a restore is validated, then swapped in at the next start before the
+  database opens
+- **Run costs carry a status** (`0038_run_cost_status`), and lists have indexes
+  (`0039_list_indexes`)
+
 ---
 
-*Last updated: 2026-10-07*
+*Last updated: 2026-12-23*

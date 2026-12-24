@@ -1502,7 +1502,7 @@ export const meetings = sqliteTable('meetings', {
  * (`packages/intelligence/src/rag/retriever.ts`). An ANN-accelerated path
  * was drafted but never functioned — its migration was never journaled and
  * the sqlite-vec extension was never loaded — so it was removed rather than
- * left as a claim; see CHANGELOG [Unreleased].
+ * left as a claim.
  *
  * Architectural invariant #5: all LLM calls (including embedding
  * generation) route through provider-router.

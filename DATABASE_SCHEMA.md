@@ -1,6 +1,6 @@
 # Team-X Database Schema
 
-**Version:** 3.4.0 (released 2026-07-11; plus unreleased work on `main`)  
+**Version:** 3.6.0 (released 2026-12-23)  
 **Engine:** SQLite (WAL mode)  
 **ORM:** Drizzle ORM  
 **Migrations:** `apps/desktop/src/main/db/migrations/`

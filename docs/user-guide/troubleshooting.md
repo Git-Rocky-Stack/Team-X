@@ -573,4 +573,4 @@ Team-X is open-source and community-supported; there is no support email or host
 
 ---
 
-*Last updated: 2026-05-03*
+*Last updated: 2026-12-23*

@@ -1,6 +1,6 @@
 # Scenario: Shift Handoff Playbook
 
-**Status:** Draft | **Last Updated:** 2026-05-03 | **Version:** 1.0
+**Status:** Draft | **Last Updated:** 2026-12-23 | **Version:** 1.0
 
 ---
 

@@ -1,6 +1,6 @@
 # Team-X API Endpoints
 
-**Version:** 3.4.0 (released 2026-07-11; plus unreleased work on `main`)  
+**Version:** 3.6.0 (released 2026-12-23)  
 **Protocol:** Electron IPC (invoke/handle + event streaming)
 
 ## Overview
@@ -575,4 +575,4 @@ Common error types:
 
 ---
 
-*Last updated: 2026-10-07*
+*Last updated: 2026-12-23*

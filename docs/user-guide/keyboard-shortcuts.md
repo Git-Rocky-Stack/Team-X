@@ -65,4 +65,4 @@ deterministic, discoverable, and logged to command history.
 
 ---
 
-*Last updated: 2026-07-03*
+*Last updated: 2026-12-23*

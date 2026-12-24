@@ -450,4 +450,4 @@ See [keyboard-shortcuts.md](./keyboard-shortcuts.md) for the complete, authorita
 
 ---
 
-*Last updated: 2026-07-03*
+*Last updated: 2026-12-23*
