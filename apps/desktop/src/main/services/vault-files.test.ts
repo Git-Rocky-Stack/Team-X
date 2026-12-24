@@ -59,7 +59,7 @@ describe('vault files', () => {
 
     it.each(['/', '\\'])('is found when it was stored with %s', async (separator) => {
       const fileId = await upload('brief.md', 'hello');
-      const stored = vaultRepo.getById(fileId)?.vaultPath.replace(/[\\/]/, separator);
+      const stored = vaultRepo.getById(fileId)?.vaultPath.replace(/[\\/]/g, separator);
       ctx.db.run(sql`update file_vault set vault_path = ${stored}`);
 
       const { absolutePath } = await service.retrieve(fileId);
