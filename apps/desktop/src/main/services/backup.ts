@@ -1,10 +1,6 @@
 /**
- * Backups of the whole app: the SQLite database plus every workspace's vault.
- *
- * A backup is a plain folder:
- *   - manifest.json (version, time, counts and sizes)
- *   - team-x.sqlite (one complete file, no separate log)
- *   - companies/<slug>/vault/** (vault files, same layout as the live folder)
+ * Backups of the whole app: the SQLite database plus every workspace's vault,
+ * in a plain folder (`backup-contents.ts` says what is in it).
  *
  * Restoring replaces the live database and vaults. The caller confirms with the
  * user first.
@@ -13,34 +9,23 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
+import type { BackupEntry, BackupManifest } from '@team-x/shared-types';
+
 import {
-  BACKUP_COMPANIES_DIR,
-  BACKUP_DB_FILE,
-  type WorkspacePaths,
+  type VaultFileEntry,
+  backupCompaniesPath,
+  backupDbPath,
+  listFiles,
   listFolders,
   orIfMissing,
-  requestRestore,
-} from './backup-restore.js';
-
-const MANIFEST_FILE = 'manifest.json';
-
-export interface BackupManifest {
-  version: string;
-  createdAt: string;
-  appVersion: string;
-  companyCount: number;
-  fileCount: number;
-  totalSizeBytes: number;
-  dbSizeBytes: number;
-}
-
-export interface BackupEntry {
-  filename: string;
-  path: string;
-  createdAt: string;
-  sizeBytes: number;
-  manifest: BackupManifest | null;
-}
+  readBackupContents,
+  readManifest,
+  readVaultRecords,
+  vaultPath,
+  writeManifest,
+} from './backup-contents.js';
+import { type WorkspacePaths, requestRestore } from './backup-restore.js';
+import { hashFile } from './file-hash.js';
 
 export interface BackupServiceDeps extends WorkspacePaths {
   /** App version string for the manifest. */
@@ -52,50 +37,6 @@ export interface BackupServiceDeps extends WorkspacePaths {
   restartApp: () => void;
 }
 
-/** Copies one folder and returns what was copied. A folder that does not exist holds nothing. */
-async function copyVault(
-  source: string,
-  destination: string,
-): Promise<{ files: number; bytes: number }> {
-  const entries = await orIfMissing(
-    fs.readdir(source, { recursive: true, withFileTypes: true }),
-    [],
-  );
-  let files = 0;
-  let bytes = 0;
-  for (const entry of entries) {
-    if (entry.isDirectory()) continue;
-    const from = path.join(entry.parentPath, entry.name);
-    const to = path.join(destination, path.relative(source, from));
-    await fs.mkdir(path.dirname(to), { recursive: true });
-    await fs.copyFile(from, to);
-    files += 1;
-    bytes += (await fs.stat(to)).size;
-  }
-  return { files, bytes };
-}
-
-/** Null when the manifest is missing or cannot be read. */
-async function readManifest(backupPath: string): Promise<BackupManifest | null> {
-  try {
-    return JSON.parse(await fs.readFile(path.join(backupPath, MANIFEST_FILE), 'utf-8'));
-  } catch {
-    return null;
-  }
-}
-
-const SQLITE_HEADER = 'SQLite format 3\0';
-
-async function isSqliteFile(file: string): Promise<boolean> {
-  const handle = await fs.open(file, 'r');
-  try {
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(16), 0, 16, 0);
-    return buffer.toString('latin1', 0, bytesRead) === SQLITE_HEADER;
-  } finally {
-    await handle.close();
-  }
-}
-
 export function createBackupService(deps: BackupServiceDeps) {
   const {
     companiesBasePath,
@@ -105,6 +46,65 @@ export function createBackupService(deps: BackupServiceDeps) {
     countCompanies,
     restartApp,
   } = deps;
+
+  /** Copies one vault file. Null when it is no longer there. */
+  async function copyVaultFile(
+    backupPath: string,
+    slug: string,
+    name: string,
+  ): Promise<VaultFileEntry | null> {
+    const copy = path.join(vaultPath(backupCompaniesPath(backupPath), slug), name);
+    await fs.mkdir(path.dirname(copy), { recursive: true });
+    const live = path.join(vaultPath(companiesBasePath, slug), name);
+    const found = await orIfMissing(
+      fs.copyFile(live, copy).then(() => true),
+      false,
+    );
+    if (!found) return null;
+    return { path: name, sizeBytes: (await fs.stat(copy)).size, sha256: await hashFile(copy) };
+  }
+
+  /**
+   * Copies the vaults and the database so that they agree, although people and
+   * agents go on working meanwhile. Files go first. The vault adds a file before
+   * its row and removes it after, so a file the database copy lists is either
+   * copied by now, or can be, or was removed, which a newer copy knows.
+   */
+  async function copyWorkspaces(backupPath: string): Promise<Map<string, VaultFileEntry[]>> {
+    const vaults = new Map<string, Map<string, VaultFileEntry>>();
+    async function copy(slug: string, name: string): Promise<VaultFileEntry | null> {
+      const entry = await copyVaultFile(backupPath, slug, name);
+      const files = vaults.get(slug) ?? new Map<string, VaultFileEntry>();
+      vaults.set(slug, files);
+      if (entry) files.set(name, entry);
+      return entry;
+    }
+
+    for (const slug of await listFolders(companiesBasePath)) {
+      vaults.set(slug, new Map());
+      for (const name of await listFiles(vaultPath(companiesBasePath, slug))) {
+        await copy(slug, name);
+      }
+    }
+
+    const dbCopy = backupDbPath(backupPath);
+    /** Not on the disk, although the database lists them. */
+    const absent = new Set<string>();
+    for (let isSettled = false; !isSettled; ) {
+      isSettled = true;
+      await fs.rm(dbCopy, { force: true });
+      await snapshotDatabase(dbCopy);
+      for (const { slug, path: name, sha256 } of readVaultRecords(dbCopy)) {
+        const key = `${slug}/${name}`;
+        if (absent.has(key) || vaults.get(slug)?.get(name)?.sha256 === sha256) continue;
+        if (await copy(slug, name)) continue;
+        absent.add(key);
+        isSettled = false;
+      }
+    }
+
+    return new Map([...vaults].map(([slug, files]) => [slug, [...files.values()]]));
+  }
 
   return {
     /**
@@ -122,31 +122,21 @@ export function createBackupService(deps: BackupServiceDeps) {
       await fs.mkdir(backupPath);
 
       try {
-        const dbCopy = path.join(backupPath, BACKUP_DB_FILE);
-        await snapshotDatabase(dbCopy);
-        const dbSizeBytes = (await fs.stat(dbCopy)).size;
-
-        let fileCount = 0;
-        let vaultBytes = 0;
-        for (const slug of await listFolders(companiesBasePath)) {
-          const copied = await copyVault(
-            path.join(companiesBasePath, slug, 'vault'),
-            path.join(backupPath, BACKUP_COMPANIES_DIR, slug, 'vault'),
-          );
-          fileCount += copied.files;
-          vaultBytes += copied.bytes;
-        }
-
-        const manifest: BackupManifest = {
-          version: '1',
-          createdAt,
-          appVersion,
-          companyCount: countCompanies(),
-          fileCount,
-          totalSizeBytes: dbSizeBytes + vaultBytes,
-          dbSizeBytes,
-        };
-        await fs.writeFile(path.join(backupPath, MANIFEST_FILE), JSON.stringify(manifest, null, 2));
+        const vaults = await copyWorkspaces(backupPath);
+        const dbCopy = backupDbPath(backupPath);
+        const manifest = await writeManifest(
+          backupPath,
+          {
+            createdAt,
+            appVersion,
+            companyCount: countCompanies(),
+            dbSizeBytes: (await fs.stat(dbCopy)).size,
+          },
+          {
+            dbSha256: await hashFile(dbCopy),
+            vaults: [...vaults].map(([slug, files]) => ({ slug, files })),
+          },
+        );
         return { backupPath, manifest };
       } catch (err) {
         await fs.rm(backupPath, { recursive: true, force: true });
@@ -160,12 +150,9 @@ export function createBackupService(deps: BackupServiceDeps) {
      * app cannot swap a database it has open.
      */
     async restore(backupPath: string): Promise<BackupManifest> {
+      await readBackupContents(backupPath);
       const manifest = await readManifest(backupPath);
       if (manifest === null) throw new Error(`This folder is not a Team-X backup: ${backupPath}`);
-
-      if (!(await orIfMissing(isSqliteFile(path.join(backupPath, BACKUP_DB_FILE)), false))) {
-        throw new Error('This backup cannot be restored. The database is damaged or missing.');
-      }
 
       await requestRestore(backupsDir, backupPath);
       restartApp();

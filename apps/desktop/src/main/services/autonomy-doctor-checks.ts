@@ -7,13 +7,13 @@ import type {
   AutonomyDoctorCheckId,
   AutonomyDoctorFinding,
   AutonomyDoctorFindingSeverity,
+  BackupEntry,
   BudgetOverview,
   ProviderConfig,
   RuntimeOperationsSnapshot,
   RuntimeProfileSummary,
 } from '@team-x/shared-types';
 
-import type { BackupEntry } from './backup.js';
 import {
   type RuntimeSecretReader,
   collectRuntimeSecretRefs,

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { app, dialog } from 'electron';
 
+import { newestMigrationTime } from '../db/migrate.js';
 import { dbPath } from '../db/paths.js';
 import {
   UnfinishedRestoreError,
@@ -9,6 +10,7 @@ import {
   applyPendingRestore,
 } from '../services/backup-restore.js';
 
+import { resolveMigrationsFolder } from './paths.js';
 import { relaunchAfterExit } from './relaunch.js';
 
 /** Where the live data and the backups are. */
@@ -24,11 +26,15 @@ export function workspacePaths(): WorkspacePaths {
 /**
  * Puts a requested backup in place. Must run before the database opens. A
  * failure changes nothing, so the app goes on starting with the data it had.
- * Rejects when that data is not back in place yet: then the app must not start.
+ * Rejects while the next start could still change that data: then the app must
+ * not start.
  */
 export async function finishPendingRestore(): Promise<void> {
   try {
-    if (await applyPendingRestore(workspacePaths())) console.log('[main] backup restored');
+    const newestMigration = newestMigrationTime(resolveMigrationsFolder());
+    if (await applyPendingRestore(workspacePaths(), newestMigration)) {
+      console.log('[main] backup restored');
+    }
   } catch (err) {
     if (err instanceof UnfinishedRestoreError) throw err;
     console.error('[main] restoring the backup failed:', err);

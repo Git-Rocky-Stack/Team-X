@@ -4,6 +4,7 @@
  * goes wrong part way.
  */
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -16,24 +17,54 @@ import { createBackupService } from './backup.js';
 
 /** Off from the moment the power fails until the computer is started again. */
 const power = vi.hoisted(() => ({ renamesLeft: Number.POSITIVE_INFINITY }));
-/** Paths that another program holds open, so they cannot be renamed. */
+/** Paths that another program holds open, so they cannot be renamed, replaced or removed. */
 const inUse = vi.hoisted(() => new Set<unknown>());
+/** Paths that can be renamed and replaced, but not removed. */
+const undeletable = vi.hoisted(() => new Set<unknown>());
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
   const needsPower = (work: () => Promise<void>) =>
     power.renamesLeft > 0 ? work() : Promise.reject(new Error('power cut'));
+  const refuseIfHeld = async (name: unknown, held: ReadonlySet<unknown>) => {
+    const isThere = await actual.stat(name as string).then(
+      () => true,
+      () => false,
+    );
+    if (isThere && held.has(name)) throw new Error('EBUSY: the file is in use');
+  };
   return {
     ...actual,
-    rm: (...args: Parameters<typeof actual.rm>) => needsPower(() => actual.rm(...args)),
+    rm: (...args: Parameters<typeof actual.rm>) =>
+      needsPower(async () => {
+        await refuseIfHeld(args[0], inUse);
+        await refuseIfHeld(args[0], undeletable);
+        await actual.rm(...args);
+      }),
     rename: (...args: Parameters<typeof actual.rename>) =>
       needsPower(async () => {
-        if (inUse.has(args[0])) throw new Error('EBUSY: the file is in use');
+        await refuseIfHeld(args[0], inUse);
+        await refuseIfHeld(args[1], inUse);
         await actual.rename(...args);
         power.renamesLeft -= 1;
       }),
   };
 });
+
+/** The newest migration this version of the app knows. */
+const NEWEST_MIGRATION = 200;
+
+const SCHEMA = `
+  create table __drizzle_migrations (hash text, created_at numeric);
+  insert into __drizzle_migrations values ('first', 100), ('second', 200);
+  create table companies (id text primary key, slug text);
+  create table file_vault (company_id text, vault_path text, sha256 text);
+  create table notes (title text);
+  insert into companies values ('acme-id', 'acme');
+  insert into notes values ('kept');
+`;
+
+const sha256 = (content: string) => createHash('sha256').update(content).digest('hex');
 
 describe('BackupService create and restore', () => {
   let root: string;
@@ -41,20 +72,38 @@ describe('BackupService create and restore', () => {
   let live: Database.Database;
   const restartApp = vi.fn();
 
-  const vaultFile = (name: string) => path.join(paths.companiesBasePath, 'acme', 'vault', name);
+  const vaultFile = (name: string, slug = 'acme') =>
+    path.join(paths.companiesBasePath, slug, 'vault', name);
+  /** Puts a file in the vault the way the vault service does: on disk first, then in the database. */
+  const addFile = async (name: string, content: string) => {
+    await fs.mkdir(path.dirname(vaultFile(name)), { recursive: true });
+    await fs.writeFile(vaultFile(name), content);
+    live
+      .prepare('insert into file_vault values (?, ?, ?)')
+      .run('acme-id', path.normalize(name), sha256(content));
+  };
+  /** Takes it out again: from the database first, then from disk. */
+  const removeFile = async (name: string) => {
+    live.prepare('delete from file_vault where vault_path = ?').run(path.normalize(name));
+    await fs.rm(vaultFile(name));
+  };
+  const read = (file: string) => fs.readFile(file, 'utf-8');
+  const applyRestore = () => applyPendingRestore(paths, NEWEST_MIGRATION);
   const titles = (dbPath: string) => {
     const db = new Database(dbPath, { fileMustExist: true });
     const rows = db.prepare('select title from notes order by title').all() as { title: string }[];
     db.close();
     return rows.map((row) => row.title);
   };
-  const service = () =>
+  const service = (
+    snapshotDatabase = async (destination: string) => {
+      await live.backup(destination);
+    },
+  ) =>
     createBackupService({
       ...paths,
       appVersion: '0.0.0-test',
-      snapshotDatabase: async (destination) => {
-        await live.backup(destination);
-      },
+      snapshotDatabase,
       countCompanies: () => 3,
       restartApp,
     });
@@ -68,19 +117,30 @@ describe('BackupService create and restore', () => {
     };
     restartApp.mockReset();
     inUse.clear();
+    undeletable.clear();
     live = new Database(paths.dbPath);
     live.pragma('journal_mode = WAL');
-    live.exec("create table notes (title text); insert into notes values ('kept')");
-    await fs.mkdir(path.dirname(vaultFile('')), { recursive: true });
-    await fs.mkdir(path.join(paths.companiesBasePath, 'acme', 'vault', 'sub'), { recursive: true });
-    await fs.writeFile(vaultFile('plan.md'), 'original');
-    await fs.writeFile(vaultFile('sub/deep.md'), 'deep');
+    live.exec(SCHEMA);
+    await addFile('plan.md', 'original');
+    await addFile('sub/deep.md', 'deep');
   });
 
   afterEach(async () => {
     if (live.open) live.close();
     await fs.rm(root, { recursive: true, force: true });
   });
+
+  /** Rewrites the manifest as the app did before 2026-12: counts and sizes, but no list of files. */
+  const makeVersion1 = async (backupPath: string) => {
+    const file = path.join(backupPath, 'manifest.json');
+    const { vaults, dbSha256, ...manifest } = JSON.parse(await read(file));
+    const dbSizeBytes = (await fs.stat(path.join(backupPath, 'team-x.sqlite'))).size;
+    const totalSizeBytes = manifest.totalSizeBytes - manifest.dbSizeBytes + dbSizeBytes;
+    await fs.writeFile(
+      file,
+      JSON.stringify({ ...manifest, version: '1', dbSizeBytes, totalSizeBytes }),
+    );
+  };
 
   it('copies rows that only the write-ahead log holds', async () => {
     const { backupPath } = await service().create();
@@ -107,7 +167,7 @@ describe('BackupService create and restore', () => {
     await fs.writeFile(path.join(backupPath, 'companies', '.DS_Store'), 'finder');
     await backups.restore(backupPath);
     live.close();
-    expect(await applyPendingRestore(paths)).toBe(true);
+    expect(await applyRestore()).toBe(true);
     expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
   });
 
@@ -138,13 +198,13 @@ describe('BackupService create and restore', () => {
     await backups.restore(backupPath);
     live.close();
 
-    expect(await applyPendingRestore(paths)).toBe(true);
+    expect(await applyRestore()).toBe(true);
 
     expect(titles(paths.dbPath)).toEqual(['kept']);
     expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
     expect(await fs.readFile(vaultFile('sub/deep.md'), 'utf-8')).toBe('deep');
     await expect(fs.access(vaultFile('new.md'))).rejects.toThrow();
-    expect(await applyPendingRestore(paths)).toBe(false);
+    expect(await applyRestore()).toBe(false);
     expect((await fs.readdir(root)).sort()).toEqual(['backups', 'companies', 'team-x.sqlite']);
     expect(await fs.readdir(path.join(paths.companiesBasePath, 'acme'))).toEqual(['vault']);
   });
@@ -159,7 +219,7 @@ describe('BackupService create and restore', () => {
     live.close();
     await fs.writeFile(`${paths.dbPath}-wal`, log);
 
-    await applyPendingRestore(paths);
+    await applyRestore();
 
     expect(titles(paths.dbPath)).toEqual(['kept']);
   });
@@ -172,10 +232,11 @@ describe('BackupService create and restore', () => {
     live.exec("insert into notes values ('in the log')");
     await fs.copyFile(paths.dbPath, copy);
     await fs.copyFile(`${paths.dbPath}-wal`, `${copy}-wal`);
+    await makeVersion1(backupPath);
     await backups.restore(backupPath);
     live.close();
 
-    await applyPendingRestore(paths);
+    await applyRestore();
 
     expect(titles(paths.dbPath)).toEqual(['in the log', 'kept']);
   });
@@ -191,7 +252,7 @@ describe('BackupService create and restore', () => {
     const backups = service();
     const { backupPath } = await backups.create();
     await fs.writeFile(path.join(backupPath, 'team-x.sqlite'), 'not a database');
-    await expect(backups.restore(backupPath)).rejects.toThrow('database is damaged');
+    await expect(backups.restore(backupPath)).rejects.toThrow('not complete');
     expect(restartApp).not.toHaveBeenCalled();
   });
 
@@ -205,12 +266,12 @@ describe('BackupService create and restore', () => {
     await fs.writeFile(copy, bytes.fill(0xff, 100));
     await fs.writeFile(vaultFile('plan.md'), 'changed');
 
-    await expect(applyPendingRestore(paths)).rejects.toThrow();
+    await expect(applyRestore()).rejects.toThrow();
 
     expect(titles(paths.dbPath)).toEqual(['kept']);
     expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
     // One attempt per request: the next start must not trip over it again.
-    expect(await applyPendingRestore(paths)).toBe(false);
+    expect(await applyRestore()).toBe(false);
   });
 
   describe('when a file in use stops the swap and the way back', () => {
@@ -226,14 +287,14 @@ describe('BackupService create and restore', () => {
 
       inUse.add(path.dirname(vaultFile('plan.md')));
       inUse.add(`${paths.dbPath}.previous`);
-      await expect(applyPendingRestore(paths)).rejects.toThrow(UnfinishedRestoreError);
+      await expect(applyRestore()).rejects.toThrow(UnfinishedRestoreError);
     });
 
     it('tries again on every start until the files are free', async () => {
-      await expect(applyPendingRestore(paths)).rejects.toThrow(UnfinishedRestoreError);
+      await expect(applyRestore()).rejects.toThrow(UnfinishedRestoreError);
       inUse.clear();
 
-      expect(await applyPendingRestore(paths)).toBe(true);
+      expect(await applyRestore()).toBe(true);
 
       expect(titles(paths.dbPath)).toEqual(['kept']);
       expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
@@ -243,11 +304,11 @@ describe('BackupService create and restore', () => {
       inUse.clear();
       await fs.rm(backupPath, { recursive: true });
 
-      await expect(applyPendingRestore(paths)).rejects.toThrow('ENOENT');
+      await expect(applyRestore()).rejects.toThrow('not a Team-X backup');
 
       expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
       expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
-      expect(await applyPendingRestore(paths)).toBe(false);
+      expect(await applyRestore()).toBe(false);
     });
   });
 
@@ -259,16 +320,356 @@ describe('BackupService create and restore', () => {
     live.close();
     inUse.add(path.dirname(vaultFile('plan.md')));
 
-    await expect(applyPendingRestore(paths)).rejects.toThrow('EBUSY');
+    await expect(applyRestore()).rejects.toThrow('EBUSY');
 
     expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
-    expect(await applyPendingRestore(paths)).toBe(false);
+    expect(await applyRestore()).toBe(false);
+  });
+
+  it('lists every vault in the manifest, but does not hand the list on', async () => {
+    await fs.mkdir(path.dirname(vaultFile('', 'empty')), { recursive: true });
+    const { backupPath, manifest } = await service().create();
+    expect(manifest).not.toHaveProperty('vaults');
+    expect((await service().list())[0]?.manifest).toEqual(manifest);
+    expect(JSON.parse(await read(path.join(backupPath, 'manifest.json')))).toMatchObject({
+      version: '2',
+      vaults: [
+        {
+          slug: 'acme',
+          files: [
+            { path: 'plan.md', sizeBytes: 8, sha256: sha256('original') },
+            { path: 'sub/deep.md', sizeBytes: 4, sha256: sha256('deep') },
+          ],
+        },
+        { slug: 'empty', files: [] },
+      ],
+    });
+  });
+
+  describe('when files change while the backup runs', () => {
+    /** The names and hashes the backup's database lists, next to those it holds. */
+    const compare = async (backupPath: string) => {
+      const db = new Database(path.join(backupPath, 'team-x.sqlite'), { fileMustExist: true });
+      const rows = db.prepare('select vault_path, sha256 from file_vault').all() as {
+        vault_path: string;
+        sha256: string;
+      }[];
+      db.close();
+      const held = async (name: string) => {
+        const file = path.join(backupPath, 'companies', 'acme', 'vault', name);
+        return fs.readFile(file, 'utf-8').then(sha256, () => 'missing');
+      };
+      return {
+        listed: rows.map((row) => [row.vault_path, row.sha256]),
+        held: await Promise.all(
+          rows.map(async (row) => [row.vault_path, await held(row.vault_path)]),
+        ),
+      };
+    };
+
+    it('holds a file that was added just before the database was copied', async () => {
+      const { backupPath } = await service(async (destination) => {
+        if (live.prepare('select 1 from file_vault where vault_path = ?').get('late.md') == null) {
+          await addFile('late.md', 'late');
+        }
+        await live.backup(destination);
+      }).create();
+
+      const { listed, held } = await compare(backupPath);
+      expect(listed).toHaveLength(3);
+      expect(held).toEqual(listed);
+    });
+
+    it('does not list a file that was removed before it could be copied', async () => {
+      let isFirst = true;
+      const { backupPath } = await service(async (destination) => {
+        if (isFirst) await addFile('brief.md', 'brief');
+        await live.backup(destination);
+        if (isFirst) await removeFile('brief.md');
+        isFirst = false;
+      }).create();
+
+      const { listed, held } = await compare(backupPath);
+      expect(listed).toHaveLength(2);
+      expect(held).toEqual(listed);
+    });
+
+    it('holds the whole of a file that was still being written at first', async () => {
+      await fs.writeFile(vaultFile('large.md'), 'the first ha');
+      let isFirst = true;
+      const { backupPath } = await service(async (destination) => {
+        if (isFirst) await addFile('large.md', 'the first half and the second');
+        isFirst = false;
+        await live.backup(destination);
+      }).create();
+
+      const { listed, held } = await compare(backupPath);
+      expect(listed).toHaveLength(3);
+      expect(held).toEqual(listed);
+    });
+
+    it('still makes a backup when a file has long been gone from the disk', async () => {
+      await fs.rm(vaultFile('plan.md'));
+      const backups = service();
+      const { backupPath, manifest } = await backups.create();
+      expect(manifest.fileCount).toBe(1);
+
+      await backups.restore(backupPath);
+      live.close();
+      expect(await applyRestore()).toBe(true);
+      expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+    });
+  });
+
+  describe('when the backup is not complete', () => {
+    let backupPath: string;
+    const backupFile = (name: string) => path.join(backupPath, 'companies', 'acme', 'vault', name);
+
+    beforeEach(async () => {
+      ({ backupPath } = await service().create());
+      live.exec("insert into notes values ('later')");
+    });
+
+    const expectUntouched = async () => {
+      expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+      expect(await read(vaultFile('plan.md'))).toBe('original');
+      expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+      expect(await applyRestore()).toBe(false);
+    };
+
+    const damage: Array<[string, () => Promise<void>]> = [
+      ['a file is missing', () => fs.rm(backupFile('plan.md'))],
+      ['a folder is missing', () => fs.rm(backupFile('sub'), { recursive: true })],
+      [
+        'every file is missing',
+        () => fs.rm(path.join(backupPath, 'companies'), { recursive: true }),
+      ],
+      ['a file is cut short', () => fs.truncate(backupFile('plan.md'), 3)],
+      [
+        'the database is cut short',
+        () => fs.truncate(path.join(backupPath, 'team-x.sqlite'), 4096),
+      ],
+    ];
+
+    describe.each([
+      ['a backup', async () => undefined],
+      ['a backup from an older version', () => makeVersion1(backupPath)],
+    ])('%s', (_name, prepare) => {
+      beforeEach(prepare);
+
+      it.each(damage)('is refused before the restart when %s', async (_what, harm) => {
+        await harm();
+        await expect(service().restore(backupPath)).rejects.toThrow('not complete');
+        expect(restartApp).not.toHaveBeenCalled();
+        live.close();
+        await expectUntouched();
+      });
+
+      it.each(damage)('changes nothing when %s after the restart', async (_what, harm) => {
+        await service().restore(backupPath);
+        live.close();
+        await harm();
+        await expect(applyRestore()).rejects.toThrow('not complete');
+        await expectUntouched();
+      });
+
+      it('changes nothing when a file holds something else of the same size', async () => {
+        await fs.writeFile(backupFile('plan.md'), 'tampered');
+        await service().restore(backupPath);
+        live.close();
+        await expect(applyRestore()).rejects.toThrow('plan.md');
+        await expectUntouched();
+      });
+    });
+
+    it('is refused when a newer version of the app made it', async () => {
+      const file = path.join(backupPath, 'manifest.json');
+      await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await read(file)), version: '3' }));
+      await expect(service().restore(backupPath)).rejects.toThrow('newer version of Team-X');
+    });
+
+    it.each(['../../../outside.md', '/outside.md', 'C:\\outside.md', '..\\outside.md'])(
+      'is refused when its list of files leads out of the vault: %s',
+      async (name) => {
+        const file = path.join(backupPath, 'manifest.json');
+        const manifest = JSON.parse(await read(file));
+        manifest.vaults[0].files[0].path = name;
+        await fs.writeFile(file, JSON.stringify(manifest));
+        await expect(service().restore(backupPath)).rejects.toThrow(
+          /not a Team-X backup|not complete/,
+        );
+      },
+    );
+  });
+
+  it.each([
+    [
+      'a newer version of the app',
+      'insert into __drizzle_migrations values (0, 300)',
+      'newer version',
+    ],
+    ['another program', 'drop table __drizzle_migrations', 'not a Team-X database'],
+  ])('changes nothing when the database is from %s', async (_name, change, reason) => {
+    live.exec(change);
+    const { backupPath } = await service().create();
+    live.exec("insert into notes values ('later')");
+    await service().restore(backupPath);
+    live.close();
+
+    await expect(applyRestore()).rejects.toThrow(reason);
+
+    expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+  });
+
+  it('accepts an older backup that a file manager has left its own files in', async () => {
+    const { backupPath } = await service().create();
+    await makeVersion1(backupPath);
+    const vault = path.join(backupPath, 'companies', 'acme', 'vault');
+    await fs.writeFile(path.join(vault, '.DS_Store'), 'finder');
+    await fs.writeFile(path.join(vault, 'sub', 'Thumbs.db'), 'explorer');
+    await service().restore(backupPath);
+    live.close();
+
+    expect(await applyRestore()).toBe(true);
+    expect((await fs.readdir(path.dirname(vaultFile('plan.md')))).sort()).toEqual([
+      'plan.md',
+      'sub',
+    ]);
+  });
+
+  it('keeps a live file that the backup lists but never held', async () => {
+    const aside = path.join(root, 'aside.md');
+    await fs.rename(vaultFile('plan.md'), aside);
+    const { backupPath } = await service().create();
+    await fs.rename(aside, vaultFile('plan.md'));
+    await service().restore(backupPath);
+    live.close();
+
+    expect(await applyRestore()).toBe(true);
+
+    expect(await read(vaultFile('plan.md'))).toBe('original');
+    expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+  });
+
+  describe('a vault that the backup holds no files for', () => {
+    const emptyTheVault = async () => {
+      await removeFile('plan.md');
+      await removeFile('sub/deep.md');
+      await fs.rmdir(vaultFile('sub'));
+    };
+
+    it.each([
+      ['a backup', async () => undefined],
+      ['a backup from an older version', makeVersion1],
+    ])('is empty again after restoring %s', async (_name, prepare) => {
+      await emptyTheVault();
+      const { backupPath } = await service().create();
+      await prepare(backupPath);
+      await addFile('later.md', 'later');
+      await service().restore(backupPath);
+      live.close();
+
+      expect(await applyRestore()).toBe(true);
+
+      await expect(fs.access(vaultFile('later.md'))).rejects.toThrow();
+    });
+
+    it('is taken away when its workspace was made after the backup', async () => {
+      const { backupPath } = await service().create();
+      await fs.mkdir(path.dirname(vaultFile('note.md', 'newer')), { recursive: true });
+      await fs.writeFile(vaultFile('note.md', 'newer'), 'newer');
+      const workFolder = path.join(paths.companiesBasePath, 'newer', 'runtimes');
+      await fs.mkdir(workFolder);
+      await service().restore(backupPath);
+      live.close();
+
+      expect(await applyRestore()).toBe(true);
+
+      await expect(fs.access(vaultFile('note.md', 'newer'))).rejects.toThrow();
+      await expect(fs.access(workFolder)).resolves.toBeUndefined();
+    });
+
+    it('keeps its files when the restore fails', async () => {
+      const { backupPath } = await service().create();
+      await fs.mkdir(path.dirname(vaultFile('note.md', 'newer')), { recursive: true });
+      await fs.writeFile(vaultFile('note.md', 'newer'), 'newer');
+      await service().restore(backupPath);
+      live.close();
+      inUse.add(path.dirname(vaultFile('note.md', 'newer')));
+
+      await expect(applyRestore()).rejects.toThrow('EBUSY');
+
+      expect(await read(vaultFile('note.md', 'newer'))).toBe('newer');
+      expect(await read(vaultFile('plan.md'))).toBe('original');
+    });
+  });
+
+  describe('when the restore is done but not everything can be cleaned up', () => {
+    const requestFile = () => path.join(paths.backupsDir, 'restore-pending.json');
+    const workOn = () => {
+      const db = new Database(paths.dbPath, { fileMustExist: true });
+      db.exec("insert into notes values ('after the restore')");
+      db.close();
+    };
+
+    beforeEach(async () => {
+      const { backupPath } = await service().create();
+      live.exec("insert into notes values ('later')");
+      await service().restore(backupPath);
+      live.close();
+    });
+
+    it.each([
+      ['its request', requestFile],
+      ['the old database', () => `${paths.dbPath}.previous`],
+      ['the old files', () => `${path.dirname(vaultFile('plan.md'))}.previous`],
+    ])('never undoes it, whatever holds on to %s', async (_name, held) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      undeletable.add(held());
+      expect(await applyRestore()).toBe(true);
+      expect(warn).toHaveBeenCalledOnce();
+      workOn();
+
+      expect(await applyRestore()).toBe(false);
+      expect(titles(paths.dbPath)).toEqual(['after the restore', 'kept']);
+
+      undeletable.clear();
+      expect(await applyRestore()).toBe(false);
+      expect(titles(paths.dbPath)).toEqual(['after the restore', 'kept']);
+      expect((await fs.readdir(root)).sort()).toEqual(['backups', 'companies', 'team-x.sqlite']);
+      await expect(fs.access(requestFile())).rejects.toThrow();
+    });
+
+    it('does not open the workspace until the restore is recorded as done', async () => {
+      inUse.add(requestFile());
+      await expect(applyRestore()).rejects.toThrow(UnfinishedRestoreError);
+      await expect(applyRestore()).rejects.toThrow(UnfinishedRestoreError);
+
+      inUse.clear();
+      expect(await applyRestore()).toBe(true);
+      expect(titles(paths.dbPath)).toEqual(['kept']);
+    });
+  });
+
+  it('does not open the workspace while a failed restore could still be tried again', async () => {
+    const { backupPath } = await service().create();
+    live.exec("insert into notes values ('later')");
+    await service().restore(backupPath);
+    live.close();
+    await fs.rm(backupPath, { recursive: true });
+    undeletable.add(path.join(paths.backupsDir, 'restore-pending.json'));
+
+    await expect(applyRestore()).rejects.toThrow(UnfinishedRestoreError);
+
+    undeletable.clear();
+    await expect(applyRestore()).rejects.toThrow('not a Team-X backup');
+    expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
   });
 
   describe('when the power fails while the files are being swapped', () => {
     let backupPath: string;
 
-    /** The swap is four renames: the database out and in, then the files out and in. */
+    /** Six renames: the request, the database out and in, the files out and in, the commit. */
     const failAfter = async (renames: number) => {
       const backups = service();
       ({ backupPath } = await backups.create());
@@ -278,14 +679,14 @@ describe('BackupService create and restore', () => {
       live.close();
 
       power.renamesLeft = renames;
-      await expect(applyPendingRestore(paths)).rejects.toThrow('power cut');
+      await expect(applyRestore()).rejects.toThrow('power cut');
       power.renamesLeft = Number.POSITIVE_INFINITY;
     };
 
-    it.each([1, 2, 3, 4])('finishes on the next start, after %i renames', async (renames) => {
+    it.each([0, 1, 2, 3, 4, 5])('finishes on the next start, after %i renames', async (renames) => {
       await failAfter(renames);
 
-      expect(await applyPendingRestore(paths)).toBe(true);
+      expect(await applyRestore()).toBe(true);
 
       expect(titles(paths.dbPath)).toEqual(['kept']);
       expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
@@ -293,13 +694,13 @@ describe('BackupService create and restore', () => {
       expect(await fs.readdir(path.join(paths.companiesBasePath, 'acme'))).toEqual(['vault']);
     });
 
-    it.each([1, 2, 3, 4])(
+    it.each([0, 1, 2, 3, 4, 5])(
       'keeps the workspace when the backup is gone by then, after %i renames',
       async (renames) => {
         await failAfter(renames);
         await fs.rm(backupPath, { recursive: true });
 
-        await expect(applyPendingRestore(paths)).rejects.toThrow();
+        await expect(applyRestore()).rejects.toThrow();
 
         expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
         expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');

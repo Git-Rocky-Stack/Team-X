@@ -15,8 +15,6 @@
  * and returns the public API object, matching the project pattern.
  */
 
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
@@ -33,6 +31,8 @@ import type {
   UpdateFileVaultInput,
 } from '../db/repos/vault.js';
 import type { EventBus } from '../orchestrator/event-bus.js';
+
+import { hashFile } from './file-hash.js';
 
 export interface VaultServiceDeps {
   vaultRepo: {
@@ -101,19 +101,6 @@ export interface VaultSearchResult {
   mimeType: string;
   sizeBytes: number;
   rank: number;
-}
-
-/**
- * Compute SHA256 hex digest for a file.
- */
-async function computeSha256(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash('sha256');
-    const stream = createReadStream(filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
 }
 
 /**
@@ -384,7 +371,7 @@ export function createVaultService(deps: VaultServiceDeps) {
     ): Promise<string> {
       const originalName = path.basename(sourcePath);
       const mimeType = guessMimeType(originalName);
-      const sha256 = await computeSha256(sourcePath);
+      const sha256 = await hashFile(sourcePath);
       const stat = await fs.stat(sourcePath);
       const sizeBytes = stat.size;
 
@@ -550,7 +537,7 @@ export function createVaultService(deps: VaultServiceDeps) {
       }
 
       try {
-        const actual = await computeSha256(absolutePath);
+        const actual = await hashFile(absolutePath);
         return {
           ok: actual === row.sha256,
           expected: row.sha256,

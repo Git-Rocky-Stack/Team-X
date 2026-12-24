@@ -3,11 +3,17 @@
  * so `restore` only leaves a request behind and restarts; this runs on the next
  * start, before anything opens the database.
  *
- * Everything is copied and checked first, next to where it will live. Only then
- * do the renames happen, and they are undone if one fails, so a restore either
- * replaces the workspace data or leaves it exactly as it was. The request notes
- * the renames before they start, and stays until they are finished or undone, so
- * that also holds when the power fails or a file in use stops the way back.
+ * A request goes through three states, each written in one step:
+ *   1. asked for: nothing has changed yet;
+ *   2. swapping: it lists what is being renamed. A start that finds this undoes
+ *      the renames and begins again;
+ *   3. done: only the old data is left to remove. Nothing is ever undone now.
+ *
+ * Everything is copied and checked in state 1, next to where it will live. The
+ * app opens only when no request could still change its data: after state 3, or
+ * once a failed request is gone. So a restore either replaces the workspace data
+ * or leaves it exactly as it was, also when the power fails or a file is in use,
+ * and it never reaches the work that was done after it.
  */
 
 import * as fs from 'node:fs/promises';
@@ -15,8 +21,19 @@ import * as path from 'node:path';
 
 import Database from 'better-sqlite3';
 
-export const BACKUP_DB_FILE = 'team-x.sqlite';
-export const BACKUP_COMPANIES_DIR = 'companies';
+import {
+  type BackupContents,
+  type VaultRecord,
+  backupCompaniesPath,
+  backupDbPath,
+  listFolders,
+  orIfMissing,
+  readBackupContents,
+  readVaultRecords,
+  vaultPath,
+} from './backup-contents.js';
+import { hashFile } from './file-hash.js';
+
 const REQUEST_FILE = 'restore-pending.json';
 
 export interface WorkspacePaths {
@@ -27,37 +44,15 @@ export interface WorkspacePaths {
   backupsDir: string;
 }
 
-const isMissing = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOENT';
-
-/** `fallback` when the path does not exist; any other failure is a real one. */
-export async function orIfMissing<T, F>(work: Promise<T>, fallback: F): Promise<T | F> {
-  try {
-    return await work;
-  } catch (err) {
-    if (isMissing(err)) return fallback;
-    throw err;
-  }
-}
-
-/** The folders in `parent`, without the files that a file manager leaves between them. */
-export async function listFolders(parent: string): Promise<string[]> {
-  const folders: string[] = [];
-  for (const name of await orIfMissing(fs.readdir(parent), [])) {
-    const found = await orIfMissing(fs.stat(path.join(parent, name)), null);
-    if (found?.isDirectory()) folders.push(name);
-  }
-  return folders;
-}
-
 /**
- * Part of the workspace data is still set aside, so the database must not be
- * opened. The next start puts it back.
+ * The restore is neither done nor given up, so the database must not be opened:
+ * the next start may still replace it.
  */
 export class UnfinishedRestoreError extends Error {
   constructor(cause: unknown) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     super(
-      `The backup is only partly in place, because a file could not be moved (${reason}). Nothing is lost. Close other programs that may be using the Team-X data folder, then start Team-X again.`,
+      `Restoring the backup could not be finished, because a file could not be moved (${reason}). Nothing is lost. Close other programs that may be using the Team-X data folder, then start Team-X again.`,
       { cause },
     );
     this.name = 'UnfinishedRestoreError';
@@ -66,18 +61,33 @@ export class UnfinishedRestoreError extends Error {
 
 interface Swap {
   target: string;
-  /** False for a file that the restore only takes away. */
+  /** False for a target that the restore only takes away. */
   hasReplacement: boolean;
+  /** False when there was nothing to replace, so undoing takes the replacement away again. */
+  existed: boolean;
 }
 
-interface RestoreRequest {
-  backupPath: string;
-  /** Present once the renames have begun. */
-  swaps?: Swap[];
+type RestoreRequest =
+  | { backupPath: string; swaps?: Swap[]; isDone?: false }
+  | { isDone: true; swaps: Swap[] };
+
+/** Makes sure that the content of a file survives a power cut. */
+async function flush(file: string): Promise<void> {
+  const handle = await fs.open(file, 'r+');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 
+/** Replaces the request in one step, so that it is never half written. */
 async function writeRequest(backupsDir: string, request: RestoreRequest): Promise<void> {
-  await fs.writeFile(path.join(backupsDir, REQUEST_FILE), JSON.stringify(request));
+  const file = path.join(backupsDir, REQUEST_FILE);
+  const draft = `${file}.draft`;
+  await fs.writeFile(draft, JSON.stringify(request));
+  await flush(draft);
+  await fs.rename(draft, file);
 }
 
 export async function requestRestore(backupsDir: string, backupPath: string): Promise<void> {
@@ -85,34 +95,122 @@ export async function requestRestore(backupsDir: string, backupPath: string): Pr
   await writeRequest(backupsDir, { backupPath });
 }
 
-/** Copies the backup's database to `destination` as one checked file. */
-async function stageDatabase(source: string, destination: string): Promise<void> {
-  await fs.copyFile(source, destination);
-  // Backups made before 2026-12 may keep recent rows in a separate log.
-  await orIfMissing(fs.copyFile(`${source}-wal`, `${destination}-wal`), undefined);
-  const db = new Database(destination, { fileMustExist: true });
+const incoming = (target: string) => `${target}.incoming`;
+const previous = (target: string) => `${target}.previous`;
+
+async function clear(names: readonly string[]): Promise<void> {
+  for (const name of names) await fs.rm(name, { recursive: true, force: true });
+}
+
+const exists = async (name: string) => (await orIfMissing(fs.stat(name), null)) !== null;
+
+// ---------------------------------------------------------------------------
+// Copying and checking
+// ---------------------------------------------------------------------------
+
+/** Rejects unless `file` is a sound Team-X database that this version can open. */
+function checkDatabase(file: string, newestMigration: number): void {
+  const db = new Database(file, { fileMustExist: true });
   try {
     db.pragma('wal_checkpoint(TRUNCATE)');
     const result = db.pragma('quick_check', { simple: true });
     if (result !== 'ok') throw new Error(`The backup's database is damaged: ${String(result)}`);
+
+    const tables = db
+      .prepare("select 1 from sqlite_master where name in ('companies', '__drizzle_migrations')")
+      .all();
+    if (tables.length !== 2) throw new Error("The backup's database is not a Team-X database.");
+    const { newest } = db
+      .prepare('select max(created_at) as newest from __drizzle_migrations')
+      .get() as { newest: number | null };
+    if (Number(newest) > newestMigration) {
+      throw new Error(
+        'This backup was made by a newer version of Team-X. Update Team-X to restore it.',
+      );
+    }
   } finally {
     db.close();
   }
 }
 
-const incoming = (target: string) => `${target}.incoming`;
-const previous = (target: string) => `${target}.previous`;
+/** Copies the backup's database to `destination` as one checked file. */
+async function stageDatabase(
+  backupPath: string,
+  { dbSha256 }: BackupContents,
+  destination: string,
+  newestMigration: number,
+): Promise<void> {
+  const source = backupDbPath(backupPath);
+  // SQLite would read a log that an earlier attempt left here as part of this copy.
+  await clear([`${destination}-wal`, `${destination}-shm`]);
+  await fs.copyFile(source, destination);
+  if (dbSha256 !== null && (await hashFile(destination)) !== dbSha256) {
+    throw new Error("The backup's database is damaged: it is not the one that was backed up.");
+  }
+  // Backups made before 2026-12 may keep recent rows in a separate log.
+  await orIfMissing(fs.copyFile(`${source}-wal`, `${destination}-wal`), undefined);
+  checkDatabase(destination, newestMigration);
+  await flush(destination);
+}
+
+async function stageFile(source: string, destination: string, sha256: string | null) {
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await fs.copyFile(source, destination);
+  if (sha256 !== null && (await hashFile(destination)) !== sha256) {
+    throw new Error(
+      `The backup is damaged: "${path.basename(source)}" is not the file that was backed up.`,
+    );
+  }
+  await flush(destination);
+}
+
+/** Copies every vault file next to the live vaults, checked against its hash. */
+async function stageVaults(
+  backupPath: string,
+  { vaults }: BackupContents,
+  companiesBasePath: string,
+  records: readonly VaultRecord[],
+): Promise<void> {
+  const keyOf = (slug: string, name: string) => `${slug}/${name}`;
+  const recorded = new Map(records.map((row) => [keyOf(row.slug, row.path), row.sha256]));
+  const staged = new Set<string>();
+  for (const { slug, files } of vaults) {
+    for (const file of files) {
+      const key = keyOf(slug, file.path);
+      await stageFile(
+        path.join(vaultPath(backupCompaniesPath(backupPath), slug), file.path),
+        path.join(incoming(vaultPath(companiesBasePath, slug)), file.path),
+        // Version 1 has no hashes of its own, but its database does.
+        file.sha256 ?? recorded.get(key) ?? null,
+      );
+      staged.add(key);
+    }
+  }
+
+  // A file that was already missing when the backup was made. If the live vault
+  // has it, the restored database needs it, so it must not go with the rest.
+  for (const { slug, path: name, sha256 } of records) {
+    if (staged.has(keyOf(slug, name))) continue;
+    const vault = vaultPath(companiesBasePath, slug);
+    const live = path.join(vault, name);
+    if ((await orIfMissing(hashFile(live), null)) !== sha256) continue;
+    await stageFile(live, path.join(incoming(vault), name), sha256);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Swapping
+// ---------------------------------------------------------------------------
 
 /** Moves every replacement into place, or none of them. */
 async function swapAll(swaps: readonly Swap[]): Promise<void> {
   const undo: Array<() => Promise<unknown>> = [];
   try {
-    for (const { target, hasReplacement } of swaps) {
-      const moved = await orIfMissing(
-        fs.rename(target, previous(target)).then(() => true),
-        false,
-      );
-      if (moved) undo.push(() => fs.rename(previous(target), target));
+    for (const { target, hasReplacement, existed } of swaps) {
+      if (existed) {
+        await fs.rename(target, previous(target));
+        undo.push(() => fs.rename(previous(target), target));
+      }
       if (hasReplacement) {
         await fs.rename(incoming(target), target);
         undo.push(() => fs.rename(target, incoming(target)));
@@ -131,10 +229,10 @@ async function swapAll(swaps: readonly Swap[]): Promise<void> {
 /** Puts back what an earlier start set aside before it was cut off. */
 async function undoInterrupted(swaps: readonly Swap[]): Promise<void> {
   try {
-    for (const { target } of swaps) {
-      if (!(await orIfMissing(fs.stat(previous(target)), null))) continue;
-      await fs.rm(target, { recursive: true, force: true });
-      await fs.rename(previous(target), target);
+    for (const { target, existed } of swaps) {
+      const isAside = await exists(previous(target));
+      if (isAside || existed === false) await clear([target]);
+      if (isAside) await fs.rename(previous(target), target);
     }
   } catch (err) {
     throw new UnfinishedRestoreError(err);
@@ -144,58 +242,84 @@ async function undoInterrupted(swaps: readonly Swap[]): Promise<void> {
 /**
  * Finishes a restore that was asked for before the restart. Resolves to whether
  * there was one, and rejects with the workspace data untouched when it cannot
- * be done, or with `UnfinishedRestoreError` when it could not be put back yet.
+ * be done, or with `UnfinishedRestoreError` when the app must not open yet.
+ *
+ * `newestMigration` is the time of the newest migration this version knows.
  */
-export async function applyPendingRestore(paths: WorkspacePaths): Promise<boolean> {
+export async function applyPendingRestore(
+  paths: WorkspacePaths,
+  newestMigration: number,
+): Promise<boolean> {
   const { dbPath, companiesBasePath, backupsDir } = paths;
   const requestPath = path.join(backupsDir, REQUEST_FILE);
-  const request = await orIfMissing(fs.readFile(requestPath, 'utf-8'), null);
-  if (request === null) return false;
+  const json = await orIfMissing(fs.readFile(requestPath, 'utf-8'), null);
+  if (json === null) return false;
 
-  const swaps: Swap[] = [
-    { target: dbPath, hasReplacement: true },
-    { target: `${dbPath}-wal`, hasReplacement: false },
-    { target: `${dbPath}-shm`, hasReplacement: false },
-  ];
-  const clear = async (name: (target: string) => string) => {
-    for (const { target } of swaps) await fs.rm(name(target), { recursive: true, force: true });
-  };
-  // One attempt per request, so a bad backup cannot get in the way of every start.
-  const closeRequest = async () => {
-    await fs.rm(requestPath, { force: true });
-    await clear(incoming);
+  /** What cannot be removed now is tried again on the next start. */
+  const cleanUp = async (swaps: readonly Swap[]) => {
+    try {
+      await clear(swaps.flatMap(({ target }) => [incoming(target), previous(target)]));
+      await clear([requestPath]);
+    } catch (err) {
+      console.warn('[restore] the old data could not be removed yet:', err);
+    }
   };
 
+  let targets: string[] = [];
+  let swaps: Swap[];
   try {
-    const { backupPath, swaps: interrupted = [] } = JSON.parse(request) as RestoreRequest;
-    await undoInterrupted(interrupted);
-
-    const backupCompanies = path.join(backupPath, BACKUP_COMPANIES_DIR);
-    const slugs = await listFolders(backupCompanies);
-    for (const slug of slugs) {
-      swaps.push({ target: path.join(companiesBasePath, slug, 'vault'), hasReplacement: true });
+    const request = JSON.parse(json) as RestoreRequest;
+    if (request.isDone) {
+      await cleanUp(request.swaps);
+      return false;
     }
+    const { backupPath } = request;
+    await undoInterrupted(request.swaps ?? []);
 
-    await clear(incoming);
-    await clear(previous);
-    await stageDatabase(path.join(backupPath, BACKUP_DB_FILE), incoming(dbPath));
-    for (const slug of slugs) {
-      await fs.cp(
-        path.join(backupCompanies, slug, 'vault'),
-        incoming(path.join(companiesBasePath, slug, 'vault')),
-        { recursive: true },
-      );
+    const contents = await readBackupContents(backupPath);
+    // The live workspaces too: one that the backup has no files for ends up with none.
+    const slugs = new Set([
+      ...(await listFolders(companiesBasePath)),
+      ...contents.vaults.map(({ slug }) => slug),
+    ]);
+    targets = [
+      dbPath,
+      `${dbPath}-wal`,
+      `${dbPath}-shm`,
+      ...[...slugs].map((slug) => vaultPath(companiesBasePath, slug)),
+    ];
+    await clear(targets.flatMap((target) => [incoming(target), previous(target)]));
+
+    await stageDatabase(backupPath, contents, incoming(dbPath), newestMigration);
+    const records = readVaultRecords(incoming(dbPath));
+    await stageVaults(backupPath, contents, companiesBasePath, records);
+
+    swaps = [];
+    for (const target of targets) {
+      const hasReplacement = await exists(incoming(target));
+      const existed = await exists(target);
+      if (hasReplacement || existed) swaps.push({ target, hasReplacement, existed });
     }
-
     await writeRequest(backupsDir, { backupPath, swaps });
     await swapAll(swaps);
   } catch (err) {
-    // The request says what was set aside, so it stays until that is back.
-    if (!(err instanceof UnfinishedRestoreError)) await closeRequest();
+    if (err instanceof UnfinishedRestoreError) throw err;
+    // One attempt per request, so a bad backup cannot get in the way of every
+    // start. One that stays would be tried again, over the work done since.
+    try {
+      await clear([requestPath]);
+    } catch (stuck) {
+      throw new UnfinishedRestoreError(stuck);
+    }
+    await clear(targets.map(incoming)).catch(() => undefined);
     throw err;
   }
-  await closeRequest();
-  // The restore is done. What cannot be removed now goes with the next one.
-  await clear(previous).catch(() => undefined);
+
+  try {
+    await writeRequest(backupsDir, { isDone: true, swaps });
+  } catch (err) {
+    throw new UnfinishedRestoreError(err);
+  }
+  await cleanUp(swaps);
   return true;
 }
