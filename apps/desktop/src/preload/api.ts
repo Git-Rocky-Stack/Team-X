@@ -94,7 +94,6 @@ import type {
   CopilotExportResponse,
   CopilotInsightListArgs,
   CopilotInsightListResult,
-  CreateAuthorityGrantRequest,
   CreateBudgetPolicyRequest,
   CreateGoalRequest,
   CreateGoalResponse,
@@ -127,7 +126,6 @@ import type {
   ExtensionSummary,
   FireEmployeeRequest,
   GetCloudWorkspaceLinkRequest,
-  GetEffectiveAuthorityRequest,
   GetOperatorSharingReadinessRequest,
   GetThreadDigestRequest,
   Goal,
@@ -151,7 +149,6 @@ import type {
   LinkCloudWorkspaceRequest,
   ListApprovalItemsRequest,
   ListArtifactsRequest,
-  ListAuthorityGrantsRequest,
   ListBudgetLedgerEntriesRequest,
   ListCompanyTemplatesRequest,
   ListCompanyTemplatesResponse,
@@ -893,18 +890,16 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.extensionsDeleteSkillAssignment, { assignmentId }) as Promise<void>,
     },
     authority: {
-      list: (req: ListAuthorityGrantsRequest) =>
-        ipc.invoke(CHANNELS.authorityList, req) as Promise<AuthorityGrant[]>,
+      list: (req) => ipc.invoke(CHANNELS.authorityList, req) as Promise<AuthorityGrant[]>,
       listRequests: (req) =>
         ipc.invoke(CHANNELS.authorityListRequests, req) as Promise<AuthorityRequest[]>,
-      create: (req: CreateAuthorityGrantRequest) =>
-        ipc.invoke(CHANNELS.authorityCreate, req) as Promise<{ grantId: string }>,
+      create: (req) => ipc.invoke(CHANNELS.authorityCreate, req) as Promise<{ grantId: string }>,
       change: (req) => ipc.invoke(CHANNELS.authorityChange, req) as Promise<void>,
       delete: (grantId: string) =>
         ipc.invoke(CHANNELS.authorityDelete, { grantId }) as Promise<void>,
       reviewRequest: (req) =>
         ipc.invoke(CHANNELS.authorityReviewRequest, req) as Promise<{ grantId: string | null }>,
-      getEffective: (req: GetEffectiveAuthorityRequest) =>
+      getEffective: (req) =>
         ipc.invoke(CHANNELS.authorityGetEffective, req) as Promise<EffectiveAuthoritySnapshot>,
     },
     goals: {

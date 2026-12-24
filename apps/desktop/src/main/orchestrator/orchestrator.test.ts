@@ -619,6 +619,7 @@ describe('buildOrchestrator', () => {
           setTimeout(() => reject(new Error('recipient ticket pickup did not run')), 500),
         ),
       ]);
+      await vi.waitFor(() => expect(f.runsRepo.listByEmployee(chaseId)[0]?.status).toBe('success'));
 
       const assignedTickets = f.ticketsRepo.listByAssignee(chaseId);
       expect(assignedTickets).toHaveLength(1);

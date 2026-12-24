@@ -17,6 +17,7 @@ import type { BaseSQLiteDatabase, SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
+import { turnRequests } from '../schema-turn-requests.js';
 import {
   agentWakeupRequests,
   employeeRuntimeBindings,
@@ -28,7 +29,6 @@ import {
   skillAssignments,
   ticketCheckouts,
   tickets,
-  turnRequests,
 } from '../schema.js';
 
 export type EmployeeRow = typeof employees.$inferSelect;

@@ -3,9 +3,9 @@
  * people, chat, extensions and authority.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { ApprovalItem } from '../approvals.js';
 import type { BudgetLedgerEntry, BudgetOverview, BudgetPolicy } from '../budgets.js';
 import type {
-  ApprovalItem,
   ArtifactRecord,
   AuthorityGrant,
   AuthorityRequest,

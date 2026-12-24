@@ -9,7 +9,8 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 
 import type { Schema } from '../client.js';
-import { threads, turnRequests } from '../schema.js';
+import { turnRequests } from '../schema-turn-requests.js';
+import { threads } from '../schema.js';
 
 export interface TurnRequest {
   /** `agent-reply` when a colleague asked: the turn then reads the conversation differently. */

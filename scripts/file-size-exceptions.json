@@ -14,11 +14,11 @@
       "reason": "Static content: the User Guide copy (sections, tasks, actions). Data, not logic; the checklist tasks already live apart in guide-tasks.ts."
     },
     "packages/shared-types/src/entities.ts": {
-      "maxLines": 1539,
+      "maxLines": 1467,
       "reason": "Declarative: the shared entity type vocabulary, no logic. Split candidate by domain (people, work, extensions, local runtime) like ipc/ when it next grows."
     },
     "packages/shared-types/src/events.ts": {
-      "maxLines": 1558,
+      "maxLines": 1506,
       "reason": "Declarative: the closed EventType list plus one payload interface per event, kept together so the runtime list and the union cannot drift."
     }
   }

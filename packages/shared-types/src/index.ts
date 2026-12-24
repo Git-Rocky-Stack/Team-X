@@ -1,6 +1,7 @@
 export * from './roles.js';
 export * from './providers.js';
 export * from './entities.js';
+export * from './approvals.js';
 export * from './budgets.js';
 export * from './events.js';
 export * from './work-events.js';

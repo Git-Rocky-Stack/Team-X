@@ -4,11 +4,9 @@
  * routines, budgets, approvals, artifacts, memory, employees and chat.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { ApprovalDecisionStatus, ApprovalItemKind, ApprovalItemStatus } from '../approvals.js';
 import type { BudgetPolicyPeriod, BudgetScopeKind } from '../budgets.js';
 import type {
-  ApprovalDecisionStatus,
-  ApprovalItemKind,
-  ApprovalItemStatus,
   AutonomyBenchmarkScenarioId,
   CompanyImportPreview,
   CompanyPackageManifest,

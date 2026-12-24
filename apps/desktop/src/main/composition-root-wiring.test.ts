@@ -188,6 +188,8 @@ describe('main/index.ts — one execution policy for every model call (audit P1-
     const analyzer = src.slice(src.indexOf('system-copilot employee ${systemCopilotId} not found'));
     expect(analyzer.slice(0, 400)).toContain('await resolveProvider(emp)');
     const writeSide = src.slice(src.indexOf('const writeProviderComplete: WriteSideCompleteFn'));
-    expect(writeSide.slice(0, 800)).toContain('await resolveProvider(actorRow)');
+    expect(writeSide.slice(0, writeSide.indexOf('const writeSide ='))).toContain(
+      'await resolveProvider(actorRow)',
+    );
   });
 });
