@@ -141,6 +141,13 @@ describe('waiting for the end of a process', () => {
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
   });
 
+  it('gives up as well when the system refuses to end it', async () => {
+    const { child, settled } = end(async () => true);
+    child.kill.mockImplementation(() => !child.emit('error', new Error('EPERM')));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toHaveBeenCalledWith(false);
+  });
+
   it('gives up when the system never answers', async () => {
     const { child, settled } = end(() => new Promise(() => undefined));
     child.close();

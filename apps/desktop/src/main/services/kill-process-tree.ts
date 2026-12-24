@@ -47,6 +47,10 @@ export async function endProcessTree(
 ): Promise<boolean> {
   if (child.pid === undefined || isOver(child)) return true;
 
+  // A system that refuses to end a process reports it here, and Node ends the
+  // app over an error that nobody listens to.
+  child.on('error', () => undefined);
+
   // `close` comes when nothing holds the output any more. `exit` can come long before that.
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   const ended = signalTree(child).then(async (isSignalled) => {
@@ -60,8 +64,8 @@ export async function endProcessTree(
   let timer: NodeJS.Timeout | undefined;
   const outOfTime = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => {
-      child.kill('SIGKILL');
       resolve(false);
+      child.kill('SIGKILL');
     }, withinMs);
   });
   return Promise.race([ended, outOfTime]).finally(() => clearTimeout(timer));

@@ -537,6 +537,38 @@ describe('LruPool.setMaxConcurrent during a load', () => {
   });
 });
 
+describe('LruPool.acquire while a server is still ending', () => {
+  async function releaseSlowly(max: number) {
+    const loadModel = makeLoadModel(() => makeFakeHandle());
+    const pool = createLruPool({ loadModel }, max);
+    const leaving = await pool.acquire('leaving');
+    let end: () => void = () => undefined;
+    vi.mocked(leaving.stop).mockReturnValue(
+      new Promise((resolve) => {
+        end = resolve;
+      }),
+    );
+    void pool.release('leaving');
+    const next = pool.acquire('next');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return { loadModel, next, end: () => end() };
+  }
+
+  it('waits for its place', async () => {
+    const { loadModel, next, end } = await releaseSlowly(1);
+    expect(loadModel).toHaveBeenCalledTimes(1);
+    end();
+    await next;
+    expect(loadModel).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not wait when there is another place', async () => {
+    const { next, end } = await releaseSlowly(2);
+    await expect(next).resolves.toBeDefined();
+    end();
+  });
+});
+
 describe('LruPool crash handling', () => {
   function makeCrashableHandle(port: number) {
     let crash: () => void = () => undefined;

@@ -74,6 +74,13 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
     }
   }
 
+  /** A server holds its memory until it has ended, also when its place was given back. */
+  async function waitForPlace() {
+    while (stopping.size > 0 && entries.size + stopping.size + 1 > maxConcurrent) {
+      await Promise.race(stopping);
+    }
+  }
+
   function commit(modelId: string, handle: ServerHandle) {
     const now = Date.now();
     const entry: LoadedEntry = { modelId, handle, loadedAt: now, lastAccessedAt: now };
@@ -88,6 +95,7 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
     isLoading = true;
     try {
       await makeRoom();
+      await waitForPlace();
       const handle = await deps.loadModel(modelId, shutdown.signal);
       if (shutdown.signal.aborted) {
         await stopQuietly(handle);
