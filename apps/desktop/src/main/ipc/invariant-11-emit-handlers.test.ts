@@ -92,7 +92,8 @@ class FakeTicketsRepo implements IpcTicketsRepo {
     return id;
   }
   getById(id: string): TicketRow | null {
-    return this.rows.find((r) => r.id === id) ?? null;
+    const row = this.rows.find((r) => r.id === id);
+    return row ? { ...row } : null;
   }
   listByCompany(_companyId: string): TicketRow[] {
     return [];

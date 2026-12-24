@@ -256,13 +256,11 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
       if (req.targetDate !== undefined) patchedKeys.push('targetDate');
 
       const fields = readProjectFields(req, 'projects.update');
+      // The form sends the lead it was opened with, who may have left since the project finished.
+      if (fields.leadId === project.leadId) fields.leadId = undefined;
       validateLinks(
         project.companyId,
-        {
-          goalId: fields.goalId,
-          // A finished project may keep a lead who was fired since.
-          employeeId: fields.leadId === project.leadId ? null : fields.leadId,
-        },
+        { goalId: fields.goalId, employeeId: fields.leadId },
         'projects.update',
       );
 
@@ -275,6 +273,9 @@ export function createPlanningHandlers(ctx: HandlerContext): PlanningHandlers {
         title: optionalTitle(req.title, 'projects.update', 'title'),
         status: optionalChoice(req.status, PROJECT_STATUSES, 'projects.update', 'status'),
       });
+      // Taking a project up again leaves it without a lead who is gone.
+      const leadChanged = projectsRepo.getById(req.projectId)?.leadId !== project.leadId;
+      if (leadChanged && !patchedKeys.includes('leadId')) patchedKeys.push('leadId');
 
       if ((req.status !== undefined || goalBindingChanged) && previousGoalId) {
         goalsRepo.recalcProgress(previousGoalId);

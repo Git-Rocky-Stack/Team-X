@@ -784,6 +784,56 @@ describe('meeting service — model-generated minutes', () => {
     expect(h.f.ticketsRepo.listByCompany(h.f.companyId)[0]?.assigneeId ?? null).toBeNull();
   });
 
+  const FOLLOW_UP = (fx: Fixture) =>
+    JSON.stringify({
+      summary: 'Bob tests the payment flow.',
+      actionItems: [{ title: 'Test the payment flow', assigneeId: fx.ctoId }],
+    });
+
+  it.each(['before the end', 'while the minutes are written'])(
+    'gives no work to somebody who left %s',
+    async (when) => {
+      h = await buildHarness({
+        reply: (fx) => {
+          if (when !== 'before the end') fx.employeesRepo.fire(fx.ctoId);
+          return FOLLOW_UP(fx);
+        },
+      });
+      const { f } = h;
+      const { meetingId } = await holdMeeting(f);
+      if (when === 'before the end') f.employeesRepo.fire(f.ctoId);
+
+      const result = await f.meetingService.endMeeting(meetingId);
+
+      const [ticket] = f.ticketsRepo.listByCompany(f.companyId);
+      expect(ticket).toMatchObject({
+        title: 'Test the payment flow',
+        assigneeId: null,
+        description:
+          'Action item from the meeting "Launch readiness". It was meant for Bob, who no longer works here.',
+      });
+      expect(f.events.find((e) => e.type === 'ticket.created')?.payload).toMatchObject({
+        assigneeId: null,
+      });
+      // The minutes are a record, so they still name them.
+      expect(result.minutesMd).toContain('- [ ] Test the payment flow (Bob)');
+    },
+  );
+
+  it('offers the model only people who still work here, and has one of them ask', async () => {
+    h = await buildHarness({ reply: JSON.stringify({ summary: 'Done.', actionItems: [] }) });
+    const { f } = h;
+    const { meetingId } = await holdMeeting(f);
+    f.employeesRepo.fire(f.ceoId);
+
+    await f.meetingService.endMeeting(meetingId);
+
+    expect(h.resolvedFor).toEqual([f.ctoId]);
+    const prompt = String(h.providerCalls[0]?.messages[0]?.content);
+    expect(prompt).toContain(`id: ${f.ctoId}`);
+    expect(prompt).not.toContain(`id: ${f.ceoId}`);
+  });
+
   it('falls back to transcript-only minutes when the reply is not valid minutes JSON', async () => {
     h = await buildHarness({
       reply: JSON.stringify({

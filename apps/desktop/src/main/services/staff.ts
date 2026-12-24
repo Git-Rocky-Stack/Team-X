@@ -1,8 +1,8 @@
-import { FIRED_STATUS } from '../db/repos/employees.js';
+import { GONE_STATUSES } from '../db/repos/employees.js';
 
 /** Whether this employee can be given work. A fired person's row stays, so history can name them. */
 export function isStaff(employee: { status: string }): boolean {
-  return employee.status !== FIRED_STATUS && employee.status !== 'archived';
+  return !GONE_STATUSES.includes(employee.status);
 }
 
 /** Looks an employee up to give them work: somebody who no longer works here is not found. */

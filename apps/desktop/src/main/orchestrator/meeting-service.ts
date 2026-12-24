@@ -19,7 +19,7 @@ import type { CreateMeetingInput, MeetingRow } from '../db/repos/meetings.js';
 import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { CreateTicketInput } from '../db/repos/tickets.js';
 import { LOCAL_OWNER_OPERATOR_ID } from '../services/operator-access-service.js';
-import { findStaff } from '../services/staff.js';
+import { findStaff, isStaff } from '../services/staff.js';
 
 import type { Orchestrator, OrchestratorEmployeesRepo } from './contracts.js';
 import type { EventBus } from './event-bus.js';
@@ -159,12 +159,18 @@ export function createMeetingService(opts: MeetingServiceOptions) {
   ): Promise<{ summary: string; actionItems: MeetingActionItem[] } | null> {
     if (!minutes) return null;
     try {
-      const chair = employeesRepo.getById(meeting.chairId);
-      if (!chair) throw new Error(`chair employee not found: ${meeting.chairId}`);
-      const attendees = attendeeIds
+      const everyone = [...new Set([meeting.chairId, ...attendeeIds])]
         .map((id) => employeesRepo.getById(id))
-        .filter((e): e is NonNullable<typeof e> => e !== null)
-        .map((e) => ({ id: e.id, name: e.name, title: e.title }));
+        .filter((e): e is NonNullable<typeof e> => e !== null);
+      // The chair comes first. Should they have left, somebody else who was there writes them.
+      const chair = everyone.find(isStaff);
+      if (!chair) throw new Error('nobody who attended still works here');
+      const attendees = everyone.map((e) => ({
+        id: e.id,
+        name: e.name,
+        title: e.title,
+        hasLeft: !isStaff(e),
+      }));
       return await generateMeetingMinutes(minutes, {
         companyId: meeting.companyId,
         threadId: meeting.threadId,
@@ -194,7 +200,11 @@ export function createMeetingService(opts: MeetingServiceOptions) {
       .join('\n');
   }
 
-  function emitTicketCreated(meeting: MeetingRow, ticketId: string, item: MeetingActionItem): void {
+  function emitTicketCreated(
+    meeting: MeetingRow,
+    ticketId: string,
+    { title, assigneeId }: { title: string; assigneeId: string | null },
+  ): void {
     bus.emit<TicketCreatedPayload>({
       type: 'ticket.created',
       companyId: meeting.companyId,
@@ -203,8 +213,8 @@ export function createMeetingService(opts: MeetingServiceOptions) {
       payload: {
         ticketId,
         companyId: meeting.companyId,
-        title: item.title,
-        assigneeId: item.assigneeId ?? null,
+        title,
+        assigneeId,
         createdAt: Date.now(),
       },
     });
@@ -379,17 +389,24 @@ export function createMeetingService(opts: MeetingServiceOptions) {
         const ticketIds: string[] = [];
         for (const item of actionItems) {
           try {
+            // They may have left during the meeting, or while the minutes were written.
+            const meantFor = item.assigneeId ? employeesRepo.getById(item.assigneeId) : null;
+            const assigneeId = meantFor && isStaff(meantFor) ? meantFor.id : null;
+            const source = `Action item from the meeting "${meeting.agenda || 'Meeting'}".`;
             const ticketId = ticketsRepo.create({
               companyId: meeting.companyId,
               title: item.title,
-              description: `Action item from the meeting "${meeting.agenda || 'Meeting'}".`,
+              description:
+                meantFor && !assigneeId
+                  ? `${source} It was meant for ${meantFor.name}, who no longer works here.`
+                  : source,
               priority: item.priority ?? 'medium',
               reporterId: humanUserId,
               reporterKind: 'system',
-              assigneeId: item.assigneeId ?? null,
+              assigneeId,
             });
             ticketIds.push(ticketId);
-            emitTicketCreated(meeting, ticketId, item);
+            emitTicketCreated(meeting, ticketId, { title: item.title, assigneeId });
           } catch (err) {
             logger.warn(`could not create a ticket for action item "${item.title}"`, err);
           }

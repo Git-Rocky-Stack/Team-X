@@ -2,6 +2,8 @@ import type { Tool } from '@team-x/intelligence';
 import type { EventType } from '@team-x/shared-types';
 import { z } from 'zod';
 
+import { announceTicketStatus } from '../announce-ticket-status.js';
+
 import { type AgenticToolsWriteDeps, checkAborted, plannerOf, trackerOf } from './deps.js';
 
 /** Result envelope for `review_deliverable`. */
@@ -36,7 +38,7 @@ export function buildReviewDeliverableTool(
       '(approve|request_changes|reject). Optional: `comment` (free-text reason), ' +
       '`planId` (links the review to a decomposition for escalation accounting). ' +
       'The ticket must be in `done` status. `reject` reopens it, with the same ' +
-      'assignee; `approve` and `request_changes` leave it done. Emits ' +
+      'assignee unless they have left; `approve` and `request_changes` leave it done. Emits ' +
       '`review.requested` at start and `review.completed` at finish. On `reject`, ' +
       'when the linked plan has hit `planner_escalation_threshold` consecutive ' +
       'failures, also emits `task.escalated`. Returns ' +
@@ -115,8 +117,8 @@ export function buildReviewDeliverableTool(
       const outcome = outcomeMap[args.action];
 
       // The summary took a model call: reopen only what is still finished.
-      const reopened =
-        args.action === 'reject' && deps.ticketsRepo.getById(args.ticketId)?.status === 'done';
+      const current = deps.ticketsRepo.getById(args.ticketId);
+      const reopened = args.action === 'reject' && current?.status === 'done';
       if (reopened) deps.ticketsRepo.reopen(args.ticketId);
 
       let escalated = false;
@@ -141,13 +143,7 @@ export function buildReviewDeliverableTool(
         planId: args.planId ?? null,
         escalated,
       });
-      if (reopened) {
-        emit('ticket.reopened', {
-          ticketId: args.ticketId,
-          companyId: deps.companyId,
-          reopenedAt: deps.now?.() ?? Date.now(),
-        });
-      }
+      if (reopened) announceTicketStatus({ ...deps, emit }, current);
 
       return {
         ticketId: args.ticketId,

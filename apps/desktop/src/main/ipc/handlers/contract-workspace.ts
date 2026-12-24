@@ -20,6 +20,7 @@ import type {
   BudgetLedgerEntry,
   BudgetOverview,
   BudgetPolicy,
+  ChangeAuthorityGrantsRequest,
   ChatMessage,
   CompaniesCreateRequest,
   CompaniesCreateResponse,
@@ -525,6 +526,9 @@ export interface IpcHandlersWorkspace {
 
   /** `authority.create` — create a company-default or employee-override authority grant. */
   authorityCreate(req: CreateAuthorityGrantRequest): Promise<{ grantId: string }>;
+
+  /** `authority.change` — take permissions of a workspace away and add others, all or none. */
+  authorityChange(req: ChangeAuthorityGrantsRequest): Promise<void>;
 
   /** `authority.delete` — delete one persisted authority grant. */
   authorityDelete(req: DeleteAuthorityGrantRequest): Promise<void>;

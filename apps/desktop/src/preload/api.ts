@@ -410,6 +410,7 @@ const CHANNELS = {
   authorityList: 'authority.list',
   authorityListRequests: 'authority.listRequests',
   authorityCreate: 'authority.create',
+  authorityChange: 'authority.change',
   authorityDelete: 'authority.delete',
   authorityReviewRequest: 'authority.reviewRequest',
   authorityGetEffective: 'authority.getEffective',
@@ -898,6 +899,7 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.authorityListRequests, req) as Promise<AuthorityRequest[]>,
       create: (req: CreateAuthorityGrantRequest) =>
         ipc.invoke(CHANNELS.authorityCreate, req) as Promise<{ grantId: string }>,
+      change: (req) => ipc.invoke(CHANNELS.authorityChange, req) as Promise<void>,
       delete: (grantId: string) =>
         ipc.invoke(CHANNELS.authorityDelete, { grantId }) as Promise<void>,
       reviewRequest: (req) =>

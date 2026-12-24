@@ -13,10 +13,11 @@ export function PortabilitySection() {
   const company = companies.find((entry) => entry.id === companyId) ?? null;
   return (
     <>
+      {/* Not keyed: importing opens the new workspace, and says here that it did. */}
       <ImportPackagePlate companyId={companyId} />
-      <ExportPlate company={company} />
+      <ExportPlate key={`export:${companyId}`} company={company} />
       <TemplatesPlate />
-      {company ? <SharingPlate company={company} /> : null}
+      {company ? <SharingPlate key={`sharing:${companyId}`} company={company} /> : null}
     </>
   );
 }

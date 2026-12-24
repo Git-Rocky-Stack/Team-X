@@ -29,6 +29,7 @@ import { RadioPads } from '@/components/ui/radio-pads.js';
 import { useEveryEmployee } from '@/hooks/use-employees.js';
 import {
   useAuthorityGrants,
+  useChangeAuthorityGrants,
   useCreateAuthorityGrant,
   useDeleteAuthorityGrant,
   useInstalledExtensions,
@@ -63,7 +64,8 @@ const RESOURCE_NAMES: Record<string, string> = {
 export function PermissionsSection() {
   const companyId = useAppStore((state) => state.companyId);
   return companyId ? (
-    <PermissionPlates companyId={companyId} />
+    // A folder typed here, or one still being chosen, is meant for this workspace only.
+    <PermissionPlates key={companyId} companyId={companyId} />
   ) : (
     <Plate title="Extension permissions">
       <SubviewState state="empty" title="Select a workspace to set its permissions" />
@@ -73,31 +75,16 @@ export function PermissionsSection() {
 
 function PermissionPlates({ companyId }: { companyId: string }) {
   const grantsQuery = useAuthorityGrants(companyId);
-  const createGrant = useCreateAuthorityGrant();
-  const deleteGrant = useDeleteAuthorityGrant(companyId);
-
-  async function apply({ remove, add }: ReturnType<typeof presetChanges>) {
-    // Taken away first: stopping half way must never leave more allowed than before or after.
-    for (const grantId of remove) await deleteGrant.mutateAsync(grantId);
-    for (const grant of add) {
-      await createGrant.mutateAsync({
-        ...grant,
-        companyId,
-        scopeKind: 'company',
-        scopeId: companyId,
-      });
-    }
-    await grantsQuery.refetch();
-  }
+  const { mutateAsync: change } = useChangeAuthorityGrants(companyId);
 
   const applyPreset = useMutation({
-    mutationFn: (preset: ExtensionPreset) => apply(presetChanges(grantsQuery.data ?? [], preset)),
+    mutationFn: (preset: ExtensionPreset) => change(presetChanges(grantsQuery.data ?? [], preset)),
   });
   const allowWebPages = useMutation({
-    mutationFn: (allow: boolean) => apply(webPageChanges(grantsQuery.data ?? [], allow)),
+    mutationFn: (allow: boolean) => change(webPageChanges(grantsQuery.data ?? [], allow)),
   });
   const giveCeoShell = useMutation({
-    mutationFn: (isOn: boolean) => apply(ceoShellChanges(grantsQuery.data ?? [], isOn)),
+    mutationFn: (isOn: boolean) => change(ceoShellChanges(grantsQuery.data ?? [], isOn)),
   });
   const isSaving = applyPreset.isPending || allowWebPages.isPending || giveCeoShell.isPending;
 

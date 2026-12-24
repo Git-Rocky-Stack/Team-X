@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ChangeAuthorityGrantsRequest } from '@team-x/shared-types';
 
 import { ipc } from '@/lib/ipc.js';
 import { requireString } from '@/lib/required.js';
@@ -48,6 +49,22 @@ export function useCreateAuthorityGrant() {
       qc.invalidateQueries({ queryKey: ['audit'] });
       qc.invalidateQueries({ queryKey: ['employees', req.companyId] });
       qc.invalidateQueries({ queryKey: ['effective-authority', req.companyId] });
+    },
+  });
+}
+
+/** Changes several permissions of a workspace at once. Settles when the new ones are on screen. */
+export function useChangeAuthorityGrants(companyId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (change: Omit<ChangeAuthorityGrantsRequest, 'companyId'>) =>
+      ipc.authority.change({ companyId, ...change }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['authority-requests', companyId] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
+      qc.invalidateQueries({ queryKey: ['employees', companyId] });
+      qc.invalidateQueries({ queryKey: ['effective-authority', companyId] });
+      return qc.invalidateQueries({ queryKey: ['authority', companyId] });
     },
   });
 }

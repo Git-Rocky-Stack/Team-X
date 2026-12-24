@@ -7,8 +7,8 @@
  */
 import '@/components/console/test-setup';
 
-import type { AuthorityGrant } from '@team-x/shared-types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { AuthorityGrant, ChangeAuthorityGrantsRequest } from '@team-x/shared-types';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EXTENSION_PRESETS, type ExtensionPreset } from './extension-presets.js';
@@ -40,6 +40,7 @@ const preset = (name: ExtensionPreset) =>
 let grants: AuthorityGrant[];
 const list = vi.fn();
 const create = vi.fn();
+const change = vi.fn();
 const remove = vi.fn();
 const selectDirectory = vi.fn();
 
@@ -48,6 +49,12 @@ beforeEach(() => {
   list.mockReset().mockImplementation(async () => [...grants]);
   create.mockReset().mockImplementation(async (request: Partial<AuthorityGrant>) => {
     grants.push(grant(`new-${grants.length}`, request));
+  });
+  change.mockReset().mockImplementation(async (request: ChangeAuthorityGrantsRequest) => {
+    grants = [
+      ...grants.filter(({ id }) => !request.remove.includes(id)),
+      ...request.add.map((entry) => grant(`new-${entry.resourceId}`, entry)),
+    ];
   });
   remove.mockReset().mockImplementation(async (grantId: string) => {
     grants = grants.filter(({ id }) => id !== grantId);
@@ -58,7 +65,7 @@ beforeEach(() => {
 
 function renderSection() {
   return renderWithBridge(<PermissionsSection />, {
-    authority: { list, create, delete: remove },
+    authority: { list, create, change, delete: remove },
     employees: { list: async () => [{ id: 'emp-1', name: 'Iris' }] },
     extensions: { list: async () => [{ id: 'ext-1', name: 'Release Notes' }] },
     system: { selectDirectory },
@@ -97,39 +104,33 @@ describe('PermissionsSection presets', () => {
     renderSection();
     fireEvent.click(await screen.findByRole('radio', { name: 'Advanced' }));
 
-    await waitFor(() =>
-      expect(create).toHaveBeenCalledWith(
-        {
-          companyId: COMPANY,
-          scopeKind: 'company',
-          scopeId: COMPANY,
-          resourceKind: 'capability',
-          resourceId: '*',
-          permission: 'allow',
-        },
-        expect.anything(),
-      ),
-    );
-    expect(remove.mock.calls.map(([grantId]) => grantId)).toEqual(
-      preset('safe').map(({ id }) => id),
-    );
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Advanced' })).toBeChecked());
+    // In one step, so that nothing can fail half way.
+    expect(change.mock.calls.map(([request]) => request)).toEqual([
+      {
+        companyId: COMPANY,
+        remove: preset('safe').map(({ id }) => id),
+        add: [{ resourceKind: 'capability', resourceId: '*', permission: 'allow' }],
+      },
+    ]);
     expect(grants.map(({ id }) => id)).toContain('own');
   });
 
   it('cannot be changed again while a preset is being applied', async () => {
-    create.mockReturnValue(new Promise(() => undefined));
+    change.mockReturnValue(new Promise(() => undefined));
     renderSection();
     fireEvent.click(await screen.findByRole('radio', { name: 'Safe' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Advanced' })).toBeDisabled());
   });
 
   it('says why a preset could not be applied', async () => {
-    create.mockRejectedValue(new Error('The database is locked.'));
+    grants = preset('advanced');
+    change.mockRejectedValue(new Error('The database is locked.'));
     renderSection();
     fireEvent.click(await screen.findByRole('radio', { name: 'Safe' }));
     expect(await screen.findByText(/the database is locked/i)).toBeVisible();
     expect(screen.getByText('Not saved')).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Advanced' })).toBeChecked();
   });
 });
 
@@ -145,13 +146,10 @@ describe('PermissionsSection web pages', () => {
     fireEvent.click(await webPages());
 
     await waitFor(() =>
-      expect(create.mock.calls[0]?.[0]).toEqual({
+      expect(change.mock.calls[0]?.[0]).toEqual({
         companyId: COMPANY,
-        scopeKind: 'company',
-        scopeId: COMPANY,
-        resourceKind: 'capability',
-        resourceId: 'network',
-        permission: 'allow',
+        remove: [],
+        add: [{ resourceKind: 'capability', resourceId: 'network', permission: 'allow' }],
       }),
     );
     await waitFor(async () => expect(await webPages()).toBeChecked());
@@ -168,7 +166,7 @@ describe('PermissionsSection web pages', () => {
     renderSection();
     fireEvent.click(await webPages());
     await waitFor(async () => expect(await webPages()).not.toBeChecked());
-    expect(remove.mock.calls.map(([grantId]) => grantId)).toEqual(['web-1', 'web-2']);
+    expect(change.mock.calls[0]?.[0]).toMatchObject({ remove: ['web-1', 'web-2'], add: [] });
   });
 
   it('is not offered where it would change nothing or take tools away', async () => {
@@ -198,12 +196,10 @@ describe('PermissionsSection shell of the CEO', () => {
     fireEvent.click(await ceoShell());
 
     await waitFor(() =>
-      expect(create.mock.calls[0]?.[0]).toEqual({
+      expect(change.mock.calls[0]?.[0]).toEqual({
         companyId: COMPANY,
-        scopeKind: 'company',
-        scopeId: COMPANY,
-        resourceKind: 'capability',
-        ...denial,
+        remove: [],
+        add: [{ resourceKind: 'capability', ...denial }],
       }),
     );
     await waitFor(async () => expect(await ceoShell()).not.toBeChecked());
@@ -217,8 +213,7 @@ describe('PermissionsSection shell of the CEO', () => {
     expect(await ceoShell()).not.toBeChecked();
     fireEvent.click(await ceoShell());
     await waitFor(async () => expect(await ceoShell()).toBeChecked());
-    expect(remove.mock.calls.map(([grantId]) => grantId)).toEqual(['off-1', 'off-2']);
-    expect(create).not.toHaveBeenCalled();
+    expect(change.mock.calls[0]?.[0]).toMatchObject({ remove: ['off-1', 'off-2'], add: [] });
   });
 
   it('says that Safe has no shell for anyone', async () => {
@@ -304,6 +299,44 @@ describe('PermissionsSection list', () => {
       ),
     );
     await waitFor(() => expect(screen.getByLabelText('Allow another folder')).toHaveValue(''));
+  });
+});
+
+describe('PermissionsSection after a change of workspace', () => {
+  const folder = () => screen.findByLabelText('Allow another folder');
+  const switchTo = (companyId: string) => act(() => useAppStore.setState({ companyId }));
+
+  it('forgets the folder that was typed for the other one', async () => {
+    renderSection();
+    fireEvent.change(await folder(), { target: { value: 'C:\\Private' } });
+    switchTo('co-2');
+    expect(await folder()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+  });
+
+  it('ignores a folder that is chosen after the switch', async () => {
+    let choose: (chosen: object) => void = () => undefined;
+    selectDirectory.mockReturnValue(
+      new Promise((resolve) => {
+        choose = resolve;
+      }),
+    );
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse' }));
+    await waitFor(() => expect(selectDirectory).toHaveBeenCalled());
+    switchTo('co-2');
+    await act(async () => choose({ canceled: false, folderPath: 'C:\\Private' }));
+    expect(await folder()).toHaveValue('');
+  });
+
+  it('does not show the other one’s failure', async () => {
+    change.mockRejectedValue(new Error('The database is locked.'));
+    renderSection();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Safe' }));
+    expect(await screen.findByText(/the database is locked/i)).toBeVisible();
+    switchTo('co-2');
+    await folder();
+    expect(screen.queryByText(/the database is locked/i)).toBeNull();
   });
 });
 

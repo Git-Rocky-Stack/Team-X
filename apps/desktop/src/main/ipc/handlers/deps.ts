@@ -26,7 +26,11 @@ import type {
   UpdateEmployeeProfileInput,
 } from '../../db/repos/employees.js';
 import type { EventRow } from '../../db/repos/events.js';
-import type { AuthorityGrantRow, AuthorityRequestRow } from '../../db/repos/extensions.js';
+import type {
+  AuthorityGrantRow,
+  AuthorityRequestRow,
+  CreateAuthorityGrantInput,
+} from '../../db/repos/extensions.js';
 import type { CreateGoalInput, GoalRow, UpdateGoalInput } from '../../db/repos/goals.js';
 import type { McpServersRepo } from '../../db/repos/mcp-servers.js';
 import type { MeetingRow } from '../../db/repos/meetings.js';
@@ -383,14 +387,11 @@ export interface IpcRunsRepo {
 }
 
 export interface IpcAuthorityRepo {
-  createGrant(input: {
-    scopeKind: 'company' | 'employee' | 'extension';
-    scopeId: string;
-    resourceKind: 'capability' | 'path';
-    resourceId: string;
-    permission: 'allow' | 'deny' | 'prompt';
-    metadataJson?: string | null;
-  }): string;
+  createGrant(input: CreateAuthorityGrantInput): string;
+  changeGrants(change: { remove: string[]; add: CreateAuthorityGrantInput[] }): {
+    removed: AuthorityGrantRow[];
+    added: AuthorityGrantRow[];
+  };
   getGrantById(id: string): AuthorityGrantRow | null;
   listByCompany(companyId: string): AuthorityGrantRow[];
   listForEmployee(companyId: string, employeeId: string): AuthorityGrantRow[];

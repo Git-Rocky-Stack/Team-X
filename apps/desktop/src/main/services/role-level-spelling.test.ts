@@ -27,6 +27,7 @@ import { createAuditRepo } from '../db/repos/audit.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
 import { type EmployeeRow, createEmployeesRepo } from '../db/repos/employees.js';
 import { createMeetingsRepo } from '../db/repos/meetings.js';
+import { createMessagesRepo } from '../db/repos/messages.js';
 import { createOrgEdgesRepo } from '../db/repos/orgchart.js';
 import { createPendingDelegationsRepo } from '../db/repos/pending-delegations.js';
 import { createProjectsRepo } from '../db/repos/projects.js';
@@ -83,6 +84,7 @@ describe('a hired Senior Management employee clears every level gate', () => {
       actorKind: 'agent',
       employeesRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
+      messagesRepo: createMessagesRepo(ctx.db),
       projectsRepo: createProjectsRepo(ctx.db),
       pendingDelegationsRepo: createPendingDelegationsRepo(ctx.db),
       bus: { emit: () => undefined },

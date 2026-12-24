@@ -318,6 +318,26 @@ export function createSkillAssignmentsRepo<TRunResult>(db: ExtensionsDb<TRunResu
 export type SkillAssignmentsRepo = ReturnType<typeof createSkillAssignmentsRepo>;
 
 export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
+  function insertGrant(
+    on: Pick<ExtensionsDb<TRunResult>, 'insert'>,
+    input: CreateAuthorityGrantInput,
+  ) {
+    const now = Date.now();
+    const row = {
+      id: nanoid(),
+      scopeKind: input.scopeKind,
+      scopeId: input.scopeId,
+      resourceKind: input.resourceKind,
+      resourceId: input.resourceId,
+      permission: input.permission,
+      metadataJson: input.metadataJson ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    on.insert(authorityGrants).values(row).run();
+    return row;
+  }
+
   function toAuthorityGrantRow(row: typeof authorityGrants.$inferSelect): AuthorityGrantRow {
     return {
       ...row,
@@ -332,22 +352,39 @@ export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   // callback, which is a trap this object literal has no reason to carry.
   const impl = {
     createGrant(input: CreateAuthorityGrantInput): string {
-      const id = nanoid();
-      const now = Date.now();
-      db.insert(authorityGrants)
-        .values({
-          id,
-          scopeKind: input.scopeKind,
-          scopeId: input.scopeId,
-          resourceKind: input.resourceKind,
-          resourceId: input.resourceId,
-          permission: input.permission,
-          metadataJson: input.metadataJson ?? null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      return id;
+      return insertGrant(db, input).id;
+    },
+
+    /**
+     * Takes grants away and adds others in one step: when a write fails, all of
+     * the old ones still apply. Returns the rows that were really removed and
+     * added; one that was gone, or there already, is in neither.
+     */
+    changeGrants({ remove, add }: { remove: string[]; add: CreateAuthorityGrantInput[] }): {
+      removed: AuthorityGrantRow[];
+      added: AuthorityGrantRow[];
+    } {
+      return db.transaction((tx) => {
+        const removed = remove.flatMap((id) =>
+          tx.delete(authorityGrants).where(eq(authorityGrants.id, id)).returning().all(),
+        );
+        const added = add.flatMap((input) => {
+          const sameGrant = and(
+            eq(authorityGrants.scopeKind, input.scopeKind),
+            eq(authorityGrants.scopeId, input.scopeId),
+            eq(authorityGrants.resourceKind, input.resourceKind),
+            eq(authorityGrants.resourceId, input.resourceId),
+            eq(authorityGrants.permission, input.permission),
+          );
+          return tx.select().from(authorityGrants).where(sameGrant).get()
+            ? []
+            : [insertGrant(tx, input)];
+        });
+        return {
+          removed: removed.map(toAuthorityGrantRow),
+          added: added.map(toAuthorityGrantRow),
+        };
+      });
     },
 
     getGrantById(id: string): AuthorityGrantRow | null {

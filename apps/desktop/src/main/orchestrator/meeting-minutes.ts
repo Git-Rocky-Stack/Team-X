@@ -49,6 +49,8 @@ export interface MeetingMinutesAttendee {
   id: string;
   name: string;
   title: string;
+  /** They said something in the meeting, but can be given no work. */
+  hasLeft?: boolean;
 }
 
 export interface ParsedMeetingMinutes {
@@ -85,7 +87,8 @@ export function buildMinutesUserPrompt(args: {
   attendees: readonly MeetingMinutesAttendee[];
   transcript: string;
 }): string {
-  const attendees = args.attendees.map((a) => `- ${a.name} (${a.title}) — id: ${a.id}`).join('\n');
+  const staff = args.attendees.filter((a) => !a.hasLeft);
+  const attendees = staff.map((a) => `- ${a.name} (${a.title}) — id: ${a.id}`).join('\n');
   return [
     `Agenda: ${args.agenda || '(none)'}`,
     '',

@@ -12,8 +12,10 @@ import { useProviderOptions } from './use-provider-options.js';
 import { useSettingsDraft } from './use-settings-draft.js';
 
 import { useRagConfig, useSetRagConfig } from '@/hooks/use-rag.js';
+import { useAppStore } from '@/store/app-store.js';
 
 export function RagSection() {
+  const companyId = useAppStore((state) => state.companyId);
   const configQuery = useRagConfig();
   const saveConfig = useSetRagConfig();
   const { values, set } = useSettingsDraft(configQuery.data, saveConfig.mutateAsync);
@@ -99,7 +101,7 @@ export function RagSection() {
           );
         }}
       </SettingsPlate>
-      <RagIndexPlate />
+      <RagIndexPlate key={companyId} />
     </>
   );
 }

@@ -35,6 +35,7 @@ import type {
 
 import type {
   AddMcpServerRequest,
+  ChangeAuthorityGrantsRequest,
   CreateAuthorityGrantRequest,
   DeleteAuthorityGrantRequest,
   DeleteSkillAssignmentRequest,
@@ -526,6 +527,10 @@ export interface IpcContractWorkspace {
   'authority.create': {
     request: CreateAuthorityGrantRequest;
     response: { grantId: string };
+  };
+  'authority.change': {
+    request: ChangeAuthorityGrantsRequest;
+    response: undefined;
   };
   'authority.delete': {
     request: DeleteAuthorityGrantRequest;

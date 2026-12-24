@@ -251,6 +251,15 @@ export interface CreateAuthorityGrantRequest {
   metadata?: Record<string, unknown> | null;
 }
 
+/** Permissions for a whole workspace that change together, or not at all. */
+export interface ChangeAuthorityGrantsRequest {
+  companyId: string;
+  /** Ids of the permissions to take away. One that is gone already is no error. */
+  remove: string[];
+  /** One that is there already is not added again. */
+  add: Array<Pick<CreateAuthorityGrantRequest, 'resourceKind' | 'resourceId' | 'permission'>>;
+}
+
 export interface DeleteAuthorityGrantRequest {
   grantId: string;
 }

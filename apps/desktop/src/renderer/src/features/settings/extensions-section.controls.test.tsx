@@ -14,7 +14,7 @@ import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AuthorityRequest, ExtensionSummary, McpServerSummary } from '@team-x/shared-types';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -175,6 +175,14 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
     expect(
       screen.queryByText('Global Template', { selector: '[data-mcp-server-name]' }),
     ).toBeNull();
+  });
+
+  it('closes the dialog that adds a server when the workspace changes', async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add server' }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    act(() => useAppStore.setState({ companyId: 'co-2' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('disables and re-enables a server through mcp.toggle', async () => {

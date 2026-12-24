@@ -338,6 +338,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         actorKind: 'employee',
         employeesRepo,
         ticketsRepo,
+        messagesRepo,
         projectsRepo,
         // C4 (audit 2026-05-07) — `delegate_subtask` writes here
         // instead of inserting tickets directly.

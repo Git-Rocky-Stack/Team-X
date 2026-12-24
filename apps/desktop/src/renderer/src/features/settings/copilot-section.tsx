@@ -26,7 +26,7 @@ const { intervalMinutes } = COPILOT_SETTINGS_CLAMPS;
 export function CopilotSection() {
   const companyId = useAppStore((state) => state.companyId);
   return companyId ? (
-    <CopilotPlates companyId={companyId} />
+    <CopilotPlates key={companyId} companyId={companyId} />
   ) : (
     <Plate title="Copilot">
       <SubviewState state="empty" title="Select a workspace to set up Copilot" />

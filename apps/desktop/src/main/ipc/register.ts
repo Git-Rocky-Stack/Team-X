@@ -139,6 +139,7 @@ export const HANDLER_CHANNELS = [
   'authority.list',
   'authority.listRequests',
   'authority.create',
+  'authority.change',
   'authority.delete',
   'authority.reviewRequest',
   'authority.getEffective',

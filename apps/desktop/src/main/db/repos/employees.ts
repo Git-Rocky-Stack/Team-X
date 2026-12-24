@@ -13,7 +13,7 @@
  */
 
 import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
-import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
+import type { BaseSQLiteDatabase, SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
@@ -35,6 +35,19 @@ export type EmployeeRow = typeof employees.$inferSelect;
 
 /** Fired people keep their row, so history can name them, and leave every list. */
 export const FIRED_STATUS = 'fired';
+
+/** Nobody with one of these can be given work. */
+export const GONE_STATUSES: readonly string[] = [FIRED_STATUS, 'archived'];
+
+/** A project with one of these keeps its lead when they leave. */
+export const FINISHED_PROJECT_STATUSES: readonly string[] = ['completed', 'archived'];
+
+/**
+ * For work that is taken up again: whoever the column names, or nobody once they
+ * have left. `fire` lets them keep what was finished.
+ */
+export const unlessGone = (column: SQLiteColumn) =>
+  sql`(SELECT ${employees.id} FROM ${employees} WHERE ${employees.id} = ${column} AND ${notInArray(employees.status, [...GONE_STATUSES])})`;
 
 export interface ListEmployeesOptions {
   /** Also return people who were fired. Default false. */
@@ -287,7 +300,10 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
         tx.update(projects)
           .set({ leadId: null, updatedAt: now })
           .where(
-            and(eq(projects.leadId, id), notInArray(projects.status, ['completed', 'archived'])),
+            and(
+              eq(projects.leadId, id),
+              notInArray(projects.status, [...FINISHED_PROJECT_STATUSES]),
+            ),
           )
           .run();
         tx.update(scheduleItems)

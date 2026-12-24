@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Company, CompanyImportPreview } from '@team-x/shared-types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PortabilitySection } from './portability-section.js';
@@ -321,6 +321,20 @@ describe('Exporting', () => {
     fireEvent.click(button);
     expect(await screen.findByText(`Saved to ${PACKAGE}`)).toBeVisible();
     expect(companies.exportPackage).toHaveBeenCalledWith({ companyId: 'co-1', mode });
+  });
+
+  it('does not say that another workspace was exported', async () => {
+    companies.list.mockResolvedValue([company, { ...company, id: 'co-2', name: 'Beta' }]);
+    renderSection();
+    const button = await screen.findByRole('button', { name: 'Export workspace' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByText(`Saved to ${PACKAGE}`)).toBeVisible();
+
+    act(() => useAppStore.setState({ companyId: 'co-2' }));
+
+    expect(await screen.findByText(/goals, projects and tickets of Beta/)).toBeVisible();
+    expect(screen.queryByText(`Saved to ${PACKAGE}`)).toBeNull();
   });
 
   it('says why an export failed', async () => {

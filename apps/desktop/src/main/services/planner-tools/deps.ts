@@ -13,6 +13,7 @@ import {
 } from '@team-x/shared-types';
 
 import type { EmployeesRepo } from '../../db/repos/employees.js';
+import type { AppendMessageInput } from '../../db/repos/messages.js';
 import type { PendingDelegationsRepo } from '../../db/repos/pending-delegations.js';
 import type { createProjectsRepo } from '../../db/repos/projects.js';
 import type { TicketsRepo } from '../../db/repos/tickets.js';
@@ -109,6 +110,8 @@ export interface AgenticToolsWriteDeps {
   readonly actorKind?: string;
   readonly employeesRepo: EmployeesRepo;
   readonly ticketsRepo: TicketsRepo;
+  /** Where a review says on the ticket that its assignee has left. */
+  readonly messagesRepo: { append(input: AppendMessageInput): string };
   readonly projectsRepo: ProjectsRepo;
   /** Where `delegate_subtask` parks its work until a person approves it in the inbox. */
   readonly pendingDelegationsRepo: PendingDelegationsRepo;

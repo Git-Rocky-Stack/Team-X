@@ -22,6 +22,8 @@ import { nanoid } from 'nanoid';
 import type { Schema } from '../client.js';
 import { pendingDelegations, projectTickets, projects, tickets } from '../schema.js';
 
+import { FINISHED_PROJECT_STATUSES, unlessGone } from './employees.js';
+
 export type ProjectRow = typeof projects.$inferSelect;
 
 export interface CreateProjectInput {
@@ -105,7 +107,12 @@ export function createProjectsRepo<TRunResult>(db: ProjectsDb<TRunResult>) {
       const set: Record<string, unknown> = { updatedAt: Date.now() };
       if (input.title !== undefined) set.title = input.title;
       if (input.description !== undefined) set.description = input.description;
-      if (input.status !== undefined) set.status = input.status;
+      if (input.status !== undefined) {
+        set.status = input.status;
+        if (!FINISHED_PROJECT_STATUSES.includes(input.status)) {
+          set.leadId = unlessGone(projects.leadId);
+        }
+      }
       if (input.goalId !== undefined) set.goalId = input.goalId;
       if (input.leadId !== undefined) set.leadId = input.leadId;
       if (input.priority !== undefined) set.priority = input.priority;

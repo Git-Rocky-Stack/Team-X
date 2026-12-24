@@ -3,6 +3,10 @@
  * requests.
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { CreateAuthorityGrantRequest, EventType } from '@team-x/shared-types';
+
+import type { AuthorityGrantRow } from '../../db/repos/extensions.js';
+
 import {
   optionalChoice,
   optionalId,
@@ -42,10 +46,29 @@ export type ExtensionsHandlers = Pick<
   | 'authorityList'
   | 'authorityListRequests'
   | 'authorityCreate'
+  | 'authorityChange'
   | 'authorityDelete'
   | 'authorityReviewRequest'
   | 'authorityGetEffective'
 >;
+
+/** What a permission is about and whether it allows it, checked. */
+function readPermission(
+  req: Pick<CreateAuthorityGrantRequest, 'resourceKind' | 'resourceId' | 'permission'>,
+  channel: string,
+) {
+  const { resourceKind, resourceId, permission } = req;
+  if (resourceKind !== 'capability' && resourceKind !== 'path') {
+    throw new Error(`[ipc] ${channel}: resourceKind must be capability or path`);
+  }
+  if (typeof resourceId !== 'string' || resourceId.trim().length === 0) {
+    throw new Error(`[ipc] ${channel}: resourceId is required`);
+  }
+  if (!['allow', 'deny', 'prompt'].includes(permission)) {
+    throw new Error(`[ipc] ${channel}: permission must be allow, deny, or prompt`);
+  }
+  return { resourceKind, resourceId: resourceId.trim(), permission };
+}
 
 export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandlers {
   const {
@@ -536,21 +559,13 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
       if (typeof req.companyId !== 'string' || req.companyId.length === 0) {
         throw new Error('[ipc] authority.create: companyId is required');
       }
-      if (!req || (req.scopeKind !== 'company' && req.scopeKind !== 'employee')) {
+      if (req.scopeKind !== 'company' && req.scopeKind !== 'employee') {
         throw new Error('[ipc] authority.create: scopeKind must be company or employee');
       }
       if (typeof req.scopeId !== 'string' || req.scopeId.length === 0) {
         throw new Error('[ipc] authority.create: scopeId is required');
       }
-      if (req.resourceKind !== 'capability' && req.resourceKind !== 'path') {
-        throw new Error('[ipc] authority.create: resourceKind must be capability or path');
-      }
-      if (typeof req.resourceId !== 'string' || req.resourceId.trim().length === 0) {
-        throw new Error('[ipc] authority.create: resourceId is required');
-      }
-      if (!['allow', 'deny', 'prompt'].includes(req.permission)) {
-        throw new Error('[ipc] authority.create: permission must be allow, deny, or prompt');
-      }
+      const wanted = readPermission(req, 'authority.create');
       if (req.scopeKind === 'company' && req.scopeId !== req.companyId) {
         throw new Error('[ipc] authority.create: company scopeId must match companyId');
       }
@@ -570,20 +585,56 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
       const grantId = authorityRepo.createGrant({
         scopeKind: req.scopeKind,
         scopeId: req.scopeId,
-        resourceKind: req.resourceKind,
-        resourceId: req.resourceId.trim(),
-        permission: req.permission,
+        ...wanted,
         metadataJson,
       });
       emitUserAuditEvent('authority.grant.created', req.companyId, {
         grantId,
         scopeKind: req.scopeKind,
         scopeId: req.scopeId,
-        resourceKind: req.resourceKind,
-        resourceId: req.resourceId.trim(),
-        permission: req.permission,
+        ...wanted,
       });
       return { grantId };
+    },
+
+    async authorityChange({ companyId, remove, add }) {
+      if (!authorityRepo) {
+        throw new Error('[ipc] authority.change: authorityRepo dep unwired');
+      }
+      if (typeof companyId !== 'string' || companyId.length === 0) {
+        throw new Error('[ipc] authority.change: companyId is required');
+      }
+      if (!Array.isArray(remove) || !remove.every((id) => typeof id === 'string')) {
+        throw new Error('[ipc] authority.change: remove must be a list of ids');
+      }
+      if (!Array.isArray(add)) {
+        throw new Error('[ipc] authority.change: add must be a list of permissions');
+      }
+      for (const id of remove) {
+        const grant = authorityRepo.getGrantById(id);
+        if (grant && (grant.scopeKind !== 'company' || grant.scopeId !== companyId)) {
+          throw new Error(`[ipc] authority.change: ${id} is not a permission of this workspace`);
+        }
+      }
+      const { removed, added } = authorityRepo.changeGrants({
+        remove,
+        add: add.map((permission) => ({
+          ...readPermission(permission, 'authority.change'),
+          scopeKind: 'company',
+          scopeId: companyId,
+        })),
+      });
+      const report = (type: EventType, { id, ...grant }: AuthorityGrantRow) =>
+        emitUserAuditEvent(type, companyId, {
+          grantId: id,
+          scopeKind: grant.scopeKind,
+          scopeId: grant.scopeId,
+          resourceKind: grant.resourceKind,
+          resourceId: grant.resourceId,
+          permission: grant.permission,
+        });
+      for (const grant of removed) report('authority.grant.deleted', grant);
+      for (const grant of added) report('authority.grant.created', grant);
     },
 
     async authorityDelete({ grantId }) {

@@ -68,6 +68,7 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
     ticketsRepo,
     orchestrator,
     emitUserAuditEvent,
+    announceStatus,
     ensureTicketThread,
     ensureTicketMember,
     validateTicketParticipant,
@@ -204,21 +205,15 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       );
       const { ticketId } = req;
       const { companyId } = ticket;
-      const now = Date.now();
       if (!turned || patchedKeys.length > 0) {
         emitUserAuditEvent('ticket.updated', companyId, {
           ticketId,
           companyId,
           patchedKeys,
-          updatedAt: now,
+          updatedAt: Date.now(),
         });
       }
-      if (turned && isDone) {
-        emitUserAuditEvent('ticket.closed', companyId, { ticketId, companyId, closedAt: now });
-      }
-      if (turned && wasDone) {
-        emitUserAuditEvent('ticket.reopened', companyId, { ticketId, companyId, reopenedAt: now });
-      }
+      announceStatus(ticket);
     },
 
     async ticketsAssign(req) {
@@ -241,6 +236,7 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       const previousAssigneeId = ticket.assigneeId;
 
       ticketsRepo.assign(req.ticketId, req.assigneeId);
+      announceStatus(ticket);
 
       // Create discussion thread if one doesn't exist yet
       let threadId = ticket.threadId;
@@ -453,11 +449,7 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
         throw new Error(`[ipc] tickets.close: ticket not found: ${req.ticketId}`);
       }
       ticketsRepo.close(req.ticketId);
-      emitUserAuditEvent('ticket.closed', ticket.companyId, {
-        ticketId: req.ticketId,
-        companyId: ticket.companyId,
-        closedAt: Date.now(),
-      });
+      announceStatus(ticket);
     },
 
     async ticketsReopen(req) {
@@ -469,11 +461,7 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
         throw new Error(`[ipc] tickets.reopen: ticket not found: ${req.ticketId}`);
       }
       ticketsRepo.reopen(req.ticketId);
-      emitUserAuditEvent('ticket.reopened', ticket.companyId, {
-        ticketId: req.ticketId,
-        companyId: ticket.companyId,
-        reopenedAt: Date.now(),
-      });
+      announceStatus(ticket);
     },
 
     async ticketsAddComment(req) {

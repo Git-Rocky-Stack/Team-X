@@ -36,6 +36,7 @@ import type { DashboardEvent } from '../events.js';
 
 import type {
   AddMcpServerRequest,
+  ChangeAuthorityGrantsRequest,
   CreateAuthorityGrantRequest,
   GetEffectiveAuthorityRequest,
   InstallGithubSkillRequest,
@@ -545,6 +546,8 @@ export interface TeamXApiWorkspace {
     listRequests(req: ListAuthorityRequestsRequest): Promise<AuthorityRequest[]>;
     /** Create a company-default or employee-override authority grant. */
     create(req: CreateAuthorityGrantRequest): Promise<{ grantId: string }>;
+    /** Take permissions of a workspace away and add others, all of them or none. */
+    change(req: ChangeAuthorityGrantsRequest): Promise<void>;
     /** Delete one persisted authority grant. */
     delete(grantId: string): Promise<void>;
     /** Approve or deny one pending extension authority request. */

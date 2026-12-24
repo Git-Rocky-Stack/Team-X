@@ -14,6 +14,7 @@ import type {
 
 import { type EmployeeRow, FIRED_STATUS } from '../../db/repos/employees.js';
 import type { TicketRow } from '../../db/repos/tickets.js';
+import { announceTicketStatus } from '../../services/announce-ticket-status.js';
 
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID, type IpcHandlerDeps } from './deps.js';
@@ -152,6 +153,20 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     }
 
     return threadId;
+  }
+
+  /** Call it after a change of the status, with the ticket as it was before. */
+  function announceStatus(before: TicketRow): void {
+    announceTicketStatus(
+      {
+        ticketsRepo,
+        employeesRepo,
+        messagesRepo,
+        emit: (type: 'ticket.closed' | 'ticket.reopened', payload: object) =>
+          emitUserAuditEvent(type, before.companyId, payload),
+      },
+      before,
+    );
   }
 
   function ensureTicketMember(
@@ -419,6 +434,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     handlers,
     emitUserAuditEvent,
     emitApprovalReviewAudit,
+    announceStatus,
     ensureTicketThread,
     ensureTicketMember,
     validateTicketParticipant,

@@ -15,12 +15,14 @@
  * persistence-only.
  */
 
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
 import { tickets } from '../schema.js';
+
+import { unlessGone } from './employees.js';
 
 export type TicketRow = typeof tickets.$inferSelect;
 
@@ -66,6 +68,16 @@ export interface AgentWakeupQueueLike {
     goalId?: string;
     projectId?: string;
   }): Promise<void>;
+}
+
+/** A status and what follows from it. Every write that changes the status uses this. */
+function statusFields(status: string, now: number) {
+  if (status !== 'done') {
+    return { status, closedAt: null, assigneeId: unlessGone(tickets.assigneeId) };
+  }
+  // Finishing it again keeps the time. One left on an open ticket by an older version is not its own.
+  const closedAt = sql`CASE WHEN ${tickets.status} = 'done' THEN coalesce(${tickets.closedAt}, ${now}) ELSE ${now} END`;
+  return { status, closedAt };
 }
 
 export function createTicketsRepo<TRunResult>(
@@ -147,11 +159,7 @@ export function createTicketsRepo<TRunResult>(
       if (input.title !== undefined) set.title = input.title;
       if (input.description !== undefined) set.description = input.description;
       if (input.priority !== undefined) set.priority = input.priority;
-      if (input.status !== undefined) {
-        set.status = input.status;
-        // A board drag finishes or reopens a ticket too, so closedAt follows the status here.
-        set.closedAt = input.status === 'done' ? sql`coalesce(${tickets.closedAt}, ${now})` : null;
-      }
+      if (input.status !== undefined) Object.assign(set, statusFields(input.status, now));
       if (input.labelsJson !== undefined) set.labelsJson = input.labelsJson;
       if (input.slaHours !== undefined) set.slaHours = input.slaHours;
       if (input.dueAt !== undefined) set.dueAt = input.dueAt;
@@ -166,7 +174,7 @@ export function createTicketsRepo<TRunResult>(
     assign(id: string, assigneeId: string): void {
       const now = Date.now();
       db.update(tickets)
-        .set({ assigneeId, status: 'in-progress', updatedAt: now })
+        .set({ ...statusFields('in-progress', now), assigneeId, updatedAt: now })
         .where(eq(tickets.id, id))
         .run();
 
@@ -198,20 +206,21 @@ export function createTicketsRepo<TRunResult>(
       db.update(tickets).set({ threadId, updatedAt: Date.now() }).where(eq(tickets.id, id)).run();
     },
 
-    /** Close a ticket — sets status to 'done' and stamps closedAt. */
+    /** Finish a ticket. One that is finished already keeps its closing time. */
     close(id: string): void {
       const now = Date.now();
       db.update(tickets)
-        .set({ status: 'done', closedAt: now, updatedAt: now })
+        .set({ ...statusFields('done', now), updatedAt: now })
         .where(eq(tickets.id, id))
         .run();
     },
 
-    /** Reopen a closed ticket — sets status to 'open', clears closedAt. */
+    /** Take a finished ticket up again. Any other ticket stays as it is. */
     reopen(id: string): void {
+      const now = Date.now();
       db.update(tickets)
-        .set({ status: 'open', closedAt: null, updatedAt: Date.now() })
-        .where(eq(tickets.id, id))
+        .set({ ...statusFields('open', now), updatedAt: now })
+        .where(and(eq(tickets.id, id), eq(tickets.status, 'done')))
         .run();
     },
   };

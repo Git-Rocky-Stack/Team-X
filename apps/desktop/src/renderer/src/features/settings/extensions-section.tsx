@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+
 import { AuthorityReviewsPlate } from './authority-reviews-plate.js';
 import { AutonomyPlate } from './autonomy-plate.js';
 import { McpServersPlate } from './mcp-servers-plate.js';
@@ -11,11 +13,12 @@ export function ExtensionsSection() {
   return (
     <>
       {companyId ? (
-        <>
+        // A half-filled dialog belongs to this workspace, so it must not outlive it.
+        <Fragment key={companyId}>
           <McpServersPlate companyId={companyId} />
           <SkillsPlate companyId={companyId} />
           <AuthorityReviewsPlate companyId={companyId} />
-        </>
+        </Fragment>
       ) : (
         <Plate title="Extensions">
           <SubviewState state="empty" title="Select a workspace to manage its extensions" />

@@ -215,7 +215,10 @@ function makeDeps(opts: MakeDepsOpts = {}): {
         t.closedAt = null;
       }
     },
-    getById: (id: string) => ticketIndex.get(id) ?? null,
+    getById: (id: string) => {
+      const ticket = ticketIndex.get(id);
+      return ticket ? { ...ticket } : null;
+    },
   } as unknown as AgenticToolsWriteDeps['ticketsRepo'];
 
   const links: Array<{ projectId: string; ticketId: string }> = [];
@@ -317,6 +320,7 @@ function makeDeps(opts: MakeDepsOpts = {}): {
     actorKind: 'agent',
     employeesRepo,
     ticketsRepo,
+    messagesRepo: { append: () => 'm-1' },
     projectsRepo,
     pendingDelegationsRepo,
     bus,
