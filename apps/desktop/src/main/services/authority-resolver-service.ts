@@ -144,8 +144,25 @@ function sortEntries(a: EffectiveAuthorityEntry, b: EffectiveAuthorityEntry): nu
   return a.resourceId.localeCompare(b.resourceId);
 }
 
+/** Windows opens `\\?\C:\x`, `\\.\C:\x` and `\??\C:\x` as `C:\x`, and `\\?\UNC\server\x` as `\\server\x`. */
+function withoutDevicePrefix(path: string): string {
+  return path.replace(
+    /^(?:[\\/]{2}[?.]|[\\/]\?\?)[\\/](?:(UNC[\\/])|(?=[a-z]:))/i,
+    (_prefix, share?: string) => (share ? '\\\\' : ''),
+  );
+}
+
+const isShare = (path: string) => /^[\\/]{2}/.test(path);
+
+/** Windows ignores dots and spaces at the end of a name: `secret. ` opens `secret`. */
+function withoutTrailingDots(name: string): string {
+  let end = name.length;
+  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end -= 1;
+  return name.slice(0, end);
+}
+
 function normalizeAuthorityPath(value: string): string {
-  const trimmed = value.trim();
+  const trimmed = withoutDevicePrefix(value.trim());
   if (trimmed.length === 0) {
     throw new Error('[authority] path is required');
   }
@@ -154,14 +171,13 @@ function normalizeAuthorityPath(value: string): string {
     .normalize(trimmed.replace(/\//g, '\\'))
     .replace(/\\/g, '/')
     .toLowerCase();
-  if (/^[a-z]:$/.test(normalized)) {
-    return `${normalized}/`;
+  if (/^[a-z]:$/.test(normalized)) return `${normalized}/`;
+  const windowsRoot = /^(?:[a-z]:\/?|\/\/)/.exec(normalized)?.[0];
+  if (windowsRoot !== undefined) {
+    const names = normalized.slice(windowsRoot.length).split('/').map(withoutTrailingDots);
+    return windowsRoot + names.filter(Boolean).join('/');
   }
-  if (normalized.length > 1 && normalized.endsWith('/')) {
-    if (/^[a-z]:\/$/.test(normalized)) return normalized;
-    return normalized.replace(/\/+$/g, '');
-  }
-  return normalized;
+  return normalized.length > 1 && normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
 }
 
 function pathGrantMatches(grantPath: string, candidatePath: string): boolean {
@@ -357,7 +373,7 @@ export function createAuthorityResolverService(
   /** The path as written and where it really leads, which can be the same. */
   async function namesOfPath(path: string): Promise<string[]> {
     // Looking up a share would sign in to whatever server the path names.
-    if (!isAbsolute(path) || /^[\\/]{2}/.test(path)) return [path];
+    if (!isAbsolute(path) || isShare(path)) return [path];
     const target = await (deps.followLinks ?? followLinks)(path).catch(() => path);
     return target === path ? [path] : [path, target];
   }
@@ -370,16 +386,21 @@ export function createAuthorityResolverService(
     const { snapshot, allowedByName } = resolveRules(companyId, employeeId);
     const limits = snapshot.entries.filter((entry) => entry.resourceKind === 'path');
     if (limits.length === 0) return true;
+    const candidate = withoutDevicePrefix(candidatePath.trim());
     // A relative path could be anywhere, a denied folder included.
-    if (!posix.isAbsolute(candidatePath) && !pathWin32.isAbsolute(candidatePath)) return false;
+    if (!posix.isAbsolute(candidate) && !pathWin32.isAbsolute(candidate)) return false;
+    // So could a second colon: `C:\x::$INDEX_ALLOCATION` opens `C:\x`.
+    if (/^[a-z]:[^:]*:/i.test(candidate)) return false;
 
     const folders = limits.map((entry) => expandKnownFolder(entry.resourceId));
     const names = new Map(
       await Promise.all(folders.map(async (f) => [f, await namesOfPath(f)] as const)),
     );
-    return (await namesOfPath(candidatePath)).every((path) => {
+    return (await namesOfPath(candidate)).every((path) => {
       const { permission } = matchPath(limits, path, (folder) => names.get(folder) ?? [folder]);
-      return permission === 'inherit' ? !allowedByName.has('path') : permission === 'allow';
+      if (permission !== 'inherit') return permission === 'allow';
+      // A share can lead to any folder, on this computer too, so only a rule that names it opens it.
+      return !allowedByName.has('path') && !isShare(path);
     });
   }
 

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { capabilityOf, pathArguments, toolRefusal } from './tool-permissions.js';
+import { capabilitiesOf, pathArguments, toolRefusal } from './tool-permissions.js';
 
 const refusal = (toolName: string, allowed: string[], denied: string[] = [], serverName?: string) =>
   toolRefusal({ toolName, serverName }, { allowed, denied });
 
-describe('capabilityOf', () => {
+describe('capabilitiesOf', () => {
   it.each([
     ['read_file', 'filesystem.read'],
     ['read_multiple_files', 'filesystem.read'],
@@ -26,11 +26,29 @@ describe('capabilityOf', () => {
     ['fetch_url', 'network'],
     ['web_search', 'network'],
     ['download_file', 'filesystem.write'],
-    ['search_documentation', null],
-    ['create_issue', null],
-    ['profile_user', null],
+    ['start_process', 'shell'],
+    ['list_processes', 'shell'],
+    ['run_script', 'shell'],
+    ['run_python', 'shell'],
+    ['runCode', 'shell'],
+    ['spawn', 'shell'],
+    ['python_repl', 'shell'],
   ])('%s is %s', (toolName, capability) => {
-    expect(capabilityOf(toolName)).toBe(capability);
+    expect(capabilitiesOf(toolName)).toEqual([capability]);
+  });
+
+  it.each([
+    'search_documentation',
+    'create_issue',
+    'profile_user',
+    'process_refund',
+    'run_report',
+    'list_workflow_runs',
+  ])('%s does nothing to this machine', (toolName) => expect(capabilitiesOf(toolName)).toEqual([]));
+
+  it('names everything a tool does, and running a command first', () => {
+    expect(capabilitiesOf('execute_command_in_directory')).toEqual(['shell', 'filesystem.write']);
+    expect(capabilitiesOf('fetch_file')).toEqual(['filesystem.write', 'network']);
   });
 });
 
@@ -56,6 +74,20 @@ describe('toolRefusal', () => {
     expect(refusal('read_file', readOnly)).toBeNull();
     expect(refusal('write_file', readOnly)).toBe('not-allowlisted');
     expect(refusal('bash', readOnly)).toBe('not-allowlisted');
+  });
+
+  it('denies a tool for anything it does, and allows it for the main thing', () => {
+    const tool = 'execute_command_in_directory';
+    expect(refusal(tool, [], ['shell'])).toBe('explicit-deny');
+    expect(refusal(tool, [], ['filesystem_write'])).toBe('explicit-deny');
+    expect(refusal(tool, ['shell'])).toBeNull();
+    expect(refusal(tool, ['filesystem.write'])).toBe('not-allowlisted');
+  });
+
+  it('denies every tool that runs code along with the shell', () => {
+    for (const tool of ['start_process', 'run_script', 'run_python', 'bash']) {
+      expect([tool, refusal(tool, [], ['shell'])]).toEqual([tool, 'explicit-deny']);
+    }
   });
 
   it('reads the underscore spelling that role packs use', () => {
@@ -104,8 +136,65 @@ describe('pathArguments', () => {
     ]);
   });
 
-  it('leaves tools that do not touch the disk alone', () => {
-    expect(pathArguments('create_issue', { path: '/triage' })).toEqual([]);
-    expect(pathArguments('fetch', { path: '/v1/status' })).toEqual([]);
+  it('knows the other names servers give a path', () => {
+    const names = [
+      'filename',
+      'file_name',
+      'filePath',
+      'workingDirectory',
+      'directories',
+      'dest',
+      'target',
+      'uri',
+    ];
+    for (const name of names) {
+      expect([name, pathArguments('write_file', { [name]: 'notes/a.txt' })]).toEqual([
+        name,
+        ['notes/a.txt'],
+      ]);
+    }
+  });
+
+  it('looks inside lists and objects', () => {
+    expect(
+      pathArguments('read_files', {
+        files: [{ path: 'C:/a' }, { path: 'C:/b' }],
+        options: { cwd: 'C:/c' },
+      }),
+    ).toEqual(['C:/a', 'C:/b', 'C:/c']);
+    expect(pathArguments('write_files', { files: { 'C:/a': 'text' } })).toContain('C:/a');
+  });
+
+  it('finds a full path whatever the tool or the argument is called', () => {
+    expect(pathArguments('git_status', { repo_path: 'C:\\secret' })).toEqual(['C:\\secret']);
+    expect(pathArguments('git_status', { repo_path: '/home/ada/secret' })).toEqual([
+      '/home/ada/secret',
+    ]);
+    for (const place of ['C:\\secret', '\\\\server\\share', '~/secret', '../secret']) {
+      expect(pathArguments('summarize', { input: place })).toEqual([place]);
+    }
+  });
+
+  it('reads a file address as the path it stands for', () => {
+    expect(pathArguments('fetch', { url: 'file:///C:/secret/a%20b.txt' })).toEqual([
+      'C:\\secret\\a b.txt',
+    ]);
+    expect(pathArguments('fetch', { url: 'file:///home/ada/a.txt' })).toEqual(['/home/ada/a.txt']);
+    expect(pathArguments('fetch', { url: 'file://server/share/a.txt' })).toEqual([
+      '\\\\server\\share\\a.txt',
+    ]);
+  });
+
+  it('leaves alone what is not a place on this machine', () => {
+    expect(pathArguments('fetch', { path: '/v1/status', url: 'https://example.com/a' })).toEqual(
+      [],
+    );
+    expect(pathArguments('download_file', { uri: 'https://example.com/a' })).toEqual([]);
+    expect(pathArguments('create_issue', { source: 'import', title: 'C: drive is full' })).toEqual(
+      [],
+    );
+    expect(
+      pathArguments('edit_file', { path: 'C:/a', file_text: 'C:/b', newText: '../c' }),
+    ).toEqual(['C:/a']);
   });
 });

@@ -7,6 +7,8 @@
  * is offered and what the host lets through cannot disagree.
  */
 
+import { fileURLToPath } from 'node:url';
+
 export type ToolCapability = 'filesystem.read' | 'filesystem.write' | 'shell' | 'network';
 
 export interface ToolRef {
@@ -43,12 +45,22 @@ const SHELL_WORDS = new Set([
   'cmd',
   'command',
   'commands',
+  'eval',
   'exec',
   'execute',
   'powershell',
+  'pwsh',
+  'python',
+  'repl',
+  'script',
+  'scripts',
   'shell',
+  'spawn',
+  'subprocess',
   'terminal',
 ]);
+/** `run_report` asks a service for something. Any other `run_` may run code here. */
+const QUERY_WORDS = new Set(['queries', 'query', 'report', 'reports', 'search']);
 const NETWORK_WORDS = new Set([
   'browse',
   'browser',
@@ -99,7 +111,33 @@ const READ_WORDS = new Set([
   'tree',
   'view',
 ]);
-const PATH_KEY = /^(?:cwd|root|source|destination|dir|directory|folder|(?:\w*(?:path|file)s?))$/i;
+/** The last word of an argument that holds a path. */
+const PATH_WORD =
+  /^(?:cwd|dest|destination|director(?:y|ies)|filenames?|roots?|source|src|target|uris?)$|(?:(?<!x)path|(?<!pro)file|dir|folder)s?$/;
+/** The last word of an argument that holds text, whatever the text looks like. */
+const TEXT_WORDS = new Set([
+  'body',
+  'code',
+  'command',
+  'comment',
+  'content',
+  'contents',
+  'description',
+  'message',
+  'note',
+  'notes',
+  'pattern',
+  'prompt',
+  'query',
+  'string',
+  'text',
+  'title',
+]);
+/** Can only be a place on this machine or on a share. */
+const CLEARLY_A_PLACE = /^(?:[a-z]:[\\/]|\\\\|~(?:[\\/]|$)|\.\.?[\\/])/i;
+/** Is a place when the argument is meant for one. */
+const LIKE_A_PLACE = /^(?:[a-z]:|[\\/]|~(?:[\\/]|$)|\.\.?(?:[\\/]|$))/i;
+const WEB_ADDRESS = /^[a-z][a-z\d+.-]+:\/\//i;
 
 /** `readTextFile`, `read_text_file` and `fs.read-text-file` are the same words. */
 function words(name: string): string[] {
@@ -111,42 +149,107 @@ function words(name: string): string[] {
 }
 
 /**
- * What a tool does to this machine, going by its name, or null when nothing in
- * the name says it does anything. A file tool that is not plainly a read counts
- * as a write, so a denial errs on the side of refusing.
+ * Everything a tool does to this machine, going by its name, the main thing
+ * first. Empty when nothing in the name says it does anything. A file tool that
+ * is not plainly a read counts as a write, so a denial errs on the side of
+ * refusing.
  */
-export function capabilityOf(toolName: string): ToolCapability | null {
+export function capabilitiesOf(toolName: string): ToolCapability[] {
   const parts = words(toolName);
-  if (parts.some((word) => FILE_WORDS.has(word))) {
-    const onlyReads =
-      parts.some((word) => READ_WORDS.has(word)) && !parts.some((word) => WRITE_WORDS.has(word));
-    return onlyReads ? 'filesystem.read' : 'filesystem.write';
+  const has = (known: ReadonlySet<string>) => parts.some((word) => known.has(word));
+  const runsCode =
+    has(SHELL_WORDS) ||
+    (parts[0] === 'run' && !has(QUERY_WORDS)) ||
+    // The thing, as in `start_process`, not the verb in `process_refund`.
+    parts
+      .slice(1)
+      .some((word) => word === 'process' || word === 'processes');
+
+  const found: ToolCapability[] = [];
+  if (runsCode) found.push('shell');
+  if (has(FILE_WORDS)) {
+    found.push(has(READ_WORDS) && !has(WRITE_WORDS) ? 'filesystem.read' : 'filesystem.write');
   }
-  if (parts.some((word) => SHELL_WORDS.has(word))) return 'shell';
-  return parts.some((word) => NETWORK_WORDS.has(word)) ? 'network' : null;
+  if (has(NETWORK_WORDS)) found.push('network');
+  return found;
 }
 
-function matches(rule: string, tool: ToolRef): boolean {
-  const { toolName, serverName, capability = capabilityOf(toolName) } = tool;
+function matches(
+  rule: string,
+  { toolName, serverName }: ToolRef,
+  capabilities: readonly ToolCapability[],
+): boolean {
   if (rule === '*' || rule === toolName) return true;
   const spoken = words(rule).join(' ');
   if (serverName !== undefined && spoken === words(serverName).join(' ')) return true;
-  return capability !== null && spoken === words(capability).join(' ');
+  return capabilities.some((capability) => spoken === words(capability).join(' '));
 }
 
-/** Why the rules refuse this tool, or null when they allow it. A denial always wins. */
+/**
+ * Why the rules refuse this tool, or null when they allow it. A denial always
+ * wins, and covers a tool for anything it does. To be allowed, the main thing it
+ * does has to be.
+ */
 export function toolRefusal(tool: ToolRef, { allowed, denied }: ToolRules): ToolRefusal | null {
-  if (denied.some((rule) => matches(rule, tool))) return 'explicit-deny';
-  if (allowed.length > 0 && !allowed.some((rule) => matches(rule, tool))) return 'not-allowlisted';
+  const capabilities = tool.capability ? [tool.capability] : capabilitiesOf(tool.toolName);
+  if (denied.some((rule) => matches(rule, tool, capabilities))) return 'explicit-deny';
+  const main = capabilities.slice(0, 1);
+  if (allowed.length > 0 && !allowed.some((rule) => matches(rule, tool, main))) {
+    return 'not-allowlisted';
+  }
   return null;
 }
 
-/** The places on disk a call would touch: only for file and shell tools. */
+/** The path in a `file:` address, or null for any other text. An address nobody can read stays as it is. */
+function pathOfFileAddress(value: string): string | null {
+  const address = value.replace(/[\t\n\r]/g, '').replace(/^view-source:/i, '');
+  if (!/^file:/i.test(address)) return null;
+  try {
+    const url = new URL(address);
+    const windows = url.host !== '' || /^\/[a-z](?::|%3a)/i.test(url.pathname);
+    return fileURLToPath(url, { windows });
+  } catch {
+    return address;
+  }
+}
+
+/** `file_name` is about the file, so the word before `name` counts. */
+function lastWord(argument: string): string {
+  const parts = words(argument);
+  const last = parts.at(-1) ?? '';
+  return (last === 'name' || last === 'names' ? parts.at(-2) : undefined) ?? last;
+}
+
+/**
+ * The places on disk a call would touch. Servers name their arguments as they
+ * like and nest them, so a full path counts wherever it stands. What may also be
+ * something else counts by the name of the argument and what the tool does.
+ */
 export function pathArguments(toolName: string, args: Record<string, unknown>): string[] {
-  const capability = capabilityOf(toolName);
-  if (capability === null || capability === 'network') return [];
-  return Object.entries(args)
-    .filter(([key]) => PATH_KEY.test(key))
-    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
-    .filter((value): value is string => typeof value === 'string' && value.length > 0);
+  const capabilities = capabilitiesOf(toolName);
+  const usesDisk = capabilities.some((capability) => capability !== 'network');
+  const found: string[] = [];
+
+  const isPlace = (argument: string, value: string) => {
+    if (CLEARLY_A_PLACE.test(value)) return true;
+    if (value === '' || WEB_ADDRESS.test(value) || !PATH_WORD.test(argument)) return false;
+    return usesDisk || (capabilities.length === 0 && LIKE_A_PLACE.test(value));
+  };
+  const visit = (argument: string, value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(argument, item);
+    } else if (typeof value === 'object' && value !== null) {
+      for (const [key, inner] of Object.entries(value)) {
+        // `{ files: { "C:/a.md": "the text" } }`
+        if (CLEARLY_A_PLACE.test(key)) found.push(key);
+        visit(CLEARLY_A_PLACE.test(key) ? 'text' : lastWord(key), inner);
+      }
+    } else if (typeof value === 'string' && !TEXT_WORDS.has(argument)) {
+      const path = pathOfFileAddress(value.trim());
+      if (path !== null) found.push(path);
+      else if (isPlace(argument, value.trim())) found.push(value);
+    }
+  };
+  visit('', args);
+  return found;
 }

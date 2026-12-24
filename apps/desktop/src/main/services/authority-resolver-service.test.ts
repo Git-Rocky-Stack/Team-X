@@ -342,8 +342,32 @@ describe('createAuthorityResolverService', () => {
       expect(await allowed('/work/link/key', '/work', 'allow')).toBe(false);
       expect(await allowed('/work/link/key', '/home/ada/.ssh', 'deny')).toBe(false);
       followLinks.mockClear();
-      expect(await allowed('\\\\server\\share\\a.md', 'C:/Work', 'deny')).toBe(true);
+      expect(await allowed('\\\\server\\share\\a.md', '\\\\server\\share', 'allow')).toBe(true);
       expect(followLinks.mock.calls.flat()).not.toContain('\\\\server\\share\\a.md');
+    });
+
+    it.each([
+      '\\\\?\\C:\\Secret\\key.txt',
+      '\\\\.\\C:\\Secret\\key.txt',
+      '//?/C:/Secret/key.txt',
+      '\\??\\C:\\Secret\\key.txt',
+      '\\\\localhost\\C$\\Secret\\key.txt',
+      '\\\\?\\UNC\\localhost\\C$\\Secret\\key.txt',
+      '\\\\?\\Volume{b75e2c83-0000-0000-0000-602f00000000}\\Secret\\key.txt',
+      'C:\\Secret.\\key.txt',
+      'C:\\Secret \\key.txt',
+      'C:\\Secret::$INDEX_ALLOCATION\\key.txt',
+    ])('closes a denied folder however it is spelled: %s', async (path) => {
+      expect(await allows(path, [{ resourceId: 'C:/Secret', permission: 'deny' }])).toBe(false);
+    });
+
+    it('opens an allowed folder under its device name, and a share only by name', async () => {
+      const work = { resourceId: 'C:/Work', permission: 'allow' as const };
+      const share = { resourceId: '\\\\server\\team', permission: 'allow' as const };
+      expect(await allows('\\\\?\\C:\\Work\\plan.md', [work])).toBe(true);
+      expect(await allows('\\\\server\\team\\plan.md', [work, share])).toBe(true);
+      expect(await allows('\\\\server\\other\\plan.md', [work, share])).toBe(false);
+      expect(await allows('\\\\server\\team\\plan.md', [])).toBe(true);
     });
 
     it('refuses what it cannot place: relative paths and folders to ask about', async () => {
