@@ -30,14 +30,6 @@ export interface LruPool {
   shutdownAll(): Promise<void>;
 }
 
-async function stopQuietly(handle: ServerHandle): Promise<void> {
-  try {
-    await handle.stop();
-  } catch {
-    /* best effort: the process may already be gone */
-  }
-}
-
 export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
   if (initialMax < 1) throw new Error('maxConcurrent must be at least 1');
   let maxConcurrent = initialMax;
@@ -49,7 +41,20 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
   // two llama-server processes — an OOM risk). The gate never rejects (the load
   // body swallows errors into the per-load promise), so the chain stays alive.
   let loadGate: Promise<void> = Promise.resolve();
+  /** The gate lets one load through at a time. It takes up a place from its start. */
+  let isLoading = false;
+  /** Servers on their way out. They are in no other list, and a shutdown waits for them. */
+  const stopping = new Set<Promise<void>>();
   const shutdown = new AbortController();
+
+  function stopQuietly(handle: ServerHandle): Promise<void> {
+    const stopped = handle
+      .stop()
+      .catch(() => undefined) // Best effort: the process may already be gone.
+      .finally(() => stopping.delete(stopped));
+    stopping.add(stopped);
+    return stopped;
+  }
 
   async function evictOldest() {
     let oldest: LoadedEntry | null = null;
@@ -62,8 +67,9 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
     }
   }
 
-  async function ensureCapacity() {
-    while (entries.size >= maxConcurrent) {
+  /** The limit can change while a server stops, so it is read again after each one. */
+  async function makeRoom() {
+    while (entries.size > 0 && entries.size + (isLoading ? 1 : 0) > maxConcurrent) {
       await evictOldest();
     }
   }
@@ -79,14 +85,19 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
 
   async function loadAndCommit(modelId: string): Promise<ServerHandle> {
     shutdown.signal.throwIfAborted();
-    await ensureCapacity();
-    const handle = await deps.loadModel(modelId, shutdown.signal);
-    if (shutdown.signal.aborted) {
-      await stopQuietly(handle);
-      throw shutdown.signal.reason;
+    isLoading = true;
+    try {
+      await makeRoom();
+      const handle = await deps.loadModel(modelId, shutdown.signal);
+      if (shutdown.signal.aborted) {
+        await stopQuietly(handle);
+        throw shutdown.signal.reason;
+      }
+      commit(modelId, handle);
+      return handle;
+    } finally {
+      isLoading = false;
     }
-    commit(modelId, handle);
-    return handle;
   }
 
   return {
@@ -127,18 +138,8 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
     async release(modelId) {
       // If a load is still in flight, wait for it before stopping so the
       // release isn't silently dropped (which would leak the entry into the
-      // pool once the load commits).
-      const pending = inFlight.get(modelId);
-      if (pending) {
-        try {
-          const handle = await pending;
-          await handle.stop();
-        } catch {
-          /* best effort — load may have failed, nothing to stop */
-        }
-        entries.delete(modelId);
-        return;
-      }
+      // pool once the load commits). A load that fails leaves nothing to stop.
+      await inFlight.get(modelId)?.catch(() => undefined);
       const entry = entries.get(modelId);
       if (!entry) return;
       entries.delete(modelId);
@@ -147,7 +148,7 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
     async setMaxConcurrent(n) {
       if (n < 1) throw new LruPoolError({ kind: 'pool-full', current: entries.size, max: n });
       maxConcurrent = Math.floor(n);
-      while (entries.size > maxConcurrent) await evictOldest();
+      await makeRoom();
     },
     getStatus() {
       return {
@@ -159,7 +160,9 @@ export function createLruPool(deps: LruPoolDeps, initialMax: number): LruPool {
       shutdown.abort(new Error('The local model pool has shut down.'));
       const all = Array.from(entries.values());
       entries.clear();
-      await Promise.all([...all.map((e) => stopQuietly(e.handle)), loadGate]);
+      for (const { handle } of all) void stopQuietly(handle);
+      await loadGate;
+      await Promise.all(stopping);
     },
   };
 }

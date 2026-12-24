@@ -404,6 +404,139 @@ describe('LruPool concurrency', () => {
   });
 });
 
+describe('LruPool.setMaxConcurrent during a load', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  /** A pool whose loads wait until the test hands over their server. */
+  function makeHeldPool(max: number) {
+    const finish = new Map<string, (h: ServerHandle) => void>();
+    const fail = new Map<string, (e: Error) => void>();
+    const loadModel = vi.fn(
+      (id: string) =>
+        new Promise<ServerHandle>((resolve, reject) => {
+          finish.set(id, resolve);
+          fail.set(id, reject);
+        }),
+    );
+    const pool = createLruPool({ loadModel }, max);
+    const load = async (id: string, handle: ServerHandle) => {
+      const acquired = pool.acquire(id);
+      await flush();
+      finish.get(id)?.(handle);
+      await acquired;
+    };
+    return { pool, load, finish, fail };
+  }
+
+  it('makes room for the model that is loading', async () => {
+    const { pool, load, finish } = makeHeldPool(2);
+    const a = makeFakeHandle(7500);
+    const b = makeFakeHandle(7501);
+    await load('A', a);
+    const loadingB = pool.acquire('B');
+    await flush();
+
+    await pool.setMaxConcurrent(1);
+    // B already takes up memory while it loads, so A does not wait for it.
+    expect(a.stop).toHaveBeenCalledOnce();
+    finish.get('B')?.(b);
+    await loadingB;
+
+    expect(pool.getStatus().loaded.map((entry) => entry.modelId)).toEqual(['B']);
+    expect(a.stop).toHaveBeenCalledOnce();
+    expect(b.stop).not.toHaveBeenCalled();
+  });
+
+  it('gives the place of a load that failed back', async () => {
+    const { pool, load, fail } = makeHeldPool(2);
+    const loadingA = pool.acquire('A');
+    const failed = expect(loadingA).rejects.toThrow('no memory');
+    await flush();
+    fail.get('A')?.(new Error('no memory'));
+    await failed;
+
+    const b = makeFakeHandle(7510);
+    await load('B', b);
+    await pool.setMaxConcurrent(1);
+    expect(b.stop).not.toHaveBeenCalled();
+  });
+
+  it('stops each server once when the app closes during the change', async () => {
+    const { pool, load, finish } = makeHeldPool(2);
+    let stopped: () => void = () => undefined;
+    const a = makeFakeHandle(7520);
+    vi.mocked(a.stop).mockReturnValue(
+      new Promise<void>((resolve) => {
+        stopped = resolve;
+      }),
+    );
+    const b = makeFakeHandle(7521);
+    await load('A', a);
+    const refused = expect(pool.acquire('B')).rejects.toThrow(/shut down/);
+    await flush();
+
+    const resized = pool.setMaxConcurrent(1);
+    let isShutDown = false;
+    const shutdown = pool.shutdownAll().then(() => {
+      isShutDown = true;
+    });
+    finish.get('B')?.(b);
+    await refused;
+    await flush();
+    // The server of A is still ending: closing the app now would leave it behind.
+    expect(isShutDown).toBe(false);
+
+    stopped();
+    await Promise.all([resized, shutdown]);
+    expect(a.stop).toHaveBeenCalledOnce();
+    expect(b.stop).toHaveBeenCalledOnce();
+    expect(pool.getStatus().loaded).toHaveLength(0);
+  });
+
+  it('is not shut down while a server it had to give up is still ending', async () => {
+    const { pool, load } = makeHeldPool(2);
+    let stopped: () => void = () => undefined;
+    const a = makeFakeHandle(7525);
+    vi.mocked(a.stop).mockReturnValue(
+      new Promise<void>((resolve) => {
+        stopped = resolve;
+      }),
+    );
+    await load('A', a);
+    await load('B', makeFakeHandle(7526));
+
+    void pool.setMaxConcurrent(1);
+    let isShutDown = false;
+    const shutdown = pool.shutdownAll().then(() => {
+      isShutDown = true;
+    });
+    await flush();
+    expect(isShutDown).toBe(false);
+    stopped();
+    await shutdown;
+    expect(a.stop).toHaveBeenCalledOnce();
+  });
+
+  it('stops a server once that is released and replaced at the same moment', async () => {
+    const { pool, finish } = makeHeldPool(1);
+    const a = makeFakeHandle(7530);
+    vi.mocked(a.stop).mockImplementation(() => new Promise((r) => setTimeout(r, 5)));
+    const loadingA = pool.acquire('A');
+    const loadingB = pool.acquire('B');
+    const released = pool.release('A');
+    await flush();
+    finish.get('A')?.(a);
+    await loadingA;
+    await released;
+    await flush();
+    finish.get('B')?.(makeFakeHandle(7531));
+    await loadingB;
+
+    expect(a.stop).toHaveBeenCalledOnce();
+    expect(pool.getStatus().loaded.map((entry) => entry.modelId)).toEqual(['B']);
+  });
+});
+
 describe('LruPool crash handling', () => {
   function makeCrashableHandle(port: number) {
     let crash: () => void = () => undefined;
