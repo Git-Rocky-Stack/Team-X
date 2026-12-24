@@ -11,11 +11,13 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { applyPendingRestore } from './backup-restore.js';
+import { UnfinishedRestoreError, applyPendingRestore } from './backup-restore.js';
 import { createBackupService } from './backup.js';
 
 /** Off from the moment the power fails until the computer is started again. */
 const power = vi.hoisted(() => ({ renamesLeft: Number.POSITIVE_INFINITY }));
+/** Paths that another program holds open, so they cannot be renamed. */
+const inUse = vi.hoisted(() => new Set<unknown>());
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
@@ -26,6 +28,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     rm: (...args: Parameters<typeof actual.rm>) => needsPower(() => actual.rm(...args)),
     rename: (...args: Parameters<typeof actual.rename>) =>
       needsPower(async () => {
+        if (inUse.has(args[0])) throw new Error('EBUSY: the file is in use');
         await actual.rename(...args);
         power.renamesLeft -= 1;
       }),
@@ -64,6 +67,7 @@ describe('BackupService create and restore', () => {
       backupsDir: path.join(root, 'backups'),
     };
     restartApp.mockReset();
+    inUse.clear();
     live = new Database(paths.dbPath);
     live.pragma('journal_mode = WAL');
     live.exec("create table notes (title text); insert into notes values ('kept')");
@@ -92,6 +96,19 @@ describe('BackupService create and restore', () => {
   it('backs up a workspace that has no files yet', async () => {
     await fs.rm(paths.companiesBasePath, { recursive: true });
     expect((await service().create()).manifest.fileCount).toBe(0);
+  });
+
+  it('is not stopped by a file that lies between the workspace folders', async () => {
+    await fs.writeFile(path.join(paths.companiesBasePath, '.DS_Store'), 'finder');
+    const backups = service();
+    const { backupPath, manifest } = await backups.create();
+    expect(manifest.fileCount).toBe(2);
+
+    await fs.writeFile(path.join(backupPath, 'companies', '.DS_Store'), 'finder');
+    await backups.restore(backupPath);
+    live.close();
+    expect(await applyPendingRestore(paths)).toBe(true);
+    expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
   });
 
   it('fails instead of leaving a partial backup in the list', async () => {
@@ -193,6 +210,58 @@ describe('BackupService create and restore', () => {
     expect(titles(paths.dbPath)).toEqual(['kept']);
     expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
     // One attempt per request: the next start must not trip over it again.
+    expect(await applyPendingRestore(paths)).toBe(false);
+  });
+
+  describe('when a file in use stops the swap and the way back', () => {
+    let backupPath: string;
+
+    beforeEach(async () => {
+      const backups = service();
+      ({ backupPath } = await backups.create());
+      live.exec("insert into notes values ('later')");
+      await fs.writeFile(vaultFile('plan.md'), 'changed');
+      await backups.restore(backupPath);
+      live.close();
+
+      inUse.add(path.dirname(vaultFile('plan.md')));
+      inUse.add(`${paths.dbPath}.previous`);
+      await expect(applyPendingRestore(paths)).rejects.toThrow(UnfinishedRestoreError);
+    });
+
+    it('tries again on every start until the files are free', async () => {
+      await expect(applyPendingRestore(paths)).rejects.toThrow(UnfinishedRestoreError);
+      inUse.clear();
+
+      expect(await applyPendingRestore(paths)).toBe(true);
+
+      expect(titles(paths.dbPath)).toEqual(['kept']);
+      expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('original');
+    });
+
+    it('still has the workspace when the backup is gone by then', async () => {
+      inUse.clear();
+      await fs.rm(backupPath, { recursive: true });
+
+      await expect(applyPendingRestore(paths)).rejects.toThrow('ENOENT');
+
+      expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+      expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
+      expect(await applyPendingRestore(paths)).toBe(false);
+    });
+  });
+
+  it('gives up after one try when everything could be put back', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    await fs.writeFile(vaultFile('plan.md'), 'changed');
+    await backups.restore(backupPath);
+    live.close();
+    inUse.add(path.dirname(vaultFile('plan.md')));
+
+    await expect(applyPendingRestore(paths)).rejects.toThrow('EBUSY');
+
+    expect(await fs.readFile(vaultFile('plan.md'), 'utf-8')).toBe('changed');
     expect(await applyPendingRestore(paths)).toBe(false);
   });
 

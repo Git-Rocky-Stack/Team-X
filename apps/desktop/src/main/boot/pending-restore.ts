@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { app, dialog } from 'electron';
 
 import { dbPath } from '../db/paths.js';
-import { type WorkspacePaths, applyPendingRestore } from '../services/backup-restore.js';
+import {
+  UnfinishedRestoreError,
+  type WorkspacePaths,
+  applyPendingRestore,
+} from '../services/backup-restore.js';
 
 import { relaunchAfterExit } from './relaunch.js';
 
@@ -20,11 +24,13 @@ export function workspacePaths(): WorkspacePaths {
 /**
  * Puts a requested backup in place. Must run before the database opens. A
  * failure changes nothing, so the app goes on starting with the data it had.
+ * Rejects when that data is not back in place yet: then the app must not start.
  */
 export async function finishPendingRestore(): Promise<void> {
   try {
     if (await applyPendingRestore(workspacePaths())) console.log('[main] backup restored');
   } catch (err) {
+    if (err instanceof UnfinishedRestoreError) throw err;
     console.error('[main] restoring the backup failed:', err);
     dialog.showErrorBox(
       'The backup was not restored',

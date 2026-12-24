@@ -6,7 +6,8 @@
  * Everything is copied and checked first, next to where it will live. Only then
  * do the renames happen, and they are undone if one fails, so a restore either
  * replaces the workspace data or leaves it exactly as it was. The request notes
- * the renames before they start, so that also holds when the power fails.
+ * the renames before they start, and stays until they are finished or undone, so
+ * that also holds when the power fails or a file in use stops the way back.
  */
 
 import * as fs from 'node:fs/promises';
@@ -35,6 +36,31 @@ export async function orIfMissing<T, F>(work: Promise<T>, fallback: F): Promise<
   } catch (err) {
     if (isMissing(err)) return fallback;
     throw err;
+  }
+}
+
+/** The folders in `parent`, without the files that a file manager leaves between them. */
+export async function listFolders(parent: string): Promise<string[]> {
+  const folders: string[] = [];
+  for (const name of await orIfMissing(fs.readdir(parent), [])) {
+    const found = await orIfMissing(fs.stat(path.join(parent, name)), null);
+    if (found?.isDirectory()) folders.push(name);
+  }
+  return folders;
+}
+
+/**
+ * Part of the workspace data is still set aside, so the database must not be
+ * opened. The next start puts it back.
+ */
+export class UnfinishedRestoreError extends Error {
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `The backup is only partly in place, because a file could not be moved (${reason}). Nothing is lost. Close other programs that may be using the Team-X data folder, then start Team-X again.`,
+      { cause },
+    );
+    this.name = 'UnfinishedRestoreError';
   }
 }
 
@@ -93,24 +119,32 @@ async function swapAll(swaps: readonly Swap[]): Promise<void> {
       }
     }
   } catch (err) {
-    for (const step of undo.reverse()) await step();
+    try {
+      for (const step of undo.reverse()) await step();
+    } catch {
+      throw new UnfinishedRestoreError(err);
+    }
     throw err;
   }
 }
 
 /** Puts back what an earlier start set aside before it was cut off. */
 async function undoInterrupted(swaps: readonly Swap[]): Promise<void> {
-  for (const { target } of swaps) {
-    if (!(await orIfMissing(fs.stat(previous(target)), null))) continue;
-    await fs.rm(target, { recursive: true, force: true });
-    await fs.rename(previous(target), target);
+  try {
+    for (const { target } of swaps) {
+      if (!(await orIfMissing(fs.stat(previous(target)), null))) continue;
+      await fs.rm(target, { recursive: true, force: true });
+      await fs.rename(previous(target), target);
+    }
+  } catch (err) {
+    throw new UnfinishedRestoreError(err);
   }
 }
 
 /**
  * Finishes a restore that was asked for before the restart. Resolves to whether
  * there was one, and rejects with the workspace data untouched when it cannot
- * be done.
+ * be done, or with `UnfinishedRestoreError` when it could not be put back yet.
  */
 export async function applyPendingRestore(paths: WorkspacePaths): Promise<boolean> {
   const { dbPath, companiesBasePath, backupsDir } = paths;
@@ -126,13 +160,18 @@ export async function applyPendingRestore(paths: WorkspacePaths): Promise<boolea
   const clear = async (name: (target: string) => string) => {
     for (const { target } of swaps) await fs.rm(name(target), { recursive: true, force: true });
   };
+  // One attempt per request, so a bad backup cannot get in the way of every start.
+  const closeRequest = async () => {
+    await fs.rm(requestPath, { force: true });
+    await clear(incoming);
+  };
 
   try {
     const { backupPath, swaps: interrupted = [] } = JSON.parse(request) as RestoreRequest;
     await undoInterrupted(interrupted);
 
     const backupCompanies = path.join(backupPath, BACKUP_COMPANIES_DIR);
-    const slugs = await orIfMissing(fs.readdir(backupCompanies), []);
+    const slugs = await listFolders(backupCompanies);
     for (const slug of slugs) {
       swaps.push({ target: path.join(companiesBasePath, slug, 'vault'), hasReplacement: true });
     }
@@ -150,11 +189,12 @@ export async function applyPendingRestore(paths: WorkspacePaths): Promise<boolea
 
     await writeRequest(backupsDir, { backupPath, swaps });
     await swapAll(swaps);
-  } finally {
-    // One attempt per request, so a bad backup cannot get in the way of every start.
-    await fs.rm(requestPath, { force: true });
-    await clear(incoming);
+  } catch (err) {
+    // The request says what was set aside, so it stays until that is back.
+    if (!(err instanceof UnfinishedRestoreError)) await closeRequest();
+    throw err;
   }
+  await closeRequest();
   // The restore is done. What cannot be removed now goes with the next one.
   await clear(previous).catch(() => undefined);
   return true;

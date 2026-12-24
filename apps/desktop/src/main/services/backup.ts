@@ -17,6 +17,7 @@ import {
   BACKUP_COMPANIES_DIR,
   BACKUP_DB_FILE,
   type WorkspacePaths,
+  listFolders,
   orIfMissing,
   requestRestore,
 } from './backup-restore.js';
@@ -127,7 +128,7 @@ export function createBackupService(deps: BackupServiceDeps) {
 
         let fileCount = 0;
         let vaultBytes = 0;
-        for (const slug of await orIfMissing(fs.readdir(companiesBasePath), [])) {
+        for (const slug of await listFolders(companiesBasePath)) {
           const copied = await copyVault(
             path.join(companiesBasePath, slug, 'vault'),
             path.join(backupPath, BACKUP_COMPANIES_DIR, slug, 'vault'),
