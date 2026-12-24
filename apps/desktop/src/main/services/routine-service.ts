@@ -120,6 +120,8 @@ export interface RoutineService {
   delete(routineId: string): void;
   runNow(input: RunRoutineNowInput): Promise<RoutineRun>;
   tick(companyId: string): Promise<RoutineRun[]>;
+  /** Moves routines whose time has passed on to their next time, without running them. */
+  skipMissed(companyId: string): void;
 }
 
 function slugify(value: string): string {
@@ -705,6 +707,15 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
         runs.push(run);
       }
       return runs;
+    },
+
+    skipMissed(companyId) {
+      const nowMs = now();
+      for (const { id, schedule } of routinesRepo
+        .listDueByCompany(companyId, nowMs)
+        .map(rowToRoutine)) {
+        routinesRepo.update(id, { nextRunAt: computeNextRunAt(schedule, nowMs) });
+      }
     },
   };
 

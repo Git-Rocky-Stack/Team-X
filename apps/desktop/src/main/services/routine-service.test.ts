@@ -192,6 +192,53 @@ describe('routine service', () => {
     },
   );
 
+  it('leaves out what came due while its workspace was archived, and goes on after that', async () => {
+    const minutes = 60_000;
+    let nowMs = new Date('2026-04-22T08:00:00.000Z').getTime();
+    const companiesRepo = createCompaniesRepo(ctx.db);
+    const createTicket = vi.fn(async () => ({ ticketId: 'ticket-42' }));
+    const service = createRoutineService({
+      routinesRepo: createRoutinesRepo(ctx.db),
+      companiesRepo,
+      employeesRepo: createEmployeesRepo(ctx.db),
+      createTicket,
+      now: () => nowMs,
+    });
+    const createEvery = (intervalMinutes: number, enabled: boolean) =>
+      service.create({
+        companyId: 'company-1',
+        name: `Every ${intervalMinutes}`,
+        enabled,
+        schedule: { triggerKind: 'interval', intervalMinutes },
+        workConfig: {
+          title: 'Sweep queue',
+          description: '',
+          assigneeId: 'employee-1',
+          priority: 'medium',
+          labels: [],
+        },
+      });
+    const missed = createEvery(30, true);
+    const ahead = createEvery(90, true);
+    const off = createEvery(45, false);
+    const start = nowMs;
+    companiesRepo.archive('company-1');
+    nowMs += 60 * minutes;
+
+    service.skipMissed('company-1');
+    companiesRepo.restore('company-1');
+
+    expect(await service.tick('company-1')).toEqual([]);
+    const next = new Map(service.list('company-1').map(({ id, nextRunAt }) => [id, nextRunAt]));
+    expect([missed, ahead, off].map((id) => next.get(id))).toEqual([
+      start + 90 * minutes,
+      start + 90 * minutes,
+      null,
+    ]);
+    nowMs += 30 * minutes;
+    expect(await service.tick('company-1')).toHaveLength(2);
+  });
+
   it('says so when the assignee has left, and lets the routine be turned off', async () => {
     const employeesRepo = createEmployeesRepo(ctx.db);
     const createTicket = vi.fn(async () => ({ ticketId: 'ticket-1' }));

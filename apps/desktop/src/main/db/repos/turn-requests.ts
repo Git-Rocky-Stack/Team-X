@@ -45,7 +45,7 @@ export function createTurnRequestsRepo<TRunResult>(db: TurnRequestsDb<TRunResult
     },
 
     /** Every request of every workspace, oldest first. */
-    list(): Array<TurnRequest & { companyId: string }> {
+    list(): Array<TurnRequest & { companyId: string; createdAt: number }> {
       return db
         .select({
           kind: turnRequests.kind,
@@ -53,6 +53,7 @@ export function createTurnRequestsRepo<TRunResult>(db: TurnRequestsDb<TRunResult
           threadId: turnRequests.threadId,
           employeeId: turnRequests.employeeId,
           messageId: turnRequests.messageId,
+          createdAt: turnRequests.createdAt,
         })
         .from(turnRequests)
         .innerJoin(threads, eq(threads.id, turnRequests.threadId))

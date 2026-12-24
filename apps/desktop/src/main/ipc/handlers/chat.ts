@@ -22,7 +22,8 @@ export type ChatHandlers = Pick<
 >;
 
 export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
-  const { employeesRepo, threadsRepo, messagesRepo, eventsRepo, orchestrator, bus } = ctx;
+  const { companiesRepo, employeesRepo, threadsRepo, messagesRepo, eventsRepo, orchestrator, bus } =
+    ctx;
   return {
     async chatSend({ threadId, employeeId, content }) {
       if (typeof employeeId !== 'string' || employeeId.length === 0) {
@@ -43,6 +44,11 @@ export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
         throw new Error(
           `${employee.name} no longer works here and cannot answer. The earlier messages stay readable.`,
         );
+      }
+
+      // The renderer may still hold messages that were written before the archiving.
+      if (companiesRepo.getById(employee.companyId)?.status === 'archived') {
+        throw new Error('This workspace is archived. Restore it to send this message.');
       }
 
       // Resolve the thread.

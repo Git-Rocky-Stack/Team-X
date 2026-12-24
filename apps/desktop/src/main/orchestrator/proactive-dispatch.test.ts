@@ -421,6 +421,32 @@ describe('createProactiveDispatcher', () => {
     });
   });
 
+  it('starts nothing in a workspace that is archived while its budget is checked', async () => {
+    const dispatcher = createProactiveDispatcher({
+      orchestrator: f.orchestratorMock,
+      threadsRepo: f.threadsRepo,
+      messagesRepo: f.messagesRepo,
+      employeesRepo: f.employeesRepo,
+      companiesRepo: f.companiesRepo,
+      bus: f.bus,
+      budgetGovernance: f.budgetGovernanceMock,
+    });
+    const threadCount = f.threadsRepo.listByCompany(f.companyId).length;
+
+    const scan = dispatcher.enqueueProactive({
+      companyId: f.companyId,
+      employeeId: f.systemAgentId,
+      trigger: 'goal_decompose',
+      triggerId: 'goal-123',
+    });
+    f.companiesRepo.archive(f.companyId);
+
+    expect(await scan).toEqual({ success: false, error: 'company_archived' });
+    expect(f.threadsRepo.listByCompany(f.companyId)).toHaveLength(threadCount);
+    expect(f.bus.replaySince(0)).toEqual([]);
+    expect(f.orchestratorMock.enqueueChat).not.toHaveBeenCalled();
+  });
+
   describe('company pause semantics', () => {
     it('returns paused when company is paused', async () => {
       f.orchestratorMock.isCompanyPaused.mockReturnValue(true);

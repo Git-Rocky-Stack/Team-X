@@ -65,7 +65,10 @@ export function deliverQueuedMessages(client: QueryClient): () => void {
   return useAppStore.subscribe(deliver);
 }
 
-/** Stops the reply in a line. Its last event frees the line, unless nothing was running yet. */
+/**
+ * Stops the reply in a line. Its last event frees the line. When nothing runs,
+ * no event will come, so the line is freed here.
+ */
 export async function stopDirectReply(threadId: string, employeeId: string): Promise<void> {
   const { updateDirectChat } = useAppStore.getState();
   updateDirectChat(threadId, employeeId, { isStopping: true });
@@ -74,7 +77,8 @@ export async function stopDirectReply(threadId: string, employeeId: string): Pro
     if (stopped && useAppStore.getState().turns[threadId]) return;
     updateDirectChat(threadId, employeeId, {
       isStopping: false,
-      ...(stopped ? { awaitingReply: false, heldBecause: null } : {}),
+      awaitingReply: false,
+      heldBecause: null,
     });
   } catch (error) {
     updateDirectChat(threadId, employeeId, { isStopping: false });

@@ -85,7 +85,9 @@ export function AutonomyPlate({ companyId }: { companyId: string | null }) {
               value={values.proactive}
               onSave={(next) => proactive.set('enabled', next)}
             />
-            {values.proactive && companyId ? <WorkspaceWorkRow companyId={companyId} /> : null}
+            {values.proactive && companyId ? (
+              <WorkspaceWorkRow key={companyId} companyId={companyId} />
+            ) : null}
           </SettingRows>
         </>
       )}

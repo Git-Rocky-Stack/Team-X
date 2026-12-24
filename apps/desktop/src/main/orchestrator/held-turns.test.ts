@@ -260,6 +260,25 @@ describe('turns that cannot run now', () => {
     await orchestrator.shutdown();
   });
 
+  it('says so when archiving drops a message, so that nothing goes on waiting for it', async () => {
+    const orchestrator = build();
+    await orchestrator.pauseCompany(companyId, 'budget');
+    const { threadId, userMessageId, outcome } = ask(orchestrator);
+    companiesRepo.archive(companyId);
+
+    orchestrator.dropQueuedTurns(companyId);
+
+    expect(await outcome).toBe('Run canceled by user');
+    expect(payloadsOf<WorkFailedPayload>('work.failed')).toEqual([
+      {
+        threadId,
+        employeeId,
+        messageId: userMessageId,
+        error: 'Not answered, because the workspace was archived. Send it again to get an answer.',
+      },
+    ]);
+  });
+
   it('ends a long answer when the app closes', async () => {
     const orchestrator = build({
       resolveProvider: async () => ({ providerName: 'p', model: 'm', stream: untilAborted }),

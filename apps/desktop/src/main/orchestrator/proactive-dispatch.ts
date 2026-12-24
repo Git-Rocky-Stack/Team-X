@@ -58,7 +58,7 @@ export interface ProactiveDispatcherDeps {
     getById(id: string): { id: string; companyId: string; isSystem?: boolean } | null;
   };
   companiesRepo: {
-    getById(id: string): { id: string } | null;
+    getById(id: string): { id: string; status: string } | null;
   };
   bus: {
     emit<T>(input: {
@@ -117,6 +117,7 @@ export interface ProactiveEnqueueError {
     | 'employee_not_found'
     | 'employee_company_mismatch'
     | 'company_not_found'
+    | 'company_archived'
     | 'company_paused'
     | 'budget_blocked'
     | 'enqueue_failed';
@@ -321,7 +322,7 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
    * 1. Validate employee exists and belongs to company
    * 2. Validate company exists
    * 3. Check budget governance (if configured)
-   * 4. Check company pause state
+   * 4. Check that the company is neither archived nor paused
    * 5. Create proactive thread
    * 6. Append trigger message from system
    * 7. Emit proactive.work_started event
@@ -376,7 +377,10 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
       }
     }
 
-    // 4. Check company pause state
+    // 4. Check company state. A scan runs on while its workspace is archived.
+    if (deps.companiesRepo.getById(companyId)?.status === 'archived') {
+      return { success: false, error: 'company_archived' };
+    }
     if (deps.orchestrator.isCompanyPaused(companyId)) {
       emitBlocked({
         companyId,

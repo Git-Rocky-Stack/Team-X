@@ -210,7 +210,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
       companiesRepo: {
         getById: (id) => {
           const row = companiesRepo.getById(id);
-          return row ? { id: row.id } : null;
+          return row ? { id: row.id, status: row.status } : null;
         },
       },
       bus: {

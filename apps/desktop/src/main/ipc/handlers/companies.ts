@@ -274,6 +274,7 @@ export function createCompaniesHandlers(ctx: HandlerContext): CompaniesHandlers 
 
       // While it is still archived, so that nothing it missed can start.
       agentWakeupRequestsRepo?.cancelDue(companyId);
+      startService('routines', companyId, () => routineService?.skipMissed(companyId));
       // The row first: the scheduler starts only for a live workspace.
       companiesRepo.restore(companyId);
       // Start-up skips archived workspaces, so this one may have missed a newer system employee.

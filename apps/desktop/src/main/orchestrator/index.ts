@@ -32,7 +32,7 @@ import type {
   ResolvedProvider,
   UpdateConcurrencyArgs,
 } from './contracts.js';
-import { describeHold, describePause } from './held-turns.js';
+import { DROPPED_BY_ARCHIVE_MESSAGE, describeHold, describePause } from './held-turns.js';
 import { type TurnTask, createTurnRunner } from './run-turn.js';
 import { createThreadMemory } from './thread-memory.js';
 import { AppClosingError } from './turn-abort.js';
@@ -234,7 +234,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   }
 
   /** Failing to write the row must not keep the person from an answer now. */
-  function remember(task: PendingTask): void {
+  function remember(task: TurnTask): void {
     if (task.meetingPrompt !== undefined) return;
     try {
       turnRequestsRepo.add(task);
@@ -311,8 +311,8 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  /** Gives up turns that wait. Returns whether there were any. */
-  function cancelPending(applies: (task: PendingTask) => boolean): boolean {
+  /** Gives up turns that wait. Returns them. */
+  function cancelPending(applies: (task: PendingTask) => boolean): PendingTask[] {
     const canceled = pending.filter(applies);
     for (const task of canceled) {
       drop(task, new Error('Run canceled by user'));
@@ -325,7 +325,16 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         content: '',
       });
     }
-    return canceled.length > 0;
+    return canceled;
+  }
+
+  /** Nobody pressed Stop on these, so the person is told, and nothing goes on waiting for them. */
+  function dropForArchive(companyId: string, applies: (task: PendingTask) => boolean): void {
+    for (const task of cancelPending(applies)) {
+      if (task.meetingPrompt === undefined) {
+        reportRefusedTurn(task, companyId, new Error(DROPPED_BY_ARCHIVE_MESSAGE));
+      }
+    }
   }
 
   function hasProviderSlot(providerKind: string | undefined): boolean {
@@ -351,8 +360,9 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       }
       const { companyId } = thread;
       if (isArchived(companyId)) {
-        if (task.meetingPrompt === undefined) cancelPending((waiting) => waiting === task);
-        else refuse(task, companyId, new Error('This workspace is archived.'));
+        if (task.meetingPrompt === undefined) {
+          dropForArchive(companyId, (waiting) => waiting === task);
+        } else refuse(task, companyId, new Error('This workspace is archived.'));
         continue;
       }
       const [pauseReason] = pausesOf(task, companyId);
@@ -497,8 +507,10 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  function enqueuePending(task: Omit<PendingTask, 'resolve' | 'reject'>): Promise<void> {
+  function enqueuePending(task: TurnTask): Promise<void> {
     if (shuttingDown) {
+      // A turn that is still ending may hand work to a colleague, who then starts next time.
+      remember(task);
       return Promise.reject(
         new AppClosingError('orchestrator: cannot enqueue — orchestrator is shutting down'),
       );
@@ -547,7 +559,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         controller.abort();
         stopped = true;
       }
-      if (cancelPending((task) => task.threadId === threadId)) {
+      if (cancelPending((task) => task.threadId === threadId).length > 0) {
         stopped = true;
         scheduleDispatch();
       }
@@ -585,7 +597,10 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     retryHeldTurns: scheduleDispatch,
 
     dropQueuedTurns(companyId: string): void {
-      cancelPending((task) => threadsRepo.getById(task.threadId)?.companyId === companyId);
+      dropForArchive(
+        companyId,
+        (task) => threadsRepo.getById(task.threadId)?.companyId === companyId,
+      );
     },
 
     shutdown(): Promise<void> {

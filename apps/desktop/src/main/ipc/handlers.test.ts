@@ -820,6 +820,18 @@ describe('IPC: chat.send', () => {
     expect(fx.messages.appended).toEqual([]);
   });
 
+  it('takes no message for an archived workspace', async () => {
+    const fx = buildFixture();
+    const companyId = fx.companies.create({ name: 'Acme', slug: 'acme' });
+    fx.employees.put(makeEmployeeRow({ id: 'emp-iris', companyId }));
+    fx.threads.putThread(makeThreadRow({ id: 'thread-1', companyId }));
+    fx.companies.archive(companyId);
+    await expect(
+      fx.handlers.chatSend({ threadId: 'thread-1', employeeId: 'emp-iris', content: 'hi' }),
+    ).rejects.toThrow('This workspace is archived. Restore it to send this message.');
+    expect(fx.messages.appended).toEqual([]);
+  });
+
   it('rejects when content is empty', async () => {
     const fx = buildFixture();
     fx.employees.put(makeEmployeeRow({ id: 'emp-iris', companyId: 'co-1' }));

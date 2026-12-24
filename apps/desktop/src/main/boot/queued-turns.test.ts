@@ -211,6 +211,29 @@ describe('turns that were queued when the app closed', () => {
     expect(asked.map(({ name }) => name)).toEqual(['Iris', 'Omar']);
   });
 
+  it('asks about work that was handed over while the app was closing', async () => {
+    const first = start();
+    const closing = first.shutdown();
+    ask(first, openTicket(omar).threadId, omar, 'Delegated by Iris.');
+    await closing;
+
+    await restart(start());
+
+    expect(asked).toEqual([{ name: 'Omar', lastRead: 'Delegated by Iris.' }]);
+  });
+
+  it('answers a question about a ticket that was already done', async () => {
+    const first = start();
+    const { ticketId, threadId } = openTicket(iris);
+    repos.ticketsRepo.close(ticketId);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    ask(first, threadId, iris, 'Where did you put the report?');
+
+    await restart(first);
+
+    expect(asked).toEqual([{ name: 'Iris', lastRead: 'Where did you put the report?' }]);
+  });
+
   it('leaves out what was stopped, what is done, and people who have left', async () => {
     const first = start();
     const stopped = openDm(iris);

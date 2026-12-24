@@ -14,6 +14,10 @@ export function describeHold(reason: WorkHoldReason, employeeName: string): stri
   }
 }
 
+/** What the person reads once the workspace is back. */
+export const DROPPED_BY_ARCHIVE_MESSAGE =
+  'Not answered, because the workspace was archived. Send it again to get an answer.';
+
 /** Why a turn that cannot wait does not start. */
 export function describePause(reason: PauseReason): string {
   switch (reason) {

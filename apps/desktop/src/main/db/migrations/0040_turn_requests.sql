@@ -5,7 +5,8 @@
 -- person, or nobody. Now each request is a row until its turn starts.
 --
 -- Backfill: the direct messages an older version closed on. It recognised them
--- the same way: a person wrote last, to somebody who still works there.
+-- the same way: a person wrote last, to somebody who still works there. OR
+-- IGNORE, because nothing in `thread_members` keeps somebody from being listed twice.
 --
 -- Hand-authored, journaled, forward-only.
 CREATE TABLE `turn_requests` (
@@ -23,7 +24,7 @@ CREATE INDEX `idx_turn_requests_employee` ON `turn_requests` (`employee_id`);
 --> statement-breakpoint
 CREATE INDEX `idx_turn_requests_message` ON `turn_requests` (`message_id`);
 --> statement-breakpoint
-INSERT INTO `turn_requests` (`kind`, `thread_id`, `employee_id`, `message_id`, `created_at`)
+INSERT OR IGNORE INTO `turn_requests` (`kind`, `thread_id`, `employee_id`, `message_id`, `created_at`)
 SELECT 'chat', `threads`.`id`, `employees`.`id`, `messages`.`id`, `messages`.`created_at`
 FROM `threads`
 JOIN `companies` ON `companies`.`id` = `threads`.`company_id` AND `companies`.`status` <> 'archived'

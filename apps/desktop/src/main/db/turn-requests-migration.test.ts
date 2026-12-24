@@ -72,6 +72,8 @@ describe('migration 0040: turn requests', () => {
     hire('robot', 'live', { isSystem: 1 });
     hire('zoe', 'shelved');
     talk('waiting', 'live', 'iris', ['rocky: One', 'iris: Two', 'rocky: Three']);
+    // Nothing in an older database keeps somebody from being listed twice.
+    raw.run("INSERT INTO thread_members VALUES ('waiting', 'iris', 'employee', NULL)");
     talk('answered', 'live', 'omar', ['rocky: One', 'omar: Two']);
     talk('stopped', 'live', 'omar', ['rocky: One', 'omar: ']);
     talk('fired', 'live', 'gone', ['rocky: One']);

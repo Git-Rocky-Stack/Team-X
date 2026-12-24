@@ -541,7 +541,7 @@ function buildFixture(): Fixture {
         getById: (id) => employeesRepo.getById(id),
       },
       companiesRepo: {
-        getById: (id) => (id === companyId ? { id } : null),
+        getById: (id) => (id === companyId ? { id, status: 'running' } : null),
       },
       bus: {
         emit: (input) => bus.emit(input),

@@ -12,7 +12,7 @@ describe('workspace lifecycle handlers', () => {
   let ctx: TestDbHandle;
   let companies: ReturnType<typeof createCompaniesRepo>;
   const analyzer = { start: vi.fn(), stop: vi.fn(), restart: vi.fn() };
-  const routines = { start: vi.fn(), stop: vi.fn() };
+  const routines = { start: vi.fn(), stop: vi.fn(), skipMissed: vi.fn() };
   const eventWindow = { clear: vi.fn() };
   const bus = { emit: vi.fn() };
   const orchestrator = { dropQueuedTurns: vi.fn() };
@@ -101,10 +101,13 @@ describe('workspace lifecycle handlers', () => {
       await api.companiesArchive({ companyId });
       expect(statusOf(companyId)).toBe('archived');
 
+      // While it is archived nothing can start the routines that came due.
+      routines.skipMissed.mockImplementation((id: string) => expect(statusOf(id)).toBe('archived'));
       routines.start.mockImplementation((id: string) => expect(statusOf(id)).toBe('running'));
       await api.companiesRestore({ companyId });
 
       expect(statusOf(companyId)).toBe('running');
+      expect(routines.skipMissed).toHaveBeenCalledExactlyOnceWith(companyId);
       expect(routines.start).toHaveBeenCalledWith(companyId);
       expect(analyzer.start).toHaveBeenCalledWith(companyId);
       expect(ensureSystemForCompany).toHaveBeenCalledWith(companyId);

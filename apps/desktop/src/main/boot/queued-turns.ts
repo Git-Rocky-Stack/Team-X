@@ -17,8 +17,10 @@ export interface QueuedTurnsDeps
 export function recoverQueuedTurns(deps: QueuedTurnsDeps): void {
   const { turnRequestsRepo, ticketsRepo } = deps;
   for (const request of turnRequestsRepo.list()) {
-    // Closed while the request waited, so there is nothing left to do.
-    if (ticketsRepo.getByThreadId(request.threadId)?.status === 'done') {
+    const ticket = ticketsRepo.getByThreadId(request.threadId);
+    // Closed while the request waited, so there is nothing left to do. A question
+    // about a ticket that was closed before still wants its answer.
+    if (ticket?.status === 'done' && Number(ticket.closedAt) >= request.createdAt) {
       turnRequestsRepo.remove(request);
     } else {
       startTurn(deps, request);

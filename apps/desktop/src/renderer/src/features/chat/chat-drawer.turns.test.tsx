@@ -197,6 +197,23 @@ describe('failures the drawer used to keep to itself', () => {
   });
 });
 
+describe('a message that nobody will answer any more', () => {
+  it('does not hold up the line once it was dropped', async () => {
+    await openAda();
+    await write('Ship it', 'Send');
+    turn('work.failed', DM, { error: 'Not answered, because the workspace was archived.' });
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
+  });
+
+  it('can be given up with Stop although the main process has nothing to stop', async () => {
+    stop.mockResolvedValue({ stopped: false });
+    await openAda();
+    await write('Ship it', 'Send');
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
+  });
+});
+
 describe('a turn that has to wait', () => {
   it('passes on what it waits for until it starts', async () => {
     const reason = 'Northwind is paused. The reply starts when you resume it.';

@@ -46,13 +46,14 @@ describe('turn requests', () => {
     requests.add(first);
     requests.add(second);
     requests.add(first);
+    const createdAt = expect.any(Number);
     expect(requests.list()).toEqual([
-      { ...first, companyId },
-      { ...second, companyId },
+      { ...first, companyId, createdAt },
+      { ...second, companyId, createdAt },
     ]);
 
     requests.remove(first);
-    expect(requests.list()).toEqual([{ ...second, companyId }]);
+    expect(requests.list()).toEqual([{ ...second, companyId, createdAt }]);
   });
 
   it('go with their workspace, and with an employee who leaves', () => {

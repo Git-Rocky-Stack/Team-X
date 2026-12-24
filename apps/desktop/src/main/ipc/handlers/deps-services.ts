@@ -342,6 +342,7 @@ export interface IpcRoutineService {
   update(input: UpdateRoutineRequest): void;
   delete(routineId: string): void;
   runNow(input: RunRoutineNowRequest): Promise<RoutineRun>;
+  skipMissed(companyId: string): void;
 }
 
 export interface IpcBudgetGovernanceService {
