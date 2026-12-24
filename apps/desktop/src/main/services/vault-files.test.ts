@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCompaniesRepo } from '../db/repos/companies.js';
@@ -49,6 +50,30 @@ describe('vault files', () => {
 
   const pathOf = (fileId: string) =>
     join(basePath, 'acme', 'vault', vaultRepo.getById(fileId)?.vaultPath ?? 'gone');
+
+  describe('a path from another system', () => {
+    it('is stored the same way everywhere', async () => {
+      const fileId = await upload('brief.md', 'hello');
+      expect(vaultRepo.getById(fileId)?.vaultPath).toMatch(/^[0-9a-f]{2}\/[0-9a-f]{8}_brief\.md$/);
+    });
+
+    it.each(['/', '\\'])('is found when it was stored with %s', async (separator) => {
+      const fileId = await upload('brief.md', 'hello');
+      const stored = vaultRepo.getById(fileId)?.vaultPath.replace(/[\\/]/, separator);
+      ctx.db.run(sql`update file_vault set vault_path = ${stored}`);
+
+      const { absolutePath } = await service.retrieve(fileId);
+      expect(await readFile(absolutePath, 'utf-8')).toBe('hello');
+      expect(await service.verify(fileId)).toMatchObject({ ok: true });
+
+      // A second upload shares the file, and must keep it when the first goes.
+      const second = await upload('brief.md', 'hello');
+      await service.remove(fileId);
+      await expect(service.verify(second)).resolves.toMatchObject({ ok: true });
+      await service.remove(second);
+      expect(existsSync(absolutePath)).toBe(false);
+    });
+  });
 
   describe('remove', () => {
     it('removes a file that is attached to a ticket, and the attachment with it', async () => {

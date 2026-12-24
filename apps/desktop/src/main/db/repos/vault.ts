@@ -138,7 +138,7 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
     /**
      * True when an entry of the company is stored at this path. Two uploads of
      * the same content share one path, and a path in other letter case is the
-     * same file on Windows and macOS.
+     * same file on Windows and macOS. Older rows from Windows have backslashes.
      */
     isPathInUse(companyId: string, vaultPath: string): boolean {
       const row = db
@@ -147,7 +147,7 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
         .where(
           and(
             eq(fileVault.companyId, companyId),
-            sql`lower(${fileVault.vaultPath}) = lower(${vaultPath})`,
+            sql`replace(lower(${fileVault.vaultPath}), '\\', '/') = replace(lower(${vaultPath}), '\\', '/')`,
           ),
         )
         .limit(1)

@@ -426,8 +426,9 @@ export function createVaultService(deps: VaultServiceDeps) {
       // Extract text for FTS5 indexing
       const extractedText = await extractText(targetPath, mimeType);
 
-      // Store relative path from vault root
-      const vaultPath = path.join(shaPrefix, filename);
+      // Relative to the vault, and the same on every system: a backup can move to
+      // another one. Windows stored backslashes here before 2026-12.
+      const vaultPath = `${shaPrefix}/${filename}`;
 
       const id = vaultRepo.create({
         companyId,
@@ -491,7 +492,7 @@ export function createVaultService(deps: VaultServiceDeps) {
       if (!row) throw new Error(`[vault] File not found: ${fileId}`);
 
       const vaultDir = getVaultDir(row.companyId);
-      const absolutePath = path.join(vaultDir, row.vaultPath);
+      const absolutePath = path.join(vaultDir, ...row.vaultPath.split(/[\\/]/));
 
       // H16 (audit 2026-05-07): a malicious or stale `row.vaultPath`
       // from the DB (corruption, downgrade attack, restored backup
@@ -521,7 +522,7 @@ export function createVaultService(deps: VaultServiceDeps) {
       if (!row) throw new Error(`[vault] File not found: ${fileId}`);
 
       const vaultDir = getVaultDir(row.companyId);
-      const absolutePath = path.join(vaultDir, row.vaultPath);
+      const absolutePath = path.join(vaultDir, ...row.vaultPath.split(/[\\/]/));
 
       // H16 (audit 2026-05-07): containment + symlink check before we
       // open the file for hashing. An attacker who controls `row.vaultPath`
@@ -556,7 +557,7 @@ export function createVaultService(deps: VaultServiceDeps) {
       if (!row) throw new Error(`[vault] File not found: ${fileId}`);
 
       const vaultDir = getVaultDir(row.companyId);
-      const absolutePath = path.join(vaultDir, row.vaultPath);
+      const absolutePath = path.join(vaultDir, ...row.vaultPath.split(/[\\/]/));
 
       // H16 (audit 2026-05-07): containment + symlink check before
       // unlink. A malicious `row.vaultPath` (DB corruption, restored
