@@ -113,6 +113,11 @@ export function projectTelemetryRecentRuns(
   );
 }
 
+/** Whether the history knows that a run ended while the live list still shows it running. */
+const hasEndedSince = (stored: DashboardAgentRun, live: DashboardAgentRun) =>
+  live.status === 'running' && stored.status !== 'running' && stored.updatedAt >= live.updatedAt;
+
+/** The run history with the live runs on top. A live run knows more, until it misses its own end. */
 export function mergeDashboardAgentRuns(
   base: readonly DashboardAgentRun[],
   overlay: readonly DashboardAgentRun[],
@@ -122,8 +127,13 @@ export function mergeDashboardAgentRuns(
     merged.set(run.runId, run);
   }
   for (const run of overlay) {
-    const costStatus = merged.get(run.runId)?.costStatus ?? run.costStatus;
-    merged.set(run.runId, { ...run, costStatus });
+    const stored = merged.get(run.runId);
+    merged.set(
+      run.runId,
+      stored && hasEndedSince(stored, run)
+        ? { ...stored, stepCount: run.stepCount }
+        : { ...run, costStatus: stored?.costStatus ?? run.costStatus },
+    );
   }
   return sortRuns([...merged.values()]);
 }

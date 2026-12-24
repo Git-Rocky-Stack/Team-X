@@ -143,6 +143,18 @@ describe('agent-runs-projections', () => {
     expect(mergeDashboardAgentRuns([], live)[0]?.costStatus).toBeNull();
   });
 
+  it('believes the history when it says that a running run has ended', () => {
+    const row = { runId: 'r', threadId: 't', costUsd: '0.5', startedAt: 10, endedAt: null };
+    const cached = projectTelemetryRecentRuns([
+      { ...row, status: 'running' } as TelemetryRecentRunRow,
+    ]).map((run) => ({ ...run, stepCount: 3 }));
+    const fresh = projectTelemetryRecentRuns([
+      { ...row, status: 'success', endedAt: 25 } as TelemetryRecentRunRow,
+    ]);
+    const [run] = mergeDashboardAgentRuns(fresh, cached);
+    expect(run).toMatchObject({ status: 'completed', costUsd: 0.5, stepCount: 3 });
+  });
+
   it('lets live runs override persisted seeds for the same runId', () => {
     const persisted = projectTelemetryRecentRuns([
       {
