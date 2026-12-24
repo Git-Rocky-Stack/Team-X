@@ -259,7 +259,8 @@ install another one, so your own roles need a build from source:
    Ed25519 signature does not match the public key in
    `apps/desktop/src/main/services/role-loader.ts`. Create your own key with
    `pnpm sign:pack:keygen`, put its public half there, then run
-   `pnpm sign:pack` after every change to the pack.
+   `pnpm sign:pack` after every change to the pack. `pnpm sign:pack:verify`
+   checks the signature against the key in `scripts/verify-pack-end-to-end.mjs`.
 
 ---
 

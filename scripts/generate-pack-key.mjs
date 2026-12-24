@@ -1,7 +1,7 @@
 /**
  * One-shot keypair ceremony for the Strategia-official role pack.
  *
- *   node scripts/generate-pack-key.mjs <pack-id>
+ *   pnpm sign:pack:keygen
  *
  * Generates a new Ed25519 keypair, writes the private key to
  * `.secrets/<pack-id>.ed25519.pem` (gitignored), and prints the public
@@ -22,13 +22,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(__dirname, '..');
-const SCHEMA_URL = pathToFileURL(join(REPO, 'packages/role-schema/dist/index.js')).href;
+const SCHEMA_URL = pathToFileURL(join(REPO, 'packages/role-schema/src/index.ts')).href;
 const { generatePackKeypair, publicKeyFingerprint } = await import(SCHEMA_URL);
 
 const packId = process.argv[2];
 if (!packId) {
-  console.error('Usage: node scripts/generate-pack-key.mjs <pack-id>');
-  console.error('Example: node scripts/generate-pack-key.mjs strategia-official');
+  console.error('Usage: tsx scripts/generate-pack-key.mjs <pack-id>');
+  console.error('Example: tsx scripts/generate-pack-key.mjs strategia-official');
   process.exit(2);
 }
 

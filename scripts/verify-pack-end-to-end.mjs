@@ -4,7 +4,7 @@
  * pack with `verifyMode: 'strict'`. Used as the final pre-commit
  * gate after `pnpm sign:pack`.
  *
- *   node scripts/verify-pack-end-to-end.mjs
+ *   pnpm sign:pack:verify
  *
  * Exits 0 on success, 1 on any signature / parse / count failure.
  */
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(__dirname, '..');
-const SCHEMA_URL = pathToFileURL(join(REPO, 'packages/role-schema/dist/index.js')).href;
+const SCHEMA_URL = pathToFileURL(join(REPO, 'packages/role-schema/src/index.ts')).href;
 const { verifyPackDirectory } = await import(SCHEMA_URL);
 
 const PACK_ROOT = join(REPO, 'role-packs/strategia-official');
