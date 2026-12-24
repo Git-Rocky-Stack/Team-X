@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { endProcessTree } from './kill-process-tree.js';
 import { type RuntimeCommand, runRuntimeCommand } from './runtime-command.js';
+
+vi.mock('./kill-process-tree.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./kill-process-tree.js')>();
+  return { ...real, endProcessTree: vi.fn(real.endProcessTree) };
+});
 
 const isRunning = (pid: number): boolean => {
   try {
@@ -74,5 +82,41 @@ describe('the command of an external runtime', () => {
 
     await expect(answer).rejects.toThrow('stopped');
     await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 10_000 });
+  });
+
+  it('is not over before the command is, and says when that is uncertain', async () => {
+    let confirm: (gone: boolean) => void = () => undefined;
+    vi.mocked(endProcessTree).mockReturnValueOnce(
+      new Promise((resolve) => {
+        confirm = resolve;
+      }),
+    );
+    const stop = new AbortController();
+    const settled = vi.fn();
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: vi.fn(),
+    });
+    const answer = run('', { signal: stop.signal, spawnFn: () => child as never });
+    const failure = answer.catch((err: Error) => err);
+    void failure.then(settled);
+    await vi.waitFor(() => expect(child.listenerCount('close')).toBe(1));
+
+    const reason = new Error('stopped');
+    stop.abort(reason);
+    // A program that is being ended closes with a code of its own. That is not why it ended.
+    child.emit('close', 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).not.toHaveBeenCalled();
+
+    confirm(false);
+    expect(await failure).toMatchObject({
+      message: expect.stringMatching(
+        /The runtime was told to end, but it or something it started may still be running\.$/,
+      ),
+      cause: reason,
+    });
   });
 });

@@ -9,6 +9,7 @@ import type { RuntimeProfile } from '@team-x/shared-types';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { TicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
 
+import { MayStillRunError } from './kill-process-tree.js';
 import type {
   RuntimeAuditContext,
   RuntimeAuditNormalizer,
@@ -51,6 +52,7 @@ function errorMessage(error: unknown): string {
 }
 
 function isAbortLike(error: unknown): boolean {
+  if (error instanceof MayStillRunError) return isAbortLike(error.cause);
   if (error instanceof DOMException) return error.name === 'AbortError';
   if (error instanceof Error)
     return error.name === 'AbortError' || /aborted|canceled/i.test(error.message);

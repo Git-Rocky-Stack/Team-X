@@ -1,5 +1,6 @@
-import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, runCommand } from './command-runner.js';
+import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from './command-runner.js';
 import type { ExecutionTool } from './execution-tool.js';
+import type { TurnCommands } from './turn-commands.js';
 import type { Workspace } from './workspace.js';
 
 interface ShellArgs {
@@ -9,7 +10,10 @@ interface ShellArgs {
   timeoutMs?: number;
 }
 
-export function buildShellTool(openWorkspace: () => Promise<Workspace>): ExecutionTool<ShellArgs> {
+export function buildShellTool(
+  openWorkspace: () => Promise<Workspace>,
+  commands: TurnCommands,
+): ExecutionTool<ShellArgs> {
   return {
     name: 'shell',
     description:
@@ -43,8 +47,8 @@ export function buildShellTool(openWorkspace: () => Promise<Workspace>): Executi
     capabilityFor: () => 'shell',
     async execute(args, { abortSignal }) {
       const { safePath: cwd } = await (await openWorkspace()).open(args.cwd ?? '.');
-      return runCommand({
-        label: 'Command',
+      return commands.run({
+        label: 'The command',
         file: args.command,
         args: args.args ?? [],
         cwd,
@@ -61,7 +65,10 @@ interface GitArgs {
   cwd?: string;
 }
 
-export function buildGitTool(openWorkspace: () => Promise<Workspace>): ExecutionTool<GitArgs> {
+export function buildGitTool(
+  openWorkspace: () => Promise<Workspace>,
+  commands: TurnCommands,
+): ExecutionTool<GitArgs> {
   return {
     name: 'git',
     description:
@@ -92,7 +99,7 @@ export function buildGitTool(openWorkspace: () => Promise<Workspace>): Execution
     capabilityFor: () => 'shell',
     async execute(args, { abortSignal }) {
       const { safePath: cwd } = await (await openWorkspace()).open(args.cwd ?? '.');
-      return runCommand({
+      return commands.run({
         label: 'git',
         file: 'git',
         args: [args.subcommand, ...(args.args ?? [])],

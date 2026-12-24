@@ -13,20 +13,24 @@ import { buildGitTool, buildShellTool } from './execution/command-tools.js';
 import { type DocumentVault, buildCreateDocumentTool } from './execution/document-tool.js';
 import { type ExecutionTool, type ToolCallOptions, errorText } from './execution/execution-tool.js';
 import { buildFilesystemTool } from './execution/filesystem-tool.js';
+import { type TurnCommands, createTurnCommands } from './execution/turn-commands.js';
 import { type WorkspaceDeps, openWorkspace } from './execution/workspace.js';
 
 export interface ExecutionToolDeps extends WorkspaceDeps {
   companyId?: string;
   vault?: DocumentVault;
+  /** Whoever runs the turn passes these, to end what still runs with it. */
+  commands?: TurnCommands;
 }
 
 export function buildExecutionTools(deps: ExecutionToolDeps, access: ToolAccess): ToolSpec[] {
   const workspace = () => openWorkspace(deps, access.isPathAllowed);
+  const { commands = createTurnCommands() } = deps;
   return [
     ...allowed(buildFilesystemTool(workspace), access),
     ...allowed(buildCreateDocumentTool({ ...deps, openWorkspace: workspace }), access),
-    ...allowed(buildShellTool(workspace), access),
-    ...allowed(buildGitTool(workspace), access),
+    ...allowed(buildShellTool(workspace, commands), access),
+    ...allowed(buildGitTool(workspace, commands), access),
     ...(access.isLocalOnly() ? [] : allowed(buildBrowseTool(access.isLocalOnly), access)),
   ];
 }

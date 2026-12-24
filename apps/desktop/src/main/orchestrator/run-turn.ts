@@ -11,6 +11,7 @@ import {
   buildBuiltInTools,
 } from './built-in-tools.js';
 import type { BuildOrchestratorOptions, ResolvedProvider } from './contracts.js';
+import { type TurnCommands, createTurnCommands } from './execution/turn-commands.js';
 import { runAgent } from './run-agent.js';
 import type { ThreadMemory } from './thread-memory.js';
 import {
@@ -122,7 +123,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
     };
   }
 
-  function builtInToolsFor(employee: EmployeeRow, company: CompanyRow) {
+  function builtInToolsFor(employee: EmployeeRow, company: CompanyRow, commands: TurnCommands) {
+    const execution = buildExecutionDeps(employee, company);
     return buildBuiltInTools(
       {
         bus,
@@ -131,7 +133,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
         threads: threadsRepo,
         enqueueAgentReply,
         materializeColleagueAssignment,
-        execution: buildExecutionDeps(employee, company),
+        execution: execution && { ...execution, commands },
         access: resolveToolAccess?.({ employee, company }),
       },
       employee.id,
@@ -190,7 +192,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
       companyId: company.id,
       employeeId: task.employeeId,
     });
-    const builtInSpecs = inMeeting ? [] : builtInToolsFor(employee, company);
+    const commands = createTurnCommands();
+    const builtInSpecs = inMeeting ? [] : builtInToolsFor(employee, company, commands);
 
     let finalTools: Record<string, unknown> | undefined;
     let finalMaxSteps = 1;
@@ -228,6 +231,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
           signal,
           timeoutMs: runTimeoutMs,
           idleTimeoutMs: runIdleTimeoutMs,
+          endPrograms: commands.end,
           onRunCreated: (runId: string) => {
             currentRunId = runId;
             onRunCreated();

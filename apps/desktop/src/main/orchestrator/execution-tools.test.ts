@@ -446,7 +446,7 @@ describe('running commands', () => {
       stdout: 'out\n',
       stderr: 'err\n',
       exitCode: 3,
-      error: 'Command exited with code 3',
+      error: 'The command exited with code 3',
     });
   });
 

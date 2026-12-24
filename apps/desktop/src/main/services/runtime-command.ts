@@ -2,7 +2,7 @@
 
 import type { ChildProcess, SpawnOptionsWithoutStdio } from 'node:child_process';
 
-import { OWN_PROCESS_GROUP, killProcessTree } from './kill-process-tree.js';
+import { MayStillRunError, OWN_PROCESS_GROUP, endProcessTree } from './kill-process-tree.js';
 
 const MAX_ANSWER_CHARS = 10_000_000;
 const MAX_ERROR_CHARS = 10_000;
@@ -54,20 +54,20 @@ export async function runRuntimeCommand(invocation: RuntimeCommand): Promise<str
     let errors = '';
 
     let stopped = false;
-    const stop = (reason: unknown) => {
+    const stop = async (reason: unknown) => {
       if (stopped) return;
       stopped = true;
       signal?.removeEventListener('abort', onAbort);
-      killProcessTree(child as ChildProcess);
-      reject(reason);
+      const isGone = await endProcessTree(child as ChildProcess);
+      reject(isGone ? reason : new MayStillRunError('The runtime', reason));
     };
-    const onAbort = () => stop(signal?.reason);
+    const onAbort = () => void stop(signal?.reason);
     signal?.addEventListener('abort', onAbort, { once: true });
 
     child.stdout?.setEncoding('utf-8');
     child.stdout?.on('data', (chunk: string) => {
       if (answer.length + chunk.length > MAX_ANSWER_CHARS) {
-        stop(new Error('The runtime sent more than 10 MB of output and was ended.'));
+        void stop(new Error('The runtime sent more than 10 MB of output and was stopped.'));
         return;
       }
       answer += chunk;
@@ -76,8 +76,10 @@ export async function runRuntimeCommand(invocation: RuntimeCommand): Promise<str
     child.stderr?.on('data', (chunk: string) => {
       errors = (errors + chunk).slice(-MAX_ERROR_CHARS);
     });
-    child.once('error', stop);
+    child.once('error', (error) => void stop(error));
     child.once('close', (code) => {
+      // A stopped command closes with a code of its own, which is not why it ended.
+      if (stopped) return;
       signal?.removeEventListener('abort', onAbort);
       if (code === 0) resolve(answer);
       else reject(new Error(errors.trim() || `The runtime ended with code ${code ?? 'unknown'}.`));

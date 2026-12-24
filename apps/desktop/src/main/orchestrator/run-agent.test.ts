@@ -31,6 +31,7 @@ import { createMessagesRepo } from '../db/repos/messages.js';
 import { createRunsRepo } from '../db/repos/runs.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { MayStillRunError } from '../services/kill-process-tree.js';
 
 import { createEventBus } from './event-bus.js';
 import { runAgent } from './run-agent.js';
@@ -1095,6 +1096,26 @@ describe('runAgent', () => {
       expect(lastText()).toBe(
         'Half\n\nThe app closed before I finished this reply. Please ask again.',
       );
+    });
+
+    it('says that the program of a stopped runtime may still be running', async () => {
+      const controller = new AbortController();
+      const reason = new DOMException('This operation was aborted', 'AbortError');
+      const turn = run(
+        async function* () {
+          yield* [];
+          controller.abort(reason);
+          throw new MayStillRunError('The runtime', reason);
+        },
+        { signal: controller.signal },
+      );
+      // Whoever asked for the turn still learns that it was stopped, and nothing else.
+      await expect(turn).rejects.toBe(reason);
+      expect(lastRun()).toMatchObject({
+        status: 'cancelled',
+        error:
+          'Run canceled by user. The runtime was told to end, but it or something it started may still be running.',
+      });
     });
 
     it('stops while it waits to try again', async () => {

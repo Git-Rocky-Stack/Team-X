@@ -60,6 +60,7 @@ import { generateTraceId } from '@team-x/shared-types';
 
 import type { AppendMessageInput } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
+import { MayStillRunError, withWarning } from '../services/kill-process-tree.js';
 
 import type { EventBus } from './event-bus.js';
 import {
@@ -145,6 +146,11 @@ export interface RunAgentInput {
    * callbacks that were built before `runAgent` was invoked.
    */
   onRunCreated?: (runId: string) => void;
+  /**
+   * Ends the programs that the tools of this turn still have running. The turn
+   * is over when they are. Resolves to a warning when some may have survived.
+   */
+  endPrograms?: () => Promise<string | null>;
   /** Optional cancellation signal for user-triggered stop / shutdown flows. */
   signal?: AbortSignal;
   /**
@@ -515,6 +521,13 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     }
   }
 
+  // The reply breaks off at once when a turn is stopped, but its tools take a moment to end.
+  let survivorWarning = (await input.endPrograms?.()) ?? null;
+  if (lastErr instanceof MayStillRunError) {
+    survivorWarning = lastErr.warning;
+    lastErr = lastErr.cause ?? lastErr;
+  }
+
   const latencyMs = Math.max(0, now() - startTime);
   const pricedModel = {
     calcCost: deps.calcCost,
@@ -543,7 +556,8 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     return bill;
   };
 
-  const reportFailure = (status: 'error' | 'cancelled', message: string): void => {
+  const reportFailure = (status: 'error' | 'cancelled', reason: string): void => {
+    const message = survivorWarning ? withWarning(reason, survivorWarning) : reason;
     closeRun(status, message);
     deps.bus.emit<WorkFailedPayload>({
       type: 'work.failed',

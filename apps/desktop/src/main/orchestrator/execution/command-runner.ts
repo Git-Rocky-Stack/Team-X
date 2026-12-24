@@ -2,7 +2,12 @@
 
 import spawn from 'cross-spawn';
 
-import { OWN_PROCESS_GROUP, killProcessTree } from '../../services/kill-process-tree.js';
+import {
+  OWN_PROCESS_GROUP,
+  endProcessTree,
+  mayStillRun,
+  withWarning,
+} from '../../services/kill-process-tree.js';
 import { scrubEnv } from '../../services/mcp-security.js';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -24,7 +29,7 @@ const TOOLCHAIN_ENV_KEYS = [
 ];
 
 export interface Command {
-  /** How messages refer to it. */
+  /** How messages refer to it, at the start of a sentence. */
   label: string;
   file: string;
   args: string[];
@@ -39,6 +44,8 @@ export interface CommandResult {
   stderr: string;
   exitCode: number | null;
   error?: string;
+  /** Set when the command was stopped and nobody can say that it is gone. */
+  warning?: string;
 }
 
 export function runCommand(command: Command): Promise<CommandResult> {
@@ -63,20 +70,30 @@ export function runCommand(command: Command): Promise<CommandResult> {
       ...OWN_PROCESS_GROUP,
     });
 
-    const finish = (result: CommandResult) => {
+    let isStopping = false;
+    const stopListening = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
+    };
+    /** The end of a command that was not stopped. One that was reports why, not its exit code. */
+    const finish = (result: CommandResult) => {
+      if (isStopping) return;
+      stopListening();
       resolve(result);
     };
-    const stop = (reason: string) => {
-      killProcessTree(child);
-      finish(failed(reason));
+    const stop = async (reason: string, reasonOnceGone = reason) => {
+      isStopping = true;
+      stopListening();
+      if (await endProcessTree(child)) {
+        resolve(failed(reasonOnceGone));
+        return;
+      }
+      const warning = mayStillRun(label);
+      resolve({ ...failed(withWarning(reason, warning)), warning });
     };
-    const onAbort = () => stop('The run was stopped.');
-    const timer = setTimeout(
-      () => stop(`${label} took longer than ${timeoutMs / 1000} seconds and was ended.`),
-      timeoutMs,
-    );
+    const onAbort = () => void stop('The run was stopped.');
+    const tooLong = `${label} took longer than ${timeoutMs / 1000} seconds`;
+    const timer = setTimeout(() => void stop(tooLong, `${tooLong} and was ended.`), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
 
     // Read to the end even past the limit: a full pipe would stall the program.
