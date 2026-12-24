@@ -214,7 +214,8 @@ describe('routine service', () => {
       schedule: { triggerKind: 'interval', intervalMinutes: 30 },
       workConfig: { ...workConfig, labels: [] },
     });
-    employeesRepo.fire('employee-1');
+    // Firing takes a person off their routines. Earlier versions left them there.
+    employeesRepo.updateStatus('employee-1', 'fired');
 
     await expect(service.runNow({ routineId })).rejects.toThrow(/no longer works here/);
     expect(createTicket).not.toHaveBeenCalled();

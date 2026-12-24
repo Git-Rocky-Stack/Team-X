@@ -16,6 +16,7 @@ import {
   SubviewState,
 } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
+import { EmployeeOptions } from '@/components/ui/employee-options.js';
 import { Field } from '@/components/ui/field.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
@@ -99,7 +100,7 @@ export function TicketDetailPanel({ ticketId, employees, onClose }: TicketDetail
         {detail.description ? (
           <RichText className="text-body">{detail.description}</RichText>
         ) : null}
-        <TicketControls detail={detail} employees={employees} />
+        <TicketControls detail={detail} employees={employees} everyone={everyone} />
         <Participants detail={detail} employees={employees} />
         <Attachments ticketId={ticketId} companyId={detail.companyId} />
         <Discussion messages={detail.messages} employees={everyone} />
@@ -117,7 +118,11 @@ interface TicketSectionProps {
   employees: Employee[];
 }
 
-function TicketControls({ detail, employees }: TicketSectionProps) {
+function TicketControls({
+  detail,
+  employees,
+  everyone,
+}: TicketSectionProps & { everyone: Employee[] }) {
   const updateStatus = useUpdateTicketStatus();
   const assign = useAssignTicket();
   const failure = updateStatus.error ?? assign.error;
@@ -156,11 +161,11 @@ function TicketControls({ detail, employees }: TicketSectionProps) {
                 Unassigned
               </option>
             )}
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name}, {employee.title}
-              </option>
-            ))}
+            <EmployeeOptions
+              employees={employees}
+              chosenId={detail.assigneeId}
+              everyone={everyone}
+            />
           </NativeSelect>
         </Field>
       </div>

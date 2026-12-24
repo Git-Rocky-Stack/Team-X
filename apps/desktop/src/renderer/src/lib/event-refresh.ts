@@ -134,7 +134,7 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'employee.promoted': ['people'],
   'employee.managerSet': ['people'],
   'employee.hired': ['people'],
-  'employee.fired': ['people', 'tickets', 'projects', 'schedule'],
+  'employee.fired': ['people', 'tickets', 'projects', 'schedule', 'routines'],
 
   'routine.created': ['routines'],
   'routine.updated': ['routines'],

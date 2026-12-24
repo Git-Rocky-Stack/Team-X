@@ -11,6 +11,7 @@ import type {
 
 import { SCHEDULE_KINDS } from './schedule-model.js';
 
+import { EmployeeOptions } from '@/components/ui/employee-options.js';
 import { Field } from '@/components/ui/field.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
@@ -274,11 +275,7 @@ export function ScheduleFields({
           onChange={(event) => patch({ assigneeId: event.target.value })}
         >
           <option value="">Unassigned</option>
-          {employees.map((employee) => (
-            <option key={employee.id} value={employee.id}>
-              {employee.name}, {employee.title}
-            </option>
-          ))}
+          <EmployeeOptions employees={employees} chosenId={draft.assigneeId} />
         </NativeSelect>
       </Field>
 

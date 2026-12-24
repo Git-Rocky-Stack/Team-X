@@ -11,6 +11,7 @@ import {
   isRoutineDraftValid,
 } from './routine-draft.js';
 
+import { EmployeeOptions } from '@/components/ui/employee-options.js';
 import { Field } from '@/components/ui/field.js';
 import { FormDialog } from '@/components/ui/form-dialog.js';
 import { Input } from '@/components/ui/input.js';
@@ -149,11 +150,7 @@ export function RoutineFormDialog({
             onChange={(event) => patch({ assigneeId: event.target.value })}
           >
             <option value="">Nobody</option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name}, {employee.title}
-              </option>
-            ))}
+            <EmployeeOptions employees={employees} chosenId={draft.assigneeId} />
           </NativeSelect>
         </Field>
         <Field label="Priority" htmlFor="routine-priority">

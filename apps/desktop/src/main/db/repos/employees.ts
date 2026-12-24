@@ -12,7 +12,7 @@
  * scalar fields (status, name, title) can avoid the parse cost.
  */
 
-import { and, eq, inArray, ne, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -23,6 +23,7 @@ import {
   employees,
   orgEdges,
   projects,
+  routines,
   scheduleItems,
   skillAssignments,
   ticketCheckouts,
@@ -261,8 +262,8 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
     /**
      * Fire an employee. The row stays, so finished work keeps its name; all
      * that is still ahead is handed back in the same transaction: open tickets,
-     * projects and planned items lose them, their reports move up to their
-     * manager, and work waiting for them stops. No-op for an unknown id.
+     * projects, planned items and routines lose them, their reports move up to
+     * their manager, and work waiting for them stops. No-op for an unknown id.
      */
     fire(id: string): void {
       const now = Date.now();
@@ -291,6 +292,16 @@ export function createEmployeesRepo<TRunResult>(db: EmployeesDb<TRunResult>) {
         tx.update(scheduleItems)
           .set({ assigneeId: null, updatedAt: now })
           .where(and(eq(scheduleItems.assigneeId, id), eq(scheduleItems.status, 'scheduled')))
+          .run();
+        const terms = routines.workConfigJson;
+        tx.update(routines)
+          .set({
+            workConfigJson: sql`json_set(${terms}, '$.assigneeId', NULL)`,
+            updatedAt: now,
+          })
+          .where(
+            sql`CASE WHEN json_valid(${terms}) THEN json_extract(${terms}, '$.assigneeId') END = ${id}`,
+          )
           .run();
 
         tx.update(agentWakeupRequests)

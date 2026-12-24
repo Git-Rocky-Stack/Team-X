@@ -1,5 +1,6 @@
 import type { Employee, Goal, Project } from '@team-x/shared-types';
 
+import { EmployeeOptions } from '@/components/ui/employee-options.js';
 import { Field } from '@/components/ui/field.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
@@ -85,11 +86,7 @@ export function ProjectFields({ idPrefix, draft, onChange, employees, goals }: P
           onChange={(event) => patch({ leadId: event.target.value })}
         >
           <option value="">No lead</option>
-          {employees.map((employee) => (
-            <option key={employee.id} value={employee.id}>
-              {employee.name}, {employee.title}
-            </option>
-          ))}
+          <EmployeeOptions employees={employees} chosenId={draft.leadId} />
         </NativeSelect>
       </Field>
       <Field label="Goal" htmlFor={`${idPrefix}-goal`}>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentWakeupRequests,
   employeeRuntimeBindings,
+  routines,
   runtimeProfiles,
   scheduleItems,
   ticketCheckouts,
@@ -128,6 +129,34 @@ describe('employees repo: fire', () => {
     expect(Object.fromEntries(items.map((row) => [row.id, row.assigneeId]))).toEqual({
       planned: null,
       past: ada,
+    });
+  });
+
+  it('takes the person off their routines and changes nothing else in them', () => {
+    const [ada, grace] = [hire('Ada'), hire('Grace')];
+    const routine = (id: string, assigneeId: string) => ({
+      id,
+      companyId,
+      name: id,
+      slug: id,
+      triggerKind: 'daily',
+      workConfigJson: JSON.stringify({ title: 'Triage', labels: ['a'], assigneeId }),
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    ctx.db
+      .insert(routines)
+      .values([routine('hers', ada), routine('other', grace)])
+      .run();
+
+    employees.fire(ada);
+
+    const configs = ctx.db.select().from(routines).all();
+    expect(
+      Object.fromEntries(configs.map((row) => [row.id, JSON.parse(row.workConfigJson)])),
+    ).toEqual({
+      hers: { title: 'Triage', labels: ['a'], assigneeId: null },
+      other: { title: 'Triage', labels: ['a'], assigneeId: grace },
     });
   });
 
