@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import {
   type DashboardAgentRun,
+  MAX_RUNS,
   mergeDashboardAgentRuns,
   projectTelemetryRecentRuns,
   reduceDashboardAgentRuns,
@@ -28,7 +29,7 @@ export function useDashboardAgentRuns(companyId: string | null): UseDashboardAge
       ? {
           companyId,
           kind: 'agentic',
-          limit: 6,
+          limit: MAX_RUNS,
         }
       : null,
   );

@@ -35,7 +35,10 @@ export interface DashboardAgentRun {
   updatedAt: number;
 }
 
-const MAX_RUNS = 6;
+/** How many runs the dashboard shows. More, when more than that are in progress. */
+export const MAX_RUNS = 6;
+
+export const isRunning = (run: DashboardAgentRun) => run.status === 'running';
 
 function hasThreadId(
   row: TelemetryRecentRunRow,
@@ -50,8 +53,12 @@ function normalizeLabel(text: string | undefined): string {
   return text?.trim() || UNNAMED_RUN;
 }
 
+/** Newest first. A run in progress always stays: only ended ones make room for newer runs. */
 function sortRuns(runs: readonly DashboardAgentRun[]): DashboardAgentRun[] {
-  return [...runs].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_RUNS);
+  let room = MAX_RUNS - runs.filter(isRunning).length;
+  return [...runs]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .filter((run) => isRunning(run) || room-- > 0);
 }
 
 function mapPersistedStatus(
@@ -115,9 +122,13 @@ export function projectTelemetryRecentRuns(
 
 /** Whether the history knows that a run ended while the live list still shows it running. */
 const hasEndedSince = (stored: DashboardAgentRun, live: DashboardAgentRun) =>
-  live.status === 'running' && stored.status !== 'running' && stored.updatedAt >= live.updatedAt;
+  isRunning(live) && !isRunning(stored) && stored.updatedAt >= live.updatedAt;
 
-/** The run history with the live runs on top. A live run knows more, until it misses its own end. */
+/**
+ * The run history with the live runs on top. A live run knows more, until it misses its own end.
+ * The history has every run in progress, so one that it lacks although it knows newer runs has
+ * ended. A history from before the run started knows nothing newer.
+ */
 export function mergeDashboardAgentRuns(
   base: readonly DashboardAgentRun[],
   overlay: readonly DashboardAgentRun[],
@@ -126,8 +137,10 @@ export function mergeDashboardAgentRuns(
   for (const run of base) {
     merged.set(run.runId, run);
   }
+  const historyEnd = Math.max(0, ...base.map((run) => run.updatedAt));
   for (const run of overlay) {
     const stored = merged.get(run.runId);
+    if (!stored && isRunning(run) && run.updatedAt < historyEnd) continue;
     merged.set(
       run.runId,
       stored && hasEndedSince(stored, run)

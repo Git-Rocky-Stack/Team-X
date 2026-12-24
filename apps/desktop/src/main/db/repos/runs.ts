@@ -26,7 +26,7 @@
  */
 
 import type { CostStatus, TelemetryRunKind } from '@team-x/shared-types';
-import { type SQL, and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { type SQL, and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -290,8 +290,20 @@ export function createRunsRepo<TRunResult>(
      * employees + threads so dashboard callers can render a durable
      * run card without follow-up lookups.
      */
+    /** The newest `limit` runs, and every older one that is still in progress. Newest first. */
     recentRuns(companyId: string, limit: number, kind?: TelemetryRunKind): RecentRunRow[] {
       const conditions = withRunKindCondition([eq(employees.companyId, companyId)], kind);
+      const newestFirst = [
+        desc(sql`coalesce(${runs.endedAt}, ${runs.startedAt})`),
+        desc(runs.startedAt),
+      ];
+      const newest = db
+        .select({ id: runs.id })
+        .from(runs)
+        .innerJoin(employees, eq(runs.employeeId, employees.id))
+        .where(and(...conditions))
+        .orderBy(...newestFirst)
+        .limit(limit);
 
       const rows = db
         .select({
@@ -319,9 +331,8 @@ export function createRunsRepo<TRunResult>(
         .from(runs)
         .innerJoin(employees, eq(runs.employeeId, employees.id))
         .leftJoin(threads, eq(runs.threadId, threads.id))
-        .where(and(...conditions))
-        .orderBy(desc(sql`coalesce(${runs.endedAt}, ${runs.startedAt})`), desc(runs.startedAt))
-        .limit(limit)
+        .where(and(...conditions, or(eq(runs.status, 'running'), inArray(runs.id, newest))))
+        .orderBy(...newestFirst)
         .all();
 
       return rows.map((row) => ({

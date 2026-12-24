@@ -205,6 +205,61 @@ describe('agent-runs-projections', () => {
     expect(merged[0]?.tokensIn).toBe(44);
   });
 
+  describe('a run that outlasts the ones after it', () => {
+    const LONG = { ...PERSISTED_RUN, runId: 'long', status: 'running' as const, endedAt: null };
+    const short = (n: number) => ({
+      ...PERSISTED_RUN,
+      runId: `short-${n}`,
+      startedAt: 200 + n,
+      endedAt: 210 + n,
+    });
+    const SHORT = Array.from({ length: 8 }, (_, n) => short(n));
+    const ids = (runs: readonly { runId: string }[]) => runs.map((run) => run.runId);
+
+    it('stays in the list, which holds six runs otherwise', () => {
+      const projected = projectTelemetryRecentRuns([LONG, ...SHORT]);
+      expect(projected).toHaveLength(6);
+      expect(ids(projected)).toContain('long');
+      expect(projectTelemetryRecentRuns(SHORT)).toHaveLength(6);
+    });
+
+    it('stays while the others end one by one', () => {
+      let runs = projectTelemetryRecentRuns([LONG]);
+      for (let n = 0; n < 8; n++) {
+        runs = reduceDashboardAgentRuns(
+          runs,
+          makeEvent({
+            type: 'agentic.completed',
+            createdAt: 300 + n,
+            payload: { runId: `short-${n}`, threadId: 'thr-1', totalSteps: 1, durationMs: 1 },
+          }),
+        );
+      }
+      expect(runs).toHaveLength(6);
+      expect(runs.filter((run) => run.status === 'running').map((run) => run.runId)).toEqual([
+        'long',
+      ]);
+    });
+
+    it('is not hidden by other runs in progress', () => {
+      const running = SHORT.map((row) => ({ ...row, status: 'running' as const, endedAt: null }));
+      expect(projectTelemetryRecentRuns([LONG, ...running, short(9)])).toHaveLength(9);
+    });
+
+    it('is over once a newer history no longer has it', () => {
+      const shown = projectTelemetryRecentRuns([LONG]);
+      expect(ids(mergeDashboardAgentRuns(projectTelemetryRecentRuns(SHORT), shown))).not.toContain(
+        'long',
+      );
+    });
+
+    it('is not over because a history from before its start does not have it', () => {
+      const before = projectTelemetryRecentRuns([{ ...short(0), startedAt: 10, endedAt: 20 }]);
+      const shown = projectTelemetryRecentRuns([LONG]);
+      expect(ids(mergeDashboardAgentRuns(before, shown))).toContain('long');
+    });
+  });
+
   it('formats dashboard-facing phase labels', () => {
     expect(formatAgentRunPhase('running')).toBe('Running');
     expect(formatAgentRunPhase('tool_call')).toBe('Tool call');

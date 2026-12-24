@@ -343,6 +343,39 @@ describe('runs repo', () => {
   });
 
   describe('recentRuns', () => {
+    it('has every run in progress, however many ended after it began', async () => {
+      const companyId = companies.create({ name: 'Acme', slug: 'acme' });
+      const employeeId = employees.create({
+        companyId,
+        rolePackId: 'pack',
+        roleId: 'ops',
+        roleMdSha: 'sha',
+        level: 'lead',
+        name: 'Iris',
+        title: 'Operations Lead',
+      });
+      const start = (kind: 'agentic' | 'work' = 'agentic') =>
+        runs.start({ employeeId, provider: 'openai', model: 'gpt-5.4-mini', kind });
+      const long = start();
+      const otherKind = start('work');
+      for (let n = 0; n < 4; n++) {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        runs.finish(start(), {
+          status: 'success',
+          promptTokens: 1,
+          completionTokens: 1,
+          latencyMs: 1,
+          costUsd: '0',
+        });
+      }
+
+      const recent = runs.recentRuns(companyId, 2, 'agentic').map((run) => run.runId);
+
+      expect(recent).toHaveLength(3);
+      expect(recent.at(-1)).toBe(long);
+      expect(recent).not.toContain(otherKind);
+    });
+
     it('returns newest-first joined run summaries for a company', async () => {
       const companyId = companies.create({ name: 'Acme', slug: 'acme' });
       const otherCompanyId = companies.create({ name: 'Beta', slug: 'beta' });

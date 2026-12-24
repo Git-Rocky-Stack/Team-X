@@ -24,10 +24,29 @@ export interface DashboardQueueSummary extends DashboardQueueCounts {
   employeesWithWork: number;
   activeEmployees: number;
   totalPressure: number;
+  /** Tickets to do that nobody on the team has: never assigned, or left by someone who is gone. */
+  unassigned: number;
 }
 
 function emptyCounts(): DashboardQueueCounts {
   return { open: 0, inProgress: 0, blocked: 0, done: 0 };
+}
+
+function countTicket(counts: DashboardQueueCounts, { status }: Ticket): void {
+  switch (status) {
+    case 'open':
+      counts.open += 1;
+      break;
+    case 'in-progress':
+      counts.inProgress += 1;
+      break;
+    case 'blocked':
+      counts.blocked += 1;
+      break;
+    case 'done':
+      counts.done += 1;
+      break;
+  }
 }
 
 function resolveLiveStatus(
@@ -58,20 +77,7 @@ export function projectDashboardQueueRows(
   for (const ticket of tickets) {
     if (!ticket.assigneeId) continue;
     const current = countsByEmployee.get(ticket.assigneeId) ?? emptyCounts();
-    switch (ticket.status) {
-      case 'open':
-        current.open += 1;
-        break;
-      case 'in-progress':
-        current.inProgress += 1;
-        break;
-      case 'blocked':
-        current.blocked += 1;
-        break;
-      case 'done':
-        current.done += 1;
-        break;
-    }
+    countTicket(current, ticket);
     countsByEmployee.set(ticket.assigneeId, current);
   }
 
@@ -103,25 +109,20 @@ export function projectDashboardQueueRows(
     });
 }
 
+/** The totals of the workspace. They count its tickets, because a ticket need not be in any queue. */
 export function summarizeDashboardQueues(
   rows: readonly DashboardQueueRow[],
+  tickets: readonly Ticket[],
 ): DashboardQueueSummary {
-  return rows.reduce<DashboardQueueSummary>(
-    (summary, row) => {
-      summary.open += row.counts.open;
-      summary.inProgress += row.counts.inProgress;
-      summary.blocked += row.counts.blocked;
-      summary.done += row.counts.done;
-      summary.totalPressure += row.queuePressure;
-      if (row.queuePressure > 0) summary.employeesWithWork += 1;
-      if (row.liveStatus === 'thinking') summary.activeEmployees += 1;
-      return summary;
-    },
-    {
-      ...emptyCounts(),
-      employeesWithWork: 0,
-      activeEmployees: 0,
-      totalPressure: 0,
-    },
-  );
+  const counts = emptyCounts();
+  for (const ticket of tickets) countTicket(counts, ticket);
+  const totalPressure = queuePressure(counts);
+  const assigned = rows.reduce((sum, row) => sum + row.queuePressure, 0);
+  return {
+    ...counts,
+    employeesWithWork: rows.filter((row) => row.queuePressure > 0).length,
+    activeEmployees: rows.filter((row) => row.liveStatus === 'thinking').length,
+    totalPressure,
+    unassigned: totalPressure - assigned,
+  };
 }

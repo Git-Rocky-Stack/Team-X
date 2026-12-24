@@ -76,6 +76,22 @@ describe('MissionControlDashboard', () => {
     });
   });
 
+  it('counts the tickets that nobody on the team has', async () => {
+    setup({
+      listTickets: async () => [
+        ticket({ status: 'blocked', assigneeId: null }),
+        ticket({ id: 'tick-2', status: 'open', assigneeId: 'emp-who-left' }),
+      ],
+    });
+    expect(
+      await screen.findByRole('button', { name: /Blocked.*1.*Tickets need help/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Open work/ })).toHaveAccessibleName(
+      /2.*2 unassigned/,
+    );
+    expect(screen.queryByText('Nothing is stuck')).toBeNull();
+  });
+
   it('counts an employee at work as a live run, but nobody from another company', async () => {
     const { emit } = setup();
     expect(await screen.findByRole('button', { name: /Live runs.*0.*None/ })).toBeInTheDocument();

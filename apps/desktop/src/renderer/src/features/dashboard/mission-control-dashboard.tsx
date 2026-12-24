@@ -1,6 +1,8 @@
 import type { Company, Employee } from '@team-x/shared-types';
 
+import { isRunning } from './agent-runs-projections.js';
 import {
+  type DashboardQueueSummary,
   projectDashboardQueueRows,
   summarizeDashboardQueues,
 } from './dashboard-queue-projections.js';
@@ -38,6 +40,13 @@ interface MissionControlDashboardProps {
 function readout(query: { isLoading: boolean; isError: boolean }, value: number | string): string {
   if (query.isLoading) return 'Loading';
   return query.isError ? 'Unknown' : String(value);
+}
+
+function whoHasTheWork({ employeesWithWork, unassigned }: DashboardQueueSummary): string {
+  const nobody = `${unassigned} unassigned`;
+  if (unassigned > 0 && employeesWithWork === 0) return nobody;
+  const team = `Across ${plural(employeesWithWork, 'employee')}`;
+  return unassigned > 0 ? `${team}, ${nobody}` : team;
 }
 
 export function MissionControlDashboard({
@@ -95,10 +104,11 @@ export function MissionControlDashboard({
     );
   }
 
-  const queueRows = projectDashboardQueueRows(employees, ticketsQuery.data ?? [], employeeLive);
-  const queues = summarizeDashboardQueues(queueRows);
+  const tickets = ticketsQuery.data ?? [];
+  const queueRows = projectDashboardQueueRows(employees, tickets, employeeLive);
+  const queues = summarizeDashboardQueues(queueRows, tickets);
   const employeeRuns = countRuns(employees, turns);
-  const liveRuns = employeeRuns + agentRuns.runs.filter((run) => run.status === 'running').length;
+  const liveRuns = employeeRuns + agentRuns.runs.filter(isRunning).length;
   const pendingApprovals = approvalsQuery.data?.length ?? 0;
   const budgetAlerts = (budgets?.warningCount ?? 0) + (budgets?.exceededCount ?? 0);
 
@@ -166,7 +176,7 @@ export function MissionControlDashboard({
         <Readout
           label="Open work"
           value={readout(ticketsQuery, queues.totalPressure)}
-          hint={`Across ${plural(queues.employeesWithWork, 'employee')}`}
+          hint={whoHasTheWork(queues)}
           onClick={() => setActiveView('tickets')}
         />
         <Readout

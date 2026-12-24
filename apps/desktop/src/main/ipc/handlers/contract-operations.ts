@@ -181,7 +181,7 @@ export interface IpcHandlersOperations {
   telemetryDailyUsage(req: TelemetryDailyUsageRequest): Promise<TelemetryDailyUsageRow[]>;
   /** `telemetry.employeeStats` — per-employee breakdown. */
   telemetryEmployeeStats(req: TelemetryEmployeeStatsRequest): Promise<TelemetryEmployeeStatsRow[]>;
-  /** `telemetry.recentRuns` — newest-first persisted run summaries for dashboard backfill. */
+  /** `telemetry.recentRuns` — the newest runs, and every older one still in progress. */
   telemetryRecentRuns(req: TelemetryRecentRunsRequest): Promise<TelemetryRecentRunRow[]>;
   /** `telemetry.costBreakdown` — cost by provider/model with optional date range. */
   telemetryCostBreakdown(req: TelemetryCostBreakdownRequest): Promise<TelemetryCostBreakdownRow[]>;
