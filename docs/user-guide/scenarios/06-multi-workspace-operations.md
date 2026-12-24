@@ -190,11 +190,27 @@ Next steps:
 
 **Operator Action:** Archive workspace
 
-1. Export first if you may need the work again: **Settings → Data → Export workspace**
-2. Open **Workspace settings** from the workspace switcher
-3. Click **Archive**, then **Archive workspace**
+1. Open **Workspace settings** from the workspace switcher
+2. Click **Archive**, then **Archive workspace**
 
-The workspace leaves the list. Its data stays on this computer, but the app has no way to restore an archived workspace. To remove the data for good, use **Delete** instead and type the workspace name.
+The workspace leaves the list, and its data stays on this computer. Its routines stop, and nobody in it starts new work. Messages that wait for an answer are dropped, and so is a schedule entry whose time comes before you restore the workspace. An answer that is being written is finished.
+
+**Operator Action:** Bring the workspace back
+
+1. Open **Settings → Data → Archived workspaces**
+2. Click **Restore** next to the workspace
+
+It is back in the workspace switcher, with its employees, tickets and conversations, and its routines start again. What it missed is not made up for: send a dropped message again, or give the schedule entry a new time.
+
+**Archive, delete, or restore a backup:**
+
+| Action | What it affects | Can it be undone? |
+|---|---|---|
+| **Archive** | One workspace leaves the list and stops working. Its data stays, but messages that wait for an answer are dropped | Yes, with **Restore** under **Settings → Data → Archived workspaces** |
+| **Delete** | One workspace and all its data are removed for good. You type the workspace name to confirm | No. Only a [backup](../backup-and-restore.md) made before still has it |
+| **Restore** a backup | The whole app goes back to the backup, with every workspace in it | See [Backup and restore](../backup-and-restore.md) |
+
+For a workspace that is only archived, do not restore a backup: that takes every other workspace back in time too.
 
 ---
 
@@ -218,7 +234,7 @@ Client A must never see Client B data. Every record belongs to one workspace, an
 
 ### 5. Workspace Lifecycle Matches Client Lifecycle
 
-Creating workspaces for new clients, and archiving or deleting them when projects end, keeps the list short.
+Creating workspaces for new clients, and archiving or deleting them when projects end, keeps the list short. An archived workspace can come back when the client does.
 
 ---
 
@@ -228,6 +244,7 @@ Creating workspaces for new clients, and archiving or deleting them when project
 - [Settings & Configuration](../comprehensive-user-guide.md#15-settings--configuration): Privacy, extensions, and export
 - [Autonomy → Access](../comprehensive-user-guide.md#13-autonomy-control-plane): Operators and invites
 - [Files & Deliverables](../comprehensive-user-guide.md#11-files--deliverables): Files in each workspace
+- [Backup and restore](../backup-and-restore.md): Copies of the whole app
 
 ---
 

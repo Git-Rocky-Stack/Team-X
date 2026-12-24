@@ -287,12 +287,14 @@ Keep your written procedures as files, and upload them to each workspace."
 
 **[9:00-11:00] Workspace Lifecycle**
 
-**Visual:** Workspace archival, deletion
+**Visual:** Workspace archival, then Settings → Data → Archived workspaces and Restore, then deletion
 
 **Audio:**
-"When a project ends, open the workspace settings and archive the workspace. It leaves the list. Its data stays on your computer, but the app cannot bring it back, so export it first if you may need it.
+"When a project ends, open the workspace settings and archive the workspace. It leaves the list and stops working, and its data stays on your computer.
 
-To remove the data for good, choose Delete instead and type the workspace name."
+If the client comes back, open Settings → Data, find it under Archived workspaces, and click Restore.
+
+To remove the data for good, choose Delete instead and type the workspace name. That cannot be undone. Restoring a backup is something else again: it takes the whole app back, with every workspace in it."
 
 ---
 

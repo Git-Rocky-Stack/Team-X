@@ -47,7 +47,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **Firing an employee keeps their history.** Their runs, costs and conversations stay under their name. Open work loses its owner, and their reports move up to the next manager.
 - **Work survives a restart.** An unanswered message and a ticket nobody had started are picked up at the next launch.
 - **Meetings take turns.** Everyone speaks once, the chair first, and once more after each thing you say.
-- **An archived workspace can be restored**, from **Settings → Data**.
+- **An archived workspace can be restored**, from **Settings → Data**. Messages that waited for an answer when you archived it, and schedule entries whose time has passed, do not start.
 
 ### Models and costs
 

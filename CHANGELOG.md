@@ -88,7 +88,9 @@ stopped runs do what the screen says.
 ### Added
 
 - **A schedule entry can be edited**, from the entry itself, until it is done.
-- **An archived workspace can be restored**, from Settings, Data.
+- **An archived workspace can be restored**, from Settings, Data. Nothing starts
+  in it while it is archived. Messages that waited for an answer are dropped,
+  and so is a schedule entry whose time passes before the restore.
 - **"Test connection" for every provider.** It sends one tiny request to the
   provider with the key you saved, and says what the provider answered. Before,
   only Ollama was contacted.
@@ -179,6 +181,9 @@ stopped runs do what the screen says.
   If any part fails, or the power does in the middle of the swap, the current
   data stays as it was. If a file in use stops even that, Team-X does not open
   on half the data: it says so, and finishes at the next start.
+- **A restore checks every file first.** A backup with a missing or changed file
+  is refused, and a workspace that had no files when it was backed up has none
+  after the restore.
 - **An employee can delete an empty folder.** The tool offered it, and the call
   always failed.
 - **A backup is complete or it is not kept.** If the database could not be
@@ -234,12 +239,15 @@ stopped runs do what the screen says.
   its count yet, the amount is marked as an estimate.
 - **A budget pause ends when its reason does**: a raised or removed budget, an
   approval or a new month. The workspace stayed paused until someone resumed it.
+  An approval counts for the month and the budget it was asked for, and a
+  request that no longer applies expires.
 - **Messages and tickets survive a restart.** A message nobody had answered and
   a ticket nobody had started are picked up again at the next launch. Quitting
   gives running replies about three seconds to finish.
 - **A message that has to wait says why**, and a reply cut off by the model's
   length limit says so. A turn whose tools failed no longer ends with "Done".
 - **Fired employees get no more work.** Writing to one says that they have left.
+  Work of theirs that is taken up again has no owner until you choose one.
 - **Meetings take turns.** Everyone speaks once, the chair first, and once more
   after each thing you say. A round that a budget or a privacy setting refuses
   says so, a second meeting waits for the first to end, and a failed call no
@@ -248,7 +256,8 @@ stopped runs do what the screen says.
   being told what for. A routine keeps its hour when the clocks change, and one
   without an assignee says so instead of doing nothing.
 - **Stopping an external runtime stops everything it started.** Its child
-  processes kept running. More than 10 MB of output also ends it.
+  processes kept running. More than 10 MB of output also ends it. Stop waits
+  until they have ended, and says so when one may still be running.
 - **Starting Team-X twice shows the window that is already open.** The second
   copy opened the same database.
 - **A failed search of the knowledge base no longer costs the reply its

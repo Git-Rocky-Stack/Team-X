@@ -176,7 +176,7 @@ Use the workspace switcher in the top bar. Each workspace maintains complete iso
 
 Both are in workspace settings, and both ask first:
 
-- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, and its routines stop. **Restore** under **Settings → Data → Archived workspaces** brings it back
+- **Archive**: Takes the workspace off the list. Click **Archive**, then **Archive workspace**. Its data stays on this computer, and its routines stop. **Restore** under **Settings → Data → Archived workspaces** brings it back. Messages that wait for an answer are dropped, and so is a schedule entry whose time comes before you restore the workspace. An answer that is being written is finished. After the restore, send the message again or give the entry a new time.
 - **Delete**: Permanently removes the workspace and all associated data. You type the workspace name to confirm
 
 ### Workspace Settings
