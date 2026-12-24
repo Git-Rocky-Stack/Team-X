@@ -69,13 +69,7 @@ import {
   isTransientFetchFailure,
 } from './transient-errors.js';
 import { AppClosingError } from './turn-abort.js';
-import {
-  type CostCalculator,
-  NOTHING_BILLED,
-  type TurnBill,
-  billInterruptedCall,
-  billReportedUsage,
-} from './turn-bill.js';
+import { type CostCalculator, type TurnBill, billCall, countSentChars } from './turn-bill.js';
 import { type CompletedToolResult, composeInterruptedReply, composeReply } from './turn-replies.js';
 
 /**
@@ -219,14 +213,6 @@ async function waitUnlessAborted(ms: number, signal: AbortSignal | undefined): P
     const timer = setTimeout(done, ms);
     signal?.addEventListener('abort', done, { once: true });
   });
-}
-
-function countChars(messages: StreamMessage[]): number {
-  return messages.reduce(
-    (sum, { content }) =>
-      sum + (typeof content === 'string' ? content : JSON.stringify(content)).length,
-    0,
-  );
 }
 
 export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promise<RunAgentResult> {
@@ -538,14 +524,12 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
 
   /** Closes the run row with what the turn cost, however it ended. */
   const closeRun = (status: FinishRunInput['status'], error?: string): TurnBill => {
-    let bill = NOTHING_BILLED;
-    if (usage) bill = billReportedUsage(pricedModel, usage);
-    else if (chunkSeen) {
-      bill = billInterruptedCall(pricedModel, {
-        sentChars: input.system.length + countChars(input.messages),
-        receivedChars: buffer.length,
-      });
-    }
+    const bill = billCall(pricedModel, {
+      usage,
+      hasAnswered: chunkSeen,
+      sentChars: countSentChars(input),
+      receivedChars: buffer.length,
+    });
     deps.runs.finish(runId, {
       status,
       ...bill,

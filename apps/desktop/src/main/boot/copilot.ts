@@ -8,10 +8,10 @@
  *   4. `registerCopilotIpcHandlers`  — the `copilot.*` channels (T5/T6).
  */
 
-import { type StreamUsage, streamAgent } from '@team-x/provider-router';
 import { ipcMain } from 'electron';
 
 import { buildCopilotHandlers } from '../ipc/copilot-handlers.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
 import type { AgenticLoopService } from '../services/agentic-loop-types.js';
 import { createCopilotAnalyzerService } from '../services/copilot-analyzer-service.js';
 import type {
@@ -166,31 +166,24 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
       // employee applies here too, and Settings → Privacy is enforced once.
       const resolved = await resolveProvider(emp);
       const { providerName, model, stream } = resolved;
+      const calls = createModelCalls({ calcCost, provider: providerName, model });
       const complete: CopilotAnalyzerCompleteFn = async ({ system, user, signal }) => {
-        let text = '';
-        let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
-        for await (const chunk of streamAgent({
+        const { text, bill } = await calls.ask({
           providerFactory: stream,
           system,
           messages: [{ role: 'user', content: user }],
           signal,
-        })) {
-          if (chunk.kind === 'delta') {
-            text += chunk.delta;
-          } else if (chunk.kind === 'done') {
-            usage = chunk.usage;
-          }
-        }
+        });
         return {
           text,
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-          costUsd: Number(calcCost({ provider: providerName, model, ...usage })),
+          promptTokens: bill.promptTokens,
+          completionTokens: bill.completionTokens,
+          costUsd: Number(bill.costUsd),
           provider: providerName,
           model,
         };
       };
-      return { complete, provider: providerName, model };
+      return { complete, provider: providerName, model, bill: calls.bill };
     },
   });
   runtime.copilotAnalyzerServiceInstance = copilotAnalyzerServiceInstance;

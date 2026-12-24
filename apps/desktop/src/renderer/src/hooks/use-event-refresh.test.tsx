@@ -76,6 +76,7 @@ const RUNS_ENDED: readonly EventType[] = [
 const APPROVALS: readonly EventType[] = [
   'approval.reviewed',
   'budget.approvalRequested',
+  'budget.approvalExpired',
   'task.delegation_pending',
   'task.delegation_rejected',
   'task.delegated',
@@ -147,6 +148,7 @@ const EXPECTED: readonly [name: string, key: QueryKey, types: readonly EventType
       'budget.warning',
       'budget.exceeded',
       'budget.approvalRequested',
+      'budget.approvalExpired',
       'budget.companyPaused',
       'approval.reviewed',
       ...RUNS_ENDED,

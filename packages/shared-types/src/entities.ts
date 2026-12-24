@@ -783,7 +783,14 @@ export const APPROVAL_ITEM_KINDS = [
 ] as const;
 export type ApprovalItemKind = (typeof APPROVAL_ITEM_KINDS)[number];
 
-export const APPROVAL_ITEM_STATUSES = ['pending', 'approved', 'denied', 'dismissed'] as const;
+/** `expired`: nobody decided it, and there is nothing left to decide. */
+export const APPROVAL_ITEM_STATUSES = [
+  'pending',
+  'approved',
+  'denied',
+  'dismissed',
+  'expired',
+] as const;
 export type ApprovalItemStatus = (typeof APPROVAL_ITEM_STATUSES)[number];
 
 export const APPROVAL_DECISION_STATUSES = ['approved', 'denied', 'dismissed'] as const;

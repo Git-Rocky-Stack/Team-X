@@ -18,7 +18,6 @@
  * catches, logs, and falls back. Nothing here mutates meeting state.
  */
 
-import { type StreamUsage, streamAgent } from '@team-x/provider-router';
 import type { MeetingActionItem, TicketPriority } from '@team-x/shared-types';
 import { generateTraceId } from '@team-x/shared-types';
 import { z } from 'zod';
@@ -31,7 +30,8 @@ import type {
   ResolveProvider,
 } from './contracts.js';
 import { clipTranscript } from './meeting-transcript.js';
-import { type CostCalculator, billReportedUsage } from './turn-bill.js';
+import { createModelCalls } from './model-calls.js';
+import type { CostCalculator } from './turn-bill.js';
 
 /** Model deps for minutes generation — composed from the orchestrator's own seams. */
 export interface MeetingMinutesModelDeps {
@@ -195,14 +195,21 @@ export async function generateMeetingMinutes(
   });
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_MINUTES_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(new Error('minutes call timed out')),
+    deps.timeoutMs ?? DEFAULT_MINUTES_TIMEOUT_MS,
+  );
+  const calls = createModelCalls({
+    calcCost: deps.calcCost,
+    provider: resolved.providerName,
+    model: resolved.model,
+  });
   const startedAt = now();
   let text = '';
-  let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
   let streamError: unknown = null;
 
   try {
-    for await (const chunk of streamAgent({
+    ({ text } = await calls.ask({
       providerFactory: resolved.stream,
       system: MINUTES_SYSTEM_PROMPT,
       messages: [
@@ -220,16 +227,7 @@ export async function generateMeetingMinutes(
       threadId: input.threadId,
       companyId: input.companyId,
       employeeId: input.chair.id,
-    })) {
-      if (controller.signal.aborted) {
-        throw new Error('minutes call timed out');
-      }
-      if (chunk.kind === 'delta') {
-        text += chunk.delta;
-      } else if (chunk.kind === 'done') {
-        usage = chunk.usage;
-      }
-    }
+    }));
   } catch (err) {
     streamError = err;
   } finally {
@@ -240,10 +238,7 @@ export async function generateMeetingMinutes(
   // a provider that billed tokens before erroring still spent the budget.
   deps.runsRepo.finish(runId, {
     status: streamError ? 'error' : 'success',
-    ...billReportedUsage(
-      { calcCost: deps.calcCost, provider: resolved.providerName, model: resolved.model },
-      usage,
-    ),
+    ...calls.bill(),
     latencyMs: Math.max(0, now() - startedAt),
     ...(streamError
       ? { error: streamError instanceof Error ? streamError.message : String(streamError) }

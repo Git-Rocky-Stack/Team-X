@@ -7,7 +7,7 @@
  */
 
 import type { ProviderStreamFn } from '@team-x/provider-router';
-import type { PauseReason } from '@team-x/shared-types';
+import type { ApprovalItemStatus, PauseReason } from '@team-x/shared-types';
 
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
@@ -306,7 +306,7 @@ export interface BuildOrchestratorOptions {
       reason: string | null;
       approvalItem: {
         id: string;
-        status: 'pending' | 'approved' | 'denied' | 'dismissed';
+        status: ApprovalItemStatus;
       } | null;
     }>;
     recordRunSpend(runId: string): Promise<void>;

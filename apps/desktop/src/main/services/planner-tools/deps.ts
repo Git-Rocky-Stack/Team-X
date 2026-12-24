@@ -45,9 +45,10 @@ export interface WriteSideEventBus {
   }): unknown;
 }
 
+/** Asks the actor's own model. The call is admitted, recorded and charged on its own. */
 export type WriteSideCompleteFn = (req: {
   readonly system: string;
-  readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly content: string }[];
+  readonly prompt: string;
   readonly signal: AbortSignal;
 }) => Promise<{ readonly text: string }>;
 

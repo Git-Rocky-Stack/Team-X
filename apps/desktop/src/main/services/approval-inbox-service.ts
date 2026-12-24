@@ -293,7 +293,7 @@ export function createApprovalInboxService({
     }
 
     if (input.kind === undefined || input.kind === 'authority-request') {
-      if (input.status !== 'dismissed') {
+      if (input.status !== 'dismissed' && input.status !== 'expired') {
         items.push(
           ...authorityRepo
             .listRequestsByCompany(

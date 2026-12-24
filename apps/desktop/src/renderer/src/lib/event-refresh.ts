@@ -153,6 +153,7 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'budget.warning': ['budgets'],
   'budget.exceeded': ['budgets'],
   'budget.approvalRequested': ['budgets', 'approvals'],
+  'budget.approvalExpired': ['budgets', 'approvals'],
   'budget.companyPaused': ['budgets', 'approvals'],
   'approval.reviewed': ['approvals', 'budgets', 'permissions', 'extensions', 'artifacts'],
 

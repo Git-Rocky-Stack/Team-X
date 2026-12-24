@@ -16,6 +16,7 @@ import {
 } from '@team-x/shared-types';
 
 import { COPILOT_CATEGORIES } from '../db/repos/copilot-insights.js';
+import type { TurnBill } from '../orchestrator/turn-bill.js';
 
 import type {
   CopilotAnalyzerLogger,
@@ -222,9 +223,22 @@ export function createCopilotAnalyzerService(
       }
     }
 
-    if (runRowId) await finishRun(tick, runRowId, outcome, usage);
+    // A call that was stopped or failed gave no reply, but it is on the bill.
+    const bill = model.bill?.() ?? {
+      promptTokens: usage.tokensIn,
+      completionTokens: usage.tokensOut,
+      costUsd: formatCostUsd(usage.costUsd),
+    };
+    if (runRowId) await finishRun(tick, runRowId, outcome, bill);
     lastAnalyzedAt.set(tick.companyId, now());
-    return endTick(tick, { ...outcome, usage });
+    return endTick(tick, {
+      ...outcome,
+      usage: {
+        tokensIn: bill.promptTokens,
+        tokensOut: bill.completionTokens,
+        costUsd: Number(bill.costUsd),
+      },
+    });
   }
 
   /** Null when the row could not be written: the analysis is worth more than its telemetry. */
@@ -247,15 +261,13 @@ export function createCopilotAnalyzerService(
     tick: Tick,
     runRowId: string,
     outcome: TickOutcome,
-    usage: TickUsage,
+    bill: TurnBill,
   ): Promise<void> {
     try {
       deps.runsRepo.finish(runRowId, {
         status: outcome.status ?? 'success',
-        promptTokens: usage.tokensIn,
-        completionTokens: usage.tokensOut,
+        ...bill,
         latencyMs: now() - tick.startedAt,
-        costUsd: formatCostUsd(usage.costUsd),
         error: outcome.errorMessage,
       });
     } catch (err) {

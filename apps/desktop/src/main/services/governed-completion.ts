@@ -1,7 +1,8 @@
 /**
  * One model call made outside an agent turn — Enhanced AI fact extraction
- * and query expansion, the command palette's intent classification — held
- * to the same budget and accounting an agent turn is.
+ * and query expansion, the command palette's intent classification, the
+ * planner's own questions — held to the same budget and accounting an agent
+ * turn is.
  *
  * Those callers used to stream straight from the provider: no admission
  * check, no `runs` row, nothing posted to the ledger, so budget caps did not
@@ -11,10 +12,11 @@
  * files an approval on its own — the agent turn it serves does that.
  */
 
-import { type ProviderStreamFn, type StreamUsage, streamAgent } from '@team-x/provider-router';
+import type { ProviderStreamFn } from '@team-x/provider-router';
 
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
-import { type CostCalculator, billReportedUsage } from '../orchestrator/turn-bill.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
+import type { CostCalculator } from '../orchestrator/turn-bill.js';
 
 export interface GovernedCompletionAccounting {
   runsRepo: {
@@ -71,12 +73,16 @@ export async function runGovernedCompletion(
       kind: 'agentic',
     }) ?? null;
 
+  const calls = createModelCalls({
+    calcCost: accounting?.calcCost ?? (() => '0'),
+    provider: resolved.providerName,
+    model: resolved.model,
+  });
   const startedAt = now();
   let text = '';
-  let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
   let streamError: unknown = null;
   try {
-    for await (const chunk of streamAgent({
+    ({ text } = await calls.ask({
       providerFactory: resolved.stream,
       system: input.system,
       messages: [{ role: 'user', content: input.prompt }],
@@ -84,13 +90,7 @@ export async function runGovernedCompletion(
       ...(runId ? { runId } : {}),
       companyId: input.companyId,
       employeeId: input.employeeId,
-    })) {
-      if (chunk.kind === 'delta') {
-        text += chunk.delta;
-      } else if (chunk.kind === 'done') {
-        usage = chunk.usage;
-      }
-    }
+    }));
   } catch (err) {
     streamError = err;
   }
@@ -100,14 +100,7 @@ export async function runGovernedCompletion(
     // provider that billed tokens before failing still spent the budget.
     accounting.runsRepo.finish(runId, {
       status: streamError ? 'error' : 'success',
-      ...billReportedUsage(
-        {
-          calcCost: accounting.calcCost,
-          provider: resolved.providerName,
-          model: resolved.model,
-        },
-        usage,
-      ),
+      ...calls.bill(),
       latencyMs: Math.max(0, now() - startedAt),
       ...(streamError
         ? { error: streamError instanceof Error ? streamError.message : String(streamError) }

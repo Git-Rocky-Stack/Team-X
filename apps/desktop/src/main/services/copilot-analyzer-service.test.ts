@@ -12,6 +12,7 @@
  * The 2 event-triggered debounce tests live in copilot-event-trigger.test.ts.
  */
 
+import type { ProviderStreamFn } from '@team-x/provider-router';
 import type {
   ActorKind,
   CopilotAnalyzedPayload,
@@ -27,6 +28,7 @@ import { COPILOT_CATEGORY_WEIGHTS_DEFAULT } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CopilotInsightRow } from '../db/repos/copilot-insights.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
 
 import { createCopilotAnalyzerService } from './copilot-analyzer-service.js';
 import type {
@@ -470,6 +472,59 @@ describe('copilot-analyzer-service — Zod schema + nudge retry', () => {
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect(analyzed).toBeDefined();
     expect((analyzed?.payload as CopilotAnalyzedPayload).reason).toBe('malformed_output');
+  });
+});
+
+describe('copilot-analyzer-service — what an analysis costs', () => {
+  it('counts the call that broke off, and the one before it', async () => {
+    let asked = 0;
+    const stream: ProviderStreamFn = async function* () {
+      asked += 1;
+      yield { delta: 'Not a list. ' };
+      if (asked === 2) throw new Error('socket hang up');
+      yield { done: true, usage: { promptTokens: 1000, completionTokens: 1000 } };
+    };
+    const calls = createModelCalls({
+      calcCost: ({ promptTokens }) => (promptTokens / 1000).toFixed(6),
+      provider: 'openrouter',
+      model: 'some-model',
+    });
+    const { deps, bus, runsRepo } = baseDeps({
+      resolveComplete: async () => ({
+        complete: async ({ system, user, signal }) => {
+          const { text, bill } = await calls.ask({
+            providerFactory: stream,
+            system,
+            messages: [{ role: 'user', content: user }],
+            signal,
+          });
+          const { promptTokens, completionTokens, costUsd } = bill;
+          return {
+            text,
+            promptTokens,
+            completionTokens,
+            costUsd: Number(costUsd),
+            provider: 'openrouter',
+            model: 'some-model',
+          };
+        },
+        provider: 'openrouter',
+        model: 'some-model',
+        bill: calls.bill,
+      }),
+    });
+
+    await createCopilotAnalyzerService(deps).tick('co-1');
+
+    const [finish] = runsRepo.finishes;
+    expect(finish?.input).toMatchObject({
+      status: 'error',
+      completionTokens: 1003,
+      costStatus: 'estimated',
+    });
+    expect(Number(finish?.input.costUsd)).toBeGreaterThan(1);
+    const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
+    expect((analyzed?.payload as CopilotAnalyzedPayload).tokensOut).toBe(1003);
   });
 });
 

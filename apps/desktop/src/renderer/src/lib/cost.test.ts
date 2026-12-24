@@ -5,6 +5,7 @@ import { formatCost, formatSpend, unpricedNote } from './cost.js';
 describe('formatCost', () => {
   it('never shows a run without a price as free', () => {
     expect(formatCost('0', 'unknown')).toBe('No price');
+    expect(formatCost('0.012', 'unknown')).toBe('At least $0.01');
     expect(formatCost('0', 'known')).toBe('$0.00');
     expect(formatCost('0.42', 'estimated')).toBe('About $0.42');
   });

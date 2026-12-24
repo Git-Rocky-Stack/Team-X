@@ -386,29 +386,6 @@ export function createBudgetsRepo<TRunResult>(db: BudgetsDb<TRunResult>) {
       return db.select().from(approvalItems).where(eq(approvalItems.id, id)).get() ?? null;
     },
 
-    findPendingApprovalItem(
-      companyId: string,
-      kind: ApprovalItemKind,
-      subjectRefKind: ApprovalSubjectKind,
-      subjectRefId: string,
-    ): ApprovalItemRow | null {
-      return (
-        db
-          .select()
-          .from(approvalItems)
-          .where(
-            and(
-              eq(approvalItems.companyId, companyId),
-              eq(approvalItems.kind, kind),
-              eq(approvalItems.status, 'pending'),
-              eq(approvalItems.subjectRefKind, subjectRefKind),
-              eq(approvalItems.subjectRefId, subjectRefId),
-            ),
-          )
-          .get() ?? null
-      );
-    },
-
     listApprovalItemsForSubject(
       companyId: string,
       kind: ApprovalItemKind,

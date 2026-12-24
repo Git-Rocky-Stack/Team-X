@@ -297,6 +297,7 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   'budget.warning': { tone: 'hold', detail: spend },
   'budget.exceeded': { tone: 'fault', detail: spend },
   'budget.approvalRequested': { label: 'Spending approval asked', tone: 'hold', detail: spend },
+  'budget.approvalExpired': { label: 'Spending approval expired' },
   'budget.companyPaused': { label: 'Budget paused the workspace', tone: 'fault', detail: spend },
 
   'approval.reviewed': { detail: (p) => [words(p.approvalKind), words(p.decision)] },

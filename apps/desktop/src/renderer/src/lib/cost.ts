@@ -7,15 +7,15 @@ const NAMED = 3;
 
 /** What a run cost. Without a price it is stored as 0, which is not the same as free. */
 export function formatCost(amountUsd: string | number, status: CostStatus): string {
-  if (status === 'unknown') return 'No price';
   const amount = formatUsd(amountUsd);
+  // Some requests of a run can have a price while others have none.
+  if (status === 'unknown') return Number(amountUsd) > 0 ? `At least ${amount}` : 'No price';
   return status === 'estimated' ? `About ${amount}` : amount;
 }
 
 /** A total, saying so when runs without a price are missing from it. */
 export function formatSpend(amountUsd: number, unpricedRuns: number): string {
-  if (unpricedRuns === 0) return formatUsd(amountUsd);
-  return amountUsd > 0 ? `At least ${formatUsd(amountUsd)}` : formatCost(0, 'unknown');
+  return formatCost(amountUsd, unpricedRuns === 0 ? 'known' : 'unknown');
 }
 
 function listModels(models: readonly string[]): string {

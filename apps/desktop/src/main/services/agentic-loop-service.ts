@@ -157,13 +157,21 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
           ? 'cancelled'
           : 'error';
 
+    // A call that was stopped or failed made no step, but it is on the bill.
+    const bill = state.bill?.() ?? {
+      promptTokens: state.promptTokens,
+      completionTokens: state.completionTokens,
+      costUsd: formatCostUsd(state.costUsd),
+    };
+    state.promptTokens = bill.promptTokens;
+    state.completionTokens = bill.completionTokens;
+    state.costUsd = Number(bill.costUsd);
+
     try {
       deps.runsRepo.finish(state.runId, {
         status: runStatus,
-        promptTokens: state.promptTokens,
-        completionTokens: state.completionTokens,
+        ...bill,
         latencyMs,
-        costUsd: formatCostUsd(state.costUsd),
         toolCallsCount: state.toolCallsCount,
         error: state.errorMessage ?? undefined,
       });
@@ -344,6 +352,7 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       promptTokens: 0,
       completionTokens: 0,
       costUsd: 0,
+      ...(resolved.bill ? { bill: resolved.bill } : {}),
       toolCallsCount: 0,
       traceId,
     };

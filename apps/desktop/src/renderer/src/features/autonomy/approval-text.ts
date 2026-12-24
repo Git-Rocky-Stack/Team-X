@@ -26,6 +26,7 @@ export const APPROVAL_STATUSES: Record<ApprovalItemStatus, { label: string; tone
   approved: { label: 'Approved', tone: 'go' },
   denied: { label: 'Denied', tone: 'off' },
   dismissed: { label: 'Dismissed', tone: 'off' },
+  expired: { label: 'Expired', tone: 'off' },
 };
 
 export interface ApprovalNames {

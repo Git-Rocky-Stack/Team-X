@@ -120,6 +120,7 @@ export const EVENT_TYPES = [
   'budget.warning',
   'budget.exceeded',
   'budget.approvalRequested',
+  'budget.approvalExpired',
   'budget.companyPaused',
   'approval.reviewed',
   // Ticket lifecycle
@@ -922,6 +923,12 @@ export interface BudgetApprovalRequestedPayload {
   scopeRefId: string;
   currentSpendUsd: number;
   requireApprovalAboveUsd: number;
+}
+
+/** A request nobody decided was closed: a new month began, or the budget no longer asks. */
+export interface BudgetApprovalExpiredPayload {
+  budgetPolicyId: string;
+  approvalItemId: string;
 }
 
 export interface BudgetCompanyPausedPayload {

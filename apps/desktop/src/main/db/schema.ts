@@ -523,7 +523,7 @@ export const approvalItems = sqliteTable(
       .references(() => companies.id, { onDelete: 'cascade' }),
     /** authority-request | planner-request | runtime-request | routine-request | budget-exception | deliverable-review | artifact-publish */
     kind: text('kind').notNull(),
-    /** pending | approved | denied | dismissed */
+    /** pending | approved | denied | dismissed | expired */
     status: text('status').notNull().default('pending'),
     /** low | medium | high | critical */
     priority: text('priority').notNull().default('medium'),

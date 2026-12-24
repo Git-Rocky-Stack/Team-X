@@ -100,7 +100,7 @@ export function buildReviewDeliverableTool(
 
       const provider = await deps.providerComplete({
         system,
-        messages: [{ role: 'user', content: userPrompt }],
+        prompt: userPrompt,
         signal: ctx.signal,
       });
       checkAborted(ctx);

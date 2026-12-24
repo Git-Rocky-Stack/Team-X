@@ -194,6 +194,110 @@ describe('budget admission and the budget pause', () => {
     expect(service.listApprovalItems({ companyId, status: 'pending' })).toEqual([]);
   });
 
+  describe('the request that waits', () => {
+    const requests = () =>
+      service
+        .listApprovalItems({ companyId })
+        .map(({ status, createdAt }) => ({ status, createdAt }));
+    const waiting = () => service.listApprovalItems({ companyId, status: 'pending' });
+
+    it('is a new one in a new month, and approving it is enough', async () => {
+      createBudget({ requireApprovalAboveUsd: '2' });
+      await spend('6');
+      nowMs = MAY;
+      await spend('6');
+      expect(requests()).toEqual([
+        { status: 'pending', createdAt: MAY },
+        { status: 'expired', createdAt: APRIL },
+      ]);
+      expect(paused.has(companyId)).toBe(true);
+
+      await decide('approved');
+
+      expect(paused.has(companyId)).toBe(false);
+      expect((await admit()).allowed).toBe(true);
+      expect(requests()).toEqual([
+        { status: 'approved', createdAt: MAY },
+        { status: 'expired', createdAt: APRIL },
+      ]);
+    });
+
+    it('expires with its month when nothing was spent since', async () => {
+      createBudget({ requireApprovalAboveUsd: '2' });
+      await spend('6');
+      nowMs = MAY;
+
+      await service.reevaluateCompanyPause(companyId);
+
+      expect(requests()).toEqual([{ status: 'expired', createdAt: APRIL }]);
+    });
+
+    it('is there as soon as a lowered cap pauses the workspace', async () => {
+      const policyId = createBudget({ hardCapUsd: '10', requireApprovalAboveUsd: '2' });
+      await spend('6');
+      await decide('approved');
+
+      service.updatePolicy({ policyId, hardCapUsd: '5' });
+
+      expect(paused.has(companyId)).toBe(true);
+      expect(waiting()).toHaveLength(1);
+      expect(waiting()[0]).toMatchObject({ priority: 'critical' });
+
+      await decide('approved');
+      expect(paused.has(companyId)).toBe(false);
+      expect(waiting()).toEqual([]);
+    });
+
+    it('is not made for a budget that never asks, nor twice', async () => {
+      createBudget();
+      createBudget({
+        scopeKind: 'employee',
+        scopeRefId: employeeId,
+        requireApprovalAboveUsd: '2',
+      });
+      await spend('6');
+      await service.reevaluateCompanyPause(companyId);
+      await service.reevaluateCompanyPause(companyId);
+
+      expect(waiting().map(({ summary }) => summary)).toEqual([
+        "Budget approval required for Iris's budget.",
+      ]);
+      expect(emitted.filter((type) => type === 'budget.approvalRequested')).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'raised',
+        (id: string) =>
+          service.updatePolicy({ policyId: id, requireApprovalAboveUsd: '8', hardCapUsd: '9' }),
+      ],
+      [
+        'without an approval line',
+        (id: string) => service.updatePolicy({ policyId: id, requireApprovalAboveUsd: null }),
+      ],
+      ['off', (id: string) => service.updatePolicy({ policyId: id, enabled: false })],
+      ['deleted', (id: string) => service.deletePolicy(id)],
+    ])('goes when the budget is %s', async (_state, change) => {
+      const policyId = createBudget({ requireApprovalAboveUsd: '2' });
+      await spend('6');
+
+      change(policyId);
+
+      expect(requests()).toEqual([{ status: 'expired', createdAt: APRIL }]);
+    });
+
+    it('is made again when the budget asks again, for nobody decided the first one', async () => {
+      const policyId = createBudget({ requireApprovalAboveUsd: '2' });
+      await spend('6');
+      service.updatePolicy({ policyId, enabled: false });
+
+      service.updatePolicy({ policyId, enabled: true });
+
+      expect(waiting()).toHaveLength(1);
+      expect((await admit()).reason).toMatch(/^Budget approval required/);
+    });
+  });
+
   it('names the budget in words, never by id', async () => {
     createBudget({ scopeKind: 'employee', scopeRefId: employeeId });
     await spend('6');

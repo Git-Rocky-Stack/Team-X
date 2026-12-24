@@ -16,6 +16,7 @@ import type {
   UpsertContext,
   UpsertResult,
 } from '../db/repos/copilot-insights.js';
+import type { TurnBill } from '../orchestrator/turn-bill.js';
 
 export interface CopilotAnalyzerEmployeesRepo {
   findSystemByRoleId(companyId: string, roleId: string): { id: string } | null;
@@ -126,6 +127,11 @@ export interface CopilotAnalyzerResolvedComplete {
   complete: CopilotAnalyzerCompleteFn;
   provider: string;
   model: string;
+  /**
+   * What the analysis has cost until now, a stopped call included. Without it,
+   * it costs what its replies add up to.
+   */
+  bill?: () => TurnBill;
 }
 
 export interface CopilotAnalyzerLogger {

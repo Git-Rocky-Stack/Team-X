@@ -283,6 +283,21 @@ describe('OpenRouter', () => {
     expect(sent[0]?.body.stream_options).toEqual({ include_usage: true });
   });
 
+  it.each([
+    ['first', [0.012, undefined]],
+    ['last', [undefined, 0.012]],
+    ['free', [0, undefined]],
+  ])('gives no total when only one request is charged: %s', async (_which, costs) => {
+    const [first, last] = costs.map((cost) => chatReplies({ cost }));
+    serve(first?.tool ?? '', last?.text ?? '');
+    const { usage } = await run(makeOpenRouterStream(auth), {
+      tools: readFile(async () => 'contents'),
+      maxSteps: 2,
+    });
+    expect(usage).not.toHaveProperty('costUsd');
+    expect(usage?.requests?.map(({ costUsd }) => costUsd)).toEqual(costs);
+  });
+
   it('leaves the cost out when it reports none', async () => {
     serve(chatReplies().text);
     const { usage } = await run(makeOpenRouterStream(auth));

@@ -203,12 +203,7 @@ export function buildDecomposeProjectTool(
       const system = `You are a Project Decomposition planner. Given a project brief, propose up to ${maxSubtasks} subtasks. Output a JSON array; each element must have: \`title\` (string <= 280 chars), \`description\` (string <= 2000 chars), \`complexity\` (one of "S"|"M"|"L"), \`dependsOn\` (array of zero-based indices into the same array, no cycles), \`requiredCapabilities\` (array of capability enum strings, optional but preferred). Allowed capabilities: ${CAPABILITY_LIST.join(', ')}. Output JSON only - no prose, no markdown.`;
       const provider = await deps.providerComplete({
         system,
-        messages: [
-          {
-            role: 'user',
-            content: `Brief:\n${args.brief}\n\nMax subtasks: ${maxSubtasks}.`,
-          },
-        ],
+        prompt: `Brief:\n${args.brief}\n\nMax subtasks: ${maxSubtasks}.`,
         signal: ctx.signal,
       });
       checkAborted(ctx);

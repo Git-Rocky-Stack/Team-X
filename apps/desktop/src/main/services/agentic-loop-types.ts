@@ -13,6 +13,8 @@ import type {
   EventType,
 } from '@team-x/shared-types';
 
+import type { TurnBill } from '../orchestrator/turn-bill.js';
+
 /**
  * Minimal employee projection used by the loop to (a) author messages
  * + bus events with the actor's identity, and (b) hand the level-aware
@@ -86,12 +88,9 @@ export interface AgenticLoopRunsRepoStartInput {
   traceId?: string;
 }
 
-export interface AgenticLoopRunsRepoFinishInput {
+export interface AgenticLoopRunsRepoFinishInput extends TurnBill {
   status: 'success' | 'error' | 'cancelled';
-  promptTokens: number;
-  completionTokens: number;
   latencyMs: number;
-  costUsd: string;
   toolCallsCount?: number;
   error?: string;
 }
@@ -167,6 +166,11 @@ export interface AgenticLoopResolvedComplete {
   complete: LoopCompleteFn;
   provider: string;
   model: string;
+  /**
+   * What the run's model calls have cost until now, a stopped one included.
+   * Without it the run costs what its steps add up to.
+   */
+  bill?: () => TurnBill;
 }
 
 export interface AgenticLoopLogger {
@@ -255,6 +259,7 @@ export interface AgenticLoopRunState {
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
+  readonly bill?: () => TurnBill;
   toolCallsCount: number;
   /**
    * W3C-format trace ID generated at run-start. Threaded through every

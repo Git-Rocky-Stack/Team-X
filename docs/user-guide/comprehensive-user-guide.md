@@ -3410,6 +3410,8 @@ When spend passes the approval line:
 4. **Approve**: Work resumes
 5. **Deny**: Work remains blocked, budget unchanged
 
+A decision counts for the month it was asked in and for the line that was reached: work that goes on to reach the cap needs another. A request nobody decided expires when a new month begins, or when the budget changes so that it no longer asks. If the new month's spend passes the line too, a new request appears.
+
 ### When to Use Budgets
 
 **Always use company budget:**
@@ -3451,7 +3453,7 @@ When spend passes the approval line:
 
 ### The Approval Queue
 
-The queue shows requests that are waiting. Use the filters to see decided ones, or one kind only. Each row has the request and a status lamp: Waiting, Approved, Denied, or Dismissed.
+The queue shows requests that are waiting. Use the filters to see decided ones, or one kind only. Each row has the request and a status lamp: Waiting, Approved, Denied, Dismissed, or Expired.
 
 ### Processing Approvals
 

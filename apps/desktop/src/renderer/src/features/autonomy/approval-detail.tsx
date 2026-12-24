@@ -66,7 +66,12 @@ export function ApprovalDetail({ companyId, item, description, onClose }: Approv
             { label: 'Asked', value: formatDateTime(item.createdAt) },
             ...(item.resolvedAt === null
               ? []
-              : [{ label: 'Decided', value: formatDateTime(item.resolvedAt) }]),
+              : [
+                  {
+                    label: item.status === 'expired' ? 'Expired' : 'Decided',
+                    value: formatDateTime(item.resolvedAt),
+                  },
+                ]),
           ]}
         />
         {decisionNote ? (

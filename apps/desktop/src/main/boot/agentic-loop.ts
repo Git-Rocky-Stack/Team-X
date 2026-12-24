@@ -3,23 +3,17 @@
  * for the command palette's `complex_request` intent and for `copilot.ask`.
  */
 
-import type {
-  LoopCompleteFn,
-  LoopMessage,
-  LoopProviderCompletion,
-  LoopProviderToolCall,
-} from '@team-x/intelligence';
+import type { LoopCompleteFn, LoopMessage } from '@team-x/intelligence';
 import {
   type StreamContentPart,
   type StreamMessage,
-  type StreamUsage,
   type ToolSpec,
   buildProviderTools,
-  streamAgent,
 } from '@team-x/provider-router';
 import { SYSTEM_COPILOT_ROLE_ID } from '@team-x/shared-types';
 
 import { parseStringArray } from '../db/json-columns.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
 import { createAgenticLoopService } from '../services/agentic-loop-service.js';
 import {
   type AgenticLoopService,
@@ -29,6 +23,7 @@ import { buildCopilotToolRegistry } from '../services/agentic-tools-copilot.js';
 import { buildWriteSideTools } from '../services/agentic-tools-write.js';
 import { createAgenticTools } from '../services/agentic-tools.js';
 import type { EnhancedAiService } from '../services/enhanced-ai.js';
+import { runGovernedCompletion } from '../services/governed-completion.js';
 import {
   PLANNER_DEFAULTS,
   type WriteSideCompleteFn,
@@ -301,40 +296,39 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         },
       };
 
-      // Provider seam for the write-side tools' inner LLM calls
-      // (`decompose_project` for plan generation, `review_deliverable`
-      // for the review summary). Resolves the actor's configured
-      // provider+model on each invocation — the write-side tools fire
-      // infrequently enough that re-resolving per call is cheaper
-      // than caching across runs and dealing with stale provider
-      // settings. Wraps `streamAgent` into the non-streaming
-      // request/response shape `WriteSideCompleteFn` expects.
-      const writeProviderComplete: WriteSideCompleteFn = async (req) => {
+      // The write-side tools ask a model of their own: `decompose_project` for
+      // the plan, `review_deliverable` for its summary. Each question is a run
+      // of its own, against the actor and the model that answered, because the
+      // run of the loop only counts the loop's calls.
+      const writeProviderComplete: WriteSideCompleteFn = async ({ system, prompt, signal }) => {
         const actorRow = employeesRepo.getById(employee.id);
         if (!actorRow) {
           throw new Error(
             `[agentic-loop] Write-side actor "${employee.id}" not found in employees repo.`,
           );
         }
+        const admission = await budgetGovernanceService.assertExecutionAllowed({
+          companyId,
+          employeeId: actorRow.id,
+          executionKind: 'agentic',
+        });
+        if (!admission.allowed) {
+          throw new Error(admission.reason ?? 'A budget does not allow this model call.');
+        }
         // The same runtime-profile-aware resolution every other model call uses
         // (one execution policy, audit P1-8): a runtime profile bound to this
         // employee applies here too, and Settings → Privacy is enforced once.
         const resolved = await resolveProvider(actorRow);
-        let text = '';
-        for await (const chunk of streamAgent({
-          providerFactory: resolved.stream,
-          system: req.system,
-          messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
-          signal: req.signal,
-        })) {
-          if (chunk.kind === 'delta') {
-            text += chunk.delta;
-          }
-          // 'done' carries usage tallies — write-side `WriteSideCompleteFn`
-          // doesn't surface usage upstream, so we discard them here. The
-          // outer agentic loop's read-side telemetry covers the run-level
-          // accounting; per-tool inner-call accounting lands in M33.
-        }
+        const text = await runGovernedCompletion(
+          {
+            accounting: {
+              runsRepo,
+              calcCost,
+              recordRunSpend: (runId) => budgetGovernanceService.recordRunSpend(runId),
+            },
+          },
+          { companyId, employeeId: actorRow.id, resolved, system, prompt, signal },
+        );
         return { text };
       };
 
@@ -387,9 +381,9 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
       //      typed failure modes (invalid_args / timeout / threw) and
       //      the <observation> trust-fence stay in one place.
       //
-      //   3. Drain the stream, accumulating text deltas, tool-call
-      //      events, and the terminal usage record. Return both the
-      //      text and the structured `toolCalls` to the loop.
+      //   3. Drain the stream and return the text and the structured
+      //      `toolCalls` to the loop. `calls` keeps the bill, also for
+      //      a call the loop gave up on.
       const emp = employeesRepo.getById(systemAgentId);
       if (!emp) {
         throw new Error(`[agentic-loop] system-agent employee ${systemAgentId} not found`);
@@ -399,11 +393,8 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
       // employee applies here too, and Settings → Privacy is enforced once.
       const resolved = await resolveProvider(emp);
       const { providerName, model, stream } = resolved;
+      const calls = createModelCalls({ calcCost, provider: providerName, model });
       const complete: LoopCompleteFn = async ({ system, messages, tools, signal }) => {
-        let text = '';
-        let usage: StreamUsage = { promptTokens: 0, completionTokens: 0 };
-        const collectedToolCalls: LoopProviderToolCall[] = [];
-
         // Translate structured LoopMessage[] → StreamMessage[].
         const streamMessages: StreamMessage[] = messages.map((m: LoopMessage) => {
           if (typeof m.content === 'string') {
@@ -423,7 +414,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
         }));
         const providerTools = toolSpecs.length > 0 ? buildProviderTools(toolSpecs) : undefined;
 
-        for await (const chunk of streamAgent({
+        const { text, toolCalls, bill } = await calls.ask({
           providerFactory: stream,
           system,
           messages: streamMessages,
@@ -433,32 +424,17 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
           // stops; the loop dispatches and re-enters complete().
           maxSteps: 1,
           signal,
-        })) {
-          if (chunk.kind === 'delta') {
-            text += chunk.delta;
-          } else if (chunk.kind === 'tool-call') {
-            collectedToolCalls.push({
-              toolCallId: chunk.toolCallId,
-              toolName: chunk.toolName,
-              args: chunk.args,
-            });
-          } else if (chunk.kind === 'done') {
-            usage = chunk.usage;
-          }
-          // tool-result events are not produced (no execute) — ignore.
-        }
-
-        const completion: LoopProviderCompletion = {
+        });
+        return {
           text,
-          toolCalls: collectedToolCalls,
-          usage: { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens },
+          toolCalls,
+          usage: { promptTokens: bill.promptTokens, completionTokens: bill.completionTokens },
           provider: providerName,
           model,
-          costUsd: Number(calcCost({ provider: providerName, model, ...usage })),
+          costUsd: Number(bill.costUsd),
         };
-        return completion;
       };
-      return { complete, provider: providerName, model };
+      return { complete, provider: providerName, model, bill: calls.bill };
     },
     // Settings → Agentic Loop (Max Steps / Max Tokens / Timeout), read at
     // each run start so a change applies to the next run. The UI's "Max

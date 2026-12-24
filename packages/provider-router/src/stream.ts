@@ -43,14 +43,17 @@ export interface RequestUsage {
   cachedInputTokens?: number;
   /** Input written to the provider's cache. Absent when it reports none. */
   cacheWriteTokens?: number;
+  /** What the provider says it charged, in USD; 0 is a charge too. Only OpenRouter reports it. */
+  costUsd?: number;
 }
 
-/** Token counts for the whole turn, all of its tool rounds included. */
+/**
+ * Token counts for the whole turn, all of its tool rounds included. The charge
+ * is left out when one of its requests has none, so it is never only a part.
+ */
 export interface StreamUsage extends RequestUsage {
   /** Each request on its own, when there were several: long prompts can cost more per token. */
   requests?: RequestUsage[];
-  /** What the provider says it charged, in USD. Only OpenRouter reports it. */
-  costUsd?: number;
 }
 
 // ---------------------------------------------------------------------------

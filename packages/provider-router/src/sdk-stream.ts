@@ -128,6 +128,15 @@ function toUsage({
   };
 }
 
+/** Undefined unless every request was charged. */
+function totalCharge(requests: readonly RequestUsage[]): number | undefined {
+  if (requests.length === 0) return undefined;
+  return requests.reduce<number | undefined>(
+    (sum, { costUsd }) => (sum === undefined || costUsd === undefined ? undefined : sum + costUsd),
+    0,
+  );
+}
+
 export function makeSdkStream(settings: SdkStreamSettings): ProviderStreamFn {
   const { model, requestOptions, systemOptions, maxOutputTokens, readCharge, maxStepsLimit } =
     settings;
@@ -155,17 +164,16 @@ export function makeSdkStream(settings: SdkStreamSettings): ProviderStreamFn {
     });
 
     const requests: RequestUsage[] = [];
-    let charged: number | undefined;
     try {
       for await (const part of result.stream) {
         if (part.type === 'finish-step') {
-          requests.push(toUsage(part.usage));
-          const charge = readCharge?.(part.providerMetadata);
-          if (charge !== undefined) charged = (charged ?? 0) + charge;
+          const costUsd = readCharge?.(part.providerMetadata);
+          requests.push({ ...toUsage(part.usage), ...(costUsd === undefined ? {} : { costUsd }) });
         }
         const event = toEvent(part, signal);
         if (event?.usage) {
           if (requests.length > 1) event.usage.requests = requests;
+          const charged = totalCharge(requests);
           if (charged !== undefined) event.usage.costUsd = charged;
         }
         if (event) yield event;
