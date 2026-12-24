@@ -18,6 +18,7 @@ import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 import { createCompaniesRepo } from './companies.js';
 import { createEmployeesRepo } from './employees.js';
 import { createRunsRepo } from './runs.js';
+import { createThreadsRepo } from './threads.js';
 
 /** Helper: one day in milliseconds. */
 const DAY_MS = 86_400_000;
@@ -680,7 +681,17 @@ describe('runs repo — telemetry aggregates', () => {
       const unpricedRuns = createRunsRepo(ctx.db, { isPriceKnown: () => false });
       const cid = seedCompany('Corp');
       const emp = seedEmployee(cid, 'swe', 'Alice');
-      const id = unpricedRuns.start({ employeeId: emp, provider: 'openai', model: 'new' });
+      const threadId = createThreadsRepo(ctx.db).create({
+        companyId: cid,
+        kind: 'group',
+        createdBy: emp,
+      });
+      const id = unpricedRuns.start({
+        employeeId: emp,
+        threadId,
+        provider: 'openai',
+        model: 'new',
+      });
       unpricedRuns.finish(id, {
         status: 'success',
         promptTokens: 1,

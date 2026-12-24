@@ -40,12 +40,6 @@ export const MAX_RUNS = 6;
 
 export const isRunning = (run: DashboardAgentRun) => run.status === 'running';
 
-function hasThreadId(
-  row: TelemetryRecentRunRow,
-): row is TelemetryRecentRunRow & { threadId: string } {
-  return typeof row.threadId === 'string' && row.threadId.length > 0;
-}
-
 /** Until the command that started a run is known. */
 const UNNAMED_RUN = 'Copilot run';
 
@@ -96,7 +90,7 @@ export function projectTelemetryRecentRuns(
   rows: readonly TelemetryRecentRunRow[],
 ): DashboardAgentRun[] {
   return sortRuns(
-    rows.filter(hasThreadId).map((row) => {
+    rows.map((row) => {
       const status = mapPersistedStatus(row.status);
       return {
         runId: row.runId,

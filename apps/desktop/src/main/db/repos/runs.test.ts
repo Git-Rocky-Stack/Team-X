@@ -354,8 +354,15 @@ describe('runs repo', () => {
         name: 'Iris',
         title: 'Operations Lead',
       });
-      const start = (kind: 'agentic' | 'work' = 'agentic') =>
-        runs.start({ employeeId, provider: 'openai', model: 'gpt-5.4-mini', kind });
+      const threadId = threads.create({ companyId, kind: 'group', createdBy: 'rocky' });
+      const start = (kind: 'agentic' | 'work' = 'agentic', inThread: string | null = threadId) =>
+        runs.start({
+          employeeId,
+          provider: 'openai',
+          model: 'gpt-5.4-mini',
+          kind,
+          ...(inThread ? { threadId: inThread } : {}),
+        });
       const long = start();
       const otherKind = start('work');
       for (let n = 0; n < 4; n++) {
@@ -369,11 +376,14 @@ describe('runs repo', () => {
         });
       }
 
+      // Calls a run makes on the side are runs of their own, without a conversation.
+      const helpers = [start('agentic', null), start('agentic', null), start('agentic', null)];
+
       const recent = runs.recentRuns(companyId, 2, 'agentic').map((run) => run.runId);
 
       expect(recent).toHaveLength(3);
       expect(recent.at(-1)).toBe(long);
-      expect(recent).not.toContain(otherKind);
+      for (const other of [otherKind, ...helpers]) expect(recent).not.toContain(other);
     });
 
     it('returns newest-first joined run summaries for a company', async () => {
@@ -473,8 +483,10 @@ describe('runs repo', () => {
         title: 'Engineer',
       });
 
+      const threadId = threads.create({ companyId, kind: 'dm', createdBy: 'user' });
       const workRunId = runs.start({
         employeeId,
+        threadId,
         provider: 'openai',
         model: 'gpt-5.4',
         kind: 'work',
@@ -489,6 +501,7 @@ describe('runs repo', () => {
 
       runs.start({
         employeeId,
+        threadId,
         provider: 'openai',
         model: 'gpt-5.4-mini',
         kind: 'agentic',
@@ -552,6 +565,7 @@ describe('runs repo', () => {
       const trace = '0123456789abcdef0123456789abcdef';
       runs.start({
         employeeId,
+        threadId: threads.create({ companyId, kind: 'group', createdBy: 'rocky' }),
         provider: 'p',
         model: 'm',
         traceId: trace,

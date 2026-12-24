@@ -62,7 +62,7 @@ export interface BudgetPolicySummary extends BudgetPolicy {
   warningSpendUsd: string;
   approvalSpendUsd: string | null;
   alertLevel: BudgetAlertLevel;
-  /** Runs this month whose price is unknown. The cap cannot count them. */
+  /** Runs this month whose price is unknown, at least for a part. The cap cannot fully count them. */
   unpricedRunCount: number;
   /** The models or runtimes those runs used, each once. */
   unpricedModels: string[];

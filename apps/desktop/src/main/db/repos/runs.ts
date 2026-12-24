@@ -26,7 +26,7 @@
  */
 
 import type { CostStatus, TelemetryRunKind } from '@team-x/shared-types';
-import { type SQL, and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import { type SQL, and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -92,7 +92,7 @@ export interface FinishRunInput {
 
 export interface RecentRunRow {
   runId: string;
-  threadId: string | null;
+  threadId: string;
   threadSubject: string | null;
   employeeId: string;
   employeeName: string;
@@ -286,13 +286,15 @@ export function createRunsRepo<TRunResult>(
     },
 
     /**
-     * Newest-first recent run summaries for one company. Joins
-     * employees + threads so dashboard callers can render a durable
-     * run card without follow-up lookups.
+     * The newest `limit` runs of a workspace, and every older one that is still
+     * in progress. Newest first. A call that a run makes on the side is a run
+     * without a conversation: it is left out, so it takes no other run's place.
      */
-    /** The newest `limit` runs, and every older one that is still in progress. Newest first. */
     recentRuns(companyId: string, limit: number, kind?: TelemetryRunKind): RecentRunRow[] {
-      const conditions = withRunKindCondition([eq(employees.companyId, companyId)], kind);
+      const conditions = withRunKindCondition(
+        [eq(employees.companyId, companyId), isNotNull(runs.threadId)],
+        kind,
+      );
       const newestFirst = [
         desc(sql`coalesce(${runs.endedAt}, ${runs.startedAt})`),
         desc(runs.startedAt),
@@ -308,7 +310,7 @@ export function createRunsRepo<TRunResult>(
       const rows = db
         .select({
           runId: runs.id,
-          threadId: runs.threadId,
+          threadId: threads.id,
           threadSubject: threads.subject,
           employeeId: employees.id,
           employeeName: employees.name,
@@ -330,7 +332,7 @@ export function createRunsRepo<TRunResult>(
         })
         .from(runs)
         .innerJoin(employees, eq(runs.employeeId, employees.id))
-        .leftJoin(threads, eq(runs.threadId, threads.id))
+        .innerJoin(threads, eq(runs.threadId, threads.id))
         .where(and(...conditions, or(eq(runs.status, 'running'), inArray(runs.id, newest))))
         .orderBy(...newestFirst)
         .all();

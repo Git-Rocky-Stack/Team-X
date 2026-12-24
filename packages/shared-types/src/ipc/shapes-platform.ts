@@ -77,7 +77,7 @@ export interface TelemetryRecentRunsRequest {
 
 export interface TelemetryRecentRunRow {
   runId: string;
-  threadId: string | null;
+  threadId: string;
   threadSubject: string | null;
   employeeId: string;
   employeeName: string;

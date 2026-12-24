@@ -29,14 +29,14 @@ function noPriceFor(runs: number, models: readonly string[]): string {
   return `because Team-X has no price for ${models.length > 0 ? listModels(models) : owner}.`;
 }
 
-/** What a total leaves out, or null when it is complete. */
+/** What a total leaves out, or null when it is complete. Such a run may have a price for some of its requests. */
 export function unpricedNote(runs: number, models: readonly string[] = []): string | null {
   if (runs === 0) return null;
-  return `The cost of ${plural(runs, 'run')} is not included, ${noPriceFor(runs, models)}`;
+  return `The cost of ${plural(runs, 'run')} is not fully included, ${noPriceFor(runs, models)}`;
 }
 
 /** What a spending cap cannot hold back, or null when it counts everything. */
 export function uncappedNote(runs: number, models: readonly string[]): string | null {
   if (runs === 0) return null;
-  return `This cap cannot count ${plural(runs, 'run')}, ${noPriceFor(runs, models)}`;
+  return `This cap cannot fully count ${plural(runs, 'run')}, ${noPriceFor(runs, models)}`;
 }

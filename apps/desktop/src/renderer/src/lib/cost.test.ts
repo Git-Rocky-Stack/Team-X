@@ -26,10 +26,10 @@ describe('unpricedNote', () => {
 
   it('says how much is missing, and where it came from', () => {
     expect(unpricedNote(1)).toBe(
-      'The cost of 1 run is not included, because Team-X has no price for its model.',
+      'The cost of 1 run is not fully included, because Team-X has no price for its model.',
     );
     expect(unpricedNote(3, ['llama-x'])).toBe(
-      'The cost of 3 runs is not included, because Team-X has no price for llama-x.',
+      'The cost of 3 runs is not fully included, because Team-X has no price for llama-x.',
     );
     expect(unpricedNote(3, ['a', 'b', 'c', 'd', 'e'])).toMatch(/for a, b, c and 2 more\.$/);
   });

@@ -171,9 +171,9 @@ describe('company telemetry', () => {
     ]);
     mount('company');
     expect(await screen.findByText('At least $4.25')).toBeInTheDocument();
-    expect(screen.getByText(/The cost of 3 runs is not included/)).toBeInTheDocument();
+    expect(screen.getByText(/The cost of 3 runs is not fully included/)).toBeInTheDocument();
     expect(screen.getByText('No run in the last 30 days has a price')).toBeInTheDocument();
-    expect(screen.getByText(/The cost of 2 runs is not included/)).toBeInTheDocument();
+    expect(screen.getByText(/The cost of 2 runs is not fully included/)).toBeInTheDocument();
   });
 
   it('opens budgets from the governance readout', async () => {
@@ -231,7 +231,7 @@ describe('employee telemetry', () => {
     mount('employees');
     expect(await screen.findByText('At least $1.50')).toBeInTheDocument();
     expect(screen.getByText('No price')).toBeInTheDocument();
-    expect(screen.getByText(/The cost of 10 runs is not included/)).toBeInTheDocument();
+    expect(screen.getByText(/The cost of 10 runs is not fully included/)).toBeInTheDocument();
   });
 
   it('never shows an internal id for someone who has left', async () => {
@@ -266,7 +266,7 @@ describe('cost telemetry', () => {
     expect(await screen.findByText('$3.00, 1 without a price')).toBeInTheDocument();
     expect(screen.getByText('No price')).toBeInTheDocument();
     expect(
-      screen.getByText(/The cost of 5 runs is not included.*sonnet and mini\./),
+      screen.getByText(/The cost of 5 runs is not fully included.*sonnet and mini\./),
     ).toBeInTheDocument();
   });
 

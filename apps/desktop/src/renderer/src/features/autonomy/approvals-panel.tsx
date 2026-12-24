@@ -34,8 +34,15 @@ const EMPTY_TITLES: Record<StatusFilter, string> = {
 };
 
 function matchesStatus(item: ApprovalItem, filter: StatusFilter): boolean {
-  if (filter === 'all') return true;
-  return (item.status === 'pending') === (filter === 'pending');
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'pending':
+      return item.status === 'pending';
+    case 'decided':
+      // An expired request is one that nobody decided.
+      return item.status !== 'pending' && item.status !== 'expired';
+  }
 }
 
 function ApprovalRow({

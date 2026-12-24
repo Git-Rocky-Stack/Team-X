@@ -58,7 +58,7 @@ function setup(over: Partial<BudgetOverview> = {}) {
   renderView(<BudgetsPanel companyId="co-1" company={company()} />);
 }
 
-const MISSING = /The cost of 3 runs is not included/;
+const MISSING = /The cost of 3 runs is not fully included/;
 
 describe('spend without a known price', () => {
   it('is never shown as free among the charges', async () => {
@@ -75,7 +75,7 @@ describe('spend without a known price', () => {
 
     await userEvent.click(limits);
     const detail = within(screen.getByRole('dialog'));
-    expect(detail.getByText(/This cap cannot count 3 runs.*house-model/)).toBeInTheDocument();
+    expect(detail.getByText(/This cap cannot fully count 3 runs.*house-model/)).toBeInTheDocument();
     expect(detail.getByText('$2.00, partly estimated')).toBeInTheDocument();
   });
 
