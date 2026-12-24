@@ -38,6 +38,13 @@ export async function orIfMissing<T, F>(work: Promise<T>, fallback: F): Promise<
   }
 }
 
+/** Copies a file. The copy can be written to, also when the original cannot. */
+export async function copyWritable(source: string, destination: string): Promise<void> {
+  await fs.copyFile(source, destination);
+  const { mode } = await fs.stat(destination);
+  await fs.chmod(destination, mode | 0o200);
+}
+
 /** The folders in `parent`, without the files that a file manager leaves between them. */
 export async function listFolders(parent: string): Promise<string[]> {
   const folders: string[] = [];
@@ -47,6 +54,16 @@ export async function listFolders(parent: string): Promise<string[]> {
   }
   return folders;
 }
+
+/**
+ * What a file manager adds to a folder that somebody looks at, and changes or
+ * removes at will. The name of a vault file starts with its hash, so it is never one.
+ */
+const isLitter = (name: string) =>
+  /^(?:\.DS_Store|\._.*|Thumbs\.db|desktop\.ini)$/i.test(path.posix.basename(name));
+
+export const withoutLitter = <T extends { path: string }>(files: readonly T[]) =>
+  files.filter((file) => !isLitter(file.path));
 
 /** Every file below `folder`, as paths with forward slashes. A folder that does not exist has none. */
 export async function listFiles(folder: string): Promise<string[]> {
@@ -137,7 +154,15 @@ export interface BackupContents {
   /** Null in a version 1 backup, as are the hashes of its files. */
   dbSha256: string | null;
   /** By workspace. A workspace without files may be left out. */
-  vaults: Array<{ slug: string; files: Array<{ path: string; sha256: string | null }> }>;
+  vaults: Array<{
+    slug: string;
+    files: Array<{ path: string; sizeBytes: number; sha256: string | null }>;
+  }>;
+  /**
+   * False when the sizes of a version 1 backup do not add up exactly. Then only
+   * its database can tell whether a vault file is missing or cut short.
+   */
+  addsUp: boolean;
 }
 
 const incomplete = (what: string) =>
@@ -145,40 +170,44 @@ const incomplete = (what: string) =>
 
 const sizeOf = async (file: string) => (await orIfMissing(fs.stat(file), null))?.size ?? null;
 
-/** What a file manager may have added to a backup that was copied or looked at. */
-const isLitter = (name: string) =>
-  /^(?:\.DS_Store|\._.*|Thumbs\.db|desktop\.ini)$/i.test(path.posix.basename(name));
-
-/** Version 1 says how much there was, so what is there has to add up to it. */
+/**
+ * Version 1 says how much there was, so what is there has to add up to it. It
+ * also counted what a file manager had left in the vault, and that may have
+ * changed since. So a sum that is off is accepted if such files can explain it.
+ */
 async function readUnlistedVaults(
   backupPath: string,
   manifest: BackupManifest,
-): Promise<BackupContents['vaults']> {
+): Promise<Pick<BackupContents, 'vaults' | 'addsUp'>> {
   const companies = backupCompaniesPath(backupPath);
-  const found: Array<{ slug: string; name: string; size: number }> = [];
+  const found: Array<{ slug: string; path: string; sizeBytes: number }> = [];
   for (const slug of await listFolders(companies)) {
     const vault = vaultPath(companies, slug);
     for (const name of await listFiles(vault)) {
-      found.push({ slug, name, size: (await sizeOf(path.join(vault, name))) ?? 0 });
+      found.push({ slug, path: name, sizeBytes: (await sizeOf(path.join(vault, name))) ?? 0 });
     }
   }
 
+  const { fileCount } = manifest;
   const expectedBytes = manifest.totalSizeBytes - manifest.dbSizeBytes;
-  const addsUp = (files: typeof found) =>
-    files.length === manifest.fileCount &&
-    files.reduce((total, { size }) => total + size, 0) === expectedBytes;
-  const files = [found, found.filter(({ name }) => !isLitter(name))].find(addsUp);
-  if (!files) {
-    throw incomplete(`it should hold ${manifest.fileCount} vault files of ${expectedBytes} bytes`);
+  const bytesOf = (files: typeof found) =>
+    files.reduce((total, { sizeBytes }) => total + sizeBytes, 0);
+  const files = withoutLitter(found);
+  const addsUp = [found, files].some(
+    (counted) => counted.length === fileCount && bytesOf(counted) === expectedBytes,
+  );
+  const canBeLitter =
+    files.length < fileCount && fileCount <= found.length && bytesOf(files) <= expectedBytes;
+  if (!addsUp && !canBeLitter) {
+    throw incomplete(`it should hold ${fileCount} vault files of ${expectedBytes} bytes`);
   }
 
   const slugs = [...new Set(files.map(({ slug }) => slug))];
-  return slugs.map((slug) => ({
+  const vaults = slugs.map((slug) => ({
     slug,
-    files: files
-      .filter((file) => file.slug === slug)
-      .map(({ name }) => ({ path: name, sha256: null })),
+    files: files.filter((file) => file.slug === slug).map((file) => ({ ...file, sha256: null })),
   }));
+  return { vaults, addsUp };
 }
 
 /** Rejects, with a reason for the person, unless every file is there in its full size. */
@@ -195,12 +224,13 @@ export async function readBackupContents(backupPath: string): Promise<BackupCont
     throw incomplete('the database is missing or cut short');
   }
   if (manifest.version === '1') {
-    return { dbSha256: null, vaults: await readUnlistedVaults(backupPath, manifest) };
+    return { dbSha256: null, ...(await readUnlistedVaults(backupPath, manifest)) };
   }
 
   const list = listSchema.safeParse(json).data;
   if (!list) throw new Error(`This folder is not a Team-X backup: ${backupPath}`);
-  for (const { slug, files } of list.vaults) {
+  const vaults = list.vaults.map(({ slug, files }) => ({ slug, files: withoutLitter(files) }));
+  for (const { slug, files } of vaults) {
     const vault = vaultPath(backupCompaniesPath(backupPath), slug);
     for (const file of files) {
       if ((await sizeOf(path.join(vault, file.path))) !== file.sizeBytes) {
@@ -208,7 +238,7 @@ export async function readBackupContents(backupPath: string): Promise<BackupCont
       }
     }
   }
-  return list;
+  return { dbSha256: list.dbSha256, vaults, addsUp: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -220,6 +250,8 @@ export interface VaultRecord {
   slug: string;
   path: string;
   sha256: string;
+  /** Of the file as it was added. A person can edit it in the vault later. */
+  sizeBytes: number;
 }
 
 /** The vault files that a copy of the database lists. The copy must not be the live one. */
@@ -231,7 +263,8 @@ export function readVaultRecords(dbCopy: string): VaultRecord[] {
     if (!hasVault) return [];
     const rows = db
       .prepare(
-        `select companies.slug, file_vault.vault_path as path, file_vault.sha256
+        `select companies.slug, file_vault.vault_path as path, file_vault.sha256,
+                file_vault.size_bytes as sizeBytes
          from file_vault join companies on companies.id = file_vault.company_id`,
       )
       .all() as VaultRecord[];

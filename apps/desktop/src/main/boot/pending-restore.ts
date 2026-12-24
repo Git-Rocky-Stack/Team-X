@@ -2,9 +2,11 @@ import { join } from 'node:path';
 
 import { app, dialog } from 'electron';
 
-import { newestMigrationTime } from '../db/migrate.js';
+import { createDb } from '../db/client.js';
+import { newestMigrationTime, runMigrations } from '../db/migrate.js';
 import { dbPath } from '../db/paths.js';
 import {
+  type AppMigrations,
   UnfinishedRestoreError,
   type WorkspacePaths,
   applyPendingRestore,
@@ -23,6 +25,19 @@ export function workspacePaths(): WorkspacePaths {
   };
 }
 
+const migrations: AppMigrations = {
+  newest: () => newestMigrationTime(resolveMigrationsFolder()),
+  run(dbFile) {
+    const { db, raw } = createDb(dbFile);
+    try {
+      runMigrations(db, resolveMigrationsFolder());
+    } finally {
+      // The last connection to close also takes the write-ahead log into the file.
+      raw.close();
+    }
+  },
+};
+
 /**
  * Puts a requested backup in place. Must run before the database opens. A
  * failure changes nothing, so the app goes on starting with the data it had.
@@ -31,8 +46,7 @@ export function workspacePaths(): WorkspacePaths {
  */
 export async function finishPendingRestore(): Promise<void> {
   try {
-    const newestMigration = newestMigrationTime(resolveMigrationsFolder());
-    if (await applyPendingRestore(workspacePaths(), newestMigration)) {
+    if (await applyPendingRestore(workspacePaths(), migrations)) {
       console.log('[main] backup restored');
     }
   } catch (err) {

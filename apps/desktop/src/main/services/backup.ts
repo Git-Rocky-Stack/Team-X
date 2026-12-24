@@ -15,6 +15,7 @@ import {
   type VaultFileEntry,
   backupCompaniesPath,
   backupDbPath,
+  copyWritable,
   listFiles,
   listFolders,
   orIfMissing,
@@ -22,6 +23,7 @@ import {
   readManifest,
   readVaultRecords,
   vaultPath,
+  withoutLitter,
   writeManifest,
 } from './backup-contents.js';
 import { type WorkspacePaths, requestRestore } from './backup-restore.js';
@@ -57,7 +59,7 @@ export function createBackupService(deps: BackupServiceDeps) {
     await fs.mkdir(path.dirname(copy), { recursive: true });
     const live = path.join(vaultPath(companiesBasePath, slug), name);
     const found = await orIfMissing(
-      fs.copyFile(live, copy).then(() => true),
+      copyWritable(live, copy).then(() => true),
       false,
     );
     if (!found) return null;
@@ -80,10 +82,18 @@ export function createBackupService(deps: BackupServiceDeps) {
       return entry;
     }
 
+    /** Under this name, or under another one that a restore can copy it from. */
+    function hasContent(slug: string, name: string, sha256: string): boolean {
+      const files = vaults.get(slug) ?? new Map<string, VaultFileEntry>();
+      const sameName = files.get(name);
+      return (sameName ? [sameName] : [...files.values()]).some((file) => file.sha256 === sha256);
+    }
+
     for (const slug of await listFolders(companiesBasePath)) {
       vaults.set(slug, new Map());
-      for (const name of await listFiles(vaultPath(companiesBasePath, slug))) {
-        await copy(slug, name);
+      const names = await listFiles(vaultPath(companiesBasePath, slug));
+      for (const file of withoutLitter(names.map((name) => ({ path: name })))) {
+        await copy(slug, file.path);
       }
     }
 
@@ -96,7 +106,7 @@ export function createBackupService(deps: BackupServiceDeps) {
       await snapshotDatabase(dbCopy);
       for (const { slug, path: name, sha256 } of readVaultRecords(dbCopy)) {
         const key = `${slug}/${name}`;
-        if (absent.has(key) || vaults.get(slug)?.get(name)?.sha256 === sha256) continue;
+        if (absent.has(key) || hasContent(slug, name, sha256)) continue;
         if (await copy(slug, name)) continue;
         absent.add(key);
         isSettled = false;

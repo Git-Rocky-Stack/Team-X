@@ -9,7 +9,7 @@
  *      the renames and begins again;
  *   3. done: only the old data is left to remove. Nothing is ever undone now.
  *
- * Everything is copied and checked in state 1, next to where it will live. The
+ * Everything is copied, checked and upgraded in state 1, next to where it will live. The
  * app opens only when no request could still change its data: after state 3, or
  * once a failed request is gone. So a restore either replaces the workspace data
  * or leaves it exactly as it was, also when the power fails or a file is in use,
@@ -26,6 +26,7 @@ import {
   type VaultRecord,
   backupCompaniesPath,
   backupDbPath,
+  copyWritable,
   listFolders,
   orIfMissing,
   readBackupContents,
@@ -44,6 +45,14 @@ export interface WorkspacePaths {
   backupsDir: string;
 }
 
+/** The migrations that this version of the app has. */
+export interface AppMigrations {
+  /** When the newest one was made, which is how a database records it. */
+  newest(): number;
+  /** Brings a database file up to this version. */
+  run(dbFile: string): void;
+}
+
 /**
  * The restore is neither done nor given up, so the database must not be opened:
  * the next start may still replace it.
@@ -52,7 +61,7 @@ export class UnfinishedRestoreError extends Error {
   constructor(cause: unknown) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     super(
-      `Restoring the backup could not be finished, because a file could not be moved (${reason}). Nothing is lost. Close other programs that may be using the Team-X data folder, then start Team-X again.`,
+      `Restoring the backup could not be finished, because a file could not be read or moved (${reason}). Nothing is lost. Close other programs that may be using the Team-X data folder, then start Team-X again.`,
       { cause },
     );
     this.name = 'UnfinishedRestoreError';
@@ -133,7 +142,7 @@ function checkDatabase(file: string, newestMigration: number): void {
   }
 }
 
-/** Copies the backup's database to `destination` as one checked file. */
+/** Copies the backup's database to `destination` as one checked file, still of its own version. */
 async function stageDatabase(
   backupPath: string,
   { dbSha256 }: BackupContents,
@@ -143,19 +152,18 @@ async function stageDatabase(
   const source = backupDbPath(backupPath);
   // SQLite would read a log that an earlier attempt left here as part of this copy.
   await clear([`${destination}-wal`, `${destination}-shm`]);
-  await fs.copyFile(source, destination);
+  await copyWritable(source, destination);
   if (dbSha256 !== null && (await hashFile(destination)) !== dbSha256) {
     throw new Error("The backup's database is damaged: it is not the one that was backed up.");
   }
   // Backups made before 2026-12 may keep recent rows in a separate log.
-  await orIfMissing(fs.copyFile(`${source}-wal`, `${destination}-wal`), undefined);
+  await orIfMissing(copyWritable(`${source}-wal`, `${destination}-wal`), undefined);
   checkDatabase(destination, newestMigration);
-  await flush(destination);
 }
 
 async function stageFile(source: string, destination: string, sha256: string | null) {
   await fs.mkdir(path.dirname(destination), { recursive: true });
-  await fs.copyFile(source, destination);
+  await copyWritable(source, destination);
   if (sha256 !== null && (await hashFile(destination)) !== sha256) {
     throw new Error(
       `The backup is damaged: "${path.basename(source)}" is not the file that was backed up.`,
@@ -167,31 +175,55 @@ async function stageFile(source: string, destination: string, sha256: string | n
 /** Copies every vault file next to the live vaults, checked against its hash. */
 async function stageVaults(
   backupPath: string,
-  { vaults }: BackupContents,
+  { vaults, addsUp }: BackupContents,
   companiesBasePath: string,
   records: readonly VaultRecord[],
 ): Promise<void> {
   const keyOf = (slug: string, name: string) => `${slug}/${name}`;
-  const recorded = new Map(records.map((row) => [keyOf(row.slug, row.path), row.sha256]));
+  const recorded = new Map(records.map((row) => [keyOf(row.slug, row.path), row]));
+
+  /**
+   * Version 1 has no hashes of its own, but its database does. A file of another
+   * size was edited in the vault before the backup, if all sizes add up: one that
+   * was damaged later would be missing from the sum.
+   */
+  function hashFromRecord(key: string, sizeBytes: number): string | null {
+    const record = recorded.get(key);
+    if (!record || (addsUp && record.sizeBytes !== sizeBytes)) return null;
+    return record.sha256;
+  }
+
   const staged = new Set<string>();
+  /** Where the backup has a file with this content. */
+  const byContent = new Map<string, string>();
   for (const { slug, files } of vaults) {
     for (const file of files) {
       const key = keyOf(slug, file.path);
+      const source = path.join(vaultPath(backupCompaniesPath(backupPath), slug), file.path);
+      const sha256 = file.sha256 ?? hashFromRecord(key, file.sizeBytes);
       await stageFile(
-        path.join(vaultPath(backupCompaniesPath(backupPath), slug), file.path),
+        source,
         path.join(incoming(vaultPath(companiesBasePath, slug)), file.path),
-        // Version 1 has no hashes of its own, but its database does.
-        file.sha256 ?? recorded.get(key) ?? null,
+        sha256,
       );
       staged.add(key);
+      if (sha256 !== null) byContent.set(keyOf(slug, sha256), source);
     }
   }
 
-  // A file that was already missing when the backup was made. If the live vault
-  // has it, the restored database needs it, so it must not go with the rest.
   for (const { slug, path: name, sha256 } of records) {
     if (staged.has(keyOf(slug, name))) continue;
     const vault = vaultPath(companiesBasePath, slug);
+    // Two names that differ in letter case only are one file on some systems. The
+    // backup then has it once, and a system that tells them apart needs both.
+    const twin = byContent.get(keyOf(slug, sha256));
+    if (twin !== undefined) {
+      await stageFile(twin, path.join(incoming(vault), name), sha256);
+      continue;
+    }
+    if (!addsUp) throw new Error(`The backup is damaged: "${name}" is missing.`);
+    // It was already missing when the backup was made. If the live vault has it,
+    // the restored database needs it, so it must not go with the rest.
     const live = path.join(vault, name);
     if ((await orIfMissing(hashFile(live), null)) !== sha256) continue;
     await stageFile(live, path.join(incoming(vault), name), sha256);
@@ -243,16 +275,17 @@ async function undoInterrupted(swaps: readonly Swap[]): Promise<void> {
  * Finishes a restore that was asked for before the restart. Resolves to whether
  * there was one, and rejects with the workspace data untouched when it cannot
  * be done, or with `UnfinishedRestoreError` when the app must not open yet.
- *
- * `newestMigration` is the time of the newest migration this version knows.
  */
 export async function applyPendingRestore(
   paths: WorkspacePaths,
-  newestMigration: number,
+  migrations: AppMigrations,
 ): Promise<boolean> {
   const { dbPath, companiesBasePath, backupsDir } = paths;
   const requestPath = path.join(backupsDir, REQUEST_FILE);
-  const json = await orIfMissing(fs.readFile(requestPath, 'utf-8'), null);
+  // One that is there but cannot be read could still change the data on the next start.
+  const json = await orIfMissing(fs.readFile(requestPath, 'utf-8'), null).catch((err) => {
+    throw new UnfinishedRestoreError(err);
+  });
   if (json === null) return false;
 
   /** What cannot be removed now is tried again on the next start. */
@@ -290,9 +323,12 @@ export async function applyPendingRestore(
     ];
     await clear(targets.flatMap((target) => [incoming(target), previous(target)]));
 
-    await stageDatabase(backupPath, contents, incoming(dbPath), newestMigration);
-    const records = readVaultRecords(incoming(dbPath));
-    await stageVaults(backupPath, contents, companiesBasePath, records);
+    const newDb = incoming(dbPath);
+    await stageDatabase(backupPath, contents, newDb, migrations.newest());
+    await stageVaults(backupPath, contents, companiesBasePath, readVaultRecords(newDb));
+    // Now, because the data from before is gone by the time the app opens the database.
+    migrations.run(newDb);
+    await flush(newDb);
 
     swaps = [];
     for (const target of targets) {

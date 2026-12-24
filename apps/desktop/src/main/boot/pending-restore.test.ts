@@ -1,9 +1,15 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import Database from 'better-sqlite3';
 import { dialog } from 'electron';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { newestMigrationTime } from '../db/migrate.js';
 import { migrationsFolder } from '../db/test-helpers.js';
 import { UnfinishedRestoreError, applyPendingRestore } from '../services/backup-restore.js';
+import { present } from '../test-utils/present.js';
 
 import { finishPendingRestore } from './pending-restore.js';
 
@@ -33,10 +39,22 @@ it('starts with the old data, and says so, when a backup cannot be restored', as
   );
 });
 
-it('refuses a backup with migrations that this version does not know', async () => {
+it('knows the migrations of this version, and runs them on a restored database', async () => {
   outcome.mockResolvedValue(false);
   await finishPendingRestore();
-  expect(outcome).toHaveBeenCalledWith(expect.anything(), newestMigrationTime(migrationsFolder));
+  const migrations = present(outcome.mock.lastCall)[1];
+  expect(migrations.newest()).toBe(newestMigrationTime(migrationsFolder));
+
+  const folder = await mkdtemp(join(tmpdir(), 'team-x-upgrade-'));
+  const file = join(folder, 'old.sqlite');
+  migrations.run(file);
+  const db = new Database(file, { fileMustExist: true });
+  const { newest } = db
+    .prepare('select max(created_at) as newest from __drizzle_migrations')
+    .get() as { newest: number };
+  db.close();
+  await rm(folder, { recursive: true });
+  expect(newest).toBe(migrations.newest());
 });
 
 it('does not start on data that is only half in place', async () => {

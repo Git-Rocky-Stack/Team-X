@@ -12,7 +12,11 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UnfinishedRestoreError, applyPendingRestore } from './backup-restore.js';
+import {
+  type AppMigrations,
+  UnfinishedRestoreError,
+  applyPendingRestore,
+} from './backup-restore.js';
 import { createBackupService } from './backup.js';
 
 /** Off from the moment the power fails until the computer is started again. */
@@ -21,6 +25,7 @@ const power = vi.hoisted(() => ({ renamesLeft: Number.POSITIVE_INFINITY }));
 const inUse = vi.hoisted(() => new Set<unknown>());
 /** Paths that can be renamed and replaced, but not removed. */
 const undeletable = vi.hoisted(() => new Set<unknown>());
+const unreadable = vi.hoisted(() => new Set<unknown>());
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
@@ -35,6 +40,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
   return {
     ...actual,
+    readFile: async (...args: Parameters<typeof actual.readFile>) => {
+      await refuseIfHeld(args[0], unreadable);
+      return actual.readFile(...args);
+    },
     rm: (...args: Parameters<typeof actual.rm>) =>
       needsPower(async () => {
         await refuseIfHeld(args[0], inUse);
@@ -58,7 +67,7 @@ const SCHEMA = `
   create table __drizzle_migrations (hash text, created_at numeric);
   insert into __drizzle_migrations values ('first', 100), ('second', 200);
   create table companies (id text primary key, slug text);
-  create table file_vault (company_id text, vault_path text, sha256 text);
+  create table file_vault (company_id text, vault_path text, sha256 text, size_bytes integer);
   create table notes (title text);
   insert into companies values ('acme-id', 'acme');
   insert into notes values ('kept');
@@ -74,13 +83,15 @@ describe('BackupService create and restore', () => {
 
   const vaultFile = (name: string, slug = 'acme') =>
     path.join(paths.companiesBasePath, slug, 'vault', name);
+  const listInDatabase = (name: string, content: string) =>
+    live
+      .prepare('insert into file_vault values (?, ?, ?, ?)')
+      .run('acme-id', path.normalize(name), sha256(content), content.length);
   /** Puts a file in the vault the way the vault service does: on disk first, then in the database. */
   const addFile = async (name: string, content: string) => {
     await fs.mkdir(path.dirname(vaultFile(name)), { recursive: true });
     await fs.writeFile(vaultFile(name), content);
-    live
-      .prepare('insert into file_vault values (?, ?, ?)')
-      .run('acme-id', path.normalize(name), sha256(content));
+    listInDatabase(name, content);
   };
   /** Takes it out again: from the database first, then from disk. */
   const removeFile = async (name: string) => {
@@ -88,7 +99,9 @@ describe('BackupService create and restore', () => {
     await fs.rm(vaultFile(name));
   };
   const read = (file: string) => fs.readFile(file, 'utf-8');
-  const applyRestore = () => applyPendingRestore(paths, NEWEST_MIGRATION);
+  const migrations: AppMigrations = { newest: () => NEWEST_MIGRATION, run: () => undefined };
+  const applyRestore = (over: Partial<AppMigrations> = {}) =>
+    applyPendingRestore(paths, { ...migrations, ...over });
   const titles = (dbPath: string) => {
     const db = new Database(dbPath, { fileMustExist: true });
     const rows = db.prepare('select title from notes order by title').all() as { title: string }[];
@@ -118,6 +131,7 @@ describe('BackupService create and restore', () => {
     restartApp.mockReset();
     inUse.clear();
     undeletable.clear();
+    unreadable.clear();
     live = new Database(paths.dbPath);
     live.pragma('journal_mode = WAL');
     live.exec(SCHEMA);
@@ -521,6 +535,162 @@ describe('BackupService create and restore', () => {
     expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
   });
 
+  describe('the upgrade of an older database', () => {
+    beforeEach(async () => {
+      const { backupPath } = await service().create();
+      live.exec("insert into notes values ('later')");
+      await service().restore(backupPath);
+      live.close();
+    });
+
+    const failing = () => {
+      throw new Error('the upgrade failed');
+    };
+
+    it('is done before anything is replaced', async () => {
+      const run = vi.fn((file: string) => {
+        expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+        const db = new Database(file, { fileMustExist: true });
+        db.exec("insert into notes values ('upgraded')");
+        db.close();
+      });
+      expect(await applyRestore({ run })).toBe(true);
+      expect(run).toHaveBeenCalledOnce();
+      expect(titles(paths.dbPath)).toEqual(['kept', 'upgraded']);
+    });
+
+    it.each(['run', 'newest'])('leaves everything as it was when it fails: %s', async (step) => {
+      await expect(applyRestore({ [step]: failing })).rejects.toThrow('the upgrade failed');
+      expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+      expect(await applyRestore()).toBe(false);
+    });
+  });
+
+  describe('a file that cannot be written to', () => {
+    it.each([
+      ['the vault', () => vaultFile('plan.md')],
+      ['the backup', (backup: string) => path.join(backup, 'companies/acme/vault/plan.md')],
+    ])('is restored when it is in %s', async (_where, find) => {
+      await fs.chmod(vaultFile('plan.md'), 0o444);
+      const { backupPath } = await service().create();
+      await fs.chmod(find(backupPath), 0o444);
+      await service().restore(backupPath);
+      live.close();
+      expect(await applyRestore()).toBe(true);
+      expect(await read(vaultFile('plan.md'))).toBe('original');
+    });
+
+    it('is copied again when it changed during the backup', async () => {
+      await fs.chmod(vaultFile('plan.md'), 0o444);
+      const { backupPath } = await service(async (destination) => {
+        await fs.rm(vaultFile('plan.md'), { force: true });
+        await fs.writeFile(vaultFile('plan.md'), 'changed');
+        live
+          .prepare('update file_vault set sha256 = ? where vault_path = ?')
+          .run(sha256('changed'), 'plan.md');
+        await live.backup(destination);
+      }).create();
+      expect(await read(path.join(backupPath, 'companies/acme/vault/plan.md'))).toBe('changed');
+    });
+  });
+
+  describe('a file that the database lists by two names', () => {
+    const backupTwice = async (name: string) => {
+      listInDatabase(name, 'original');
+      const { backupPath } = await service().create();
+      await service().restore(backupPath);
+      live.close();
+      return JSON.parse(await read(path.join(backupPath, 'manifest.json')));
+    };
+
+    it('is there by both after the restore', async () => {
+      await backupTwice('same.md');
+      expect(await applyRestore()).toBe(true);
+      expect(await read(vaultFile('plan.md'))).toBe('original');
+      expect(await read(vaultFile('same.md'))).toBe('original');
+    });
+
+    // Where letter case does not count, both names find the one file. Where it does, only one would.
+    it('is listed once in the backup', async () => {
+      const manifest = await backupTwice('PLAN.md');
+      expect(manifest.vaults[0].files.map((file: { path: string }) => file.path)).toEqual([
+        'plan.md',
+        'sub/deep.md',
+      ]);
+    });
+  });
+
+  it('leaves the files of a file manager out of a backup', async () => {
+    await fs.writeFile(vaultFile('.DS_Store'), 'finder');
+    const { backupPath } = await service().create();
+    expect(await fs.readdir(path.join(backupPath, 'companies/acme/vault'))).toEqual([
+      'plan.md',
+      'sub',
+    ]);
+  });
+
+  it('does not miss the files of a file manager in a backup that lists them', async () => {
+    const { backupPath } = await service().create();
+    const file = path.join(backupPath, 'manifest.json');
+    const manifest = JSON.parse(await read(file));
+    manifest.vaults[0].files.push({ path: 'sub/.DS_Store', sizeBytes: 6, sha256: 'other' });
+    await fs.writeFile(file, JSON.stringify(manifest));
+    await service().restore(backupPath);
+    live.close();
+    expect(await applyRestore()).toBe(true);
+  });
+
+  describe('an older backup that counted a file of the file manager', () => {
+    let backupPath: string;
+    const inBackup = (name: string) => path.join(backupPath, 'companies/acme/vault', name);
+
+    beforeEach(async () => {
+      ({ backupPath } = await service().create());
+      await makeVersion1(backupPath);
+      const file = path.join(backupPath, 'manifest.json');
+      const { fileCount, totalSizeBytes, ...manifest } = JSON.parse(await read(file));
+      const counted = {
+        ...manifest,
+        fileCount: fileCount + 1,
+        totalSizeBytes: totalSizeBytes + 'finder'.length,
+      };
+      await fs.writeFile(file, JSON.stringify(counted));
+      await fs.writeFile(inBackup('.DS_Store'), 'rewritten since');
+      live.exec("insert into notes values ('later')");
+    });
+
+    it('is restored when that file has changed', async () => {
+      await service().restore(backupPath);
+      live.close();
+      expect(await applyRestore()).toBe(true);
+      expect(await read(vaultFile('plan.md'))).toBe('original');
+    });
+
+    it.each([
+      ['is missing', () => fs.rm(inBackup('plan.md'))],
+      ['is cut short', () => fs.truncate(inBackup('plan.md'), 3)],
+    ])('is refused when a vault file %s as well', async (_what, harm) => {
+      await harm();
+      await fs.writeFile(inBackup('sub/Thumbs.db'), 'explorer');
+      await service().restore(backupPath);
+      live.close();
+      await expect(applyRestore()).rejects.toThrow('plan.md');
+      expect(titles(paths.dbPath)).toEqual(['kept', 'later']);
+      expect(await read(vaultFile('plan.md'))).toBe('original');
+    });
+  });
+
+  it('restores an older backup of a file that was edited in the vault', async () => {
+    await fs.writeFile(vaultFile('plan.md'), 'edited by hand');
+    const { backupPath } = await service().create();
+    await makeVersion1(backupPath);
+    await fs.writeFile(vaultFile('plan.md'), 'edited again');
+    await service().restore(backupPath);
+    live.close();
+    expect(await applyRestore()).toBe(true);
+    expect(await read(vaultFile('plan.md'))).toBe('edited by hand');
+  });
+
   it('accepts an older backup that a file manager has left its own files in', async () => {
     const { backupPath } = await service().create();
     await makeVersion1(backupPath);
@@ -649,6 +819,19 @@ describe('BackupService create and restore', () => {
       expect(await applyRestore()).toBe(true);
       expect(titles(paths.dbPath)).toEqual(['kept']);
     });
+  });
+
+  it('does not open the workspace while the request for a restore cannot be read', async () => {
+    const { backupPath } = await service().create();
+    live.exec("insert into notes values ('later')");
+    await service().restore(backupPath);
+    live.close();
+    unreadable.add(path.join(paths.backupsDir, 'restore-pending.json'));
+    await expect(applyRestore()).rejects.toThrow(UnfinishedRestoreError);
+
+    unreadable.clear();
+    expect(await applyRestore()).toBe(true);
+    expect(titles(paths.dbPath)).toEqual(['kept']);
   });
 
   it('does not open the workspace while a failed restore could still be tried again', async () => {

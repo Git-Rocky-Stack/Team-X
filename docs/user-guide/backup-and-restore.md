@@ -32,7 +32,7 @@ Team-X does not make backups on its own.
 2. Find the backup in the list and press **Restore**.
 3. Press **Replace and restart**.
 
-Team-X closes, puts the backup in place, and opens again. It checks the backup first: every file has to be there, and unchanged. If something is missing, damaged or made by a newer version of Team-X, nothing is changed and Team-X tells you so.
+Team-X closes, puts the backup in place, and opens again. It checks the backup first: every file has to be there, and unchanged. If something is missing, damaged or made by a newer version of Team-X, nothing is changed and Team-X tells you so. A backup from an older version is upgraded before it replaces anything.
 
 If another program holds on to a file, Team-X may say that restoring could not be finished, and not open. Nothing is lost. Close the other program and start Team-X again.
 
@@ -49,6 +49,8 @@ Each backup is a folder named after the time it was made, for example `backup-20
 Inside are `team-x.sqlite` (the database), `companies` (the vault files) and `manifest.json` (when it was made, by which version, and a list of everything in it).
 
 ## Move to another machine
+
+The other machine can run another system: a backup made on Windows can be restored on macOS or Linux, and the other way around.
 
 1. Copy the whole backup folder to an external drive or a synced folder. Wait for a synced folder to finish: Team-X does not restore a backup with missing files.
 2. Install Team-X on the other machine and open it once.
