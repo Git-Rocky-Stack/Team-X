@@ -81,10 +81,8 @@ export function buildCommandPalette(deps: CommandPaletteDeps) {
           findSystemAgent: (companyId) =>
             employeesRepo.findSystemByRoleId(companyId, SYSTEM_AGENT_ROLE_ID),
           resolveProvider,
-          // Read-only: getOverview neither pauses nor files approvals.
-          isBudgetBlocked: (companyId) =>
-            (runtime.budgetGovernanceServiceInstance?.getOverview(companyId).exceededCount ?? 0) >
-            0,
+          isBudgetBlocked: (payer) =>
+            runtime.budgetGovernanceServiceInstance?.isCapReached(payer) ?? false,
           // Each classification is a model call: record it and its spend.
           accounting: {
             runsRepo,

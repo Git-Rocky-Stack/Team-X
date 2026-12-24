@@ -20,10 +20,14 @@ import type { ApprovalItemRow, BudgetsRepo } from '../db/repos/budgets.js';
 
 import { currentMonthlyWindow, rowToBudgetPolicy } from './budget-records.js';
 
-export interface BudgetAdmissionInput {
+/** Whose budgets a piece of work counts against. */
+export interface BudgetPayer {
   companyId: string;
   employeeId?: string | null;
   routineId?: string | null;
+}
+
+export interface BudgetAdmissionInput extends BudgetPayer {
   executionKind: 'routine' | 'agentic' | 'copilot';
 }
 
@@ -83,11 +87,32 @@ function spokenUsd(value: string): string {
 const hasReachedLine = ({ alertLevel }: BudgetPolicySummary) =>
   alertLevel === 'exceeded' || alertLevel === 'approval-required';
 
-/** Whether this approval was asked for at the cap that still applies. */
-function wasAskedAtCap(row: ApprovalItemRow, policy: BudgetPolicySummary): boolean {
+/** How the budget a request was made for compares with the budget as it stands. */
+function compareRequest(row: ApprovalItemRow, policy: BudgetPolicySummary) {
   const asked = parseRecord(row.payloadJson);
-  const hardCap = Number(policy.hardCapUsd);
-  return Number(asked?.hardCapUsd) === hardCap && Number(asked?.currentSpendUsd) >= hardCap;
+  const hardCap = Number(asked?.hardCapUsd);
+  return {
+    sameCap: hardCap === Number(policy.hardCapUsd),
+    sameLine: Number(asked?.requireApprovalAboveUsd) === Number(policy.approvalSpendUsd),
+    wasAtCap: Number(asked?.currentSpendUsd) >= hardCap,
+  };
+}
+
+/**
+ * Whether a decision is about the line the policy has reached now. At the cap
+ * that is this cap. Below it, it is the approval line; a refusal also ends when
+ * the cap changes, because raising the budget is what a refusal asks for.
+ */
+function isDecisionOnLine(row: ApprovalItemRow, policy: BudgetPolicySummary): boolean {
+  const { sameCap, sameLine, wasAtCap } = compareRequest(row, policy);
+  if (policy.alertLevel === 'exceeded') return sameCap && wasAtCap;
+  return sameLine && (sameCap || row.status === 'approved');
+}
+
+/** Whether a waiting request shows the budget as it stands. */
+function isUpToDate(row: ApprovalItemRow, policy: BudgetPolicySummary): boolean {
+  const { sameCap, sameLine, wasAtCap } = compareRequest(row, policy);
+  return sameCap && sameLine && (wasAtCap || policy.alertLevel !== 'exceeded');
 }
 
 export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
@@ -121,7 +146,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
           row.status !== 'expired' &&
           row.createdAt >= startAt &&
           row.createdAt <= endAt &&
-          (policy.alertLevel !== 'exceeded' || wasAskedAtCap(row, policy)),
+          isDecisionOnLine(row, policy),
       );
     return decided ? hydrateApprovalItem(decided) : null;
   }
@@ -152,7 +177,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     return rows.find((row) => row.createdAt >= startAt) ?? null;
   }
 
-  /** Asks for approval once per line reached: one that waits from below the cap is brought up to date. */
+  /** Asks for approval once per line reached. A request that waits is brought up to date. */
   function requestApproval(
     policy: BudgetPolicySummary,
     requestedByEmployeeId?: string | null,
@@ -172,7 +197,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     };
 
     const waiting = findWaitingRequest(policy);
-    if (waiting && (!atCap || wasAskedAtCap(waiting, policy))) return hydrateApprovalItem(waiting);
+    if (waiting && isUpToDate(waiting, policy)) return hydrateApprovalItem(waiting);
 
     let itemId: string;
     if (waiting) {
@@ -280,8 +305,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     orchestrator?.retryHeldTurns?.();
   }
 
-  function collectPolicies(input: BudgetAdmissionInput): BudgetPolicy[] {
-    const { companyId, employeeId, routineId } = input;
+  function collectPolicies({ companyId, employeeId, routineId }: BudgetPayer): BudgetPolicy[] {
     const scopes: Array<[BudgetScopeKind, string | null | undefined]> = [
       ['company', companyId],
       ['employee', employeeId],
@@ -352,5 +376,20 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     return verdict;
   }
 
-  return { assertExecutionAllowed, requestApproval, reevaluateCompanyPause };
+  /**
+   * Whether a cap holds this work back, for helper calls. Unlike
+   * `assertExecutionAllowed` it only looks: it never pauses or asks.
+   */
+  function isCapReached(payer: BudgetPayer): boolean {
+    const referenceMs = now();
+    return collectPolicies(payer)
+      .map((policy) => getSummary(policy, referenceMs))
+      .some(
+        (policy) =>
+          policy.alertLevel === 'exceeded' &&
+          findDecision(policy, referenceMs)?.status !== 'approved',
+      );
+  }
+
+  return { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause };
 }

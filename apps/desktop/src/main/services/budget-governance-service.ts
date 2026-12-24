@@ -28,6 +28,7 @@ import {
   type BudgetAdmissionInput,
   type BudgetAdmissionResult,
   type BudgetOrchestrator,
+  type BudgetPayer,
   createBudgetAdmission,
 } from './budget-admission.js';
 import {
@@ -120,6 +121,8 @@ export interface BudgetGovernanceService {
   getOverview(companyId: string): BudgetOverview;
   listApprovalItems(input: ListApprovalItemsInput): ApprovalItem[];
   assertExecutionAllowed(input: BudgetAdmissionInput): Promise<BudgetAdmissionResult>;
+  /** Whether a cap stops work for this employee now. It only looks: nothing is asked or paused. */
+  isCapReached(payer: BudgetPayer): boolean;
   recordRunSpend(runId: string): Promise<void>;
   /** Makes the budget pause match the budgets as they stand now. */
   reevaluateCompanyPause(companyId: string): Promise<void>;
@@ -189,6 +192,7 @@ export function createBudgetGovernanceService(
     const policySummaries = listPolicies(companyId).map((policy) =>
       getSummary(policy, referenceMs),
     );
+    const activePolicies = policySummaries.filter((policy) => policy.enabled);
     const approvals = budgetsRepo.listApprovalItems(companyId, 'budget-exception', 'pending');
 
     return {
@@ -203,9 +207,9 @@ export function createBudgetGovernanceService(
         window.startAt,
         window.endAt,
       ),
-      activePolicyCount: policySummaries.filter((policy) => policy.enabled).length,
-      warningCount: policySummaries.filter((policy) => policy.alertLevel === 'warning').length,
-      exceededCount: policySummaries.filter((policy) => policy.alertLevel === 'exceeded').length,
+      activePolicyCount: activePolicies.length,
+      warningCount: activePolicies.filter((policy) => policy.alertLevel === 'warning').length,
+      exceededCount: activePolicies.filter((policy) => policy.alertLevel === 'exceeded').length,
       pendingApprovalCount: approvals.length,
       unpricedRunCount: budgetsRepo.uncertainSpend(
         companyId,
@@ -225,8 +229,8 @@ export function createBudgetGovernanceService(
       .map(hydrateApprovalItem);
   }
 
-  const { assertExecutionAllowed, requestApproval, reevaluateCompanyPause } = createBudgetAdmission(
-    {
+  const { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause } =
+    createBudgetAdmission({
       budgetsRepo,
       getSummary,
       hydrateApprovalItem,
@@ -237,8 +241,7 @@ export function createBudgetGovernanceService(
       orchestrator,
       now,
       logger,
-    },
-  );
+    });
 
   /** A changed budget may lift a pause or call for one. The change itself is already saved. */
   function followPolicyChange(companyId: string): void {
@@ -468,6 +471,7 @@ export function createBudgetGovernanceService(
     getOverview,
     listApprovalItems,
     assertExecutionAllowed,
+    isCapReached,
     recordRunSpend,
     reevaluateCompanyPause,
   };

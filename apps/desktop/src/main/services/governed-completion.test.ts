@@ -40,7 +40,7 @@ function harness(overrides: { blocked?: boolean } = {}) {
       calcCost: () => '0.000420',
       recordRunSpend,
     },
-    isBudgetBlocked: () => overrides.blocked ?? false,
+    isBudgetBlocked: vi.fn(() => overrides.blocked ?? false),
     now: () => 1_000,
   };
   return { deps, started, finished, recordRunSpend };
@@ -95,6 +95,11 @@ describe('runGovernedCompletion', () => {
     ).rejects.toBeInstanceOf(BudgetBlockedCompletionError);
     expect(provider).not.toHaveBeenCalled();
     expect(started).toEqual([]);
+    // The spend lands on this employee, so their budget counts, and nobody else's.
+    expect(deps.isBudgetBlocked).toHaveBeenCalledWith({
+      companyId: target.companyId,
+      employeeId: target.employeeId,
+    });
   });
 
   it('closes the run as an error and still posts spend when the stream fails', async () => {

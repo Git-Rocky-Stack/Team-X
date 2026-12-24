@@ -194,6 +194,80 @@ describe('budget admission and the budget pause', () => {
     expect(service.listApprovalItems({ companyId, status: 'pending' })).toEqual([]);
   });
 
+  it('asks again when the budget is raised after a denial, as the refusal says', async () => {
+    const policyId = createBudget({ requireApprovalAboveUsd: '2' });
+    await spend('6');
+    await decide('denied');
+
+    service.updatePolicy({ policyId, hardCapUsd: '20' });
+
+    expect(await admit()).toMatchObject({ allowed: false, approvalItem: { status: 'pending' } });
+    await decide('approved');
+    expect((await admit()).allowed).toBe(true);
+  });
+
+  it.each(['approved', 'denied'] as const)(
+    'asks again at a moved approval line after the old one was %s',
+    async (decision) => {
+      const policyId = createBudget({ hardCapUsd: '20', requireApprovalAboveUsd: '2' });
+      await spend('3');
+      await decide(decision);
+      service.updatePolicy({ policyId, requireApprovalAboveUsd: '8' });
+      expect((await admit()).allowed).toBe(true);
+
+      await spend('6');
+      await service.reevaluateCompanyPause(companyId);
+
+      expect(await admit()).toMatchObject({ allowed: false, approvalItem: { status: 'pending' } });
+    },
+  );
+
+  it('keeps an approval when only the cap above it is raised', async () => {
+    const policyId = createBudget({ requireApprovalAboveUsd: '2' });
+    await spend('3');
+    await decide('approved');
+
+    service.updatePolicy({ policyId, hardCapUsd: '20' });
+
+    expect((await admit()).allowed).toBe(true);
+  });
+
+  describe('a helper call', () => {
+    const isHeldBack = () => service.isCapReached({ companyId, employeeId });
+
+    it('is held back at a cap, and neither pauses the workspace nor asks', async () => {
+      createBudget({ autoPause: false, requireApprovalAboveUsd: '2' });
+      await spend('3');
+      expect(isHeldBack()).toBe(false);
+      await decide('denied');
+      await spend('3');
+      const asked = service.listApprovalItems({ companyId }).length;
+
+      expect(isHeldBack()).toBe(true);
+
+      expect(paused.has(companyId)).toBe(false);
+      expect(service.listApprovalItems({ companyId })).toHaveLength(asked);
+    });
+
+    it('goes on when spending past the cap was approved', async () => {
+      createBudget({ requireApprovalAboveUsd: '2' });
+      await spend('6');
+      await decide('approved');
+      expect(isHeldBack()).toBe(false);
+    });
+
+    it('does not count a budget that is off, or that is for someone else', async () => {
+      const policyId = createBudget();
+      await spend('6');
+      service.updatePolicy({ policyId, enabled: false });
+      expect(isHeldBack()).toBe(false);
+
+      createBudget({ scopeKind: 'employee', scopeRefId: employeeId });
+      expect(isHeldBack()).toBe(true);
+      expect(service.isCapReached({ companyId, employeeId: 'system' })).toBe(false);
+    });
+  });
+
   describe('the request that waits', () => {
     const requests = () =>
       service
@@ -246,6 +320,22 @@ describe('budget admission and the budget pause', () => {
       await decide('approved');
       expect(paused.has(companyId)).toBe(false);
       expect(waiting()).toEqual([]);
+    });
+
+    it('names the budget as it is now, so approving it allows no more than it says', async () => {
+      const policyId = createBudget({ requireApprovalAboveUsd: '2' });
+      await spend('6');
+
+      service.updatePolicy({ policyId, hardCapUsd: '10', requireApprovalAboveUsd: '3' });
+
+      expect(waiting()).toHaveLength(1);
+      expect(waiting()[0]).toMatchObject({
+        priority: 'high',
+        payload: { hardCapUsd: '10.000000', requireApprovalAboveUsd: '3.000000' },
+      });
+      await decide('approved');
+      service.updatePolicy({ policyId, hardCapUsd: '5' });
+      expect(waiting()[0]).toMatchObject({ priority: 'critical' });
     });
 
     it('is not made for a budget that never asks, nor twice', async () => {
@@ -307,6 +397,18 @@ describe('budget admission and the budget pause', () => {
     expect(reason).toBe(
       "Budget cap reached: Iris's budget has used $6.00 of $5.00 this month. Raise it in Autonomy, Budgets to let work go on.",
     );
+  });
+
+  it('counts no alert for a budget that is off', async () => {
+    const policyId = createBudget();
+    await spend('4.5');
+    expect(service.getOverview(companyId)).toMatchObject({ warningCount: 1, exceededCount: 0 });
+    await spend('1');
+    expect(service.getOverview(companyId)).toMatchObject({ warningCount: 0, exceededCount: 1 });
+
+    service.updatePolicy({ policyId, enabled: false });
+
+    expect(service.getOverview(companyId)).toMatchObject({ warningCount: 0, exceededCount: 0 });
   });
 
   it('shows which runs a budget could not count', async () => {

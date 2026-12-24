@@ -32,7 +32,11 @@ import {
 } from '@team-x/intelligence';
 import type { ProviderStreamFn } from '@team-x/provider-router';
 
-import { type GovernedCompletionAccounting, runGovernedCompletion } from './governed-completion.js';
+import {
+  type GovernedCompletionAccounting,
+  type IsBudgetBlocked,
+  runGovernedCompletion,
+} from './governed-completion.js';
 
 /**
  * Canned reply used when no model can answer. Byte-identical to the
@@ -60,12 +64,12 @@ export interface ClassifierCompleteDeps<TEmployee extends { id: string }> {
    */
   accounting?: GovernedCompletionAccounting;
   /**
-   * True when the company is over a budget hard cap. Read-only (it must not
+   * True when a budget hard cap holds the call back. Read-only (it must not
    * pause the company or file an approval): the classifier then skips the
    * model and routes the command to the agentic loop, whose own admission
    * gate reports the budget state.
    */
-  isBudgetBlocked?: (companyId: string) => boolean;
+  isBudgetBlocked?: IsBudgetBlocked;
   /** Abort a classification that has not finished by then. Default 15 s. */
   timeoutMs?: number;
   logger?: { warn: (msg: string, err: unknown) => void };
@@ -91,13 +95,15 @@ export function createClassifierCompleteFor<TEmployee extends { id: string }>(
 
   return (companyId) =>
     async ({ system, user }) => {
-      if (deps.isBudgetBlocked?.(companyId)) return CLASSIFIER_FALLBACK_REPLY;
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const systemAgent = deps.findSystemAgent(companyId);
         if (!systemAgent) {
           throw new Error(`no system-agent for company "${companyId}"`);
+        }
+        if (deps.isBudgetBlocked?.({ companyId, employeeId: systemAgent.id })) {
+          return CLASSIFIER_FALLBACK_REPLY;
         }
         const resolved = await deps.resolveProvider(systemAgent);
         // Abort the stream on timeout, and race it too: a provider that

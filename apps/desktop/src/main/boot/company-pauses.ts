@@ -1,6 +1,7 @@
 /**
  * Boot phase 5h, part two: which workspaces start no work. The reasons are read
- * back after a restart, and the budget reason follows approvals and the month.
+ * back after a restart and when an archived workspace returns, and the budget
+ * reason follows approvals and the month.
  */
 
 import type { ApprovalReviewedPayload, PauseReason } from '@team-x/shared-types';
@@ -39,17 +40,22 @@ export function startCompanyPauses(deps: CompanyPausesDeps): { stop(): void } {
     for (const { id } of listLiveCompanies()) matchBudgetPause(id);
   }
 
-  for (const { id, status } of listLiveCompanies()) {
+  function restorePause(companyId: string, status?: string): void {
     const reasons: PauseReason[] = [];
     if (status === 'paused') reasons.push('person');
     if (status === 'budget-paused') reasons.push('budget');
-    if (meetingsRepo.getActive(id)) reasons.push('meeting');
-    orchestrator.restoreCompanyPause(id, reasons);
+    if (meetingsRepo.getActive(companyId)) reasons.push('meeting');
+    orchestrator.restoreCompanyPause(companyId, reasons);
+    matchBudgetPause(companyId);
   }
-  matchAllBudgetPauses();
+
+  for (const { id, status } of listLiveCompanies()) restorePause(id, status);
 
   const unsubscribe = bus.subscribe((event) => {
-    if (event.type !== 'approval.reviewed' || !event.companyId) return;
+    if (!event.companyId) return;
+    // Nobody looked at its budgets while it was archived, and its status is gone.
+    if (event.type === 'company.restored') restorePause(event.companyId);
+    if (event.type !== 'approval.reviewed') return;
     const { approvalKind } = event.payload as ApprovalReviewedPayload;
     if (approvalKind === 'budget-exception') matchBudgetPause(event.companyId);
   });

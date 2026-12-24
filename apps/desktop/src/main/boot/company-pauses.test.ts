@@ -64,6 +64,20 @@ describe('company pauses at boot', () => {
     expect(reevaluateCompanyPause).toHaveBeenCalledExactlyOnceWith('a');
   });
 
+  it('finds out afresh why a restored workspace is paused', () => {
+    start({ a: 'archived', b: 'archived' }, ['b']);
+    expect(restoreCompanyPause).not.toHaveBeenCalled();
+
+    publish({ type: 'company.restored', companyId: 'a' });
+    publish({ type: 'company.restored', companyId: 'b' });
+
+    expect(restoreCompanyPause.mock.calls).toEqual([
+      ['a', []],
+      ['b', ['meeting']],
+    ]);
+    expect(reevaluateCompanyPause.mock.calls).toEqual([['a'], ['b']]);
+  });
+
   it('looks at the budgets again when a new month begins', () => {
     start({ a: 'running' });
     reevaluateCompanyPause.mockClear();

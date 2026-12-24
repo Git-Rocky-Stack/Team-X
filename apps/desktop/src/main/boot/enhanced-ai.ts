@@ -97,7 +97,7 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
           calcCost,
           ...(budget ? { recordRunSpend: (runId: string) => budget.recordRunSpend(runId) } : {}),
         },
-        isBudgetBlocked: (companyId) => (budget?.getOverview(companyId).exceededCount ?? 0) > 0,
+        isBudgetBlocked: (payer) => budget?.isCapReached(payer) ?? false,
       },
       {
         companyId: company.id,

@@ -8,8 +8,9 @@
  * check, no `runs` row, nothing posted to the ledger, so budget caps did not
  * stop them and budgets, approvals and Telemetry → Cost never saw the
  * tokens. The admission check here is read-only (`isBudgetBlocked`): an
- * auxiliary call is refused at a hard cap, but never pauses the company or
- * files an approval on its own — the agent turn it serves does that.
+ * auxiliary call is refused at a hard cap that nobody approved spending past,
+ * but never pauses the company or files an approval on its own — the agent
+ * turn it serves does that.
  */
 
 import type { ProviderStreamFn } from '@team-x/provider-router';
@@ -17,6 +18,8 @@ import type { ProviderStreamFn } from '@team-x/provider-router';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 import { createModelCalls } from '../orchestrator/model-calls.js';
 import type { CostCalculator } from '../orchestrator/turn-bill.js';
+
+export type IsBudgetBlocked = (payer: { companyId: string; employeeId: string }) => boolean;
 
 export interface GovernedCompletionAccounting {
   runsRepo: {
@@ -31,8 +34,8 @@ export interface GovernedCompletionAccounting {
 export interface GovernedCompletionDeps {
   /** Absent: the call is streamed but not recorded (unit suites, test mode). */
   accounting?: GovernedCompletionAccounting;
-  /** True when the company is over a budget hard cap. Read-only. */
-  isBudgetBlocked?: (companyId: string) => boolean;
+  /** True when a budget that pays for this employee holds the call back. Read-only. */
+  isBudgetBlocked?: IsBudgetBlocked;
   now?: () => number;
 }
 
@@ -58,8 +61,9 @@ export async function runGovernedCompletion(
   deps: GovernedCompletionDeps,
   input: GovernedCompletionInput,
 ): Promise<string> {
-  if (deps.isBudgetBlocked?.(input.companyId)) {
-    throw new BudgetBlockedCompletionError(input.companyId);
+  const { companyId, employeeId } = input;
+  if (deps.isBudgetBlocked?.({ companyId, employeeId })) {
+    throw new BudgetBlockedCompletionError(companyId);
   }
   const now = deps.now ?? Date.now;
   const accounting = deps.accounting ?? null;
@@ -67,7 +71,7 @@ export async function runGovernedCompletion(
 
   const runId =
     accounting?.runsRepo.start({
-      employeeId: input.employeeId,
+      employeeId,
       provider: resolved.providerName,
       model: resolved.model,
       kind: 'agentic',
@@ -88,8 +92,8 @@ export async function runGovernedCompletion(
       messages: [{ role: 'user', content: input.prompt }],
       ...(input.signal ? { signal: input.signal } : {}),
       ...(runId ? { runId } : {}),
-      companyId: input.companyId,
-      employeeId: input.employeeId,
+      companyId,
+      employeeId,
     }));
   } catch (err) {
     streamError = err;
