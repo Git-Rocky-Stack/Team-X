@@ -212,7 +212,8 @@ function RemoveWorkspace({ company, onRemoved }: { company: Company; onRemoved: 
         <div className="min-w-0">
           <h3 className="text-body-strong">Archive</h3>
           <p className="text-caption text-muted-foreground">
-            Takes the workspace off the list. You can restore it in Settings, Data.
+            Takes the workspace off the list and drops the messages that wait for an answer. You can
+            restore the workspace in Settings, Data.
           </p>
         </div>
         <ConfirmButton

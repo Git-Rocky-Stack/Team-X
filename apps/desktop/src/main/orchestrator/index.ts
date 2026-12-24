@@ -311,14 +311,15 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  function cancelPendingTasksForThread(threadId: string): boolean {
-    const canceled = pending.filter((task) => task.threadId === threadId);
+  /** Gives up turns that wait. Returns whether there were any. */
+  function cancelPending(applies: (task: PendingTask) => boolean): boolean {
+    const canceled = pending.filter(applies);
     for (const task of canceled) {
       drop(task, new Error('Run canceled by user'));
       if (task.meetingPrompt !== undefined) continue;
       // The same empty reply a stopped run leaves.
       messagesRepo.append({
-        threadId,
+        threadId: task.threadId,
         authorId: task.employeeId,
         authorKind: 'employee',
         content: '',
@@ -349,17 +350,16 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         continue;
       }
       const { companyId } = thread;
+      if (isArchived(companyId)) {
+        if (task.meetingPrompt === undefined) cancelPending((waiting) => waiting === task);
+        else refuse(task, companyId, new Error('This workspace is archived.'));
+        continue;
+      }
       const [pauseReason] = pausesOf(task, companyId);
       if (pauseReason && task.meetingPrompt !== undefined) {
         refuse(task, companyId, new Error(describePause(pauseReason)));
       }
       if (pauseReason) continue;
-      if (isArchived(companyId)) {
-        if (task.meetingPrompt !== undefined) {
-          refuse(task, companyId, new Error('This workspace is archived.'));
-        }
-        continue;
-      }
 
       const employee = findStaff(employeesRepo, task.employeeId);
       if (!employee) {
@@ -547,7 +547,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         controller.abort();
         stopped = true;
       }
-      if (cancelPendingTasksForThread(threadId)) {
+      if (cancelPending((task) => task.threadId === threadId)) {
         stopped = true;
         scheduleDispatch();
       }
@@ -583,6 +583,10 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     },
 
     retryHeldTurns: scheduleDispatch,
+
+    dropQueuedTurns(companyId: string): void {
+      cancelPending((task) => threadsRepo.getById(task.threadId)?.companyId === companyId);
+    },
 
     shutdown(): Promise<void> {
       if (shutdownPromise) return shutdownPromise;

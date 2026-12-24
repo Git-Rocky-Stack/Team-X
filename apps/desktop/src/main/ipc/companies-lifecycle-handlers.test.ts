@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAgentWakeupRequestsRepo } from '../db/repos/agent-wakeup-requests.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
+import { createEmployeesRepo } from '../db/repos/employees.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
@@ -13,7 +15,7 @@ describe('workspace lifecycle handlers', () => {
   const routines = { start: vi.fn(), stop: vi.fn() };
   const eventWindow = { clear: vi.fn() };
   const bus = { emit: vi.fn() };
-  const orchestrator = { retryHeldTurns: vi.fn() };
+  const orchestrator = { dropQueuedTurns: vi.fn() };
   const vault = { moveWorkspaceFolder: vi.fn(), removeWorkspaceFolder: vi.fn() };
   const ensureSystemForCompany = vi.fn(() => ({
     agentEmployeeId: 'agent',
@@ -37,6 +39,7 @@ describe('workspace lifecycle handlers', () => {
       copilotEventWindow: eventWindow,
       routineService: routines,
       orchestrator,
+      agentWakeupRequestsRepo: createAgentWakeupRequestsRepo(ctx.db),
       bus,
       ensureSystemForCompany,
     } as unknown as IpcHandlerDeps);
@@ -45,7 +48,53 @@ describe('workspace lifecycle handlers', () => {
   const statusOf = (id: string) => companies.getById(id)?.status;
   const settingsOf = (id: string) => JSON.parse(companies.getById(id)?.settingsJson ?? 'null');
 
+  it('drops the turns that wait when a workspace is archived', async () => {
+    const companyId = companies.create({ name: 'Acme', slug: 'acme' });
+    // Archived first, so that nothing can be started in between.
+    orchestrator.dropQueuedTurns.mockImplementation((id: string) =>
+      expect(statusOf(id)).toBe('archived'),
+    );
+
+    await handlers().companiesArchive({ companyId });
+
+    expect(orchestrator.dropQueuedTurns).toHaveBeenCalledExactlyOnceWith(companyId);
+  });
+
   describe('companies.restore', () => {
+    it('drops the work whose time came in the meantime, and only that', async () => {
+      const wakeups = createAgentWakeupRequestsRepo(ctx.db);
+      const wakeUp = (companyId: string, inMs: number) => {
+        const agentId = createEmployeesRepo(ctx.db).create({
+          companyId,
+          rolePackId: 'pack',
+          roleId: 'role',
+          roleMdSha: 'sha',
+          level: 'ic',
+          name: 'Iris',
+          title: 'Engineer',
+        });
+        const scheduledFor = Date.now() + inMs;
+        return wakeups.create({ companyId, agentId, scheduledFor, triggerType: 'schedule' });
+      };
+      const companyId = companies.create({ name: 'Acme', slug: 'acme' });
+      const otherId = companies.create({ name: 'Beta', slug: 'beta' });
+      const missed = wakeUp(companyId, -1000);
+      const failed = wakeUp(companyId, -1000);
+      wakeups.markAsFailedWithRetry(failed, 'busy');
+      const ended = wakeUp(companyId, -1000);
+      wakeups.markAsCompleted(ended, {});
+      const ahead = wakeUp(companyId, 60_000);
+      const elsewhere = wakeUp(otherId, -1000);
+      companies.archive(companyId);
+
+      await handlers().companiesRestore({ companyId });
+
+      const statuses = [missed, failed, ended, ahead, elsewhere].map(
+        (id) => wakeups.getById(id)?.status,
+      );
+      expect(statuses).toEqual(['cancelled', 'cancelled', 'completed', 'pending', 'pending']);
+    });
+
     it('brings an archived workspace back and starts what archiving stopped', async () => {
       const companyId = companies.create({ name: 'Acme', slug: 'acme' });
       const api = handlers();
@@ -58,7 +107,6 @@ describe('workspace lifecycle handlers', () => {
       expect(statusOf(companyId)).toBe('running');
       expect(routines.start).toHaveBeenCalledWith(companyId);
       expect(analyzer.start).toHaveBeenCalledWith(companyId);
-      expect(orchestrator.retryHeldTurns).toHaveBeenCalledOnce();
       expect(ensureSystemForCompany).toHaveBeenCalledWith(companyId);
       expect(bus.emit).toHaveBeenLastCalledWith({
         type: 'company.restored',

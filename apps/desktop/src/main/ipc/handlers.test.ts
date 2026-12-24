@@ -357,7 +357,7 @@ class FakeOrchestrator implements IpcOrchestrator {
     return true;
   }
 
-  retryHeldTurns(): void {
+  dropQueuedTurns(): void {
     // Nothing waits in these tests.
   }
 

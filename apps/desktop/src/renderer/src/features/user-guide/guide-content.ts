@@ -278,7 +278,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Archive',
-            text: 'Takes a workspace off the list and stops its routines. Its data stays on this computer. Settings, Data lists archived workspaces and restores them.',
+            text: 'Takes a workspace off the list and stops its routines. Messages that wait for an answer are dropped, and so is a schedule entry whose time comes before you restore the workspace. Its data stays on this computer. Settings, Data lists archived workspaces and restores them.',
           },
           { term: 'Delete', text: 'Removes the workspace and everything in it. There is no undo.' },
         ],

@@ -1,7 +1,7 @@
 /** Turns the app closed on: each is asked once more after the next start, of the same person. */
 
 import type { ProviderStreamFn, StreamMessage } from '@team-x/provider-router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HUMAN_USER_ID } from '../db/human-user.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
@@ -52,9 +52,9 @@ describe('turns that were queued when the app closed', () => {
   });
   afterEach(() => ctx.close());
 
-  function hire(name: string): string {
+  function hire(name: string, workspaceId = companyId): string {
     return repos.employeesRepo.create({
-      companyId,
+      companyId: workspaceId,
       rolePackId: 'pack',
       roleId: name,
       roleMdSha: 'sha',
@@ -228,17 +228,46 @@ describe('turns that were queued when the app closed', () => {
     expect(repos.turnRequestsRepo.list()).toEqual([]);
   });
 
-  it('holds what an archived workspace had queued until it is restored', async () => {
+  it('drops what waits in a workspace that is archived, and nothing of another', async () => {
+    const first = start();
+    const dropped = openDm(iris);
+    ask(first, dropped, iris);
+    const otherId = repos.companiesRepo.create({ name: 'Beta', slug: 'beta' });
+    const vera = hire('Vera', otherId);
+    const kept = repos.threadsRepo.getOrCreateDmThread({
+      companyId: otherId,
+      employeeId: vera,
+      userId: HUMAN_USER_ID,
+    });
+    ask(first, kept, vera);
+
+    repos.companiesRepo.archive(companyId);
+    first.dropQueuedTurns(companyId);
+
+    expect(repos.turnRequestsRepo.list().map(({ threadId }) => threadId)).toEqual([kept]);
+    // The conversation shows it the way it shows a turn that was stopped.
+    expect(repos.messagesRepo.listByThread(dropped).at(-1)).toMatchObject({
+      authorId: iris,
+      content: '',
+    });
+    repos.companiesRepo.restore(companyId);
+    await restart(first);
+    expect(asked).toEqual([{ name: 'Vera', lastRead: 'Hello' }]);
+  });
+
+  it('does not ask again after a restart for a workspace that was archived', async () => {
     const first = start();
     ask(first, openDm(iris), iris);
+    await first.shutdown();
     repos.companiesRepo.archive(companyId);
 
-    const second = await restart(first);
-    expect(asked).toEqual([]);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const second = await restart(start());
+    expect(repos.turnRequestsRepo.list()).toEqual([]);
+    expect(log).toHaveBeenCalledOnce();
 
     repos.companiesRepo.restore(companyId);
-    second.retryHeldTurns();
-    for (let i = 0; i < 20; i++) await nextCycle();
-    expect(asked).toEqual([{ name: 'Iris', lastRead: 'Hello' }]);
+    await restart(second);
+    expect(asked).toEqual([]);
   });
 });

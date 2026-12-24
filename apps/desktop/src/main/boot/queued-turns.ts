@@ -11,8 +11,8 @@ export interface QueuedTurnsDeps
 
 /**
  * Each request keeps the person, the message and the kind of turn it was made
- * with. The orchestrator decides about the rest when the turn's time comes, so
- * the requests of a paused or archived workspace go on waiting there.
+ * with. The orchestrator decides about the rest when the turn's time comes: it
+ * goes on holding what a paused workspace had, and gives up what an archived one had.
  */
 export function recoverQueuedTurns(deps: QueuedTurnsDeps): void {
   const { turnRequestsRepo, ticketsRepo } = deps;

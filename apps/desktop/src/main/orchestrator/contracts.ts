@@ -261,8 +261,11 @@ export interface Orchestrator {
   /** Take over the reasons that held before a restart. */
   restoreCompanyPause(companyId: string, reasons: readonly PauseReason[]): void;
 
-  /** Look again at the turns that wait: for a budget decision, or an archived workspace. */
+  /** Look again at the turns that wait for a budget decision. */
   retryHeldTurns(): void;
+
+  /** Give up every turn that waits in a workspace. One that runs goes on to its end. */
+  dropQueuedTurns(companyId: string): void;
 
   /**
    * Stop for good: refuse new turns, give the running ones a moment to finish,

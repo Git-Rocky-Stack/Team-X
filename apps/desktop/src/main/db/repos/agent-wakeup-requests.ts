@@ -285,6 +285,21 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
         .run();
     },
 
+    /** Drop the work of a workspace whose time has come. What is still ahead stays. */
+    cancelDue(companyId: string): void {
+      const now = Date.now();
+      db.update(agentWakeupRequests)
+        .set({ status: 'cancelled', completedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(agentWakeupRequests.companyId, companyId),
+            lte(agentWakeupRequests.scheduledFor, now),
+            or(eq(agentWakeupRequests.status, 'pending'), willRetry),
+          ),
+        )
+        .run();
+    },
+
     /**
      * Delete old completed wakeup requests (cleanup utility).
      */
@@ -302,8 +317,8 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
     },
 
     /**
-     * The workspaces that have work due. An archived one starts nothing: what
-     * comes due meanwhile stays, and starts once the workspace is restored.
+     * The workspaces that have work due. An archived one starts nothing, and
+     * `cancelDue` drops what it missed when it is restored.
      */
     listCompaniesWithDueWork(): string[] {
       const now = Date.now();

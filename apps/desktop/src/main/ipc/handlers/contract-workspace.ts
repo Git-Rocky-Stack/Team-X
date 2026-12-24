@@ -167,12 +167,16 @@ export interface IpcHandlersWorkspace {
    * `companies.archive` — soft-delete a company. The handler quiesces
    * the copilot path (analyzer stop + event-window clear) BEFORE
    * flipping the row to `status = 'archived'`, then fans out a
-   * `company.archived` bus event (architectural invariant #11).
+   * `company.archived` bus event (architectural invariant #11). The turns
+   * that wait in the workspace are dropped for good.
    * Idempotent — re-archiving is safe. Phase 5 — M33 F3.
    */
   companiesArchive(req: ArchiveCompanyRequest): Promise<void>;
 
-  /** `companies.restore`: undo `companies.archive`. Does nothing when the workspace is live. */
+  /**
+   * `companies.restore`: undo `companies.archive`. What the workspace missed
+   * meanwhile is not made up for. Does nothing when the workspace is live.
+   */
   companiesRestore(req: RestoreCompanyRequest): Promise<void>;
 
   /**

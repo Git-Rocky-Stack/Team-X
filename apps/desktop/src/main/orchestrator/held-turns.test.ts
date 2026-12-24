@@ -244,10 +244,20 @@ describe('turns that cannot run now', () => {
     const { outcome } = ask(orchestrator);
     await nextCycle();
     await nextCycle();
-    expect(isAsked).toBe(false);
+    orchestrator.retryHeldTurns();
 
+    expect(await outcome).toBe('Run canceled by user');
+    expect(isAsked).toBe(false);
     await orchestrator.shutdown();
-    expect(await outcome).toMatch(/app closed/i);
+  });
+
+  it('gives up a turn of an archived workspace although the workspace is paused too', async () => {
+    const orchestrator = build();
+    await orchestrator.pauseCompany(companyId, 'person');
+    companiesRepo.archive(companyId);
+
+    expect(await ask(orchestrator).outcome).toBe('Run canceled by user');
+    await orchestrator.shutdown();
   });
 
   it('ends a long answer when the app closes', async () => {

@@ -279,6 +279,8 @@ export interface IpcAgentWakeupRequestsRepo {
   }): string;
   getById(id: string): { status: string } | null;
   cancel(id: string): void;
+  /** Drops the work of a workspace whose time has come. */
+  cancelDue(companyId: string): void;
 }
 
 /**
@@ -343,8 +345,8 @@ export interface IpcOrchestrator {
     userMessageId: string;
   }): Promise<void>;
   stopThread(threadId: string): boolean;
-  /** Starts the turns that waited for their workspace to be restored. */
-  retryHeldTurns(): void;
+  /** Gives up every turn that waits in a workspace. */
+  dropQueuedTurns(companyId: string): void;
   updateConcurrency(args: {
     slots?: number;
     providerCaps?: Record<string, number>;

@@ -128,6 +128,7 @@ export function createCompaniesHandlers(ctx: HandlerContext): CompaniesHandlers 
     routineService,
     copilotAnalyzerService,
     copilotEventWindow,
+    agentWakeupRequestsRepo,
     ensureSystemForCompany,
     emitUserAuditEvent,
   } = ctx;
@@ -261,6 +262,7 @@ export function createCompaniesHandlers(ctx: HandlerContext): CompaniesHandlers 
       const companyId = assertCompanyId(req, 'companies.archive');
       stopBackgroundWork(companyId);
       companiesRepo.archive(companyId);
+      orchestrator.dropQueuedTurns(companyId);
       emitUserAuditEvent('company.archived', companyId, { companyId, archivedAt: Date.now() });
     },
 
@@ -270,12 +272,13 @@ export function createCompaniesHandlers(ctx: HandlerContext): CompaniesHandlers 
       if (!company) throw new Error(`[ipc] companies.restore: company not found: ${companyId}`);
       if (company.status !== 'archived') return;
 
+      // While it is still archived, so that nothing it missed can start.
+      agentWakeupRequestsRepo?.cancelDue(companyId);
       // The row first: the scheduler starts only for a live workspace.
       companiesRepo.restore(companyId);
       // Start-up skips archived workspaces, so this one may have missed a newer system employee.
       startService('system employees', companyId, () => ensureSystemForCompany?.(companyId));
       startBackgroundWork(companyId);
-      orchestrator.retryHeldTurns();
       emitUserAuditEvent('company.restored', companyId, { companyId, restoredAt: Date.now() });
     },
 

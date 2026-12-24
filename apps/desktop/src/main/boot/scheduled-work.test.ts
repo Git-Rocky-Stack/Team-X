@@ -124,8 +124,10 @@ describe('work from the schedule', () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
-  it('waits while the workspace is archived, and starts once it is restored', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'clearInterval', 'clearTimeout'] });
+  it('drops what comes due while the workspace is archived, and keeps what is ahead', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'setTimeout', 'clearInterval', 'clearTimeout'],
+    });
     const companies = createCompaniesRepo(ctx.db);
     const wakeups = createAgentWakeupRequestsRepo(ctx.db);
     const heartbeat = createHeartbeatService({
@@ -134,21 +136,28 @@ describe('work from the schedule', () => {
       bus: deps.bus as never,
       startScheduledWork: (request) => startScheduledWork(deps, request),
     });
-    wakeups.create({
-      companyId,
-      agentId: iris,
-      scheduledFor: Date.now() - 1,
-      triggerType: 'schedule',
-      triggerId: plan(),
-    });
+    const wakeUp = (scheduledFor: number, title: string) =>
+      wakeups.create({
+        companyId,
+        agentId: iris,
+        scheduledFor,
+        triggerType: 'schedule',
+        triggerId: plan({ title }),
+      });
+    wakeUp(Date.now() - 1, 'Missed');
+    wakeUp(Date.now() + 3_600_000, 'Ahead');
     companies.archive(companyId);
     heartbeat.start(60_000);
 
     await vi.advanceTimersByTimeAsync(120_000);
     expect(enqueueChat).not.toHaveBeenCalled();
 
+    wakeups.cancelDue(companyId);
     companies.restore(companyId);
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(enqueueChat).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(3_600_000);
     expect(enqueueChat).toHaveBeenCalledTimes(1);
 
     heartbeat.stop();
