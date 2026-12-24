@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { appendExecutionPolicy, appendShellAccess } from './system-prompt.js';
+import { appendExecutionPolicy } from './system-prompt.js';
 
 describe('standing rules in the system prompt', () => {
   it('appends the execution-truthfulness policy block', () => {
@@ -20,12 +20,5 @@ describe('standing rules in the system prompt', () => {
     expect(prompt).toContain('available in Files and Artifacts');
     expect(prompt).toContain('Verified Active Roster');
     expect(prompt).toContain('Never invent employee IDs');
-  });
-
-  it('replaces what the role says about the shell, but not about delegating', () => {
-    const prompt = appendShellAccess('You do not have shell access.');
-    expect(prompt).toMatch(/^You do not have shell access\.\n\n## Shell Access/);
-    expect(prompt).toContain('This replaces what your role says about having no shell access');
-    expect(prompt).toContain('You still delegate code changes');
   });
 });

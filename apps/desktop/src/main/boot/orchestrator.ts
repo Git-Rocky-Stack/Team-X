@@ -10,8 +10,8 @@ import { userDataDir } from '../db/paths.js';
 import { type Orchestrator, type ResolveTools, buildOrchestrator } from '../orchestrator/index.js';
 import { buildChatActionTools } from '../services/chat-action-tools.js';
 import { type RoleLoader, createRoleLoader } from '../services/role-loader.js';
-import { appendExecutionPolicy, appendShellAccess } from '../services/system-prompt.js';
-import { createToolAccessResolver, hasShellDespiteRole } from '../services/tool-access.js';
+import { appendExecutionPolicy } from '../services/system-prompt.js';
+import { createToolAccessResolver } from '../services/tool-access.js';
 import { toolRefusal } from '../services/tool-permissions.js';
 
 import { startCompanyPauses } from './company-pauses.js';
@@ -212,14 +212,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
         skillBundle.trim().length > 0
           ? `${rolePrompt}\n\n## Installed Skills\n\n${skillBundle}`
           : rolePrompt;
-      const { toolsAllowed, toolsDenied } = authorityResolver.resolveEmployee(
-        company.id,
-        employee.id,
-      );
-      const complete = appendExecutionPolicy(prompt);
-      return hasShellDespiteRole(employee, { allowed: toolsAllowed, denied: toolsDenied })
-        ? appendShellAccess(complete)
-        : complete;
+      return appendExecutionPolicy(prompt);
     },
     resolveProvider,
     resolveTools,

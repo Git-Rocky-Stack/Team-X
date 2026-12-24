@@ -94,10 +94,10 @@ stopped runs do what the screen says.
 - **"Open web pages" in Extension permissions**, for the Safe and Standard
   levels, which leave web pages closed.
 - **"CEO may run shell commands" in Extension permissions**, on by default. The
-  CEO's role denies the shell, and that denial used to win or lose by accident:
-  Standard gave the CEO a shell and Advanced did not. With the switch on, the
-  CEO has the shell and git wherever the workspace gives them to others, and is
-  told so. Off keeps both from the CEO on every level, whatever else is allowed.
+  CEO's role denied the shell, and that denial used to win or lose by accident:
+  Standard gave the CEO a shell and Advanced did not. The role no longer denies
+  it, and says what it is for. With the switch on, the CEO has the shell and git
+  wherever the workspace gives them to others. Off keeps both from the CEO on every level, whatever else is allowed.
 
 ### Security
 
@@ -348,6 +348,9 @@ stopped runs do what the screen says.
 - No module imports itself through another any more.
 - The text chunker no longer looks for the `tiktoken` package, which was never a
   dependency. It estimates tokens from the length of the text, as it always did.
+- Signing the role pack works again, on Windows and from a fresh checkout.
+  `pnpm sign:pack` could not find `tsx`, and read a build that git does not keep.
+  `pnpm sign:pack:verify` checks the result.
 - Packaging works with `tar` 8, the only line without open advisories: `node-gyp`
   is held at 13, because 12 passes it an argument it no longer accepts.
 - Three unused dependencies are removed: `@electron/rebuild` from the desktop

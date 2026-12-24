@@ -19,15 +19,3 @@ const EXECUTION_POLICY = [
 export function appendExecutionPolicy(prompt: string): string {
   return `${prompt}\n\n${EXECUTION_POLICY}`;
 }
-
-const SHELL_ACCESS = [
-  '## Shell Access',
-  '- This workspace gives you the shell. This replaces what your role says about having no shell access.',
-  '- Use the shell and git tools to check facts for yourself: run a build or its tests, read a log, look at the history.',
-  '- You still delegate code changes and file edits to the employee they belong to.',
-].join('\n');
-
-/** For an employee whose role text says they have no shell, in a workspace that gives them one. */
-export function appendShellAccess(prompt: string): string {
-  return `${prompt}\n\n${SHELL_ACCESS}`;
-}

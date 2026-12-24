@@ -113,8 +113,8 @@ interface RoleTools {
 }
 
 /**
- * What the role allows and denies. The CEO role denies the shell; that gives way
- * here, so the CEO has it where the workspace gives it to everyone else.
+ * What the role allows and denies. The CEO has the shell where the workspace gives
+ * it to everyone else, also one hired while the role still denied it.
  */
 function roleTools(
   employee: AuthorityResolverEmployeeRow,

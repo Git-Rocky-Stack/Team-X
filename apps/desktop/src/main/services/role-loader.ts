@@ -68,7 +68,7 @@ import type { EmployeeRow } from '../db/repos/employees.js';
  * loudly (in warn mode).
  *
  * Rotating this key requires:
- *   1. Generating a new keypair via `node scripts/generate-pack-key.mjs`
+ *   1. Generating a new keypair via `pnpm sign:pack:keygen`
  *   2. Replacing the constant below
  *   3. Updating `publicKeyFingerprint` in `role-packs/strategia-official/pack.json`
  *   4. Re-signing every shipped pack version with the new key
