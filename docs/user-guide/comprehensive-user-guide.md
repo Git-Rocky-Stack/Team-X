@@ -261,7 +261,7 @@ Open **Org** in the left rail to see the full hierarchy:
 1. In the org chart, click the employee to show their actions
 2. Click **Fire**, then type the employee's name to confirm
 3. Their name stays on the work they finished, their conversations and their costs
-4. Their open tickets, projects and planned items lose their owner, work waiting for them stops, and their reports move up to their manager
+4. Their open tickets, projects, planned items and routines lose their owner, work waiting for them stops, and their reports move up to their manager
 
 ### Employee Profiles
 
@@ -3785,6 +3785,8 @@ Safe and Standard keep web pages closed. **Open web pages** allows them. With no
 Off wins over everything else, including a permission given to the CEO by name, and it affects nobody but the CEO. Turn it off when the CEO should only plan, decide and delegate. A change counts from the CEO's next turn, and is written to the audit log. The CEO still cannot write files with the file tools: their role hands that work to the team. Commands can change files, so leave the switch off if the CEO must not change anything.
 
 **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
+
+**Folder limits** count for every path in a call, also through a link or another spelling of the same folder. In a call to an MCP server, a relative path is refused, because it could lead anywhere. A network share such as `\\server\team` is refused until a limit allows it by name. Folder limits do not reach inside shell commands: an employee who has the shell can name any path in one, so keep the shell from anyone who must not see a folder.
 
 **Authority Types:**
 - **Filesystem access**: Read/write paths

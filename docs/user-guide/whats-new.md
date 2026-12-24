@@ -36,7 +36,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **They cover every tool.** Before, only a rule that named one tool exactly had any effect. Permissions, folder limits and role limits now apply to MCP servers and to Team-X's own files, shell, git, document and web tools, and a refusal says why.
 - **CEO may run shell commands** is a switch in **Settings → Extensions → Extension permissions**. It is on in every workspace. Turned off, no other permission gives the CEO the shell. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
 - **Open web pages** allows web pages on the Safe and Standard levels, which leave them closed.
-- **Folder limits follow links**, so a blocked folder cannot be reached under another name.
+- **Folder limits follow links and other spellings**, so a blocked folder cannot be reached under another name. Once a workspace has folder limits, a network share opens only when a limit allows it by name.
 - **An imported workspace does nothing until you say so.** Its runtimes, routines, servers and permissions arrive switched off, and the preview lists what each part would do.
 - **Local Only covers web pages and MCP servers on the web**, apart from servers on your own network.
 - **Commands run by an employee do not see your API keys.**

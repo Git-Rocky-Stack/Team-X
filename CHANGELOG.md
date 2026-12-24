@@ -61,9 +61,10 @@ stopped runs do what the screen says.
   failed on the first turn.
 - **Firing an employee keeps their name on what they did.** Firing deleted the
   record. It failed for anyone who had a ticket or led a project, and took the
-  runs and their costs with it for everyone else. Open tickets, projects
-  and planned items now lose their owner, waiting work stops, and reports move
-  up to the next manager, all in one step. Their chats open read only.
+  runs and their costs with it for everyone else. Open tickets, projects,
+  planned items and routines now lose their owner, waiting work stops, and
+  reports move up to the next manager, all in one step. Their chats open read
+  only, and a finished ticket goes on showing who did it.
 - **The Supabase server template is gone**, because the npm package it named
   has nothing to do with Supabase. **Context7 connects to its own address**
   instead of a local command that Team-X always refused. Remove and add it
@@ -105,6 +106,18 @@ stopped runs do what the screen says.
   letter, so a denied folder stayed open under its other name: through a link,
   or by its real path when the limit named the link. Both names count now. On
   macOS this also lets a limit on `/tmp` match `/private/tmp`.
+- **A denied folder stays closed however it is spelled.** Windows opens the same
+  folder as `\\?\C:\x`, `C:\x.`, `C:\x::$INDEX_ALLOCATION` or its short name
+  `X~1`, and none of these matched the limit. A network share can lead back to
+  any folder on this computer, so once a workspace has folder limits, a share
+  opens only when a limit allows it by name.
+- **Every path in a call to an MCP server is checked.** Paths inside lists and
+  objects, under names such as `filename` or `workingDirectory`, in `file:`
+  addresses, or given to a tool whose name says nothing about files used to go
+  through.
+- **Denying the shell covers every tool that runs code**, such as
+  `start_process`, `run_script` or `run_python`. A tool that does two things,
+  such as `execute_command_in_directory`, is refused when either is denied.
 - **Every permission you set applies to tool calls.** Only a rule that named a
   tool exactly had any effect. A rule for a kind of access (`shell`,
   `filesystem.write`) or for a whole server matched nothing, "Ask first" let
@@ -164,13 +177,15 @@ stopped runs do what the screen says.
   the database while the app had it open. A restore is now copied and checked
   first, then swapped in on the next start before anything opens the database.
   If any part fails, or the power does in the middle of the swap, the current
-  data stays as it was.
+  data stays as it was. If a file in use stops even that, Team-X does not open
+  on half the data: it says so, and finishes at the next start.
 - **An employee can delete an empty folder.** The tool offered it, and the call
   always failed.
 - **A backup is complete or it is not kept.** If the database could not be
   flushed or a vault file could not be read, the backup was still listed as a
   good one. The database is now copied with SQLite's own backup, and a backup
-  that cannot be finished is removed and the reason is shown.
+  that cannot be finished is removed and the reason is shown. A stray file
+  between the workspace folders, such as `.DS_Store`, does not get in the way.
 - **Upload and Open location work in Files.** Neither did anything.
 - **Searching files for text with punctuation works.** `C++` or `it's` was
   read as search syntax and failed.
@@ -203,13 +218,17 @@ stopped runs do what the screen says.
   stays "Working" until both end. Queued messages, Stop and send errors belong
   to one conversation too.
 - **Every list and lamp follows the work, whichever view is open.** Agent runs
-  no longer vanish from Mission Control, routine runs update live, and a new
+  no longer vanish from Mission Control or stay there as "Running" after they
+  end, routine runs update live, and a new
   model file appears in the library within seconds.
 - **Changing one workspace setting leaves the others alone**, and switching
   workspace closes forms and selections that belong to the last one.
 - **Spend without a known price says so.** It was added up as zero, so a model
   with no price looked free. It now reads "No price" or "At least $1.20" in
   Telemetry, on the dashboard and in the budgets.
+- **A turn with several requests is priced request by request.** Some models
+  cost more once a prompt passes a certain length, and that decision belongs to
+  each request.
 - **Failed and stopped runs count against the budgets.** What they had used was
   billed by the provider and left out here. Where the provider had not reported
   its count yet, the amount is marked as an estimate.
