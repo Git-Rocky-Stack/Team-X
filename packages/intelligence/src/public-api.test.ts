@@ -37,7 +37,8 @@ function exportedNames(entry: string): string[] {
 }
 
 describe('@team-x/intelligence public API', () => {
+  // It compiles the package, which takes three seconds on a CI runner and more on a busy one.
   it('exports exactly these names', () => {
     expect(exportedNames('index.ts')).toMatchSnapshot();
-  });
+  }, 30_000);
 });
