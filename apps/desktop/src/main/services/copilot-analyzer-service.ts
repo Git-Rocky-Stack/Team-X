@@ -16,6 +16,7 @@ import {
 } from '@team-x/shared-types';
 
 import { COPILOT_CATEGORIES } from '../db/repos/copilot-insights.js';
+import { AppClosingError } from '../orchestrator/turn-abort.js';
 import type { TurnBill } from '../orchestrator/turn-bill.js';
 
 import type {
@@ -34,7 +35,8 @@ import {
   weightInsightDrafts,
 } from './copilot-drafts.js';
 import { buildAnalysisPrompt, buildNudgePrompt } from './copilot-prompts.js';
-import { waitUntilUnpaused } from './wait-until-unpaused.js';
+import { type ModelCallPayer, askBudgets, waitForModelCall } from './model-call-gate.js';
+import { unlessAborted } from './unless-aborted.js';
 
 const DEFAULT_INTERVAL_MINUTES = 5;
 const HOUR_MS = 60 * 60 * 1000;
@@ -100,6 +102,8 @@ interface TickOutcome {
 
 const SYSTEM_COPILOT_ROLE_ID = 'system-copilot';
 
+type Payer = ModelCallPayer & { executionKind: 'copilot' };
+
 export function createCopilotAnalyzerService(
   deps: CopilotAnalyzerServiceDeps,
 ): CopilotAnalyzerService {
@@ -119,11 +123,13 @@ export function createCopilotAnalyzerService(
   const lastAnalyzedAt = new Map<string, number>();
   /** The analysis running now, at most one per workspace. */
   const inflight = new Map<string, { stop: AbortController; result: Promise<TickResult> }>();
+  let isClosing = false;
 
   /** Asked while one is running, the caller gets the result of that one. */
   function runTick(companyId: string, reason: CopilotAnalyzedReason): Promise<TickResult> {
     const running = inflight.get(companyId);
     if (running) return running.result;
+    if (isClosing) return Promise.reject(new AppClosingError());
     const stop = new AbortController();
     const tick: Tick = {
       companyId,
@@ -152,16 +158,11 @@ export function createCopilotAnalyzerService(
     }
     tick.actorId = copilot.id;
 
-    const admission = await deps.budgetGovernance?.assertExecutionAllowed({
-      companyId,
-      employeeId: copilot.id,
-      executionKind: 'copilot',
-    });
-    if (admission && !admission.allowed) {
-      return endTick(tick, {
-        status: 'error',
-        errorMessage: admission.reason ?? 'Copilot analysis blocked by budget policy.',
-      });
+    const payer: Payer = { companyId, employeeId: copilot.id, executionKind: 'copilot' };
+    try {
+      await unlessAborted(askBudgets(deps, payer), tick.signal);
+    } catch (err) {
+      return endTick(tick, failureOf(tick, err));
     }
     // Skipped rather than held back: the next scheduled analysis sees the newer events.
     if (deps.orchestrator.isCompanyPaused(companyId)) {
@@ -179,24 +180,38 @@ export function createCopilotAnalyzerService(
     });
 
     let model: CopilotAnalyzerResolvedComplete;
+    let caller: Payer;
     try {
-      model = await deps.resolveComplete({ companyId, systemCopilotId: copilot.id });
+      const resolving = deps.resolveComplete({ companyId, systemCopilotId: copilot.id });
+      model = await unlessAborted(resolving, tick.signal);
+      caller = { ...payer, runtimeProfileId: model.runtimeProfileId ?? null };
+      // Finding the provider took a while.
+      await unlessAborted(askBudgets(deps, caller), tick.signal);
+      await waitForModelCall(deps, caller, tick.signal);
     } catch (err) {
-      logger.error('[copilot-analyzer] resolveComplete failed', err);
-      return endTick(tick, { status: 'error', errorMessage: messageOf(err) });
+      if (!tick.signal.aborted) logger.error('[copilot-analyzer] the model is not available', err);
+      return endTick(tick, failureOf(tick, err));
     }
-    return runModel(tick, prompt, model);
+    return runModel(tick, prompt, model, caller);
   }
+
+  const failureOf = (tick: Tick, err: unknown): TickOutcome =>
+    tick.signal.aborted
+      ? { status: 'cancelled', errorMessage: 'Tick canceled' }
+      : { status: 'error', errorMessage: messageOf(err) };
 
   async function runModel(
     tick: Tick,
     prompt: AnalysisPrompt,
     model: CopilotAnalyzerResolvedComplete,
+    caller: Payer,
   ): Promise<TickResult> {
     const runRowId = startRun(tick, model);
     const usage = { tokensIn: 0, tokensOut: 0, costUsd: 0 };
     const ask = async (request: AnalysisPrompt): Promise<string> => {
-      const reply = await model.complete({ ...request, signal: tick.signal });
+      await waitForModelCall(deps, caller, tick.signal);
+      const answering = model.complete({ ...request, signal: tick.signal });
+      const reply = await unlessAborted(answering, tick.signal);
       usage.tokensIn += reply.promptTokens;
       usage.tokensOut += reply.completionTokens;
       usage.costUsd += reply.costUsd;
@@ -205,22 +220,13 @@ export function createCopilotAnalyzerService(
 
     let outcome: TickOutcome;
     try {
-      await waitUntilUnpaused(
-        () => deps.orchestrator.isCompanyPaused(tick.companyId),
-        tick.signal,
-        deps.pauseGatePollMs,
-      );
       const reply = await ask(prompt);
       // One more try when the reply is not the list that was asked for.
       const drafts = parseDrafts(reply) ?? parseDrafts(await ask(buildNudgePrompt(prompt, reply)));
       outcome = drafts ? { counts: storeInsights(tick, drafts) } : { reason: 'malformed_output' };
     } catch (err) {
-      if (tick.signal.aborted) {
-        outcome = { status: 'cancelled', errorMessage: 'Tick canceled' };
-      } else {
-        logger.error('[copilot-analyzer] tick failed', err);
-        outcome = { status: 'error', errorMessage: messageOf(err) };
-      }
+      if (!tick.signal.aborted) logger.error('[copilot-analyzer] tick failed', err);
+      outcome = failureOf(tick, err);
     }
 
     // A call that was stopped or failed gave no reply, but it is on the bill.
@@ -250,6 +256,7 @@ export function createCopilotAnalyzerService(
         model: model.model,
         kind: 'copilot',
         traceId: tick.traceId,
+        runtimeProfileId: model.runtimeProfileId,
       });
     } catch (err) {
       logger.warn('[copilot-analyzer] runs.start failed', err);
@@ -408,12 +415,15 @@ export function createCopilotAnalyzerService(
     start(companyId);
   }
 
-  function stopAll(): void {
+  async function stopAll(): Promise<void> {
+    isClosing = true;
     for (const timer of schedules.values()) {
       clearIntervalFn(timer);
     }
     schedules.clear();
-    for (const running of inflight.values()) running.stop.abort();
+    const running = [...inflight.values()];
+    for (const { stop } of running) stop.abort();
+    await Promise.all(running.map(({ result }) => result));
   }
 
   function tick(companyId: string, opts?: { reason?: CopilotAnalyzedReason }): Promise<TickResult> {

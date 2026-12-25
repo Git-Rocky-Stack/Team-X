@@ -307,6 +307,7 @@ describe('runAgent', () => {
       // token.delta payloads
       const deltaEvents = events.slice(1, 4) as DashboardEvent<TokenDeltaPayload>[];
       expect(deltaEvents.map((e) => e.payload.delta)).toEqual(['Hel', 'lo, ', 'world!']);
+      expect(deltaEvents.map((e) => e.payload.offset)).toEqual([0, 3, 7]);
       for (const e of deltaEvents) {
         expect(e.payload.threadId).toBe(f.threadId);
         expect(e.payload.messageId).toBe(result.messageId);

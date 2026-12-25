@@ -352,6 +352,10 @@ class FakeOrchestrator implements IpcOrchestrator {
     return this.nextEnqueueResult;
   }
 
+  async enqueueAgentReply(): Promise<void> {
+    throw new Error('unused by handler tests');
+  }
+
   replyingIn: string | null = null;
 
   stopThread(threadId: string): boolean {

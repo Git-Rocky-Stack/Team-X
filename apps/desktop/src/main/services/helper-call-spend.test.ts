@@ -58,16 +58,24 @@ describe('the spend of a call that fails', () => {
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: { getProfileForEmployee: () => null },
     });
   });
   afterEach(() => ctx.close());
 
-  type Resolved = { providerName: string; model: string; stream: ProviderStreamFn };
+  type Resolved = {
+    providerName: string;
+    model: string;
+    stream: ProviderStreamFn;
+    runtimeProfileId?: string | null;
+  };
+
+  const gate = { assertOpen: () => undefined };
 
   const askHelper = (resolved: Resolved) =>
     runGovernedCompletion(
-      { accounting: { runsRepo, calcCost, recordRunSpend: budgets.recordRunSpend } },
+      { gate, accounting: { runsRepo, calcCost, recordRunSpend: budgets.recordRunSpend } },
       { companyId, employeeId, resolved, system: 'S'.repeat(2000), prompt: 'P'.repeat(2000) },
     );
 
@@ -77,6 +85,7 @@ describe('the spend of a call that fails', () => {
     return generateMeetingMinutes(
       {
         resolveProvider: async () => resolved,
+        gate,
         runsRepo,
         calcCost,
         budgetGovernance: budgets,
@@ -108,6 +117,14 @@ describe('the spend of a call that fails', () => {
     return run;
   };
   const ledger = () => budgets.listLedgerEntries({ companyId, scopeKind: 'company' });
+
+  it.each(CALLERS)('charges %s to the runtime profile it went through', async (_name, ask) => {
+    await expect(
+      ask({ ...PAID, runtimeProfileId: 'profile-a', stream: failsAfter('Half an answer. ') }),
+    ).rejects.toThrow('socket hang up');
+    const [entry] = budgets.listLedgerEntries({ companyId, scopeKind: 'runtime-profile' });
+    expect(entry?.scopeRefId).toBe('profile-a');
+  });
 
   it.each(CALLERS)('estimates %s that broke off, and charges the budget', async (_name, ask) => {
     await expect(ask({ ...PAID, stream: failsAfter('Half an answer. ') })).rejects.toThrow(

@@ -135,6 +135,7 @@ describe('createProactiveDispatcher', () => {
   describe('enqueueProactive happy path', () => {
     it('creates a thread, trigger message, and enqueues chat', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -208,6 +209,7 @@ describe('createProactiveDispatcher', () => {
 
     it('includes ticketId in payload when sourceTicketId is provided', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -243,6 +245,7 @@ describe('createProactiveDispatcher', () => {
 
     it('generates appropriate trigger message content for each trigger type', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -288,6 +291,7 @@ describe('createProactiveDispatcher', () => {
   describe('validation failures', () => {
     it('returns error when employee does not exist', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -335,6 +339,7 @@ describe('createProactiveDispatcher', () => {
       });
 
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -362,6 +367,7 @@ describe('createProactiveDispatcher', () => {
 
     it('returns error when company does not exist', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -392,6 +398,7 @@ describe('createProactiveDispatcher', () => {
   describe('budget governance', () => {
     it('returns budget_blocked when budget check fails', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -445,6 +452,7 @@ describe('createProactiveDispatcher', () => {
 
   it('starts nothing in a workspace that is archived while its budget is checked', async () => {
     const dispatcher = createProactiveDispatcher({
+      isProactiveEnabled: () => true,
       orchestrator: f.orchestratorMock,
       threadsRepo: f.threadsRepo,
       ticketsRepo: f.ticketsRepo,
@@ -475,6 +483,7 @@ describe('createProactiveDispatcher', () => {
       f.orchestratorMock.isCompanyPaused.mockReturnValue(true);
 
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -522,6 +531,7 @@ describe('createProactiveDispatcher', () => {
       f.orchestratorMock.enqueueChat.mockRejectedValueOnce(enqueueError);
 
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -553,6 +563,7 @@ describe('createProactiveDispatcher', () => {
 
     it('resolves when orchestrator enqueueChat succeeds', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -577,6 +588,7 @@ describe('createProactiveDispatcher', () => {
   describe('background_monitor trigger type', () => {
     it('handles background_monitor trigger without source IDs', async () => {
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -639,6 +651,7 @@ describe('proactive-dispatch — audit fidelity (F6)', () => {
       f.orchestratorMock.isCompanyPaused.mockReturnValue(true);
 
       const dispatcher = createProactiveDispatcher({
+        isProactiveEnabled: () => true,
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
         ticketsRepo: f.ticketsRepo,
@@ -667,6 +680,7 @@ describe('proactive-dispatch — audit fidelity (F6)', () => {
     f.orchestratorMock.isCompanyPaused.mockReturnValue(true);
 
     const dispatcher = createProactiveDispatcher({
+      isProactiveEnabled: () => true,
       orchestrator: f.orchestratorMock,
       threadsRepo: f.threadsRepo,
       ticketsRepo: f.ticketsRepo,

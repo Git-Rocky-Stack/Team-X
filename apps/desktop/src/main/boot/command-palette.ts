@@ -35,7 +35,7 @@ import { runtime } from './runtime-state.js';
 
 export interface CommandPaletteDeps
   extends Pick<Repositories, 'employeesRepo' | 'runsRepo' | 'meetingsRepo'>,
-    Pick<PlatformServices, 'testMode' | 'vaultService'>,
+    Pick<PlatformServices, 'testMode' | 'vaultService' | 'modelCallGate'>,
     Pick<GovernanceServices, 'ticketsRepo'>,
     Pick<ProviderRouting, 'resolveProvider'> {
   roleLoader: RoleLoader;
@@ -53,6 +53,7 @@ export function buildCommandPalette(deps: CommandPaletteDeps) {
     ticketsRepo,
     resolveProvider,
     roleLoader,
+    modelCallGate,
   } = deps;
 
   // ---- Command palette service (Phase 5 — M30 T4) -----------------------
@@ -81,8 +82,7 @@ export function buildCommandPalette(deps: CommandPaletteDeps) {
           findSystemAgent: (companyId) =>
             employeesRepo.findSystemByRoleId(companyId, SYSTEM_AGENT_ROLE_ID),
           resolveProvider,
-          isBudgetBlocked: (payer) =>
-            runtime.budgetGovernanceServiceInstance?.isCapReached(payer) ?? false,
+          gate: modelCallGate,
           // Each classification is a model call: record it and its spend.
           accounting: {
             runsRepo,

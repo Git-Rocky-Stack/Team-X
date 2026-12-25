@@ -525,6 +525,7 @@ function buildFixture(): Fixture {
     // through the same governed path production uses (thread + message
     // creation, budget admission, pause checks, lifecycle events).
     dispatcher: createProactiveDispatcher({
+      isProactiveEnabled: () => true,
       orchestrator: {
         enqueueChat: (args) => orchestrator.enqueueChat(args),
         isCompanyPaused: (id) => orchestrator.isCompanyPaused(id),

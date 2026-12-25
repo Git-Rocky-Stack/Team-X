@@ -60,10 +60,12 @@ export interface HeartbeatServiceDeps {
   bus: EventBus;
   /**
    * Starts the work of a due schedule entry; throwing makes the wakeup retry.
+   * Call `onStored` in the transaction that stores what the entry asks for: it
+   * marks the wakeup as done, so that neither is ever stored without the other.
    * The other triggers only announce themselves: whoever creates a ticket or
    * finishes a routine has already queued the turn.
    */
-  startScheduledWork(request: AgentWakeupRequestRow): void;
+  startScheduledWork(request: AgentWakeupRequestRow, onStored: () => void): void;
 }
 
 export interface HeartbeatService {
@@ -241,13 +243,13 @@ export function createHeartbeatService(deps: HeartbeatServiceDeps): HeartbeatSer
         },
       });
 
-      if (request.triggerType === 'schedule') startScheduledWork(request);
-
-      // Mark as completed
-      agentWakeupRequestsRepo.markAsCompleted(request.id, {
-        success: true,
-        processedAt: Date.now(),
-      });
+      const complete = () =>
+        agentWakeupRequestsRepo.markAsCompleted(request.id, {
+          success: true,
+          processedAt: Date.now(),
+        });
+      if (request.triggerType === 'schedule') startScheduledWork(request, complete);
+      else complete();
 
       console.log(
         `[heartbeat] Successfully processed wakeup ${request.id} for agent ${request.agentId}`,

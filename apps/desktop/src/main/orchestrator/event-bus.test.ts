@@ -303,7 +303,7 @@ describe('event bus (integration with events repo)', () => {
       companyId: 'co-1',
       actorId: 'emp-1',
       actorKind: 'employee',
-      payload: { threadId: 't1', messageId: 'm1', delta: 'x' },
+      payload: { threadId: 't1', messageId: 'm1', offset: 0, delta: 'x' },
     });
     // TypeScript-level: event.payload.delta is statically `string`. At
     // runtime, just confirm the value round-trips.

@@ -44,16 +44,17 @@ import type {
 import {
   DROPPED_BY_ARCHIVE_MESSAGE,
   NOT_SAVED_MESSAGE,
-  describeCallOff,
   describeDeparture,
   describeHold,
   describePause,
 } from './held-turns.js';
+import { createRequestWithdrawal } from './request-withdrawal.js';
 import { type TurnTask, createTurnRunner } from './run-turn.js';
 import { createThreadMemory } from './thread-memory.js';
 import { AppClosingError, TurnStoppedError } from './turn-abort.js';
-import { latestResumeOrigin, messageAbove } from './turn-context.js';
-import { createTurnRelevance } from './turn-relevance.js';
+import { latestResumeOrigin } from './turn-context.js';
+import { createInstructionUpdate } from './turn-instruction.js';
+import { createTurnRelevance, isCalledOffBy } from './turn-relevance.js';
 import { createTurnSlots } from './turn-slots.js';
 import { markWorkFailureReported } from './work-failure-reports.js';
 
@@ -116,7 +117,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   /** Out of the queue, but their runs have not started: their prompt is being prepared. */
   const preparing = new Map<PendingTask, AbortController>();
   /** The threads with an open run. */
-  const replying = new Set<string>();
+  const replying = new Map<string, TurnTask>();
   const slots = createTurnSlots(opts);
 
   const pauses = createCompanyPauses({
@@ -128,17 +129,31 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     },
   });
 
-  const enqueueAgentReply: EnqueueAgentReplyFn = ({ threadId, employeeId, triggerMessageId }) =>
-    enqueuePending({ kind: 'agent-reply', threadId, employeeId, messageId: triggerMessageId });
+  const enqueueAgentReply: EnqueueAgentReplyFn = ({ triggerMessageId: messageId, ...request }) =>
+    enqueuePending({ kind: 'agent-reply', messageId, ...request });
 
   const isNeeded = createTurnRelevance(opts);
+  const updateInstruction = createInstructionUpdate(opts);
+  const withdrawal = createRequestWithdrawal({
+    ...opts,
+    isAskedOfOthers: ({ threadId, employeeId, messageId }) =>
+      [...waitingTurns(), ...replying.values()].some(
+        (task) =>
+          task.threadId === threadId &&
+          task.messageId === messageId &&
+          task.employeeId !== employeeId,
+      ),
+  });
   const memory = createThreadMemory(opts);
   const runTurn = createTurnRunner({
     ...opts,
     memory,
+    updateInstruction,
     readConversation,
-    isWithinBudget: async (task, companyId) => (await askBudgets(task, companyId)).allowed,
+    isWithinBudget: async (...asked) => (await askBudgets(...asked)).allowed,
+    payingTicketOf,
     whyNotNow,
+    withdrawRequest: withdrawal.withdraw,
     enqueueAgentReply,
     materializeColleagueAssignment: createColleagueAssignment(opts),
   });
@@ -151,7 +166,8 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         task.messageId !== messageId,
     );
     const isWaiting = new Set(waiting.map((task) => task.messageId));
-    return messagesRepo.listByThread(threadId).filter((row) => !isWaiting.has(row.id));
+    const standing = messagesRepo.listStanding(threadId, employeeId);
+    return standing.filter((row) => !isWaiting.has(row.id));
   }
 
   /** Why somebody who is not on the staff does not answer. */
@@ -167,19 +183,29 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     if (shuttingDown) throw new AppClosingError();
     const companyId = threadsRepo.getById(task.threadId)?.companyId;
     if (companyId && isArchived(companyId)) {
-      leaveEmptyReply(task);
+      withdrawal.closeUnanswered(task);
       throw new Error(DROPPED_BY_ARCHIVE_MESSAGE);
     }
     if (!findStaff(employeesRepo, task.employeeId)) throw absenceOf(task.employeeId);
     if (!isNeeded(task)) return 'not-needed';
+    // Prepared with words that have been corrected since, it is prepared again.
+    if (updateInstruction(task)) return 'held';
     return companyId && pausesOf(task, companyId).length > 0 ? 'held' : null;
   }
 
-  async function askBudgets({ employeeId, threadId }: TurnTask, companyId: string) {
+  /** The ticket scheduled work is for, also when it is asked for in another conversation. */
+  function payingTicketOf({ source }: TurnTask): string | null {
+    if (source?.kind !== 'schedule') return null;
+    return opts.scheduleItemsRepo?.getById(source.scheduleItemId)?.ticketId ?? null;
+  }
+
+  async function askBudgets(task: TurnTask, companyId: string, provider?: ResolvedProvider) {
     const admission = await budgetGovernance?.assertExecutionAllowed?.({
       companyId,
-      employeeId,
-      threadId,
+      employeeId: task.employeeId,
+      threadId: task.threadId,
+      ticketId: payingTicketOf(task),
+      ...(provider ? { runtimeProfileId: provider.runtimeProfileId ?? null } : {}),
       executionKind: 'agentic',
     });
     return admission ?? ({ allowed: true } as const);
@@ -267,7 +293,10 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   }
 
   function remember(task: TurnTask): void {
-    if (task.meetingPrompt === undefined) turnRequestsRepo.add(task);
+    if (task.meetingPrompt !== undefined) return;
+    turnRequestsRepo.add(task);
+    // Called off before and asked again, it stands again.
+    messagesRepo.reinstate(task.messageId);
   }
 
   /** The turn started, or never will. */
@@ -353,18 +382,6 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  /** What a stopped run leaves, for a turn that never had one. */
-  function leaveEmptyReply(task: TurnTask): void {
-    if (task.meetingPrompt !== undefined) return;
-    messagesRepo.append({
-      threadId: task.threadId,
-      authorId: task.employeeId,
-      authorKind: 'employee',
-      content: '',
-      parentId: messageAbove(threadsRepo.getById(task.threadId), task),
-    });
-  }
-
   /** The turns that have no run yet: what is being prepared, then what waits. */
   const waitingTurns = () => [...preparing.keys(), ...pending];
 
@@ -380,7 +397,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   function giveUp(task: PendingTask, reason: Error): void {
     runInTransaction(() => {
       forget(task);
-      leaveEmptyReply(task);
+      withdrawal.closeUnanswered(task);
     });
     withdraw(task, reason);
     task.reject(reason);
@@ -399,20 +416,15 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
 
   /**
    * Ends a turn that nobody needs any more. That is no failure, so its caller hears
-   * of none. Where the request alone would read as if it still held, a note follows it.
+   * of none. Where the request alone would read as if it still held, a note follows
+   * it. A ticket that was given to somebody else is still to be done.
    */
   function letGo(task: PendingTask): void {
     const { threadId } = task;
     const noteId = runInTransaction(() => {
       forget(task);
-      if (!task.source) return null;
-      return messagesRepo.append({
-        threadId,
-        authorId: 'system',
-        authorKind: 'system',
-        content: describeCallOff(nameOf(task.employeeId)),
-        parentId: messageAbove(threadsRepo.getById(threadId), task),
-      });
+      if (task.source?.kind !== 'schedule' && task.source?.kind !== 'work-scan') return null;
+      return withdrawal.callOff(task, nameOf(task.employeeId));
     });
     withdraw(task, new TurnStoppedError());
     task.resolve();
@@ -533,7 +545,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
           onOpened: () => {
             isOpen = true;
             preparing.delete(task);
-            replying.add(task.threadId);
+            replying.set(task.threadId, task);
             task.onStarted?.();
           },
           onClosed: () => replying.delete(task.threadId),
@@ -728,11 +740,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     },
 
     callOff(what: CalledOff): void {
-      const isFor = (task: PendingTask) =>
-        'scheduleItemId' in what
-          ? task.source?.kind === 'schedule' && task.source.scheduleItemId === what.scheduleItemId
-          : task.threadId === what.threadId && task.employeeId === what.employeeId;
-      for (const task of waitingTurns()) if (isFor(task)) letGo(task);
+      for (const task of waitingTurns()) if (isCalledOffBy(what, task)) letGo(task);
     },
 
     shutdown(): Promise<void> {

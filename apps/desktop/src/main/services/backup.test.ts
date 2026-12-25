@@ -100,8 +100,8 @@ describe('BackupService create and restore', () => {
   };
   const read = (file: string) => fs.readFile(file, 'utf-8');
   const migrations: AppMigrations = { newest: () => NEWEST_MIGRATION, run: () => undefined };
-  const applyRestore = (over: Partial<AppMigrations> = {}) =>
-    applyPendingRestore(paths, { ...migrations, ...over });
+  const applyRestore = (over: Partial<AppMigrations> = {}, reportMissing = vi.fn()) =>
+    applyPendingRestore(paths, { ...migrations, ...over }, reportMissing);
   const titles = (dbPath: string) => {
     const db = new Database(dbPath, { fileMustExist: true });
     const rows = db.prepare('select title from notes order by title').all() as { title: string }[];
@@ -785,18 +785,49 @@ describe('BackupService create and restore', () => {
     ]);
   });
 
-  it('keeps a live file that the backup lists but never held', async () => {
-    const aside = path.join(root, 'aside.md');
-    await fs.rename(vaultFile('plan.md'), aside);
-    const { backupPath } = await service().create();
-    await fs.rename(aside, vaultFile('plan.md'));
-    await service().restore(backupPath);
-    live.close();
+  describe.each([
+    ['a backup', async () => undefined],
+    ['a backup from an older version', makeVersion1],
+  ])('a file that %s lists but never held', (_name, prepare) => {
+    /** Older versions left a file out without a word when it could not be read. */
+    async function backUpWithoutPlan(): Promise<string> {
+      const aside = path.join(root, 'aside.md');
+      await fs.rename(vaultFile('plan.md'), aside);
+      const { backupPath } = await service().create();
+      await prepare(backupPath);
+      await fs.rename(aside, vaultFile('plan.md'));
+      return backupPath;
+    }
 
-    expect(await applyRestore()).toBe(true);
+    it.each([
+      ['as it was added', 'original'],
+      ['edited since', 'the only copy of a long edit'],
+    ])('stays where it is, %s', async (_what, content) => {
+      const backupPath = await backUpWithoutPlan();
+      await fs.writeFile(vaultFile('plan.md'), content);
+      await service().restore(backupPath);
+      live.close();
+      const report = vi.fn();
 
-    expect(await read(vaultFile('plan.md'))).toBe('original');
-    expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+      expect(await applyRestore({}, report)).toBe(true);
+
+      expect(await read(vaultFile('plan.md'))).toBe(content);
+      expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it('is reported when it is not on this computer either', async () => {
+      const backupPath = await backUpWithoutPlan();
+      await fs.rm(vaultFile('plan.md'));
+      await service().restore(backupPath);
+      live.close();
+      const report = vi.fn();
+
+      expect(await applyRestore({}, report)).toBe(true);
+
+      expect(report.mock.calls).toEqual([[{ slug: 'acme', path: 'plan.md' }]]);
+      expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+    });
   });
 
   describe('a vault that the backup holds no files for', () => {

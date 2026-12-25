@@ -181,9 +181,8 @@ export interface DashboardEvent<T = unknown> {
   createdAt: number;
   /**
    * W3C-format trace ID propagated by the orchestrator that emitted this
-   * event. Present on events emitted by post-H4 orchestrator code; null
-   * for legacy rows or events emitted outside an orchestrator-managed
-   * request. Used by the dashboard to JOIN `runs ⋈ events ON traceId`
+   * event. Null for legacy rows or events emitted outside an orchestrator-
+   * managed request. Used by the dashboard to JOIN `runs ⋈ events ON traceId`
    * for end-to-end forensic reconstruction. Audit 2026-05-07 H4.
    */
   traceId?: string | null;
@@ -192,6 +191,8 @@ export interface DashboardEvent<T = unknown> {
 export interface TokenDeltaPayload {
   threadId: string;
   messageId: string;
+  /** How much of the reply came before it, for a window that was not open yet. */
+  offset: number;
   delta: string;
 }
 

@@ -13,3 +13,12 @@ export class TurnStoppedError extends Error {
     this.name = 'AbortError';
   }
 }
+
+/** Whether a turn ended because a person stopped it. */
+export function isUserCancelledTurnError(err: unknown): boolean {
+  if (err instanceof DOMException) {
+    return err.name === 'AbortError';
+  }
+  if (!(err instanceof Error)) return false;
+  return err.message === 'Run canceled by user';
+}

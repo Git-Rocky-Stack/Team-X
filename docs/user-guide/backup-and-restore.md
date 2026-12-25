@@ -34,6 +34,8 @@ Team-X does not make backups on its own.
 
 Team-X closes, puts the backup in place, and opens again. It checks the backup first: every file has to be there, and unchanged. If something is missing, damaged or made by a newer version of Team-X, nothing is changed and Team-X tells you so. A backup from an older version is upgraded before it replaces anything.
 
+Older versions could leave a vault file out of a backup without saying so. If yours did, Team-X keeps the copy of that file you have now, and tells you after the restore about any file that is in neither place.
+
 If another program holds on to a file, Team-X may say that restoring could not be finished, and not open. Nothing is lost. Close the other program and start Team-X again.
 
 ## Where backups are kept

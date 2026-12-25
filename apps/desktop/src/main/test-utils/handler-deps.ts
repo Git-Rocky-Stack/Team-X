@@ -28,7 +28,7 @@ export function makeHandlerDeps(provided: Partial<IpcHandlerDeps>): IpcHandlerDe
     goalsRepo: notProvided('goalsRepo'),
     projectsRepo: notProvided('projectsRepo'),
     scheduleItemsRepo: notProvided('scheduleItemsRepo'),
-    turnRequestsRepo: { add: () => undefined },
+    turnRequestsRepo: { add: () => undefined, list: () => [] },
     runInTransaction: (work) => work(),
     meetingsRepo: notProvided('meetingsRepo'),
     orgEdgesRepo: notProvided('orgEdgesRepo'),

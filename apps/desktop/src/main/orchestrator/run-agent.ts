@@ -144,6 +144,9 @@ export interface RunAgentInput {
   maxSteps?: number;
   /** Ticket currently represented by this thread, when the turn is ticket-scoped. */
   currentTicketId?: string | null;
+  /** The runtime profile and the ticket that pay for the run, as far as there are any. */
+  runtimeProfileId?: string | null;
+  payingTicketId?: string | null;
   /**
    * Called while the run is being stored. What it writes is stored together
    * with the run, and when it throws there is no run. The orchestrator takes
@@ -158,6 +161,8 @@ export interface RunAgentInput {
   onRunOpened?: (runId: string) => void;
   /** Called once the run row is closed, before the event that says so. */
   onRunClosed?: () => void;
+  /** Called when the person stopped it before it said or did anything. */
+  onStoppedUnanswered?: () => void;
   /**
    * Ends the programs that the tools of this turn still have running. The turn
    * is over when they are. Resolves to a warning when some may have survived.
@@ -258,6 +263,8 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       model: input.model,
       threadId: input.threadId,
       traceId,
+      runtimeProfileId: input.runtimeProfileId,
+      ticketId: input.payingTicketId,
     });
     input.onRunCreated?.();
     // 2. Append the empty assistant message. Authored by the employee
@@ -448,6 +455,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
           const deltaPayload: TokenDeltaPayload = {
             threadId: input.threadId,
             messageId,
+            offset: buffer.length - chunk.delta.length,
             delta: chunk.delta,
           };
           deps.bus.emit<TokenDeltaPayload>({
@@ -605,6 +613,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         deps.messages.updateContent(messageId, composeInterruptedReply(buffer, 'app closed'));
       }
       reportFailure('cancelled', closing?.message ?? 'Run canceled by user');
+      if (!closing && buffer.trim().length === 0 && toolCallsCount === 0) {
+        input.onStoppedUnanswered?.();
+      }
       throw closing ?? lastErr;
     }
     if (!chunkSeen && isTransientFetchFailure(lastErr)) {

@@ -35,16 +35,23 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
     cancelScheduleWakeup,
     attachWakeupIfNeeded,
     hasWaitingWakeup,
+    listWaitingScheduledWork,
     buildDerivedScheduleItems,
   } = ctx;
 
   /**
    * A wakeup that is still waiting carries the entry's old details, so any edit
    * replaces it. Once it has run, only a new time, assignee or status wakes
-   * somebody again: correcting a title must not repeat the work.
+   * somebody again: correcting a title must not repeat the work. The turn it asked
+   * for may still wait. That reads the entry when it starts, but in the conversation
+   * of the ticket the entry was linked to.
    */
   function needsNewWakeup(current: ScheduleItemRow, patch: UpdateScheduleItemInput): boolean {
     if (hasWaitingWakeup(current.wakeupRequestId)) return true;
+    const isMoved = patch.ticketId !== undefined && patch.ticketId !== current.ticketId;
+    if (isMoved && listWaitingScheduledWork().some(({ itemId }) => itemId === current.id)) {
+      return true;
+    }
     return (['startsAt', 'assigneeId', 'status'] as const).some(
       (key) => patch[key] !== undefined && patch[key] !== current[key],
     );

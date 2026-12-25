@@ -4,6 +4,7 @@
  */
 
 import { createProactiveDispatcher } from '../orchestrator/index.js';
+import { isProactiveEnabled } from '../services/proactive-switch.js';
 import { createProactiveTriggerService } from '../services/proactive-trigger-service.js';
 import { findStaff } from '../services/staff.js';
 
@@ -225,6 +226,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
       settingsRepo: {
         getProactive: () => settingsRepo.getProactive(),
       },
+      isProactiveEnabled: (id) => isProactiveEnabled({ settingsRepo, companiesRepo }, id),
     }),
   });
 }

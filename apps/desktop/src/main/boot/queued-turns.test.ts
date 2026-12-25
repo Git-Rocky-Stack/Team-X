@@ -190,6 +190,7 @@ describe('turns that were queued when the app closed', () => {
         runInTransaction: (work) => ctx.db.transaction(work),
       },
       { agentId: iris, triggerId: itemId },
+      () => undefined,
     );
 
   describe('for a schedule entry', () => {

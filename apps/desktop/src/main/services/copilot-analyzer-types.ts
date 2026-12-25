@@ -18,6 +18,8 @@ import type {
 } from '../db/repos/copilot-insights.js';
 import type { TurnBill } from '../orchestrator/turn-bill.js';
 
+import type { ModelCallGate } from './model-call-gate.js';
+
 export interface CopilotAnalyzerEmployeesRepo {
   findSystemByRoleId(companyId: string, roleId: string): { id: string } | null;
 }
@@ -28,6 +30,7 @@ export interface CopilotAnalyzerRunsRepoStartInput {
   model: string;
   threadId?: string;
   kind?: 'work' | 'agentic' | 'copilot';
+  runtimeProfileId?: string | null;
   /**
    * W3C-format trace ID — mirrors `StartRunInput.traceId` so the analyzer's
    * DI surface can propagate H4 trace correlation. Audit 2026-05-07 H4.
@@ -127,6 +130,8 @@ export interface CopilotAnalyzerResolvedComplete {
   complete: CopilotAnalyzerCompleteFn;
   provider: string;
   model: string;
+  /** The runtime profile it goes through, whose budget pays for the calls. */
+  runtimeProfileId?: string | null;
   /**
    * What the analysis has cost until now, a stopped call included. Without it,
    * it costs what its replies add up to.
@@ -147,13 +152,15 @@ export interface CopilotAnalyzerServiceDeps {
     assertExecutionAllowed(input: {
       companyId: string;
       employeeId?: string | null;
-      routineId?: string | null;
+      runtimeProfileId?: string | null;
       executionKind: 'copilot';
     }): Promise<{ allowed: boolean; reason: string | null }>;
     recordRunSpend(runId: string): Promise<void>;
   };
   copilotInsightsRepo: CopilotAnalyzerInsightsRepo;
   copilotEventWindow: CopilotAnalyzerEventWindow;
+  /** The last look before a model is called. */
+  gate: Pick<ModelCallGate, 'isArchived' | 'assertOpen'>;
   bus: CopilotAnalyzerEventBus;
   orchestrator: CopilotAnalyzerOrchestratorLike;
   /**
@@ -215,7 +222,8 @@ export interface CopilotAnalyzerService {
    * AgenticLoopService (implicit in nulling the handle) but keeps the
    * analyzer's internal timer map closed.
    */
-  stopAll(): void;
+  /** Resolves once the analyses that were running have ended. None starts after it. */
+  stopAll(): Promise<void>;
   tick(
     companyId: string,
     opts?: { reason?: CopilotAnalyzedReason },

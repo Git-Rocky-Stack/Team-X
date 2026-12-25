@@ -7,16 +7,25 @@ import { findStaff } from '../services/staff.js';
 
 import type { MaterializeColleagueAssignmentFn } from './built-in-tools.js';
 import type { BuildOrchestratorOptions } from './contracts.js';
+import { describeDelegation, describeHandedOverMessage } from './turn-instruction.js';
 
 export type ColleagueAssignmentDeps = Pick<
   BuildOrchestratorOptions,
-  'bus' | 'employeesRepo' | 'ticketsRepo' | 'threadsRepo' | 'messagesRepo' | 'now'
+  | 'bus'
+  | 'employeesRepo'
+  | 'ticketsRepo'
+  | 'threadsRepo'
+  | 'messagesRepo'
+  | 'turnRequestsRepo'
+  | 'runInTransaction'
+  | 'now'
 >;
 
 export function createColleagueAssignment(
   deps: ColleagueAssignmentDeps,
 ): MaterializeColleagueAssignmentFn {
   const { bus, employeesRepo, ticketsRepo, threadsRepo, messagesRepo, now = Date.now } = deps;
+  const { turnRequestsRepo, runInTransaction } = deps;
 
   /** The ticket is stored by now, so a listener that fails must not undo the hand-over. */
   function announce(type: EventType, companyId: string, senderId: string, payload: object): void {
@@ -55,52 +64,62 @@ export function createColleagueAssignment(
       throw new Error(`recipient "${args.recipientEmployeeId}" is not available in this company`);
     }
 
-    const ticketId = ticketsRepo.create({
-      companyId: args.companyId,
-      title: args.ticketTitle,
-      description: `Delegated from ${sender.name} to ${recipient.name} via agent-to-agent chat.\n\n${args.message.trim()}`,
-      priority: args.priority,
-      assigneeId: recipient.id,
-      reporterId: sender.id,
-      reporterKind: 'employee',
-      labelsJson: JSON.stringify(args.labels),
-    });
-
-    ticketsRepo.assign(ticketId, recipient.id);
-
-    const ticket = ticketsRepo.getById(ticketId);
-    if (!ticket || ticket.companyId !== args.companyId) {
-      throw new Error(`created ticket "${ticketId}" could not be verified`);
-    }
-
-    let ticketThreadId = ticket.threadId;
-    if (!ticketThreadId) {
-      ticketThreadId = threadsRepo.create({
-        companyId: args.companyId,
-        kind: 'ticket',
-        subject: ticket.title,
-        createdBy: sender.id,
-      });
-      ticketsRepo.setThreadId(ticketId, ticketThreadId);
-    }
-
-    ensureThreadMember({ threadId: ticketThreadId, memberId: HUMAN_USER_ID, memberKind: 'user' });
-    ensureThreadMember({ threadId: ticketThreadId, memberId: sender.id, memberKind: 'employee' });
-    ensureThreadMember({
-      threadId: ticketThreadId,
-      memberId: recipient.id,
-      memberKind: 'employee',
-    });
-
     const materializedAt = now();
-    const triggerMessageId = messagesRepo.append({
-      threadId: ticketThreadId,
-      authorId: sender.id,
-      authorKind: 'employee',
-      isAgentInitiated: true,
-      content: `Delegated by ${sender.name}: **${ticket.title}**\n\n${args.message.trim()}\n\nBegin work from this ticket. Reply with your assessment, concrete next action, blockers, and expected handoff.`,
+    // The ticket and the request to work on it, or neither: it must not look handed over when it is not.
+    const { ticketId, ticket, ticketThreadId, triggerMessageId } = runInTransaction(() => {
+      const id = ticketsRepo.create({
+        companyId: args.companyId,
+        title: args.ticketTitle,
+        description: describeHandedOverMessage(sender.name, recipient.name, args.message),
+        priority: args.priority,
+        assigneeId: recipient.id,
+        reporterId: sender.id,
+        reporterKind: 'employee',
+        labelsJson: JSON.stringify(args.labels),
+      });
+      ticketsRepo.assign(id, recipient.id);
+
+      const created = ticketsRepo.getById(id);
+      if (!created || created.companyId !== args.companyId) {
+        throw new Error(`created ticket "${id}" could not be verified`);
+      }
+
+      let threadId = created.threadId;
+      if (!threadId) {
+        threadId = threadsRepo.create({
+          companyId: args.companyId,
+          kind: 'ticket',
+          subject: created.title,
+          createdBy: sender.id,
+        });
+        ticketsRepo.setThreadId(id, threadId);
+      }
+      ensureThreadMember({ threadId, memberId: HUMAN_USER_ID, memberKind: 'user' });
+      ensureThreadMember({ threadId, memberId: sender.id, memberKind: 'employee' });
+      ensureThreadMember({ threadId, memberId: recipient.id, memberKind: 'employee' });
+
+      const messageId = messagesRepo.append({
+        threadId,
+        authorId: sender.id,
+        authorKind: 'employee',
+        isAgentInitiated: true,
+        content: describeDelegation(sender.name, created),
+      });
+      threadsRepo.updateLastMessageAt(threadId, materializedAt);
+      turnRequestsRepo.add({
+        kind: 'agent-reply',
+        threadId,
+        employeeId: recipient.id,
+        messageId,
+        source: { kind: 'delegation', ticketId: id },
+      });
+      return {
+        ticketId: id,
+        ticket: created,
+        ticketThreadId: threadId,
+        triggerMessageId: messageId,
+      };
     });
-    threadsRepo.updateLastMessageAt(ticketThreadId, materializedAt);
 
     announce('ticket.created', args.companyId, sender.id, {
       ticketId,

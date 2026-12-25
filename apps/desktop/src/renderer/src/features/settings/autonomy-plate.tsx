@@ -40,6 +40,8 @@ function useSetProactiveMaster() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ['settings', 'proactive'] }),
         queryClient.invalidateQueries({ queryKey: ['proactive', 'state'] }),
+        // A scan that was waiting for its turn does not start any more.
+        queryClient.invalidateQueries({ queryKey: ['chat-waiting'] }),
       ]),
   });
 }

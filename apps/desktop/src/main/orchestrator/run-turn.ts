@@ -66,15 +66,24 @@ export interface TurnRunnerDeps
     | 'userDataDir'
   > {
   memory: ThreadMemory;
+  /** Brings what the turn is asked up to date with the record it is about. */
+  updateInstruction: (task: TurnTask) => boolean;
   /** What was said in the turn's conversation, without what waits for a turn of its own. */
   readConversation: (task: TurnTask) => MessageRow[];
   /** Whether the budgets allow it. Asked once a turn is prepared, because that takes a while. */
-  isWithinBudget: (task: TurnTask, companyId: string) => Promise<boolean>;
+  isWithinBudget: (
+    task: TurnTask,
+    companyId: string,
+    provider: ResolvedProvider,
+  ) => Promise<boolean>;
+  payingTicketOf: (task: TurnTask) => string | null;
   /**
    * The last look, right before the run opens. Null when it may; throws what the
    * person should be told instead of an answer.
    */
   whyNotNow: (task: TurnTask) => 'held' | 'not-needed' | null;
+  /** Keeps the request from later turns. False when it stands although its turn was stopped. */
+  withdrawRequest: (task: TurnTask) => boolean;
   enqueueAgentReply: EnqueueAgentReplyFn;
   materializeColleagueAssignment: MaterializeColleagueAssignmentFn;
 }
@@ -115,9 +124,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
     runIdleTimeoutMs,
     userDataDir,
     memory,
+    updateInstruction,
     readConversation,
     isWithinBudget,
+    payingTicketOf,
     whyNotNow,
+    withdrawRequest,
     enqueueAgentReply,
     materializeColleagueAssignment,
   } = deps;
@@ -201,6 +213,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
       resolveTools && !inMeeting ? resolveTools({ employee, company, getRunId }) : null,
     ]);
 
+    updateInstruction(task);
     const conversation = readConversation(task);
     const rawHistory = inMeeting
       ? [{ role: 'user' as const, content: meetingPrompt }]
@@ -241,13 +254,14 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
 
     // Given up meanwhile, it must not ask for more budget either.
     signal.throwIfAborted();
-    const isAffordable = await isWithinBudget(task, company.id);
+    const isAffordable = await isWithinBudget(task, company.id, provider);
     // Nothing may wait from here until the run is open: what was looked at could change.
     signal.throwIfAborted();
     const obstacle = whyNotNow(task);
     if (obstacle) return obstacle;
     if (!isAffordable) return 'held';
 
+    let isWithdrawn = false;
     try {
       const result = await runAgent(
         {
@@ -269,6 +283,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
           provider: provider.stream,
           providerName: provider.providerName,
           model: provider.model,
+          runtimeProfileId: provider.runtimeProfileId ?? null,
+          payingTicketId: payingTicketOf(task),
           currentTicketId,
           signal,
           timeoutMs: runTimeoutMs,
@@ -280,6 +296,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
             run.onOpened();
           },
           onRunClosed: run.onClosed,
+          onStoppedUnanswered: () => {
+            isWithdrawn = withdrawRequest(task);
+          },
           ...(finalTools ? { tools: finalTools, maxSteps: finalMaxSteps } : {}),
         },
       );
@@ -316,7 +335,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
         signal.aborted,
         executionContext.packedContext?.resumeOrigin,
       );
-      if (failure) {
+      // Nothing goes on from a request that no longer stands.
+      if (failure && !isWithdrawn) {
         memory.recordRunCheckpoint({
           companyId: company.id,
           threadId: task.threadId,

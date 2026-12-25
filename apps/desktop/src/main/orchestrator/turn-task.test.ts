@@ -8,7 +8,6 @@
 import { makeOpenAICompatStream } from '@team-x/provider-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { startTurn } from '../boot/start-turn.js';
 import { HUMAN_USER_ID } from '../db/human-user.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
 import { createEmployeesRepo } from '../db/repos/employees.js';
@@ -29,6 +28,7 @@ import { createRunCheckpointService } from '../services/run-checkpoint-service.j
 import { createThreadDigestService } from '../services/thread-digest-service.js';
 
 import { createEventBus } from './event-bus.js';
+import { startTurn } from './start-turn.js';
 
 import { type Orchestrator, buildOrchestrator, createProactiveDispatcher } from './index.js';
 
@@ -172,7 +172,12 @@ describe.each([
   const answered = (count: number) => vi.waitFor(() => expect(requests).toHaveLength(count));
 
   it('is what a scan for work asks for, although the app wrote it', async () => {
-    const dispatcher = createProactiveDispatcher({ ...repos, bus, orchestrator });
+    const dispatcher = createProactiveDispatcher({
+      ...repos,
+      bus,
+      orchestrator,
+      isProactiveEnabled: () => true,
+    });
     const result = await dispatcher.enqueueProactive({
       companyId,
       employeeId: iris,

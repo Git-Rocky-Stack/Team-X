@@ -23,6 +23,7 @@ const send = vi.fn();
 const stop = vi.fn();
 const resolveThread = vi.fn();
 const getPending = vi.fn();
+const list = vi.fn();
 let bridge: ReturnType<typeof installBridge>;
 /** What the main process has not started to answer, oldest first. */
 let waiting: Array<{ threadId: string; messageId: string; heldBecause: string | null }>;
@@ -49,6 +50,7 @@ beforeEach(() => {
   resolveThread.mockReset().mockImplementation(async ({ employeeId }) => ({
     threadId: employeeId === 'emp-ada' ? DM : 'thread-bo',
   }));
+  list.mockReset().mockImplementation(async () => [message()]);
   getPending.mockReset().mockImplementation(async (threadId: string) => ({
     isReplying: replying.has(threadId),
     waiting: waiting.filter((message) => message.threadId === threadId),
@@ -58,7 +60,7 @@ beforeEach(() => {
       send,
       stop,
       resolveThread,
-      list: async () => [message()],
+      list,
       getPending,
       listThreads: async () => [
         thread(),
@@ -77,12 +79,14 @@ const turn = (type: string, threadId: string, payload: object = {}, employeeId =
     waiting = waiting.filter((message) => message !== next);
   }
   if (type === 'work.started') replying.add(threadId);
+  const live = useAppStore.getState().turns[threadId];
+  const offset = live ? live.from + live.text.length : 0;
   if (type === 'work.completed' || type === 'work.failed') replying.delete(threadId);
   bridge.emit({
     type: type as never,
     companyId: 'co-1',
     actorId: type === 'token.delta' ? employeeId : 'orchestrator',
-    payload: { threadId, messageId: 'msg-9', employeeId, ...payload },
+    payload: { threadId, messageId: 'msg-9', employeeId, offset, ...payload },
   });
 };
 
@@ -306,6 +310,44 @@ describe('a window that is reloaded while a reply is being written', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
+  describe('and has said something already', () => {
+    let saved: string;
+    beforeEach(() => {
+      saved = 'The first half, ';
+      list.mockImplementation(async () => [
+        message(),
+        message({ id: 'msg-9', authorId: 'emp-ada', authorKind: 'employee', content: saved }),
+      ]);
+    });
+    const shown = () => screen.getAllByText(/half/).map(({ textContent }) => textContent);
+
+    it('goes on from what is saved, without losing or repeating any of it', async () => {
+      await openLate();
+      expect(await screen.findByText('The first half,')).toBeInTheDocument();
+      turn('token.delta', DM, { offset: saved.length, delta: 'the second' });
+      expect(shown()).toEqual(['The first half, the second']);
+      // Saved meanwhile, it holds words that have streamed in as well.
+      saved += 'the second half';
+      turn('token.delta', DM, { delta: ' half.' });
+      bridge.emit({
+        type: 'message.persisted',
+        companyId: 'co-1',
+        payload: { threadId: DM, messageId: 'msg-9' },
+      });
+      await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
+      expect(shown()).toEqual(['The first half, the second half.']);
+    });
+
+    it('waits for words that are not saved yet, instead of leaving them out', async () => {
+      await openLate();
+      expect(await screen.findByText('The first half,')).toBeInTheDocument();
+      turn('token.delta', DM, { offset: 'The first half, the second'.length, delta: ' half.' });
+      expect(shown()).toEqual(['The first half, ']);
+      saved = 'The first half, the second half.';
+      await waitFor(() => expect(shown()).toEqual(['The first half, the second half.']));
+    });
+  });
+
   it('counts what is queued behind the reply', async () => {
     wait('msg-2');
     await openLate();
@@ -318,18 +360,37 @@ describe('a window that is reloaded while a reply is being written', () => {
 describe('a line that changes without a word about its turn', () => {
   const reason = 'This workspace is paused. Ada Reyes answers when you resume it.';
 
-  it.each(['ticket.closed', 'employee.fired'])(
-    'is free after %s ended what waited',
-    async (type) => {
-      wait('msg-2', reason);
-      await openAda();
-      expect(await screen.findByText(reason)).toBeInTheDocument();
-      waiting = [];
-      bridge.emit({ type: type as never, companyId: 'co-1' });
-      expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
-      expect(screen.queryByText(reason)).toBeNull();
-    },
-  );
+  it.each([
+    ['ticket.closed', {}],
+    ['employee.fired', {}],
+    ['schedule.completed', {}],
+    ['schedule.deleted', {}],
+    ['schedule.updated', {}],
+    ['proactive.enabled_changed', {}],
+    // The conversation of the ticket is another one than this.
+    ['ticket.updated', { threadId: TICKET }],
+    ['ticket.assigned', { threadId: TICKET }],
+    ['ticket.participantRemoved', { threadId: TICKET }],
+    // The note about what was called off.
+    ['message.persisted', { threadId: DM, messageId: 'note-1' }],
+  ])('is free after %s ended what waited', async (type, payload) => {
+    wait('msg-2', reason);
+    await openAda();
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    waiting = [];
+    bridge.emit({ type: type as never, companyId: 'co-1', payload });
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
+    expect(screen.queryByText(reason)).toBeNull();
+  });
+
+  it('can be stopped as soon as it waits for work that was planned again', async () => {
+    await openAda();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    wait('msg-2', reason);
+    bridge.emit({ type: 'schedule.updated', companyId: 'co-1' });
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  });
 
   it('no longer says that the workspace is paused once it is not', async () => {
     wait('msg-2', reason);

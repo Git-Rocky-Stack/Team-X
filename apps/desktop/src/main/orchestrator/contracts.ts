@@ -37,6 +37,10 @@ export interface OrchestratorMessagesRepo {
   append(input: AppendMessageInput): string;
   updateContent(id: string, content: string): void;
   listByThread(threadId: string): MessageRow[];
+  /** Without what was called off for this reader. */
+  listStanding(threadId: string, readerId: string): MessageRow[];
+  withdraw(messageId: string, readerId: string | null): void;
+  reinstate(messageId: string): void;
 }
 
 export interface OrchestratorRunsRepo {
@@ -112,7 +116,14 @@ export interface OrchestratorTicketsRepo {
 }
 
 export interface OrchestratorScheduleItemsRepo {
-  getById(id: string): { status: string; assigneeId: string | null; startsAt: number } | null;
+  getById(id: string): {
+    title: string;
+    description: string;
+    status: string;
+    assigneeId: string | null;
+    startsAt: number;
+    ticketId: string | null;
+  } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +164,8 @@ export interface ResolvedProvider {
   providerKind?: string;
   model: string;
   stream: ProviderStreamFn;
+  /** The runtime profile it goes through, whose budget pays for the call. */
+  runtimeProfileId?: string | null;
 }
 
 /**
@@ -210,10 +223,17 @@ export interface EnqueueAgentReplyArgs {
   employeeId: string;
   /** The id of the agent message that triggered this reply. */
   triggerMessageId: string;
+  source?: TurnSource;
 }
 
-/** What no longer needs a turn: a schedule entry, or somebody's part in a conversation. */
-export type CalledOff = { scheduleItemId: string } | { threadId: string; employeeId: string };
+/**
+ * What no longer needs a turn: a schedule entry, somebody's part in a
+ * conversation, or a ticket for whoever had it until now.
+ */
+export type CalledOff =
+  | { scheduleItemId: string }
+  | { threadId: string; employeeId: string }
+  | { assignedTicketId: string };
 
 export interface MeetingTurnArgs {
   threadId: string;
@@ -331,6 +351,9 @@ export interface BuildOrchestratorOptions {
       routineId?: string | null;
       /** The conversation, which may be about a ticket that a routine pays for. */
       threadId?: string | null;
+      /** That ticket, when the conversation is about something else. */
+      ticketId?: string | null;
+      runtimeProfileId?: string | null;
       executionKind: 'routine' | 'agentic' | 'copilot';
     }): Promise<{
       allowed: boolean;
@@ -358,6 +381,8 @@ export interface BuildOrchestratorOptions {
   resolveProvider: ResolveProvider;
   /** Optional — when absent, agents have no tool access. */
   resolveTools?: ResolveTools;
+  /** Whether a workspace may start work on its own. Without it, it always may. */
+  isProactiveEnabled?: (companyId: string) => boolean;
   resolveExecutionWorkspace?: ResolveExecutionWorkspace;
   /** Without it the tools for files, commands and the web are not offered. */
   resolveToolAccess?: ResolveToolAccess;
@@ -373,7 +398,10 @@ export interface BuildOrchestratorOptions {
   contextAssemblerService?: Pick<ContextAssemblerService, 'assembleThreadContext'>;
   contextPackerService?: Pick<ContextPackerService, 'packContext'>;
   threadDigestService?: Pick<ThreadDigestService, 'getLatest' | 'shouldRefresh' | 'upsertDigest'>;
-  runCheckpointService?: Pick<RunCheckpointService, 'getLatest' | 'createCheckpoint'>;
+  runCheckpointService?: Pick<
+    RunCheckpointService,
+    'getLatest' | 'createCheckpoint' | 'dropApprovalCheckpoints'
+  >;
   /** Static pack budget; superseded per turn by `getContextMemorySettings`. */
   contextTargetTokenBudget?: number;
   /** Static recent-turn window; superseded per turn by `getContextMemorySettings`. */

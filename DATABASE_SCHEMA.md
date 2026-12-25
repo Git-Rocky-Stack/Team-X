@@ -785,14 +785,41 @@ Turns that have been asked for and have not started. A row goes once its turn st
 | `employee_id` | TEXT | FK → employees.id, NOT NULL, ON DELETE CASCADE | Who is to answer |
 | `message_id` | TEXT | FK → messages.id, NOT NULL, ON DELETE CASCADE | What they are to answer |
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
-| `source_kind` | TEXT | | 'schedule' \| 'work-scan', for a turn that can be called off while it waits |
-| `source_id` | TEXT | | The schedule entry, or the ticket that a scan found |
+| `source_kind` | TEXT | | 'schedule' \| 'work-scan' \| 'assignment' \| 'delegation' \| 'reassignment', for a turn that can be called off while it waits |
+| `source_id` | TEXT | | The schedule entry, or the ticket |
 | `source_at` | INTEGER | | UNIX ms, the time the schedule entry was planned for |
 
 **Indexes:**
 - `ux_turn_requests_message` UNIQUE on `(thread_id, employee_id, message_id)`
 - `idx_turn_requests_employee` on `(employee_id)`
 - `idx_turn_requests_message` on `(message_id)`
+
+### `withdrawn_messages`
+
+Messages the chat goes on showing, but which no later turn reads, because their request was called off. The rows of a message go when somebody is asked to answer it again.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | INTEGER | PK, AUTOINCREMENT | |
+| `message_id` | TEXT | FK → messages.id, NOT NULL, ON DELETE CASCADE | |
+| `employee_id` | TEXT | FK → employees.id, ON DELETE CASCADE | Who does not read it any more. NULL: nobody does |
+
+**Indexes:**
+- `idx_withdrawn_messages_message` on `(message_id)`
+- `idx_withdrawn_messages_employee` on `(employee_id)`
+
+### `run_bills`
+
+Who pays for a run, written when the run opens. A run without a row is from before migration `0043`, and its cost was entered when it ended.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `run_id` | TEXT | PK, FK → runs.id, NOT NULL, ON DELETE CASCADE | |
+| `runtime_profile_id` | TEXT | | The runtime profile the call goes through |
+| `ticket_id` | TEXT | | The ticket the work is for, when its conversation is about something else |
+| `posted_at` | INTEGER | | UNIX ms, when its cost was entered in every budget. NULL: not yet |
+
+**Indexes:** `idx_run_bills_posted` on `(posted_at)`
 
 ### `schedule_items`
 
@@ -1039,7 +1066,9 @@ Knowledge-graph relationships.
 - `0040_turn_requests.sql`: the `turn_requests` table, filled with the direct messages that wait for an answer
 - `0041_turn_request_source.sql`: `source_kind`, `source_id` and `source_at` on `turn_requests`
 - `0042_ticket_removals.sql`: the `ticket_removals` table, filled from the removals in the event log
-- **43 migrations (`0000`–`0042`), every one listed in `migrations/meta/_journal.json`**
+- `0043_run_bills.sql`: the `run_bills` table
+- `0044_withdrawn_messages.sql`: the `withdrawn_messages` table
+- **45 migrations (`0000`–`0044`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)
 
 ---

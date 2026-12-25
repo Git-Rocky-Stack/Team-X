@@ -98,6 +98,7 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     budgetGovernanceService,
     approvalInboxService,
     routineService,
+    modelCallGate,
   } = deps;
 
   const backupService = createBackupService({
@@ -166,6 +167,7 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
       runsRepo,
       calcCost,
       budgetGovernance: runtime.budgetGovernanceServiceInstance ?? undefined,
+      gate: modelCallGate,
     },
   });
 

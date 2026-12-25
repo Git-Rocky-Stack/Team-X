@@ -151,7 +151,7 @@ describe('context assembler service', () => {
         })),
       },
       messagesRepo: {
-        listByThread: vi.fn(() => [
+        listStanding: vi.fn(() => [
           makeMessageRow({
             id: 'message-1',
             authorId: 'rocky',
@@ -339,7 +339,7 @@ describe('context assembler service', () => {
         })),
       },
       messagesRepo: {
-        listByThread: vi.fn(() => [
+        listStanding: vi.fn(() => [
           makeMessageRow({
             id: 'message-1',
             authorId: 'rocky',
@@ -471,7 +471,7 @@ describe('context assembler service', () => {
         }),
       },
       messagesRepo: {
-        listByThread: () => [
+        listStanding: () => [
           makeMessageRow({
             id: 'message-1',
             authorId: 'human',

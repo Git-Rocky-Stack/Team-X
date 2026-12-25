@@ -64,7 +64,11 @@ import type {
 } from '../../db/repos/threads.js';
 import type { CreateTicketInput, TicketRow, UpdateTicketInput } from '../../db/repos/tickets.js';
 import type { TurnRequestsRepo } from '../../db/repos/turn-requests.js';
-import type { CalledOff } from '../../orchestrator/contracts.js';
+import type {
+  CalledOff,
+  EnqueueAgentReplyArgs,
+  EnqueueChatArgs,
+} from '../../orchestrator/contracts.js';
 import type { createMeetingService } from '../../orchestrator/meeting-service.js';
 import type { AuthorityResolverService } from '../../services/authority-resolver-service.js';
 import type { ExtensionsRegistryService } from '../../services/extensions-registry-service.js';
@@ -345,17 +349,14 @@ export interface IpcOrgEdgesRepo {
  * a single-method stub.
  */
 export interface IpcOrchestrator {
-  enqueueChat(args: {
-    threadId: string;
-    employeeId: string;
-    userMessageId: string;
-  }): Promise<void>;
+  enqueueChat(args: EnqueueChatArgs): Promise<void>;
+  enqueueAgentReply(args: EnqueueAgentReplyArgs): Promise<void>;
   stopThread(threadId: string): boolean;
   listWaiting(threadId: string): WaitingMessage[];
   isReplying(threadId: string): boolean;
   /** Gives up every turn that waits in a workspace. */
   dropQueuedTurns(companyId: string): void;
-  /** Ends the turns that wait for a schedule entry, or for somebody's part in a conversation. */
+  /** Ends the turns that wait for something a person has called off. */
   callOff(what: CalledOff): void;
   updateConcurrency(args: {
     slots?: number;
@@ -451,7 +452,7 @@ export interface IpcHandlerDeps {
   goalsRepo: IpcGoalsRepo;
   projectsRepo: IpcProjectsRepo;
   scheduleItemsRepo: IpcScheduleItemsRepo;
-  turnRequestsRepo: Pick<TurnRequestsRepo, 'add'>;
+  turnRequestsRepo: Pick<TurnRequestsRepo, 'add' | 'list'>;
   /** Stores all that `work` writes, or, when it throws, nothing of it. */
   runInTransaction: <T>(work: () => T) => T;
   agentWakeupRequestsRepo?: IpcAgentWakeupRequestsRepo;

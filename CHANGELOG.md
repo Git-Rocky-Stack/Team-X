@@ -191,7 +191,12 @@ stopped runs do what the screen says.
   changes nothing either.
 - **A restore installs the backup you chose.** It is swapped in at the next
   start, and another backup put into the same folder until then was installed
-  instead. That is refused now, with the reason.
+  instead. That is refused now, with the reason. For a backup from an older
+  version, which lists no checksums, the files are remembered as they were when
+  you chose it.
+- **A restore keeps a file that an old backup left out.** Older versions could skip
+  a vault file they could not read. Restoring such a backup then removed the only
+  copy. It now stays, and a file that is in neither place is named afterwards.
 - **A restore keeps an edited file.** Where two entries named one file in
   different letter case, the content of another file could replace it. Two files
   whose names differ in letter case only are not put on a disk that would keep
@@ -282,25 +287,50 @@ stopped runs do what the screen says.
   The same goes for a schedule entry that is cancelled, finished, moved, deleted
   or given to someone else, and for a person taken off a ticket, also after a
   restart. A reply that you stop while it is prepared stays stopped.
+- **A stopped message is not sent along with the next one.** It stayed in the
+  conversation, so the employee read two requests in a row and nothing said that the
+  first was off. The chat still shows it. The same goes for a message that archiving
+  dropped, and for a schedule entry or a scan that was called off.
+- **An employee gets the text as it reads when they start.** A ticket or a schedule
+  entry that was edited while its work waited was sent as it read before.
+- **Scheduled work starts once.** Closing the app at the wrong moment could lose it
+  or start it twice.
+- **A ticket that is given to somebody else starts with them only.** The first
+  person's turn could still start. A comment, a new participant or a new owner is now
+  also stored together with the work it starts, or not at all.
 - **Somebody taken off a ticket stays off it.** If they had written there, the next
   comment asked them again, and Scan for Work or a schedule entry could bring them
   back too. Now they return only when you add them or give them the ticket. Work
-  scheduled for them on that ticket reaches them in their own chat.
+  scheduled for them on that ticket reaches them in their own chat, also when it was
+  waiting already, and the ticket's routine still pays for it.
 - **A message is stored with its place in the queue, or not at all.** When the
   database could not be written, a message could look sent and never be answered,
   and a run could show as running that had never begun.
 - **A budget pause holds a reply that is only being prepared.** It started all the
   same. It now waits, and starts when the pause ends.
+- **Commands, the Copilot and other helpers look again before each model call.** They
+  looked at the budget, at archiving and at a closing app only once, before the
+  provider was found or a pause began. Closing the app also waits for a running
+  Copilot analysis now.
+- **Every cost reaches every budget it belongs to.** A run is charged to the runtime
+  profile its call went through, also when the employee has another one by then. A
+  cost that could not be entered is entered later, and until then no budget it counts
+  against lets work start.
 - **A routine's budget covers the work on its tickets.** The replies were charged
   to it and never checked against it.
 - **"Scan for Work" says what the ticket asks for.** The employee was given its id
   only. A ticket that is closed or taken during the scan is skipped, and is not
   counted.
+- **Switching off proactive work ends a scan that is running.** It went on through the
+  rest of its tickets. The reply that is being written finishes, and no other starts.
 - **Your message reaches the employee to its last word.** With **Context for every
   agent turn** in the way, its end was cut off without a sign. It now goes in
   first, and the conversation and the records share the rest. A message that is
   too long by itself is refused, with the reason.
 - **Stop is there after the window reloads**, also while the reply says nothing yet.
+  The words written before the reload stay too: the next ones used to replace them.
+- **Stop goes away when nothing waits any more.** It stayed in an open chat after the
+  schedule entry it waited for was cancelled, finished or deleted.
 - **A late verdict counts for nothing.** When a ticket is reopened or finished
   anew during its review, the review no longer adds a failure to the plan or
   escalates it.

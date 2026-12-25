@@ -37,6 +37,10 @@ export interface RuntimeBudgetAdmissionGate {
   assertExecutionAllowed(input: {
     companyId: string;
     employeeId?: string | null;
+    threadId?: string | null;
+    ticketId?: string | null;
+    runtimeProfileId?: string | null;
+    runId?: string | null;
     executionKind: 'agentic';
   }): Promise<{
     allowed: boolean;
@@ -189,6 +193,10 @@ export function startRuntimeLifecycle(args: {
     const admission = await args.deps.budgetAdmissionGate.assertExecutionAllowed({
       companyId: args.employee.companyId,
       employeeId: args.employee.id,
+      threadId: currentThreadId,
+      ticketId: currentTicketId,
+      runtimeProfileId: args.profile.id,
+      runId: currentRunId,
       executionKind: 'agentic',
     });
     if (admission.allowed) return;

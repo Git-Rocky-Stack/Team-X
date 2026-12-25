@@ -169,7 +169,7 @@ Add any supported provider in **Settings > AI Providers**: enter your API key, t
 Team-X/
   apps/desktop/             Electron app
     src/main/               Main process (Node.js + TypeScript)
-      db/                   SQLite + Drizzle ORM (43 migrations)
+      db/                   SQLite + Drizzle ORM (45 migrations)
       ipc/                  Typed IPC handlers (235 channels, all open to the renderer)
       orchestrator/         Agent scheduler + event bus
       services/             Vault, backup, MCP host, providers, updater,
@@ -233,7 +233,7 @@ Team-X/
 | Agent framework | Custom orchestrator (not LangChain/CrewAI) |
 | MCP | @modelcontextprotocol/sdk |
 | Local models | Ollama as the local agent provider; native GGUF via `@team-x/local-gguf-runtime` (llama.cpp `b9371`) and the Models tab |
-| Database | better-sqlite3 + Drizzle ORM (43 migrations) |
+| Database | better-sqlite3 + Drizzle ORM (45 migrations) |
 | Full-text search | SQLite FTS5 |
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |

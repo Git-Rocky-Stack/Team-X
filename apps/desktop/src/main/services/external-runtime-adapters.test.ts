@@ -621,6 +621,10 @@ describe('external runtime adapters', () => {
     expect(budgetAdmissionGate.assertExecutionAllowed).toHaveBeenCalledWith({
       companyId: 'company-1',
       employeeId: 'employee-1',
+      threadId: null,
+      ticketId: 'ticket-1',
+      runtimeProfileId: 'profile-bash',
+      runId: 'run-1',
       executionKind: 'agentic',
     });
     expect(spawnFn).not.toHaveBeenCalled();

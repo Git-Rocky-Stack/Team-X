@@ -498,6 +498,9 @@ class FakeOrchestrator implements IpcOrchestrator {
   }): Promise<void> {
     this.enqueueCalls.push(args);
   }
+  async enqueueAgentReply(): Promise<void> {
+    throw new Error('unused by invariant-11 tests');
+  }
   stopThread(_threadId: string): boolean {
     throw new Error('unused by invariant-11 tests');
   }

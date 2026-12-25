@@ -579,11 +579,3 @@ export function normalizeConcurrencyCaps(
   }
   return normalized;
 }
-
-export function isUserCancelledTurnError(err: unknown): boolean {
-  if (err instanceof DOMException) {
-    return err.name === 'AbortError';
-  }
-  if (!(err instanceof Error)) return false;
-  return err.message === 'Run canceled by user';
-}

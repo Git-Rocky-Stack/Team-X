@@ -54,6 +54,7 @@ describe('budget admission and the budget pause', () => {
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: { getProfileForEmployee: () => null },
       orchestrator: {
         pauseCompany: async (id) => {

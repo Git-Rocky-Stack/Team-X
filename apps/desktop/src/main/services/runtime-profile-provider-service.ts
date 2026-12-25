@@ -108,6 +108,8 @@ export interface RuntimeProfileProviderService {
     providerKind?: string;
     model: string;
     stream: ProviderStreamFn;
+    /** The profile the employee is bound to, whose budget pays for what goes through this. */
+    runtimeProfileId: string | null;
   }>;
 }
 
@@ -141,53 +143,53 @@ export function createRuntimeProfileProviderService(
     });
   }
 
-  return {
-    async resolveForEmployee(employee: EmployeeRow): Promise<{
-      providerName: string;
-      providerKind?: string;
-      model: string;
-      stream: ProviderStreamFn;
-    }> {
-      const profile = runtimeProfilesService.getProfileForEmployee(employee.id);
-      if (!profile || !profile.enabled) {
-        return providerFactory.resolveForEmployee(employee);
-      }
-
-      if (profile.kind === 'teamx-internal') {
-        const providerId = getOptionalString(profile.config, 'providerId');
-        const model = getOptionalString(profile.config, 'model');
-        if (providerId) {
-          return providerFactory.create({
-            providerId,
-            ...(model ? { model } : {}),
-          });
-        }
-        if (model) {
-          const fallback = await providerFactory.resolveForEmployee(employee);
-          return providerFactory.create({
-            providerId: fallback.providerName,
-            model,
-          });
-        }
-        return providerFactory.resolveForEmployee(employee);
-      }
-
-      // When cloud is not allowed, whatever runs must stay on the LAN at the
-      // socket, not just at classification time (see local-network-fetch.ts).
-      const localOnly =
-        getMaxPrivacyTier !== undefined &&
-        exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, getMaxPrivacyTier());
-      const adapted = externalRuntimeAdapters.createResolvedProvider({
-        employee,
-        profile,
-        localOnly,
-      });
-      if (adapted) {
-        await assertRuntimeAllowed(profile);
-        return adapted;
-      }
-
+  async function resolveThrough(profile: RuntimeProfile | null, employee: EmployeeRow) {
+    if (!profile || !profile.enabled) {
       return providerFactory.resolveForEmployee(employee);
+    }
+
+    if (profile.kind === 'teamx-internal') {
+      const providerId = getOptionalString(profile.config, 'providerId');
+      const model = getOptionalString(profile.config, 'model');
+      if (providerId) {
+        return providerFactory.create({
+          providerId,
+          ...(model ? { model } : {}),
+        });
+      }
+      if (model) {
+        const fallback = await providerFactory.resolveForEmployee(employee);
+        return providerFactory.create({
+          providerId: fallback.providerName,
+          model,
+        });
+      }
+      return providerFactory.resolveForEmployee(employee);
+    }
+
+    // When cloud is not allowed, whatever runs must stay on the LAN at the
+    // socket, not just at classification time (see local-network-fetch.ts).
+    const localOnly =
+      getMaxPrivacyTier !== undefined &&
+      exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, getMaxPrivacyTier());
+    const adapted = externalRuntimeAdapters.createResolvedProvider({
+      employee,
+      profile,
+      localOnly,
+    });
+    if (adapted) {
+      await assertRuntimeAllowed(profile);
+      return adapted;
+    }
+
+    return providerFactory.resolveForEmployee(employee);
+  }
+
+  return {
+    async resolveForEmployee(employee) {
+      const profile = runtimeProfilesService.getProfileForEmployee(employee.id);
+      const resolved = await resolveThrough(profile, employee);
+      return { ...resolved, runtimeProfileId: profile?.id ?? null };
     },
   };
 }

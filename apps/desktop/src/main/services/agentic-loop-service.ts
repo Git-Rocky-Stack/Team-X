@@ -97,7 +97,8 @@ import type {
   StartArgs,
   StartResult,
 } from './agentic-loop-types.js';
-import { waitUntilUnpaused } from './wait-until-unpaused.js';
+import { askBudgets, waitForModelCall } from './model-call-gate.js';
+import { unlessAborted } from './unless-aborted.js';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -126,7 +127,8 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
   }
 
   const runs = new Map<string, RegisteredRun>();
-  let closing = false;
+  /** Aborted when the app closes. Nothing waits for a run that is not open by then. */
+  const closing = new AbortController();
 
   /** Keeps the latest finished runs for the renderer to read back, and forgets older ones. */
   function forgetOldRuns(): void {
@@ -216,7 +218,7 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
   }
 
   async function start(args: StartArgs): Promise<StartResult> {
-    if (closing) throw new AppClosingError();
+    closing.signal.throwIfAborted();
     // ─── Resolve actor employee (M32 T3) ────────────────────────────────
     // When `employeeId` is provided, look up the actor via the optional
     // `getById` repo method and validate cross-company isolation. When
@@ -254,19 +256,9 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       actorEmployee = { id: sys.id, level: 'system', isSystem: true };
     }
 
-    if (deps.budgetGovernance) {
-      const admission = await deps.budgetGovernance.assertExecutionAllowed({
-        companyId: args.companyId,
-        employeeId: actorEmployee.id,
-        executionKind: 'agentic',
-      });
-      if (!admission.allowed) {
-        throw new Error(
-          admission.reason ??
-            `[agentic-loop] run blocked by budget policy for company "${args.companyId}".`,
-        );
-      }
-    }
+    const { companyId } = args;
+    const payer = { companyId, employeeId: actorEmployee.id, executionKind: 'agentic' as const };
+    await unlessAborted(askBudgets(deps, payer), closing.signal);
 
     const threadId = deps.threadsRepo.create({
       companyId: args.companyId,
@@ -319,10 +311,15 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
     // NOTE: `systemAgentId` here is the actor employee id (system-agent
     // by default, any employee under M32 T3 explicit-employeeId callers).
     // The dep field name is preserved for M31 contract stability.
-    const resolved = await deps.resolveComplete({
-      companyId: args.companyId,
-      systemAgentId: actorEmployee.id,
-    });
+    const resolved = await unlessAborted(
+      deps.resolveComplete({ companyId, systemAgentId: actorEmployee.id }),
+      closing.signal,
+    );
+    const { runtimeProfileId = null } = resolved;
+    // Finding the provider took a while. Nothing may wait between this and the open run.
+    const caller = { ...payer, runtimeProfileId };
+    await unlessAborted(askBudgets(deps, caller), closing.signal);
+    deps.gate.assertOpen(caller);
 
     const runId = deps.runsRepo.start({
       employeeId: actorEmployee.id,
@@ -331,6 +328,7 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       threadId,
       kind: 'agentic',
       traceId,
+      runtimeProfileId,
     });
 
     const controller = new AbortController();
@@ -368,12 +366,7 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
     const loop: AgenticLoop = createAgenticLoop({
       complete: resolved.complete,
       // Before every provider call, not just the first: a pause holds a running loop too.
-      waitForTurn: (signal) =>
-        waitUntilUnpaused(
-          () => deps.orchestrator.isCompanyPaused(args.companyId),
-          signal,
-          deps.pauseGatePollMs,
-        ),
+      waitForTurn: (signal) => waitForModelCall(deps, caller, signal),
       tools,
       model: resolved.model,
       // Optional in `AgenticLoopBudgets` (callers may pass legacy 3-field
@@ -512,7 +505,7 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
   }
 
   async function stopAll(): Promise<void> {
-    closing = true;
+    closing.abort(new AppClosingError());
     const open = [...runs.values()].filter(({ state }) => state.endedAt === null);
     for (const { controller } of open) controller.abort(new AppClosingError());
     await Promise.all(open.map(({ completion }) => completion));

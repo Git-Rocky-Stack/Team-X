@@ -23,9 +23,11 @@ import Database from 'better-sqlite3';
 
 import {
   type BackupContents,
+  type VaultFileEntry,
   type VaultRecord,
   backupCompaniesPath,
   backupDbPath,
+  backupLogPath,
   cannotKeepBoth,
   copyToFreeName,
   copyWritable,
@@ -155,40 +157,38 @@ function checkDatabase(file: string, newestMigration: number): void {
 /** Copies the backup's database to `destination` as one checked file, still of its own version. */
 async function stageDatabase(
   backupPath: string,
-  { dbSha256 }: BackupContents,
+  { dbSha256, logSha256 }: BackupContents,
   destination: string,
   newestMigration: number,
 ): Promise<void> {
-  const source = backupDbPath(backupPath);
+  const log = `${destination}-wal`;
   // SQLite would read a log that an earlier attempt left here as part of this copy.
-  await clear([`${destination}-wal`, `${destination}-shm`]);
-  await copyWritable(source, destination);
-  if (dbSha256 !== null && (await hashFile(destination)) !== dbSha256) {
-    throw new Error("The backup's database is damaged: it is not the one that was backed up.");
+  await clear([log, `${destination}-shm`]);
+  await copyWritable(backupDbPath(backupPath), destination);
+  let isSame = (await hashFile(destination)) === dbSha256;
+  // A log that the backup had no part in came later, and SQLite must not read it.
+  if (logSha256 !== null) {
+    await copyWritable(backupLogPath(backupPath), log);
+    isSame &&= (await hashFile(log)) === logSha256;
   }
-  // Version 1 may keep recent rows in a separate log. Version 2 is one complete
-  // file, so a log next to it came later and SQLite must not read it.
-  if (dbSha256 === null) {
-    await orIfMissing(copyWritable(`${source}-wal`, `${destination}-wal`), undefined);
+  if (!isSame) {
+    throw new Error("The backup's database is damaged: it is not the one that was backed up.");
   }
   checkDatabase(destination, newestMigration);
 }
+
+const damagedFile = (file: string) =>
+  new Error(`The backup is damaged: "${path.basename(file)}" is not the file that was backed up.`);
 
 /**
  * Copies one file, checked against its hash. It never replaces a file that is
  * there, so what one name brought and passed the check stays what it was.
  */
-async function stageFile(source: string, destination: string, sha256: string | null) {
+async function stageFile(source: string, destination: string, sha256: string) {
   await fs.mkdir(path.dirname(destination), { recursive: true });
   const isCopied = await copyToFreeName(source, destination);
-  const staged = await hashFile(destination);
-  if (!isCopied && staged !== (sha256 ?? (await hashFile(source)))) {
-    throw cannotKeepBoth(path.basename(destination));
-  }
-  if (sha256 !== null && staged !== sha256) {
-    throw new Error(
-      `The backup is damaged: "${path.basename(source)}" is not the file that was backed up.`,
-    );
+  if ((await hashFile(destination)) !== sha256) {
+    throw isCopied ? damagedFile(source) : cannotKeepBoth(path.basename(destination));
   }
   await flush(destination);
 }
@@ -196,13 +196,19 @@ async function stageFile(source: string, destination: string, sha256: string | n
 /** Equal for names that a disk may take for one: other letter case, or accents stored differently. */
 const foldName = (name: string) => name.normalize('NFC').toLowerCase();
 
-/** Copies every vault file next to the live vaults, checked against its hash. */
+/** A vault file that the restored database lists, but that is nowhere to be found. */
+export type MissingFile = Pick<VaultRecord, 'slug' | 'path'>;
+
+/**
+ * Copies every vault file next to the live vaults, checked against its hash.
+ * Resolves to the files that neither the backup nor the live vault has.
+ */
 async function stageVaults(
   backupPath: string,
-  { vaults, addsUp, absent, aliases }: BackupContents,
+  { vaults, isListed, addsUp, absent, aliases }: BackupContents,
   companiesBasePath: string,
   records: readonly VaultRecord[],
-): Promise<void> {
+): Promise<MissingFile[]> {
   const recorded = new Map(records.map((row) => [keyOf(row.slug, row.path), row]));
 
   /**
@@ -210,15 +216,15 @@ async function stageVaults(
    * size was edited in the vault before the backup, if all sizes add up: one that
    * was damaged later would be missing from the sum.
    */
-  function hashFromRecord(key: string, sizeBytes: number): string | null {
+  function isDamaged(key: string, { sizeBytes, sha256 }: VaultFileEntry): boolean {
     const record = recorded.get(key);
-    if (!record || (addsUp && record.sizeBytes !== sizeBytes)) return null;
-    return record.sha256;
+    if (isListed || !record || (addsUp && record.sizeBytes !== sizeBytes)) return false;
+    return record.sha256 !== sha256;
   }
 
   interface Source {
     file: string;
-    sha256: string | null;
+    sha256: string;
   }
   const staged = new Map<string, Source>();
   /** Where the backup has a file with this content. */
@@ -229,8 +235,9 @@ async function stageVaults(
       const key = keyOf(slug, file.path);
       const source: Source = {
         file: path.join(vaultPath(backupCompaniesPath(backupPath), slug), file.path),
-        sha256: file.sha256 ?? hashFromRecord(key, file.sizeBytes),
+        sha256: file.sha256,
       };
+      if (isDamaged(key, file)) throw damagedFile(source.file);
       await stageFile(
         source.file,
         path.join(incoming(vaultPath(companiesBasePath, slug)), file.path),
@@ -238,7 +245,7 @@ async function stageVaults(
       );
       staged.set(key, source);
       byFoldedName.set(foldName(key), source);
-      if (source.sha256 !== null) byContent.set(keyOf(slug, source.sha256), source);
+      byContent.set(keyOf(slug, source.sha256), source);
     }
   }
 
@@ -253,6 +260,7 @@ async function stageVaults(
     return absent?.has(key) ? undefined : byFoldedName.get(foldName(key));
   }
 
+  const missing: MissingFile[] = [];
   for (const { slug, path: name, sha256 } of records) {
     const key = keyOf(slug, name);
     if (staged.has(key)) continue;
@@ -269,12 +277,15 @@ async function stageVaults(
     }
     const wasAbsent = absent?.has(key) ?? addsUp;
     if (!wasAbsent) throw incomplete(`"${name}" of the workspace "${slug}" is missing`);
-    // If the live vault has it again, the restored database needs it, so it must
-    // not go with the rest.
+    // The backup never had it. Version 1 does not say why: it also left out what it
+    // could not read. If the live vault has it, that may be the only copy, whatever
+    // was changed in it since, so it must not go with the rest.
     const live = path.join(vault, name);
-    if ((await orIfMissing(hashFile(live), null)) !== sha256) continue;
-    await stageFile(live, destination, sha256);
+    const found = await orIfMissing(fs.lstat(live), null);
+    if (found?.isFile()) await stageFile(live, destination, await hashFile(live));
+    else missing.push({ slug, path: name });
   }
+  return missing;
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +337,8 @@ async function undoInterrupted(swaps: readonly Swap[]): Promise<void> {
 export async function applyPendingRestore(
   paths: WorkspacePaths,
   migrations: AppMigrations,
+  /** Called for each file that the restored database lists and that is gone. */
+  reportMissing: (file: MissingFile) => void,
 ): Promise<boolean> {
   const { dbPath, companiesBasePath, backupsDir } = paths;
   const requestPath = path.join(backupsDir, REQUEST_FILE);
@@ -347,6 +360,7 @@ export async function applyPendingRestore(
 
   let targets: string[] = [];
   let swaps: Swap[];
+  let missing: MissingFile[];
   try {
     const request = JSON.parse(json) as RestoreRequest;
     if (request.isDone) {
@@ -377,7 +391,7 @@ export async function applyPendingRestore(
 
     const newDb = incoming(dbPath);
     await stageDatabase(backupPath, contents, newDb, migrations.newest());
-    await stageVaults(backupPath, contents, companiesBasePath, readVaultRecords(newDb));
+    missing = await stageVaults(backupPath, contents, companiesBasePath, readVaultRecords(newDb));
     // Now, because the data from before is gone by the time the app opens the database.
     migrations.run(newDb);
     await flush(newDb);
@@ -409,5 +423,6 @@ export async function applyPendingRestore(
     throw new UnfinishedRestoreError(err);
   }
   await cleanUp(swaps);
+  for (const file of missing) reportMissing(file);
   return true;
 }

@@ -28,6 +28,10 @@ export interface BudgetPayer {
   /** The ticket or the conversation of the work. A routine pays for the tickets it opened. */
   ticketId?: string | null;
   threadId?: string | null;
+  /** The profile its model calls go through. Left out, it is the one the employee has now. */
+  runtimeProfileId?: string | null;
+  /** The run that asks whether it may go on. It counts against what it was opened for. */
+  runId?: string | null;
 }
 
 export interface BudgetAdmissionInput extends BudgetPayer {
@@ -69,6 +73,10 @@ export interface BudgetAdmissionDeps {
     actorKind: ActorKind,
     payload: T,
   ): void;
+  /** Who pays for a run that is open. */
+  getBill(runId: string): { runtimeProfileId: string | null; ticketId: string | null } | null;
+  /** Enters what finished runs cost where that is still missing. False when it could not. */
+  settleSpend(companyId: string): boolean;
   orchestrator?: BudgetOrchestrator;
   now(): number;
   logger: { warn(msg: string, err?: unknown): void };
@@ -79,6 +87,14 @@ const ALLOWED: BudgetAdmissionResult = {
   policy: null,
   reason: null,
   approvalItem: null,
+};
+
+/** The budgets show less than was spent, so none of them can say yes. */
+const NOT_SETTLED: BudgetAdmissionResult = {
+  ...ALLOWED,
+  allowed: false,
+  reason:
+    'Team-X could not save what an earlier run cost, so it cannot tell whether a budget is used up. Try again in a moment.',
 };
 
 /** Dollars for a sentence: whole cents, with more digits for a smaller amount. */
@@ -286,6 +302,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
    * start-up and whenever a budget, an approval or the month changes.
    */
   async function reevaluateCompanyPause(companyId: string): Promise<void> {
+    deps.settleSpend(companyId);
     const referenceMs = now();
     const reached = budgetsRepo
       .listPoliciesByCompany(companyId)
@@ -314,11 +331,13 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
 
   function collectPolicies(payer: BudgetPayer): BudgetPolicy[] {
     const { companyId, employeeId } = payer;
+    const { runtimeProfileId = employeeId ? deps.getRuntimeProfileId(employeeId) : null } = payer;
+    const bill = payer.runId ? deps.getBill(payer.runId) : null;
     const scopes: Array<[BudgetScopeKind, string | null | undefined]> = [
       ['company', companyId],
       ['employee', employeeId],
-      ['runtime-profile', employeeId ? deps.getRuntimeProfileId(employeeId) : null],
-      ['routine', deps.findRoutineId(payer)],
+      ['runtime-profile', bill ? bill.runtimeProfileId : runtimeProfileId],
+      ['routine', deps.findRoutineId({ ...payer, ticketId: bill?.ticketId ?? payer.ticketId })],
     ];
     return scopes.flatMap(([scopeKind, scopeRefId]) => {
       const row = scopeRefId ? budgetsRepo.findPolicy(companyId, scopeKind, scopeRefId) : null;
@@ -369,8 +388,11 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
   async function assertExecutionAllowed(
     input: BudgetAdmissionInput,
   ): Promise<BudgetAdmissionResult> {
+    const isSettled = deps.settleSpend(input.companyId);
+    const policies = collectPolicies(input);
+    if (!isSettled && policies.length > 0) return NOT_SETTLED;
     const referenceMs = now();
-    const summaries = collectPolicies(input).map((policy) => getSummary(policy, referenceMs));
+    const summaries = policies.map((policy) => getSummary(policy, referenceMs));
     const reached = [
       ...summaries.filter((policy) => policy.alertLevel === 'exceeded'),
       ...summaries.filter((policy) => policy.alertLevel === 'approval-required'),
@@ -389,8 +411,11 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
    * `assertExecutionAllowed` it only looks: it never pauses or asks.
    */
   function isCapReached(payer: BudgetPayer): boolean {
+    const isSettled = deps.settleSpend(payer.companyId);
+    const policies = collectPolicies(payer);
+    if (!isSettled) return policies.length > 0;
     const referenceMs = now();
-    return collectPolicies(payer)
+    return policies
       .map((policy) => getSummary(policy, referenceMs))
       .some(
         (policy) =>

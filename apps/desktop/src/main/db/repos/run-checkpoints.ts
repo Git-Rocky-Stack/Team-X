@@ -1,5 +1,5 @@
 import type { RunCheckpointKind } from '@team-x/shared-types';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -66,6 +66,26 @@ export function createRunCheckpointsRepo<TRunResult>(db: RunCheckpointsDb<TRunRe
           .orderBy(desc(runCheckpoints.createdAt))
           .get() ?? null
       );
+    },
+
+    /** Deletes what somebody's turns left here while they waited for an approval. */
+    deleteAwaitingApproval(input: {
+      companyId: string;
+      threadId: string;
+      employeeId: string;
+      since: number;
+    }): void {
+      db.delete(runCheckpoints)
+        .where(
+          and(
+            eq(runCheckpoints.companyId, input.companyId),
+            eq(runCheckpoints.threadId, input.threadId),
+            eq(runCheckpoints.employeeId, input.employeeId),
+            eq(runCheckpoints.checkpointKind, 'approval-blocked'),
+            gte(runCheckpoints.createdAt, input.since),
+          ),
+        )
+        .run();
     },
 
     listByCompanyThread(companyId: string, threadId: string, limit = 10): RunCheckpointRow[] {

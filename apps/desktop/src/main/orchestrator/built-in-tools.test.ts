@@ -253,6 +253,7 @@ describe('buildSendMessageTool', () => {
       threadId: 'ticket-thread-1',
       employeeId: 'emp-swe',
       triggerMessageId: 'ticket-message-1',
+      source: { kind: 'delegation', ticketId: 'ticket-1' },
     });
   });
 

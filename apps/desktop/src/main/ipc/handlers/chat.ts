@@ -6,7 +6,7 @@
 import { AUTO_THREAD_ID } from '@team-x/shared-types';
 import type { Thread } from '@team-x/shared-types';
 
-import { AppClosingError } from '../../orchestrator/turn-abort.js';
+import { AppClosingError, isUserCancelledTurnError } from '../../orchestrator/turn-abort.js';
 import { isWorkFailureReported } from '../../orchestrator/work-failure-reports.js';
 import { openDirectThread } from '../../services/direct-thread.js';
 import { isStaff } from '../../services/staff.js';
@@ -14,7 +14,7 @@ import { isStaff } from '../../services/staff.js';
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID } from './deps.js';
-import { isUserCancelledTurnError, rowToChatMessage, rowToEvent } from './mappers.js';
+import { rowToChatMessage, rowToEvent } from './mappers.js';
 
 export type ChatHandlers = Pick<
   IpcHandlers,

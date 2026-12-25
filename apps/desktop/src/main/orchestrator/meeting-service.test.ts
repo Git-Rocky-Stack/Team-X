@@ -633,6 +633,7 @@ describe('meeting service — model-generated minutes', () => {
     };
     const f = await buildFixture(({ runsRepo }) => ({
       minutes: {
+        gate: { assertOpen: () => undefined },
         resolveProvider: async (employee) => {
           resolvedFor.push(employee.id);
           if (opts.resolveThrows) throw new Error('no API key configured');

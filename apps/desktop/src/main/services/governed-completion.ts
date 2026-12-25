@@ -7,19 +7,18 @@
  * Those callers used to stream straight from the provider: no admission
  * check, no `runs` row, nothing posted to the ledger, so budget caps did not
  * stop them and budgets, approvals and Telemetry → Cost never saw the
- * tokens. The admission check here is read-only (`isBudgetBlocked`): an
+ * tokens. The admission check here is read-only (`gate`): an
  * auxiliary call is refused at a hard cap that nobody approved spending past,
  * but never pauses the company or files an approval on its own — the agent
  * turn it serves does that.
  */
 
-import type { ProviderStreamFn } from '@team-x/provider-router';
-
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
+import type { ResolvedProvider } from '../orchestrator/contracts.js';
 import { createModelCalls } from '../orchestrator/model-calls.js';
 import type { CostCalculator } from '../orchestrator/turn-bill.js';
 
-export type IsBudgetBlocked = (payer: { companyId: string; employeeId: string }) => boolean;
+import type { ModelCallGate } from './model-call-gate.js';
 
 export interface GovernedCompletionAccounting {
   runsRepo: {
@@ -34,8 +33,8 @@ export interface GovernedCompletionAccounting {
 export interface GovernedCompletionDeps {
   /** Absent: the call is streamed but not recorded (unit suites, test mode). */
   accounting?: GovernedCompletionAccounting;
-  /** True when a budget that pays for this employee holds the call back. Read-only. */
-  isBudgetBlocked?: IsBudgetBlocked;
+  /** The last look before the model is called. */
+  gate: Pick<ModelCallGate, 'assertOpen'>;
   now?: () => number;
 }
 
@@ -43,18 +42,10 @@ export interface GovernedCompletionInput {
   companyId: string;
   /** The employee the run is recorded against (a company's system agent). */
   employeeId: string;
-  resolved: { providerName: string; model: string; stream: ProviderStreamFn };
+  resolved: Pick<ResolvedProvider, 'providerName' | 'model' | 'stream' | 'runtimeProfileId'>;
   system: string;
   prompt: string;
   signal?: AbortSignal;
-}
-
-/** Thrown when the company is over a budget hard cap; nothing was called. */
-export class BudgetBlockedCompletionError extends Error {
-  constructor(companyId: string) {
-    super(`budget hard cap reached for company "${companyId}", so the model was not called`);
-    this.name = 'BudgetBlockedCompletionError';
-  }
 }
 
 export async function runGovernedCompletion(
@@ -62,9 +53,8 @@ export async function runGovernedCompletion(
   input: GovernedCompletionInput,
 ): Promise<string> {
   const { companyId, employeeId } = input;
-  if (deps.isBudgetBlocked?.({ companyId, employeeId })) {
-    throw new BudgetBlockedCompletionError(companyId);
-  }
+  const { runtimeProfileId = null } = input.resolved;
+  deps.gate.assertOpen({ companyId, employeeId, runtimeProfileId });
   const now = deps.now ?? Date.now;
   const accounting = deps.accounting ?? null;
   const { resolved } = input;
@@ -75,6 +65,7 @@ export async function runGovernedCompletion(
       provider: resolved.providerName,
       model: resolved.model,
       kind: 'agentic',
+      runtimeProfileId,
     }) ?? null;
 
   const calls = createModelCalls({

@@ -98,8 +98,8 @@ describe('MissionControlDashboard', () => {
     act(() =>
       useAppStore.setState({
         turns: {
-          'thread-1': { employeeId: 'emp-ada', text: '', messageId: null },
-          'thread-2': { employeeId: 'emp-elsewhere', text: '', messageId: null },
+          'thread-1': { employeeId: 'emp-ada', text: '', from: 0, messageId: null },
+          'thread-2': { employeeId: 'emp-elsewhere', text: '', from: 0, messageId: null },
         },
       }),
     );

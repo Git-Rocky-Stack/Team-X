@@ -51,6 +51,16 @@ function callArguments(name: string): string[] {
   }
 }
 
+describe('main/index.ts: the switch for proactive work', () => {
+  it('reaches both the scan that asks for work and the queue that starts it', () => {
+    for (const name of ['createProactiveDispatcher', 'buildOrchestrator']) {
+      const calls = callArguments(name);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain('isProactiveEnabled: (id) =>');
+    }
+  });
+});
+
 describe('main/index.ts — privacy tier reaches every provider path', () => {
   it('passes getMaxPrivacyTier to every provider factory', () => {
     const calls = callArguments('createProviderFactory');

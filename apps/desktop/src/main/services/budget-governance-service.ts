@@ -21,7 +21,7 @@ import { HUMAN_USER_ID } from '../db/human-user.js';
 import type { ApprovalItemRow, BudgetsRepo } from '../db/repos/budgets.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { RoutineRunRow } from '../db/repos/routines.js';
-import type { RunRow } from '../db/repos/runs.js';
+import type { RunsRepo } from '../db/repos/runs.js';
 import type { TicketRow } from '../db/repos/tickets.js';
 
 import {
@@ -82,9 +82,7 @@ export interface BudgetGovernanceServiceDeps {
   employeesRepo: {
     getById(id: string): EmployeeRow | null;
   };
-  runsRepo: {
-    getById(id: string): RunRow | null;
-  };
+  runsRepo: Pick<RunsRepo, 'getById' | 'getBill' | 'listUnposted' | 'markPosted'>;
   ticketsRepo: {
     getByThreadId(threadId: string): TicketRow | null;
   };
@@ -94,6 +92,8 @@ export interface BudgetGovernanceServiceDeps {
   runtimeProfilesService: {
     getProfileForEmployee(employeeId: string): { id: string } | null;
   };
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  runInTransaction: <T>(work: () => T) => T;
   bus?: {
     emit<T>(input: {
       type: EventType;
@@ -138,6 +138,7 @@ export function createBudgetGovernanceService(
     ticketsRepo,
     routinesRepo,
     runtimeProfilesService,
+    runInTransaction,
     bus,
     orchestrator,
     operatorId = HUMAN_USER_ID,
@@ -246,6 +247,8 @@ export function createBudgetGovernanceService(
       getRuntimeProfileId: (employeeId) =>
         runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null,
       findRoutineId,
+      getBill: (runId) => runsRepo.getBill(runId),
+      settleSpend,
       emit,
       orchestrator,
       now,
@@ -301,66 +304,111 @@ export function createBudgetGovernanceService(
     }
   }
 
-  async function recordRunSpend(runId: string): Promise<void> {
+  /** What a run added to the budgets it counts against. */
+  interface PostedSpend {
+    policies: BudgetPolicy[];
+    amountUsd: number;
+    employeeId: string;
+    occurredAt: number;
+  }
+
+  /**
+   * Enters what a run cost in every budget it counts against, or in none of them.
+   * Null when there is nothing to enter, or nothing any more.
+   */
+  function postRunSpend(runId: string): PostedSpend | null {
     const run = runsRepo.getById(runId);
     // A running run has no final cost yet. A cancelled or failed one does: it was
     // billed too, and leaving it out would make the ledger disagree with the runs.
-    if (!run || run.status === 'running') return;
+    if (!run || run.status === 'running') return null;
+    const bill = runsRepo.getBill(runId);
+    if (bill && bill.postedAt !== null) return null;
+    const employee = employeesRepo.getById(run.employeeId);
+    if (!employee) return null;
+
     const costStatus = run.costStatus as CostStatus;
     const recordedUsd = Number(run.costUsd);
     const amountUsd = Number.isFinite(recordedUsd) ? Math.max(0, recordedUsd) : 0;
     // A run without a price is entered at 0, so the budget can say what it leaves out.
-    if (amountUsd === 0 && costStatus !== 'unknown') return;
+    if (amountUsd === 0 && costStatus !== 'unknown') {
+      runsRepo.markPosted(runId);
+      return null;
+    }
 
-    const employee = employeesRepo.getById(run.employeeId);
-    if (!employee) return;
-
-    const runtimeProfileId =
-      runtimeProfilesService.getProfileForEmployee(run.employeeId)?.id ?? null;
-    const companyId = employee.companyId;
-    const routineId = findRoutineId({ companyId, threadId: run.threadId });
-
-    const scopes: Array<{ scopeKind: BudgetScopeKind; scopeRefId: string }> = [
-      { scopeKind: 'company', scopeRefId: companyId },
-      { scopeKind: 'employee', scopeRefId: run.employeeId },
+    const { companyId } = employee;
+    const { employeeId, threadId } = run;
+    const runtimeProfileId = bill
+      ? bill.runtimeProfileId
+      : (runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null);
+    const routineId = findRoutineId({ companyId, ticketId: bill?.ticketId, threadId });
+    const scopes: Array<[BudgetScopeKind, string | null]> = [
+      ['company', companyId],
+      ['employee', employeeId],
+      ['runtime-profile', runtimeProfileId],
+      ['routine', routineId],
     ];
-    if (runtimeProfileId) {
-      scopes.push({ scopeKind: 'runtime-profile', scopeRefId: runtimeProfileId });
-    }
-    if (routineId) {
-      scopes.push({ scopeKind: 'routine', scopeRefId: routineId });
-    }
-
-    // Stamp the ledger entry with the service's clock rather than the run's
-    // wall-clock end time. The two are identical in production (runsRepo
-    // uses `Date.now()`), but tests inject a fixed `now()` via service deps
-    // while runsRepo always uses the real clock — without this normalization
-    // a fixed-clock test month never matches the real-clock ledger entry
-    // and `getOverview` returns 0 spend.
-    const occurredAt = now();
-    for (const scope of scopes) {
-      const policy = budgetsRepo.findPolicy(companyId, scope.scopeKind, scope.scopeRefId);
-      budgetsRepo.createLedgerEntry({
-        companyId,
-        budgetPolicyId: policy?.id ?? null,
-        scopeKind: scope.scopeKind,
-        scopeRefId: scope.scopeRefId,
-        runId: run.id,
-        runKind: run.kind as BudgetLedgerEntry['runKind'],
-        threadId: run.threadId,
-        employeeId: run.employeeId,
-        runtimeProfileId,
-        routineId,
-        provider: run.provider,
-        model: run.model,
-        amountUsd: formatUsd(amountUsd),
-        costStatus,
-        occurredAt,
-      });
-      if (policy) {
-        await evaluatePolicyThresholds(rowToBudgetPolicy(policy), amountUsd, run.employeeId);
+    // Entered late, it still counts in the month it was spent in.
+    const occurredAt = Math.min(run.endedAt ?? now(), now());
+    const policies = runInTransaction(() => {
+      const charged: BudgetPolicy[] = [];
+      for (const [scopeKind, scopeRefId] of scopes) {
+        if (!scopeRefId) continue;
+        const policy = budgetsRepo.findPolicy(companyId, scopeKind, scopeRefId);
+        budgetsRepo.createLedgerEntry({
+          companyId,
+          budgetPolicyId: policy?.id ?? null,
+          scopeKind,
+          scopeRefId,
+          runId: run.id,
+          runKind: run.kind as BudgetLedgerEntry['runKind'],
+          threadId,
+          employeeId,
+          runtimeProfileId,
+          routineId,
+          provider: run.provider,
+          model: run.model,
+          amountUsd: formatUsd(amountUsd),
+          costStatus,
+          occurredAt,
+        });
+        if (policy) charged.push(rowToBudgetPolicy(policy));
       }
+      runsRepo.markPosted(runId);
+      return charged;
+    });
+    return { policies, amountUsd, employeeId, occurredAt };
+  }
+
+  /** Says which lines a run has crossed. Last month's lines are of no interest any more. */
+  async function followSpend(posted: PostedSpend): Promise<void> {
+    if (posted.occurredAt < currentMonthlyWindow(now()).startAt) return;
+    for (const policy of posted.policies) {
+      await evaluatePolicyThresholds(policy, posted.amountUsd, posted.employeeId);
     }
+  }
+
+  async function recordRunSpend(runId: string): Promise<void> {
+    const posted = postRunSpend(runId);
+    if (posted) await followSpend(posted);
+  }
+
+  /** Enters what is missing of a workspace. Every look at a budget begins with it. */
+  function settleSpend(companyId: string): boolean {
+    let isSettled = true;
+    const settled: PostedSpend[] = [];
+    try {
+      for (const runId of runsRepo.listUnposted(companyId)) {
+        const posted = postRunSpend(runId);
+        if (posted) settled.push(posted);
+      }
+    } catch (err) {
+      logger.error('[budgets] what a run cost could not be entered:', err);
+      isSettled = false;
+    }
+    void (async () => {
+      for (const posted of settled) await followSpend(posted);
+    })().catch((err) => logger.warn('[budgets] could not follow what a run cost', err));
+    return isSettled;
   }
 
   return {

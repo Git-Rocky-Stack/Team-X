@@ -21,6 +21,7 @@ import { createEventBus } from '../orchestrator/event-bus.js';
 import { type Orchestrator, buildOrchestrator } from '../orchestrator/index.js';
 import { createProactiveDispatcher } from '../orchestrator/proactive-dispatch.js';
 
+import { isProactiveEnabled as isProactiveEnabledFor } from './proactive-switch.js';
 import {
   type ProactiveTriggerService,
   createProactiveTriggerService,
@@ -37,6 +38,10 @@ describe('Scan for Work', () => {
   let events: EventType[];
   let asked: string[];
   let askedNames: string[];
+  /** The switch for every workspace. Each also has its own. */
+  let isMasterOn: boolean;
+  /** What the budgets say, and when. */
+  let admit: () => Promise<{ allowed: boolean; policy: null; reason: null }>;
   /** Runs while the first employee answers. */
   let duringFirstReply: () => void | Promise<void>;
 
@@ -85,6 +90,8 @@ describe('Scan for Work', () => {
     asked = [];
     askedNames = [];
     duringFirstReply = () => undefined;
+    isMasterOn = true;
+    admit = async () => ({ allowed: true, policy: null, reason: null });
 
     const bus = createEventBus({ repo: createEventsRepo(ctx.db) });
     bus.subscribe((event) => events.push(event.type));
@@ -94,11 +101,17 @@ describe('Scan for Work', () => {
       yield { delta: 'Done.' };
       yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
     };
+    const settingsRepo = {
+      getProactive: () => ({ enabled: isMasterOn, autonomyMode: 'balanced' as const }),
+    };
+    const isProactiveEnabled = (id: string) =>
+      isProactiveEnabledFor({ settingsRepo, companiesRepo: repos.companiesRepo }, id);
     orchestrator = buildOrchestrator({
       ...repos,
       bus,
       runInTransaction: (work) => ctx.db.transaction(work),
       calcCost: () => '0',
+      isProactiveEnabled,
       resolveSystemPrompt: async () => 'system',
       resolveProvider: async ({ name }) => {
         askedNames.push(name);
@@ -106,9 +119,6 @@ describe('Scan for Work', () => {
       },
       slots: 1,
     });
-    const settingsRepo = {
-      getProactive: () => ({ enabled: true, autonomyMode: 'balanced' as const }),
-    };
     const emit = (input: { type: EventType; companyId: string; payload: unknown }) =>
       bus.emit({ ...input, actorId: 'system', actorKind: 'system' });
     service = createProactiveTriggerService({
@@ -131,6 +141,8 @@ describe('Scan for Work', () => {
         orchestrator,
         bus: { emit },
         settingsRepo,
+        isProactiveEnabled,
+        budgetGovernance: { assertExecutionAllowed: () => admit() },
       }),
     });
   });
@@ -200,6 +212,82 @@ describe('Scan for Work', () => {
       expect(await scan).toEqual({ queuedCount: 0 });
       expect(asked).toEqual([]);
     });
+  });
+
+  describe.each([
+    [
+      'for every workspace',
+      () => {
+        isMasterOn = false;
+      },
+    ],
+    ['for this workspace', () => service.setEnabled({ companyId, enabled: false })],
+  ])('when proactive work is switched off %s', (_where, switchOff) => {
+    it('finishes the reply that is running and starts no other', async () => {
+      open('Alpha');
+      open('Beta');
+      duringFirstReply = () => void switchOff();
+      expect(await service.scanForWork({ companyId })).toEqual({ queuedCount: 1 });
+      expect(asked).toHaveLength(1);
+      expect(count('work.completed')).toBe(1);
+      expect(count('proactive.work_started')).toBe(1);
+      expect(count('proactive.error')).toBe(0);
+    });
+
+    it('does not start a turn that was waiting', async () => {
+      open('Alpha');
+      orchestrator.pause();
+      const scan = service.scanForWork({ companyId });
+      await vi.waitFor(() => expect(repos.turnRequestsRepo.list()).toHaveLength(1));
+      switchOff();
+      orchestrator.resume();
+      expect(await scan).toEqual({ queuedCount: 0 });
+      expect(asked).toEqual([]);
+      expect(count('proactive.work_started')).toBe(0);
+      expect(repos.turnRequestsRepo.list()).toEqual([]);
+    });
+
+    it('asks nobody after a budget check during which it happened', async () => {
+      open('Alpha');
+      const { allowed, policy, reason } = await admit();
+      admit = async () => {
+        switchOff();
+        return { allowed, policy, reason };
+      };
+      expect(await service.scanForWork({ companyId })).toEqual({ queuedCount: 0 });
+      expect(repos.threadsRepo.listByCompany(companyId)).toEqual([]);
+    });
+
+    it('does not start a scanned ticket that was taken over from the last session', async () => {
+      const ticketId = open('Alpha');
+      const threadId = repos.threadsRepo.create({ companyId, kind: 'dm', createdBy: iris });
+      const triggerMessageId = repos.messagesRepo.append({
+        threadId,
+        authorId: 'system',
+        authorKind: 'system',
+        content: 'Do it',
+      });
+      switchOff();
+      await orchestrator.enqueueAgentReply({
+        threadId,
+        employeeId: iris,
+        triggerMessageId,
+        source: { kind: 'work-scan', ticketId },
+      });
+      expect(asked).toEqual([]);
+    });
+  });
+
+  it('sends what the ticket says once its turn starts', async () => {
+    const ticketId = open('Leaflet', 'Send to print now.');
+    orchestrator.pause();
+    const scan = service.scanForWork({ companyId });
+    await vi.waitFor(() => expect(repos.turnRequestsRepo.list()).toHaveLength(1));
+    repos.ticketsRepo.update(ticketId, { description: 'Do not print.' });
+    orchestrator.resume();
+    expect(await scan).toEqual({ queuedCount: 1 });
+    expect(asked[0]).toContain('Do not print.');
+    expect(asked[0]).not.toContain('Send to print now.');
   });
 
   it('does not count or start a ticket that is closed while its turn waits', async () => {

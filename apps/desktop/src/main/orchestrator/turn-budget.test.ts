@@ -14,9 +14,10 @@ import { createEventsRepo } from '../db/repos/events.js';
 import { createMessagesRepo } from '../db/repos/messages.js';
 import { createRoutinesRepo } from '../db/repos/routines.js';
 import { createRunsRepo } from '../db/repos/runs.js';
+import { createScheduleItemsRepo } from '../db/repos/schedule-items.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
-import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
+import { type TurnSource, createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import {
   type BudgetGovernanceService,
@@ -40,6 +41,10 @@ describe('a turn and the budgets it counts against', () => {
   let preparations: number;
   /** Holds the prompt of the next turn until it is opened. */
   let gate: Promise<void> | undefined;
+  /** Holds the reply of the next model call until it is opened. */
+  let streamGate: Promise<void> | undefined;
+  /** The runtime profile Iris is bound to. */
+  let profileId: string | null;
 
   const createRepos = () => ({
     companiesRepo: createCompaniesRepo(ctx.db),
@@ -47,6 +52,7 @@ describe('a turn and the budgets it counts against', () => {
     threadsRepo: createThreadsRepo(ctx.db),
     messagesRepo: createMessagesRepo(ctx.db),
     ticketsRepo: createTicketsRepo(ctx.db),
+    scheduleItemsRepo: createScheduleItemsRepo(ctx.db),
     routinesRepo: createRoutinesRepo(ctx.db),
     runsRepo: createRunsRepo(ctx.db, { isPriceKnown: () => true }),
     budgetsRepo: createBudgetsRepo(ctx.db),
@@ -68,8 +74,10 @@ describe('a turn and the budgets it counts against', () => {
       resolveProvider: async () => ({
         providerName: 'p',
         model: 'm',
+        runtimeProfileId: profileId,
         stream: async function* () {
           modelCalls += 1;
+          await streamGate;
           yield { delta: 'Done.' };
           yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
         },
@@ -87,9 +95,14 @@ describe('a turn and the budgets it counts against', () => {
     modelCalls = 0;
     preparations = 0;
     gate = undefined;
+    streamGate = undefined;
+    profileId = null;
     budgets = createBudgetGovernanceService({
       ...repos,
-      runtimeProfilesService: { getProfileForEmployee: () => null },
+      runInTransaction: (work) => ctx.db.transaction(work),
+      runtimeProfilesService: {
+        getProfileForEmployee: () => (profileId ? { id: profileId } : null),
+      },
       bus,
       orchestrator: {
         pauseCompany: async (id) => {
@@ -132,7 +145,7 @@ describe('a turn and the budgets it counts against', () => {
   }
 
   /** Settles to why there was no answer, or null. */
-  function ask(threadId: string, employeeId = iris): Promise<string | null> {
+  function ask(threadId: string, employeeId = iris, source?: TurnSource): Promise<string | null> {
     const userMessageId = repos.messagesRepo.append({
       threadId,
       authorId: HUMAN_USER_ID,
@@ -140,13 +153,19 @@ describe('a turn and the budgets it counts against', () => {
       content: 'Go on',
     });
     return orchestrator
-      .enqueueChat({ threadId, employeeId, userMessageId })
+      .enqueueChat({ threadId, employeeId, userMessageId, source })
       .then(() => null)
       .catch((err: Error) => err.message);
   }
 
   async function spend(costUsd: string, threadId?: string): Promise<void> {
-    const runId = repos.runsRepo.start({ employeeId: iris, provider: 'p', model: 'm', threadId });
+    const runId = repos.runsRepo.start({
+      employeeId: iris,
+      provider: 'p',
+      model: 'm',
+      threadId,
+      runtimeProfileId: profileId,
+    });
     repos.runsRepo.finish(runId, {
       status: 'success',
       promptTokens: 1,
@@ -263,6 +282,72 @@ describe('a turn and the budgets it counts against', () => {
     });
   });
 
+  describe('while Iris goes from one runtime profile to another', () => {
+    let threadId: string;
+    const spentThrough = (scopeRefId: string) =>
+      budgets
+        .listLedgerEntries({ companyId, scopeKind: 'runtime-profile', scopeRefId })
+        .map(({ amountUsd }) => Number(amountUsd));
+    beforeEach(() => {
+      profileId = 'profile-a';
+      ({ threadId } = openTicket('Report'));
+    });
+
+    it('is held to the budget of the one its call would go through', async () => {
+      setBudget({ scopeKind: 'runtime-profile', scopeRefId: 'profile-a' });
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const outcome = ask(threadId);
+      await vi.waitFor(() => expect(preparations).toBe(1));
+      await spend('6');
+      profileId = 'profile-b';
+      open();
+
+      // Not through the first, which is used up. It is prepared again for the second.
+      expect(await outcome).toBeNull();
+      expect(preparations).toBe(2);
+      expect(modelCalls).toBe(1);
+      expect(spentThrough('profile-a')).toEqual([6]);
+      expect(spentThrough('profile-b')).toEqual([1]);
+    });
+
+    it('is refused when both of them are used up', async () => {
+      for (const scopeRefId of ['profile-a', 'profile-b']) {
+        setBudget({ scopeKind: 'runtime-profile', scopeRefId });
+      }
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const outcome = ask(threadId);
+      await vi.waitFor(() => expect(preparations).toBe(1));
+      await spend('6');
+      profileId = 'profile-b';
+      await spend('6');
+      open();
+
+      expect(await outcome).toContain("this runtime profile's budget");
+      expect(modelCalls).toBe(0);
+    });
+
+    it('is charged to the one its call went through', async () => {
+      let open = (): void => undefined;
+      streamGate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const outcome = ask(threadId);
+      await vi.waitFor(() => expect(modelCalls).toBe(1));
+      profileId = 'profile-b';
+      open();
+
+      expect(await outcome).toBeNull();
+      expect(spentThrough('profile-a')).toEqual([1]);
+      expect(spentThrough('profile-b')).toEqual([]);
+    });
+  });
+
   describe("on a routine's ticket", () => {
     let routineId: string;
     let ticket: { ticketId: string; threadId: string };
@@ -315,6 +400,51 @@ describe('a turn and the budgets it counts against', () => {
       await vi.waitFor(() => expect(repos.turnRequestsRepo.list()).toEqual([]));
       expect(modelCalls).toBe(0);
       expect(spentByRoutine()).toBe(6);
+    });
+
+    describe('when the schedule asks for it in another conversation', () => {
+      let threadId: string;
+      let source: TurnSource;
+      beforeEach(() => {
+        threadId = repos.threadsRepo.create({ companyId, kind: 'dm', createdBy: iris });
+        const startsAt = Date.now();
+        const scheduleItemId = repos.scheduleItemsRepo.create({
+          companyId,
+          title: 'Weekly numbers',
+          startsAt,
+          createdById: HUMAN_USER_ID,
+          assigneeId: iris,
+          ticketId: ticket.ticketId,
+        });
+        source = { kind: 'schedule', scheduleItemId, startsAt };
+      });
+
+      it("stops at the routine's cap", async () => {
+        expect(await ask(threadId, iris, source)).toContain("this routine's budget");
+        expect(modelCalls).toBe(0);
+      });
+
+      it('stops there after a restart too', async () => {
+        orchestrator.pause();
+        const outcome = ask(threadId, iris, source);
+        await orchestrator.shutdown();
+        await outcome;
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        orchestrator = build();
+        recoverQueuedTurns({ ...repos, bus, orchestrator });
+        await vi.waitFor(() => expect(repos.turnRequestsRepo.list()).toEqual([]));
+        expect(modelCalls).toBe(0);
+      });
+
+      it('charges the routine, and not for what else is said there', async () => {
+        const [policy] = budgets.listPolicies(companyId);
+        budgets.updatePolicy({ policyId: policy?.id ?? '', hardCapUsd: '50' });
+        expect(await ask(threadId, iris, source)).toBeNull();
+        expect(spentByRoutine()).toBe(7);
+        expect(await ask(threadId)).toBeNull();
+        expect(modelCalls).toBe(2);
+        expect(spentByRoutine()).toBe(7);
+      });
     });
 
     it('stops there in a conversation of its own that is about the ticket', async () => {

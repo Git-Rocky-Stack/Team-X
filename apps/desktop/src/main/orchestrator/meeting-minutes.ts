@@ -23,6 +23,7 @@ import { generateTraceId } from '@team-x/shared-types';
 import { z } from 'zod';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
+import type { ModelCallGate } from '../services/model-call-gate.js';
 
 import type {
   BuildOrchestratorOptions,
@@ -40,6 +41,8 @@ export interface MeetingMinutesModelDeps {
   runsRepo: OrchestratorRunsRepo;
   calcCost: CostCalculator;
   budgetGovernance?: BuildOrchestratorOptions['budgetGovernance'];
+  /** The last look before the model is called. */
+  gate: Pick<ModelCallGate, 'assertOpen'>;
   /** Abort the call after this long; default 60s so a stuck provider cannot hang meeting end. */
   timeoutMs?: number;
   now?: () => number;
@@ -175,26 +178,32 @@ export async function generateMeetingMinutes(
 ): Promise<ParsedMeetingMinutes> {
   const now = deps.now ?? Date.now;
 
-  if (deps.budgetGovernance?.assertExecutionAllowed) {
-    const admission = await deps.budgetGovernance.assertExecutionAllowed({
-      companyId: input.companyId,
-      employeeId: input.chair.id,
+  const payer = { companyId: input.companyId, employeeId: input.chair.id };
+  const askBudgets = async (runtimeProfileId?: string | null) => {
+    const admission = await deps.budgetGovernance?.assertExecutionAllowed?.({
+      ...payer,
+      ...(runtimeProfileId === undefined ? {} : { runtimeProfileId }),
       executionKind: 'agentic',
     });
-    if (!admission.allowed) {
+    if (admission && !admission.allowed) {
       throw new Error(
         `budget policy blocked the minutes call: ${admission.reason ?? 'execution not allowed'}`,
       );
     }
-  }
-
+  };
+  await askBudgets();
   const resolved = await deps.resolveProvider(input.chair);
+  const { runtimeProfileId = null } = resolved;
+  // Finding the provider took a while. Nothing may wait between this and the open run.
+  await askBudgets(runtimeProfileId);
+  deps.gate.assertOpen({ ...payer, runtimeProfileId });
   const runId = deps.runsRepo.start({
     employeeId: input.chair.id,
     provider: resolved.providerName,
     model: resolved.model,
     threadId: input.threadId,
     traceId: generateTraceId(),
+    runtimeProfileId,
   });
 
   const controller = new AbortController();

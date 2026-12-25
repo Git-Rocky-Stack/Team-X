@@ -16,6 +16,7 @@ import { runGovernedCompletion } from '../services/governed-completion.js';
 
 import { calcCost } from './cost.js';
 import type { GovernanceServices } from './governance-services.js';
+import type { PlatformServices } from './platform-services.js';
 import type { ProviderRouting } from './provider-routing.js';
 import type { RagAndContext } from './rag.js';
 import type { Repositories } from './repositories.js';
@@ -23,6 +24,7 @@ import { runtime } from './runtime-state.js';
 
 export interface EnhancedAiDeps
   extends Pick<Repositories, 'settingsRepo' | 'companiesRepo' | 'employeesRepo' | 'runsRepo'>,
+    Pick<PlatformServices, 'modelCallGate'>,
     Pick<GovernanceServices, 'providersService'>,
     Pick<ProviderRouting, 'resolveProvider' | 'providerFactory'>,
     Pick<RagAndContext, 'ragService'> {
@@ -41,6 +43,7 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
     resolveProvider,
     providerFactory,
     ragService,
+    modelCallGate,
   } = deps;
 
   if (ragService === null) {
@@ -97,7 +100,7 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
           calcCost,
           ...(budget ? { recordRunSpend: (runId: string) => budget.recordRunSpend(runId) } : {}),
         },
-        isBudgetBlocked: (payer) => budget?.isCapReached(payer) ?? false,
+        gate: modelCallGate,
       },
       {
         companyId: company.id,

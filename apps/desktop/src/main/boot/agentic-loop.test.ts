@@ -23,6 +23,7 @@ import { createVaultRepo } from '../db/repos/vault.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 import { createBudgetGovernanceService } from '../services/budget-governance-service.js';
+import { createModelCallGate } from '../services/model-call-gate.js';
 
 import { type AgenticLoopDeps, bootAgenticLoop } from './agentic-loop.js';
 import { runtime } from './runtime-state.js';
@@ -73,6 +74,7 @@ describe('the cost of a planner run', () => {
       runsRepo,
       ticketsRepo,
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: { getProfileForEmployee: () => null },
     });
     deps = {
@@ -89,6 +91,10 @@ describe('the cost of a planner run', () => {
       settingsRepo: createSettingsRepo(ctx.db),
       pendingDelegationsRepo: createPendingDelegationsRepo(ctx.db),
       budgetGovernanceService: budgets,
+      modelCallGate: createModelCallGate({
+        companiesRepo: createCompaniesRepo(ctx.db),
+        isCapReached: (payer) => budgets.isCapReached(payer),
+      }),
       bus: createEventBus({ repo: createEventsRepo(ctx.db) }),
       testMode: false,
       roleLoader: { getSpec: () => null } as unknown as AgenticLoopDeps['roleLoader'],
@@ -152,7 +158,9 @@ describe('the cost of a planner run', () => {
 
   it('ends with the reason when a budget does not allow what a tool asks', async () => {
     const admit = vi.spyOn(budgets, 'assertExecutionAllowed');
-    admit.mockResolvedValueOnce({ allowed: true, policy: null, reason: null, approvalItem: null });
+    const allowed = { allowed: true, policy: null, reason: null, approvalItem: null };
+    // The start asks twice: before its provider is found, and after.
+    admit.mockResolvedValueOnce(allowed).mockResolvedValueOnce(allowed);
     admit.mockResolvedValueOnce({
       allowed: false,
       policy: null,

@@ -25,6 +25,7 @@ import type { LibraryService } from '../services/local-gguf/library-service.js';
 import type { PoolService } from '../services/local-gguf/pool-service.js';
 import type { RuntimeService } from '../services/local-gguf/runtime-service.js';
 import type { McpHost } from '../services/mcp-host.js';
+import type { ModelCallGate } from '../services/model-call-gate.js';
 import type { ProactiveTriggerService } from '../services/proactive-trigger-service.js';
 import type { RoutineService } from '../services/routine-service.js';
 
@@ -59,6 +60,8 @@ export interface RuntimeState {
    * tear-down handles and to stay safe during early-crash cleanup.
    */
   agenticLoopServiceInstance: AgenticLoopService | null;
+  /** The last look before a model is called outside an agent turn. A quit closes it first. */
+  modelCallGateInstance: ModelCallGate | null;
   /**
    * Copilot analyzer (M33 T4) — periodic + event-triggered scheduler
    * producing proactive insights for each company. Observes the
@@ -113,6 +116,7 @@ export const runtime: RuntimeState = {
   commandServiceInstance: null,
   heartbeatServiceInstance: null,
   agenticLoopServiceInstance: null,
+  modelCallGateInstance: null,
   copilotAnalyzerServiceInstance: null,
   proactiveTriggerServiceInstance: null,
   routineServiceInstance: null,

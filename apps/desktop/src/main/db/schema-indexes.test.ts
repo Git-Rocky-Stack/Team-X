@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCompaniesRepo } from './repos/companies.js';
 import { createMessagesRepo } from './repos/messages.js';
 import { createThreadsRepo } from './repos/threads.js';
+import * as runBillsSchema from './schema-run-bills.js';
 import * as ticketRemovalsSchema from './schema-ticket-removals.js';
 import * as turnRequestsSchema from './schema-turn-requests.js';
+import * as withdrawnMessagesSchema from './schema-withdrawn-messages.js';
 import * as schema from './schema.js';
 import { type TestDbHandle, makeTestDb } from './test-helpers.js';
 
@@ -23,7 +25,13 @@ describe('indexes', () => {
 
   it('are all created by a migration', () => {
     const existing = new Set(column("SELECT name FROM sqlite_master WHERE type = 'index'", 0));
-    const declared = [schema, turnRequestsSchema, ticketRemovalsSchema]
+    const declared = [
+      schema,
+      turnRequestsSchema,
+      ticketRemovalsSchema,
+      runBillsSchema,
+      withdrawnMessagesSchema,
+    ]
       .flatMap((tables) => Object.values(tables))
       .filter((value) => is(value, SQLiteTable))
       .flatMap((table) => getTableConfig(table).indexes.map((index) => index.config.name));
@@ -31,6 +39,8 @@ describe('indexes', () => {
     expect(declared.length).toBeGreaterThan(50);
     expect(declared).toContain('ux_turn_requests_message');
     expect(declared).toContain('idx_ticket_removals_employee');
+    expect(declared).toContain('idx_run_bills_posted');
+    expect(declared).toContain('idx_withdrawn_messages_message');
     expect(declared.filter((name) => !existing.has(name))).toEqual([]);
   });
 

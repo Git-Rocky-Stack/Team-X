@@ -304,6 +304,7 @@ function baseDeps(overrides: Partial<CopilotAnalyzerServiceDeps> = {}): {
     runsRepo,
     copilotInsightsRepo: insightsRepo,
     copilotEventWindow: makeFakeWindow([]),
+    gate: { isArchived: () => false, assertOpen: () => undefined },
     bus: bus.bus,
     orchestrator: orch.orchestrator,
     resolveComplete: resolved,

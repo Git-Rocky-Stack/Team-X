@@ -14,7 +14,13 @@ const stateAfter = (...steps: Step[]) =>
       applyTurnEvent(state, {
         type,
         actorId: 'ada',
-        payload: { threadId, messageId: `msg-${threadId}`, employeeId: 'ada', ...payload },
+        payload: {
+          threadId,
+          messageId: `msg-${threadId}`,
+          employeeId: 'ada',
+          offset: state.turns[threadId]?.text.length ?? 0,
+          ...payload,
+        },
       } as unknown as DashboardEvent),
     NOTHING,
   );
@@ -66,6 +72,17 @@ describe('applyTurnEvent', () => {
       currentStream: 'Patching',
       lastThreadId: 'ticket',
     });
+  });
+
+  it('knows where the words begin that it has seen, also after some were missed', () => {
+    const joined = stateAfter(['token.delta', 'dm', { offset: 7, delta: 'done' }]);
+    expect(joined.turns.dm).toMatchObject({ from: 7, text: 'done' });
+    const again = stateAfter(
+      ['work.started', 'dm'],
+      ['token.delta', 'dm', { offset: 0, delta: 'Nearly ' }],
+      ['token.delta', 'dm', { offset: 11, delta: ' now' }],
+    );
+    expect(again.turns.dm).toMatchObject({ from: 11, text: ' now' });
   });
 
   it('keeps the reason a chat failed when other work starts', () => {

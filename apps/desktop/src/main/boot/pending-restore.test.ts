@@ -39,6 +39,30 @@ it('starts with the old data, and says so, when a backup cannot be restored', as
   );
 });
 
+it('names the files that a restored workspace lists and nobody has', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  outcome.mockImplementation(async (_paths, _migrations, reportMissing) => {
+    for (let count = 1; count <= 12; count += 1) {
+      reportMissing({ slug: 'acme', path: `ab/plan-${count}.md` });
+    }
+    return true;
+  });
+  await finishPendingRestore();
+  const [title, text] = present(showErrorBox.mock.lastCall);
+  expect(title).toBe('The backup was restored without 12 files');
+  expect(text).toContain('acme: ab/plan-1.md');
+  expect(text).toContain('acme: ab/plan-10.md');
+  expect(text).not.toContain('plan-11.md');
+  expect(text).toContain('and 2 more');
+});
+
+it('says nothing when the whole backup was restored', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  outcome.mockResolvedValue(true);
+  await finishPendingRestore();
+  expect(showErrorBox).not.toHaveBeenCalled();
+});
+
 it('knows the migrations of this version, and runs them on a restored database', async () => {
   outcome.mockResolvedValue(false);
   await finishPendingRestore();

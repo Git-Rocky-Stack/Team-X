@@ -206,6 +206,7 @@ describe('copilot budget trigger over a real agentic run', () => {
       messagesRepo: { append: () => `msg-${++ids}` },
       runsRepo: { start: () => `run-${++ids}`, finish: () => undefined },
       bus,
+      gate: { isArchived: () => false, assertOpen: () => undefined },
       orchestrator: { isCompanyPaused: () => false },
       buildTools: () => [PROBE_TOOL, THROWING_TOOL],
       resolveComplete: async () => ({

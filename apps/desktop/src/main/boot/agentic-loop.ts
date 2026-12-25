@@ -24,6 +24,7 @@ import { buildWriteSideTools } from '../services/agentic-tools-write.js';
 import { createAgenticTools } from '../services/agentic-tools.js';
 import type { EnhancedAiService } from '../services/enhanced-ai.js';
 import { runGovernedCompletion } from '../services/governed-completion.js';
+import { askBudgets } from '../services/model-call-gate.js';
 import {
   PLANNER_DEFAULTS,
   type WriteSideCompleteFn,
@@ -55,7 +56,7 @@ export interface AgenticLoopDeps
       | 'copilotInsightsRepo'
       | 'settingsRepo'
     >,
-    Pick<PlatformServices, 'testMode' | 'bus'>,
+    Pick<PlatformServices, 'testMode' | 'bus' | 'modelCallGate'>,
     Pick<GovernanceServices, 'ticketsRepo' | 'pendingDelegationsRepo' | 'budgetGovernanceService'>,
     Pick<ProviderRouting, 'resolveProvider'> {
   roleLoader: RoleLoader;
@@ -80,6 +81,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
     ticketsRepo,
     pendingDelegationsRepo,
     budgetGovernanceService,
+    modelCallGate,
     resolveProvider,
     roleLoader,
     enhancedAiService,
@@ -159,6 +161,7 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
       finish: (id, input) => runsRepo.finish(id, input),
     },
     budgetGovernance: budgetGovernanceService,
+    gate: modelCallGate,
     bus,
     orchestrator: {
       // The `runtime.orchestrator` handle is nullable during the
@@ -307,20 +310,18 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
             `[agentic-loop] Write-side actor "${employee.id}" not found in employees repo.`,
           );
         }
-        const admission = await budgetGovernanceService.assertExecutionAllowed({
-          companyId,
-          employeeId: actorRow.id,
-          executionKind: 'agentic',
-        });
-        if (!admission.allowed) {
-          throw new Error(admission.reason ?? 'A budget does not allow this model call.');
-        }
+        const checks = { budgetGovernance: budgetGovernanceService };
+        const payer = { companyId, employeeId: actorRow.id, executionKind: 'agentic' as const };
+        await askBudgets(checks, payer);
         // The same runtime-profile-aware resolution every other model call uses
         // (one execution policy, audit P1-8): a runtime profile bound to this
         // employee applies here too, and Settings → Privacy is enforced once.
         const resolved = await resolveProvider(actorRow);
+        const { runtimeProfileId = null } = resolved;
+        await askBudgets(checks, { ...payer, runtimeProfileId });
         const text = await runGovernedCompletion(
           {
+            gate: modelCallGate,
             accounting: {
               runsRepo,
               calcCost,
@@ -435,7 +436,8 @@ export function bootAgenticLoop(deps: AgenticLoopDeps): AgenticLoopService {
           costUsd: Number(bill.costUsd),
         };
       };
-      return { complete, provider: providerName, model, bill: calls.bill };
+      const { runtimeProfileId } = resolved;
+      return { complete, provider: providerName, model, runtimeProfileId, bill: calls.bill };
     },
     // Settings → Agentic Loop (Max Steps / Max Tokens / Timeout), read at
     // each run start so a change applies to the next run. The UI's "Max

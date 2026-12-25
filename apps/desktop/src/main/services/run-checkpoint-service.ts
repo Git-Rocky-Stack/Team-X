@@ -127,6 +127,16 @@ export function createRunCheckpointService({
         .map(rowToCheckpoint);
     },
 
+    /** Forgets that a turn waited for an approval: it was called off, and nothing goes on from it. */
+    dropApprovalCheckpoints(input: {
+      companyId: string;
+      threadId: string;
+      employeeId: string;
+      since: number;
+    }): void {
+      runCheckpointsRepo.deleteAwaitingApproval(input);
+    },
+
     createCheckpoint(input: CreateRunCheckpointInput): RunCheckpoint {
       const progressSummary = input.progressSummary.trim();
       if (progressSummary.length === 0) {

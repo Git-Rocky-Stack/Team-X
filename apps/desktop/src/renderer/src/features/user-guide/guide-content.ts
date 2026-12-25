@@ -500,7 +500,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Select someone in the team list to talk to them. Ctrl Enter sends. If they are still writing, your message waits and is answered next. Stop ends the reply early. When nothing is being written, it gives up the messages that wait.',
+        text: 'Select someone in the team list to talk to them. Ctrl Enter sends. If they are still writing, your message waits and is answered next. Stop ends the reply early. When nothing is being written, it gives up the messages that wait, which then stay in the chat but are not sent again.',
       },
       {
         kind: 'paragraph',

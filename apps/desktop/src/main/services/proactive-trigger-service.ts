@@ -30,6 +30,8 @@ import type {
 
 import { parseRecord } from '../db/json-columns.js';
 
+import { isProactiveEnabled } from './proactive-switch.js';
+
 // ---------------------------------------------------------------------------
 // Public interfaces
 // ---------------------------------------------------------------------------
@@ -252,11 +254,7 @@ export function createProactiveTriggerService(
    * persisted an explicit opt-out (`settings.proactiveEnabled === false`).
    */
   function isEnabled(companyId: string): boolean {
-    const settings = deps.settingsRepo.getProactive();
-    if (!settings.enabled) return false;
-    const row = deps.companiesRepo.getById(companyId);
-    if (!row) return true;
-    return parseRecord(row.settingsJson)?.proactiveEnabled !== false;
+    return isProactiveEnabled(deps, companyId);
   }
 
   /**
@@ -521,6 +519,9 @@ Use the decompose_project tool to generate the proposal.`;
 
     try {
       for (const ticket of unassignedTickets) {
+        // Each reply takes its time, and somebody may switch this off meanwhile.
+        if (!isEnabled(companyId)) break;
+
         // Check authority if ticket was filed by an employee
         if (ticket.reporterKind === 'employee' && ticket.reporterId) {
           const authority = deps.authorityResolver.resolveEmployee(companyId, ticket.reporterId);
@@ -593,7 +594,7 @@ Use the decompose_project tool to generate the proposal.`;
             sourceTicketId: ticket.id,
           });
 
-          // Closed or taken since the scan listed it, and so no work for a scan.
+          // Closed, taken or switched off since the scan listed it, and so no work for a scan.
           if (!dispatched.success && dispatched.error === 'not_needed') continue;
           if (!dispatched.success) {
             // The dispatcher already emitted the precise reason

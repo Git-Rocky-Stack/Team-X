@@ -71,6 +71,7 @@ describe('budget governance service', () => {
       runsRepo,
       ticketsRepo,
       routinesRepo,
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -197,6 +198,7 @@ describe('budget governance service', () => {
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -247,6 +249,7 @@ describe('budget governance service', () => {
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -347,6 +350,7 @@ describe('budget governance service — H8 audit (2026-05-07): cancelled & error
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -560,5 +564,121 @@ describe('budget governance service — H8 audit (2026-05-07): cancelled & error
       expect.objectContaining({ type: 'budget.approvalRequested' }),
     );
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'budget.companyPaused' }));
+  });
+});
+
+describe('a run whose cost could not be entered', () => {
+  const CAP = { companyId: 'company-1', scopeKind: 'employee', scopeRefId: 'employee-1' } as const;
+  const payer = { companyId: 'company-1', employeeId: 'employee-1' };
+  let runsRepo: ReturnType<typeof createRunsRepo>;
+  let service: ReturnType<typeof build>;
+
+  const build = () =>
+    createBudgetGovernanceService({
+      budgetsRepo: createBudgetsRepo(ctx.db),
+      employeesRepo: createEmployeesRepo(ctx.db),
+      runsRepo,
+      ticketsRepo: createTicketsRepo(ctx.db),
+      routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
+      runtimeProfilesService: { getProfileForEmployee: () => null },
+    });
+  const breakLedger = () =>
+    ctx.raw.run(`CREATE TRIGGER broken BEFORE INSERT ON budget_ledger_entries
+      WHEN NEW.scope_kind = 'employee' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  const repairLedger = () => ctx.raw.run('DROP TRIGGER broken');
+  function finishRun(costUsd = '1.000000'): string {
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    runsRepo.finish(runId, {
+      status: 'success',
+      promptTokens: 1,
+      completionTokens: 1,
+      latencyMs: 1,
+      costUsd,
+    });
+    return runId;
+  }
+  const spent = () =>
+    Object.fromEntries(
+      service
+        .listLedgerEntries({ companyId: 'company-1' })
+        .map(({ scopeKind, amountUsd }) => [scopeKind, Number(amountUsd)]),
+    );
+  const admit = () => service.assertExecutionAllowed({ ...payer, executionKind: 'agentic' });
+
+  beforeEach(() => {
+    runsRepo = createRunsRepo(ctx.db);
+    service = build();
+  });
+
+  it('is entered in every budget or in none', async () => {
+    breakLedger();
+    await expect(service.recordRunSpend(finishRun())).rejects.toThrow('disk full');
+    expect(spent()).toEqual({});
+  });
+
+  it('is entered before anything else may start', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '1' });
+    breakLedger();
+    await expect(service.recordRunSpend(finishRun())).rejects.toThrow('disk full');
+    repairLedger();
+
+    expect(await admit()).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('Budget cap reached'),
+    });
+    expect(service.isCapReached(payer)).toBe(true);
+    expect(spent()).toEqual({ company: 1, employee: 1 });
+  });
+
+  it('is entered at the next start of the app', async () => {
+    finishRun();
+    service = build();
+    await service.reevaluateCompanyPause('company-1');
+    expect(spent()).toEqual({ company: 1, employee: 1 });
+  });
+
+  it('holds work back that has a budget for as long as it cannot be entered', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    breakLedger();
+    finishRun();
+    expect(await admit()).toMatchObject({ allowed: true });
+    expect(service.isCapReached(payer)).toBe(false);
+
+    service.createPolicy({ ...CAP, hardCapUsd: '100' });
+    expect(await admit()).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('could not save what an earlier run cost'),
+    });
+    expect(service.isCapReached(payer)).toBe(true);
+    expect(error).toHaveBeenCalled();
+
+    repairLedger();
+    expect(await admit()).toMatchObject({ allowed: true });
+    expect(service.isCapReached(payer)).toBe(false);
+  });
+
+  it('is entered once, however often that is asked', async () => {
+    const runId = finishRun();
+    await service.recordRunSpend(runId);
+    await service.recordRunSpend(runId);
+    await admit();
+    expect(service.listLedgerEntries({ companyId: 'company-1' })).toHaveLength(2);
+  });
+
+  it('counts in the month it ended in, also when it is entered later', async () => {
+    const runId = finishRun();
+    ctx.raw.run(`UPDATE runs SET ended_at = 1000 WHERE id = '${runId}'`);
+    await admit();
+    expect(service.listLedgerEntries({ companyId: 'company-1' })[0]?.occurredAt).toBe(1000);
+    expect(service.getOverview('company-1').companySpendUsd).toBe('0');
+  });
+
+  it('is not entered again when an older version of the app has entered it', async () => {
+    const runId = finishRun();
+    ctx.raw.run('DELETE FROM run_bills');
+    await service.recordRunSpend(runId);
+    await service.recordRunSpend(runId);
+    expect(service.listLedgerEntries({ companyId: 'company-1' })).toHaveLength(2);
   });
 });

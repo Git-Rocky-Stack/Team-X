@@ -15,6 +15,8 @@ import type {
 
 import type { TurnBill } from '../orchestrator/turn-bill.js';
 
+import type { ModelCallGate } from './model-call-gate.js';
+
 /**
  * Minimal employee projection used by the loop to (a) author messages
  * + bus events with the actor's identity, and (b) hand the level-aware
@@ -79,6 +81,7 @@ export interface AgenticLoopRunsRepoStartInput {
   model: string;
   threadId?: string;
   kind?: 'work' | 'agentic' | 'copilot';
+  runtimeProfileId?: string | null;
   /**
    * W3C-format trace ID propagated by the orchestrator that opened this
    * run. Threaded into `runs.start` and onto every event emitted during
@@ -166,6 +169,8 @@ export interface AgenticLoopResolvedComplete {
   complete: LoopCompleteFn;
   provider: string;
   model: string;
+  /** The runtime profile it goes through, whose budget pays for the calls. */
+  runtimeProfileId?: string | null;
   /**
    * What the run's model calls have cost until now, a stopped one included.
    * Without it the run costs what its steps add up to.
@@ -187,11 +192,13 @@ export interface AgenticLoopServiceDeps {
     assertExecutionAllowed(input: {
       companyId: string;
       employeeId?: string | null;
-      routineId?: string | null;
+      runtimeProfileId?: string | null;
       executionKind: 'agentic';
     }): Promise<{ allowed: boolean; reason: string | null }>;
     recordRunSpend(runId: string): Promise<void>;
   };
+  /** The last look before a model is called. */
+  gate: Pick<ModelCallGate, 'isArchived' | 'assertOpen'>;
   bus: AgenticLoopEventBus;
   orchestrator: AgenticLoopOrchestratorLike;
   /**

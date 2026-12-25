@@ -9,6 +9,7 @@ import { type ToolSpec, buildProviderTools } from '@team-x/provider-router';
 import { userDataDir } from '../db/paths.js';
 import { type Orchestrator, type ResolveTools, buildOrchestrator } from '../orchestrator/index.js';
 import { buildChatActionTools } from '../services/chat-action-tools.js';
+import { isProactiveEnabled } from '../services/proactive-switch.js';
 import { type RoleLoader, createRoleLoader } from '../services/role-loader.js';
 import { appendExecutionPolicy } from '../services/system-prompt.js';
 import { createToolAccessResolver } from '../services/tool-access.js';
@@ -211,6 +212,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     turnRequestsRepo,
     runInTransaction,
     calcCost,
+    isProactiveEnabled: (id) => isProactiveEnabled({ settingsRepo, companiesRepo }, id),
     resolveSystemPrompt: async ({ employee, company }) => {
       const rolePrompt = await roleLoader.resolveSystemPrompt({ employee, company });
       const skillBundle = await skillsService.materializePromptBundle({

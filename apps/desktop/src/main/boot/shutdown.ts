@@ -8,7 +8,8 @@ import { type RuntimeState, runtime } from './runtime-state.js';
 /**
  * What a quit stops, in this order:
  *
- *   1. Everything that starts work on its own: timers and event listeners.
+ *   1. Everything that starts work on its own: model calls outside a turn, timers
+ *      and event listeners.
  *   2. The work itself. Command-palette runs and the orchestrator's turns get
  *      their last rows written, so nothing is left "running" in the database.
  *   3. What that work ran on: model servers, downloads, watchers, IPC, tools.
@@ -16,6 +17,7 @@ import { type RuntimeState, runtime } from './runtime-state.js';
  * The database closes after all of them, because each may write a last row.
  */
 const STEPS = [
+  step('modelCallGateInstance', (modelCalls) => modelCalls.close()),
   step('heartbeatServiceInstance', (heartbeat) => heartbeat.stop()),
   step('companyPausesInstance', (pauses) => pauses.stop()),
   step('routineServiceInstance', (routines) => routines.stopAll()),

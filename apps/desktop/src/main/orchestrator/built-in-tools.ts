@@ -28,6 +28,7 @@ import type { AgentMessagePayload } from '@team-x/shared-types';
 import { type EmployeeRow, FIRED_STATUS } from '../db/repos/employees.js';
 import type { AppendMessageInput } from '../db/repos/messages.js';
 import type { GetOrCreateEmployeeDmThreadInput } from '../db/repos/threads.js';
+import type { TurnSource } from '../db/repos/turn-requests.js';
 import type { ToolAccess } from '../services/tool-permissions.js';
 
 import type { EventBus } from './event-bus.js';
@@ -61,6 +62,7 @@ export type EnqueueAgentReplyFn = (args: {
   threadId: string;
   employeeId: string;
   triggerMessageId: string;
+  source?: TurnSource;
 }) => Promise<void>;
 
 export type DelegatedMessagePriority = 'low' | 'medium' | 'high' | 'critical';
@@ -324,6 +326,9 @@ export function buildSendMessageTool(
           threadId: replyThreadId,
           employeeId: args.recipientEmployeeId,
           triggerMessageId: replyTriggerMessageId,
+          ...(assignment
+            ? { source: { kind: 'delegation' as const, ticketId: assignment.ticketId } }
+            : {}),
         })
         .catch((err: unknown) => {
           console.error(

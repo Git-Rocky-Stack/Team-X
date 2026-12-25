@@ -101,7 +101,7 @@ export interface ContextAssemblerServiceDeps {
     getById(id: string): ThreadRow | null;
   };
   messagesRepo: {
-    listByThread(threadId: string): MessageRow[];
+    listStanding(threadId: string, readerId?: string): MessageRow[];
   };
   employeesRepo?: ContextAssemblerEmployeesRepo;
   ticketsRepo: {
@@ -184,7 +184,9 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
         );
       }
 
-      const conversation = input.conversation ?? messagesRepo.listByThread(input.threadId);
+      const conversation =
+        input.conversation ??
+        messagesRepo.listStanding(input.threadId, input.employeeId ?? undefined);
       const recentTurns = withTaskLast(conversation, input.taskMessageId)
         .filter(shouldIncludeTurn)
         .slice(-(input.recentTurnLimit ?? DEFAULT_CONTEXT_RECENT_TURN_LIMIT))

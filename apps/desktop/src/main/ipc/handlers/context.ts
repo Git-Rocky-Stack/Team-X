@@ -14,11 +14,21 @@ import type {
 
 import { type EmployeeRow, FIRED_STATUS } from '../../db/repos/employees.js';
 import type { TicketRow } from '../../db/repos/tickets.js';
+import type { TurnRequest, TurnSource } from '../../db/repos/turn-requests.js';
+import { startTurn } from '../../orchestrator/start-turn.js';
 import { announceTicketStatus } from '../../services/announce-ticket-status.js';
 
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID, type IpcHandlerDeps } from './deps.js';
 import { assertEmployed, rowToScheduleItem, schedulePriorityWeight } from './mappers.js';
+
+/** Something said on a ticket, and who is to answer it. */
+export interface TicketQuestion {
+  threadId: string;
+  message: { authorKind: 'user' | 'system'; content: string };
+  employeeIds: string[];
+  source?: TurnSource;
+}
 
 /**
  * State every handler module shares: the injected dependencies plus the
@@ -37,6 +47,8 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     scheduleItemsRepo,
     agentWakeupRequestsRepo,
     orchestrator,
+    turnRequestsRepo,
+    runInTransaction,
     vaultService,
     bus,
   } = deps;
@@ -227,30 +239,36 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     return rows;
   }
 
-  function enqueueTicketParticipantWakeups(args: {
-    ticket: TicketRow;
-    threadId: string;
-    messageId: string;
-    excludeEmployeeIds?: Set<string>;
-    reason: string;
-  }): void {
-    const excluded = args.excludeEmployeeIds ?? new Set<string>();
-    for (const employee of listTicketParticipantRows(args.ticket, args.threadId)) {
-      if (excluded.has(employee.id) || employee.status === FIRED_STATUS) continue;
-      orchestrator
-        .enqueueChat({
-          threadId: args.threadId,
-          employeeId: employee.id,
-          userMessageId: args.messageId,
-        })
-        .catch((err: unknown) => {
-          console.error(
-            `[ipc] ${args.reason}: orchestrator turn failed for ticket=${args.ticket.id}, employee=${employee.id}:`,
-            err,
-          );
-        });
-    }
+  /**
+   * Says something in a ticket's conversation and asks people to answer it. All of
+   * that is stored together, with whatever else `prepare` writes, or nothing is: what
+   * is acknowledged is answered, also after a restart, and what fails can be sent
+   * again. The turns start with `start`, once the caller has done what comes first.
+   */
+  function askOnTicket(companyId: string, prepare: () => TicketQuestion) {
+    const { threadId, messageId, requests } = runInTransaction(() => {
+      const { threadId, message, employeeIds, source } = prepare();
+      const messageId = messagesRepo.append({ threadId, authorId: HUMAN_USER_ID, ...message });
+      threadsRepo.updateLastMessageAt(threadId, Date.now());
+      const requests = employeeIds.map(
+        (employeeId): TurnRequest => ({ kind: 'chat', threadId, employeeId, messageId, source }),
+      );
+      for (const request of requests) turnRequestsRepo.add(request);
+      return { threadId, messageId, requests };
+    });
+    const start = () => {
+      for (const request of requests) {
+        startTurn({ orchestrator, messagesRepo, bus }, { companyId, ...request });
+      }
+    };
+    return { threadId, messageId, start };
   }
+
+  /** Those who answer what is said on a ticket. */
+  const listAnswering = (ticket: TicketRow, threadId: string): string[] =>
+    listTicketParticipantRows(ticket, threadId)
+      .filter(({ status }) => status !== FIRED_STATUS)
+      .map(({ id }) => id);
 
   /** Every row a request points at must exist in the workspace it is for. */
   function validateLinks(
@@ -311,6 +329,14 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
       console.error(`[ipc] schedule: failed to cancel wakeup ${wakeupRequestId}:`, err);
     }
   }
+
+  /** Scheduled work somebody was asked for and has not started on. */
+  const listWaitingScheduledWork = () =>
+    turnRequestsRepo
+      .list()
+      .flatMap(({ source, ...request }) =>
+        source?.kind === 'schedule' ? [{ ...request, itemId: source.scheduleItemId }] : [],
+      );
 
   function hasWaitingWakeup(wakeupRequestId: string | null): boolean {
     if (!wakeupRequestId) return false;
@@ -440,12 +466,14 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     ensureTicketMember,
     validateTicketParticipant,
     listTicketParticipantRows,
-    enqueueTicketParticipantWakeups,
+    askOnTicket,
+    listAnswering,
     validateLinks,
     maybeQueueScheduleWakeup,
     cancelScheduleWakeup,
     attachWakeupIfNeeded,
     hasWaitingWakeup,
+    listWaitingScheduledWork,
     buildDerivedScheduleItems,
   };
 }

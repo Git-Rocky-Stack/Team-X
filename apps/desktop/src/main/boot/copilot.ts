@@ -63,7 +63,7 @@ export interface CopilotAnalyzerDeps
       Repositories,
       'companiesRepo' | 'employeesRepo' | 'runsRepo' | 'copilotInsightsRepo' | 'settingsRepo'
     >,
-    Pick<PlatformServices, 'testMode' | 'bus'>,
+    Pick<PlatformServices, 'testMode' | 'bus' | 'modelCallGate'>,
     Pick<GovernanceServices, 'budgetGovernanceService'>,
     Pick<ProviderRouting, 'resolveProvider'> {
   copilotEventWindow: CopilotEventWindow;
@@ -83,6 +83,7 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
     testMode,
     bus,
     budgetGovernanceService,
+    modelCallGate,
     resolveProvider,
     copilotEventWindow,
   } = deps;
@@ -114,6 +115,7 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
       finish: (id, input) => runsRepo.finish(id, input),
     },
     budgetGovernance: budgetGovernanceService,
+    gate: modelCallGate,
     copilotInsightsRepo: {
       listActive: (filter) => copilotInsightsRepo.listActive(filter),
       upsertWithDedup: (draft, ctx) => copilotInsightsRepo.upsertWithDedup(draft, ctx),
@@ -183,7 +185,8 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
           model,
         };
       };
-      return { complete, provider: providerName, model, bill: calls.bill };
+      const { runtimeProfileId } = resolved;
+      return { complete, provider: providerName, model, runtimeProfileId, bill: calls.bill };
     },
   });
   runtime.copilotAnalyzerServiceInstance = copilotAnalyzerServiceInstance;

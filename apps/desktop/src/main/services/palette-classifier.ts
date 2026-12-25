@@ -30,13 +30,11 @@ import {
   type IntentClassifier,
   createIntentClassifier,
 } from '@team-x/intelligence';
-import type { ProviderStreamFn } from '@team-x/provider-router';
 
-import {
-  type GovernedCompletionAccounting,
-  type IsBudgetBlocked,
-  runGovernedCompletion,
-} from './governed-completion.js';
+import type { ResolvedProvider } from '../orchestrator/contracts.js';
+
+import { type GovernedCompletionAccounting, runGovernedCompletion } from './governed-completion.js';
+import { type ModelCallGate, ModelCallRefusedError } from './model-call-gate.js';
 
 /**
  * Canned reply used when no model can answer. Byte-identical to the
@@ -56,7 +54,7 @@ export interface ClassifierCompleteDeps<TEmployee extends { id: string }> {
   /** Same resolver the orchestrator uses; throws when no provider is usable. */
   resolveProvider: (
     employee: TEmployee,
-  ) => Promise<{ stream: ProviderStreamFn; providerName?: string; model?: string }>;
+  ) => Promise<Pick<ResolvedProvider, 'stream' | 'runtimeProfileId'> & Partial<ResolvedProvider>>;
   /**
    * Records each classification as a run against the system agent and posts
    * its spend, as an agent turn would. Absent (unit suites), the call is made
@@ -64,12 +62,11 @@ export interface ClassifierCompleteDeps<TEmployee extends { id: string }> {
    */
   accounting?: GovernedCompletionAccounting;
   /**
-   * True when a budget hard cap holds the call back. Read-only (it must not
-   * pause the company or file an approval): the classifier then skips the
-   * model and routes the command to the agentic loop, whose own admission
-   * gate reports the budget state.
+   * Looked at before the provider is found and again before it is called. It only
+   * looks, so nothing is paused or asked: the command then goes to the agentic
+   * loop, whose own admission says what is wrong.
    */
-  isBudgetBlocked?: IsBudgetBlocked;
+  gate: Pick<ModelCallGate, 'assertOpen'>;
   /** Abort a classification that has not finished by then. Default 15 s. */
   timeoutMs?: number;
   logger?: { warn: (msg: string, err: unknown) => void };
@@ -102,20 +99,19 @@ export function createClassifierCompleteFor<TEmployee extends { id: string }>(
         if (!systemAgent) {
           throw new Error(`no system-agent for company "${companyId}"`);
         }
-        if (deps.isBudgetBlocked?.({ companyId, employeeId: systemAgent.id })) {
-          return CLASSIFIER_FALLBACK_REPLY;
-        }
+        deps.gate.assertOpen({ companyId, employeeId: systemAgent.id });
         const resolved = await deps.resolveProvider(systemAgent);
         // Abort the stream on timeout, and race it too: a provider that
         // ignores the signal must not hold the palette.
         const text = await Promise.race([
-          runGovernedCompletion(deps.accounting ? { accounting: deps.accounting } : {}, {
+          runGovernedCompletion(deps, {
             companyId,
             employeeId: systemAgent.id,
             resolved: {
               providerName: resolved.providerName ?? 'unknown',
               model: resolved.model ?? 'unknown',
               stream: resolved.stream,
+              runtimeProfileId: resolved.runtimeProfileId,
             },
             system,
             prompt: user,
@@ -131,7 +127,7 @@ export function createClassifierCompleteFor<TEmployee extends { id: string }>(
         warned = false;
         return text;
       } catch (err) {
-        if (!warned) {
+        if (!warned && !(err instanceof ModelCallRefusedError)) {
           warned = true;
           logger.warn(
             'no model available for intent classification — routing commands to the agentic loop',

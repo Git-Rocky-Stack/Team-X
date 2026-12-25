@@ -10,6 +10,9 @@ import type {
   UpdateTicketRequest,
 } from '@team-x/shared-types';
 
+import type { EmployeeRow } from '../../db/repos/employees.js';
+import { describeTicket } from '../../orchestrator/turn-instruction.js';
+
 import {
   optionalChoice,
   optionalId,
@@ -19,7 +22,7 @@ import {
   optionalTime,
   optionalTitle,
 } from './arguments.js';
-import type { HandlerContext } from './context.js';
+import type { HandlerContext, TicketQuestion } from './context.js';
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID } from './deps.js';
 import {
@@ -74,8 +77,32 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
     validateTicketParticipant,
     validateLinks,
     listTicketParticipantRows,
-    enqueueTicketParticipantWakeups,
+    listAnswering,
+    askOnTicket,
+    listWaitingScheduledWork,
+    attachWakeupIfNeeded,
+    runInTransaction,
   } = ctx;
+
+  /** Gives a ticket to somebody. Its conversation begins with the ticket itself, or a note goes there. */
+  function handOver(ticketId: string, employee: EmployeeRow): TicketQuestion {
+    ticketsRepo.assign(ticketId, employee.id);
+    const ticket = ticketsRepo.getById(ticketId);
+    if (!ticket) throw new Error(`[ipc] tickets: ticket not found: ${ticketId}`);
+    const isNew = ticket.threadId === null;
+    return {
+      threadId: ensureTicketThread(ticket),
+      message: isNew
+        ? { authorKind: 'user', content: describeTicket(ticket) }
+        : {
+            authorKind: 'system',
+            content: `Ticket reassigned to ${employee.name} (${employee.title}).`,
+          },
+      employeeIds: [employee.id],
+      source: { kind: isNew ? 'assignment' : 'reassignment', ticketId },
+    };
+  }
+
   return {
     // -----------------------------------------------------------------------
     // Ticket management handlers (Phase 2 — M12)
@@ -93,88 +120,48 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       const fields = readTicketFields(req, 'tickets.create');
       const assigneeId = optionalId(req.assigneeId, 'tickets.create', 'assigneeId') ?? null;
       validateLinks(req.companyId, { employeeId: assigneeId }, 'tickets.create');
-      const ticketId = ticketsRepo.create({
-        companyId: req.companyId,
-        title,
-        description: fields.description ?? '',
-        priority: fields.priority ?? 'medium',
-        assigneeId,
-        reporterId: HUMAN_USER_ID,
-        reporterKind: 'user',
-        labelsJson: fields.labelsJson ?? '[]',
-        slaHours: fields.slaHours ?? null,
-        dueAt: fields.dueAt ?? null,
-      });
+      const assignee = assigneeId ? employeesRepo.getById(assigneeId) : null;
+      const createTicket = () =>
+        ticketsRepo.create({
+          companyId: req.companyId,
+          title,
+          description: fields.description ?? '',
+          priority: fields.priority ?? 'medium',
+          assigneeId,
+          reporterId: HUMAN_USER_ID,
+          reporterKind: 'user',
+          labelsJson: fields.labelsJson ?? '[]',
+          slaHours: fields.slaHours ?? null,
+          dueAt: fields.dueAt ?? null,
+        });
 
-      // An assignee named here gets a ticket.assigned event of its own, below.
-      const createdAt = Date.now();
+      let ticketId = '';
+      const asked =
+        assignee &&
+        askOnTicket(req.companyId, () => {
+          ticketId = createTicket();
+          return handOver(ticketId, assignee);
+        });
+      if (!asked) ticketId = createTicket();
+
+      // An assignee named here gets a ticket.assigned event of its own.
       emitUserAuditEvent('ticket.created', req.companyId, {
         ticketId,
         companyId: req.companyId,
         title,
         assigneeId,
-        createdAt,
+        createdAt: Date.now(),
       });
-
-      // If assigneeId was provided, trigger immediate assignment flow
-      if (req.assigneeId) {
-        const employee = employeesRepo.getById(req.assigneeId);
-        if (employee) {
-          const ticket = ticketsRepo.getById(ticketId);
-          if (ticket) {
-            // Create the ticket discussion thread
-            const threadId = threadsRepo.create({
-              companyId: req.companyId,
-              kind: 'ticket',
-              subject: title,
-              createdBy: HUMAN_USER_ID,
-            });
-            threadsRepo.addMember({
-              threadId,
-              memberId: HUMAN_USER_ID,
-              memberKind: 'user',
-            });
-            threadsRepo.addMember({
-              threadId,
-              memberId: req.assigneeId,
-              memberKind: 'employee',
-            });
-            ticketsRepo.setThreadId(ticketId, threadId);
-            ticketsRepo.assign(ticketId, req.assigneeId);
-
-            // Post the ticket description as the first message
-            const msgContent = `**Ticket: ${title}**\n\n${req.description ?? '(no description)'}`;
-            const messageId = messagesRepo.append({
-              threadId,
-              authorId: HUMAN_USER_ID,
-              authorKind: 'user',
-              content: msgContent,
-            });
-
-            emitUserAuditEvent('ticket.assigned', req.companyId, {
-              ticketId,
-              companyId: req.companyId,
-              assigneeId: req.assigneeId,
-              previousAssigneeId: null,
-              threadId,
-              assignedAt: Date.now(),
-            });
-
-            // Enqueue agent work (fire-and-forget)
-            orchestrator
-              .enqueueChat({
-                threadId,
-                employeeId: req.assigneeId,
-                userMessageId: messageId,
-              })
-              .catch((err: unknown) => {
-                console.error(
-                  `[ipc] tickets.create: orchestrator turn failed for ticket=${ticketId}:`,
-                  err,
-                );
-              });
-          }
-        }
+      if (asked) {
+        emitUserAuditEvent('ticket.assigned', req.companyId, {
+          ticketId,
+          companyId: req.companyId,
+          assigneeId,
+          previousAssigneeId: null,
+          threadId: asked.threadId,
+          assignedAt: Date.now(),
+        });
+        asked.start();
       }
 
       return { ticketId };
@@ -235,87 +222,15 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       // holds the pre-assign row (fetched at the top of the handler).
       const previousAssigneeId = ticket.assigneeId;
 
-      ticketsRepo.assign(req.ticketId, req.assigneeId);
+      const { threadId, start } = askOnTicket(ticket.companyId, () =>
+        handOver(req.ticketId, employee),
+      );
       announceStatus(ticket);
-
-      // Create discussion thread if one doesn't exist yet
-      let threadId = ticket.threadId;
-      if (!threadId) {
-        threadId = threadsRepo.create({
-          companyId: ticket.companyId,
-          kind: 'ticket',
-          subject: ticket.title,
-          createdBy: HUMAN_USER_ID,
-        });
-        threadsRepo.addMember({
-          threadId,
-          memberId: HUMAN_USER_ID,
-          memberKind: 'user',
-        });
-        threadsRepo.addMember({
-          threadId,
-          memberId: req.assigneeId,
-          memberKind: 'employee',
-        });
-        ticketsRepo.setThreadId(req.ticketId, threadId);
-
-        // Post the ticket description as the first message
-        const msgContent = `**Ticket: ${ticket.title}**\n\n${ticket.description || '(no description)'}`;
-        const messageId = messagesRepo.append({
-          threadId,
-          authorId: HUMAN_USER_ID,
-          authorKind: 'user',
-          content: msgContent,
-        });
-
-        // Enqueue agent work
-        orchestrator
-          .enqueueChat({
-            threadId,
-            employeeId: req.assigneeId,
-            userMessageId: messageId,
-          })
-          .catch((err: unknown) => {
-            console.error(
-              `[ipc] tickets.assign: orchestrator turn failed for ticket=${req.ticketId}:`,
-              err,
-            );
-          });
-      } else {
-        // Thread exists — post a reassignment notice and enqueue
-        const msgContent = `Ticket reassigned to ${employee.name} (${employee.title}).`;
-        const messageId = messagesRepo.append({
-          threadId,
-          authorId: HUMAN_USER_ID,
-          authorKind: 'system',
-          content: msgContent,
-        });
-
-        // Ensure new assignee is a thread member
-        const members = threadsRepo.listMembers(threadId);
-        const alreadyMember = members.some(
-          (m) => m.memberId === req.assigneeId && m.memberKind === 'employee',
-        );
-        if (!alreadyMember) {
-          threadsRepo.addMember({
-            threadId,
-            memberId: req.assigneeId,
-            memberKind: 'employee',
-          });
-        }
-
-        orchestrator
-          .enqueueChat({
-            threadId,
-            employeeId: req.assigneeId,
-            userMessageId: messageId,
-          })
-          .catch((err: unknown) => {
-            console.error(
-              `[ipc] tickets.assign: orchestrator turn failed for ticket=${req.ticketId}:`,
-              err,
-            );
-          });
+      try {
+        // Whoever had it until now need not start on it any more.
+        orchestrator.callOff({ assignedTicketId: req.ticketId });
+      } finally {
+        start();
       }
 
       emitUserAuditEvent('ticket.assigned', ticket.companyId, {
@@ -342,33 +257,24 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       }
       const employee = validateTicketParticipant(ticket, req.employeeId, 'tickets.addParticipant');
       assertEmployed(employee, 'tickets.addParticipant');
-      const threadId = ensureTicketThread(ticket);
-      ticketsRepo.clearRemoval(req.ticketId, req.employeeId);
-      const added = ensureTicketMember(threadId, req.employeeId, 'employee');
-      const changedAt = Date.now();
-
-      const messageId = messagesRepo.append({
-        threadId,
-        authorId: HUMAN_USER_ID,
-        authorKind: 'system',
-        content: added
-          ? `${employee.name} was added to this ticket.`
-          : `${employee.name} is already on this ticket.`,
-      });
-      threadsRepo.updateLastMessageAt(threadId, changedAt);
-
-      orchestrator
-        .enqueueChat({
+      let added = false;
+      const { threadId, start } = askOnTicket(ticket.companyId, () => {
+        const threadId = ensureTicketThread(ticket);
+        ticketsRepo.clearRemoval(req.ticketId, req.employeeId);
+        added = ensureTicketMember(threadId, req.employeeId, 'employee');
+        return {
           threadId,
-          employeeId: req.employeeId,
-          userMessageId: messageId,
-        })
-        .catch((err: unknown) => {
-          console.error(
-            `[ipc] tickets.addParticipant: orchestrator turn failed for ticket=${req.ticketId}, employee=${req.employeeId}:`,
-            err,
-          );
-        });
+          message: {
+            authorKind: 'system',
+            content: added
+              ? `${employee.name} was added to this ticket.`
+              : `${employee.name} is already on this ticket.`,
+          },
+          employeeIds: [req.employeeId],
+        };
+      });
+      const changedAt = Date.now();
+      start();
 
       emitUserAuditEvent('ticket.participantAdded', ticket.companyId, {
         ticketId: req.ticketId,
@@ -398,8 +304,16 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
         'tickets.removeParticipant',
       );
       const threadId = ticket.threadId;
-      ticketsRepo.recordRemoval(req.ticketId, req.employeeId);
-      // First, so that nobody who is off the ticket is still asked about it.
+      // What the schedule asked them to do here is still theirs to do, in their own chat.
+      // Its wakeup is stored with the removal, which rules out the turn that waits here.
+      runInTransaction(() => {
+        ticketsRepo.recordRemoval(req.ticketId, req.employeeId);
+        for (const work of threadId ? listWaitingScheduledWork() : []) {
+          if (work.threadId !== threadId || work.employeeId !== req.employeeId) continue;
+          attachWakeupIfNeeded(work.itemId);
+        }
+      });
+      // Now, so that nobody who is off the ticket is still asked about it.
       if (threadId) orchestrator.callOff({ threadId, employeeId: req.employeeId });
       const wasMember = threadId
         ? threadsRepo
@@ -481,21 +395,16 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
         throw new Error(`[ipc] tickets.addComment: ticket not found: ${req.ticketId}`);
       }
 
-      const threadId = ensureTicketThread(ticket);
-
-      const messageId = messagesRepo.append({
-        threadId,
-        authorId: HUMAN_USER_ID,
-        authorKind: 'user',
-        content: req.content.trim(),
+      const content = req.content.trim();
+      const { messageId, start } = askOnTicket(ticket.companyId, () => {
+        const threadId = ensureTicketThread(ticket);
+        return {
+          threadId,
+          message: { authorKind: 'user', content },
+          employeeIds: listAnswering(ticket, threadId),
+        };
       });
-
-      enqueueTicketParticipantWakeups({
-        ticket,
-        threadId,
-        messageId,
-        reason: 'tickets.addComment',
-      });
+      start();
 
       // Only people comment through this channel. Employees reply through the orchestrator.
       emitUserAuditEvent('ticket.commentAdded', ticket.companyId, {

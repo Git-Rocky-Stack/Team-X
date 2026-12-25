@@ -82,6 +82,8 @@ describe('runtime profile provider service', () => {
     expect(externalRuntimeAdapters.createResolvedProvider).toHaveBeenCalled();
     expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
     expect(result.providerName).toBe('runtime:bash');
+    // Its budget pays for the call.
+    expect(result.runtimeProfileId).toBe('profile-bash');
   });
 
   it('uses configured codex-style adapters instead of falling through to the internal provider path', async () => {

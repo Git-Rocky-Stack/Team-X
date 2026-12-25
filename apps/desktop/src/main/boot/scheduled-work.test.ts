@@ -15,7 +15,11 @@ import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createHeartbeatService } from '../orchestrator/heartbeat-service.js';
 
-import { type ScheduledWorkDeps, startScheduledWork } from './scheduled-work.js';
+import {
+  type ScheduledWakeup,
+  type ScheduledWorkDeps,
+  startScheduledWork,
+} from './scheduled-work.js';
 
 describe('work from the schedule', () => {
   let ctx: TestDbHandle;
@@ -53,6 +57,7 @@ describe('work from the schedule', () => {
 
   afterEach(() => ctx.close());
 
+  const start = (wakeup: ScheduledWakeup) => startScheduledWork(deps, wakeup, () => undefined);
   const plan = (input: Partial<CreateScheduleItemInput> = {}): string =>
     deps.scheduleItemsRepo.create({
       companyId,
@@ -66,7 +71,7 @@ describe('work from the schedule', () => {
 
   it('asks the assignee in their conversation, with the title and the details', () => {
     const scheduleItemId = plan();
-    startScheduledWork(deps, { agentId: iris, triggerId: scheduleItemId });
+    start({ agentId: iris, triggerId: scheduleItemId });
 
     const threadId = deps.threadsRepo.getOrCreateDmThread({
       companyId,
@@ -105,23 +110,23 @@ describe('work from the schedule', () => {
       threadId,
     });
 
-    startScheduledWork(deps, { agentId: iris, triggerId: plan({ ticketId }) });
+    start({ agentId: iris, triggerId: plan({ ticketId }) });
 
     expect(enqueueChat).toHaveBeenCalledWith(expect.objectContaining({ threadId }));
     expect(deps.threadsRepo.listMembers(threadId).map((member) => member.memberId)).toEqual([iris]);
   });
 
   it('starts nothing for an entry that is done, gone or no longer theirs', () => {
-    startScheduledWork(deps, { agentId: iris, triggerId: plan({ status: 'completed' }) });
-    startScheduledWork(deps, { agentId: iris, triggerId: 'gone' });
-    startScheduledWork(deps, { agentId: iris, triggerId: plan({ assigneeId: null }) });
+    start({ agentId: iris, triggerId: plan({ status: 'completed' }) });
+    start({ agentId: iris, triggerId: 'gone' });
+    start({ agentId: iris, triggerId: plan({ assigneeId: null }) });
     expect(enqueueChat).not.toHaveBeenCalled();
   });
 
   it('says so when the turn cannot start', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     enqueueChat.mockRejectedValueOnce(new Error('No provider is set up.'));
-    startScheduledWork(deps, { agentId: iris, triggerId: plan() });
+    start({ agentId: iris, triggerId: plan() });
     await vi.waitFor(() =>
       expect(emit).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -143,7 +148,7 @@ describe('work from the schedule', () => {
       agentWakeupRequestsRepo: wakeups,
       employeesRepo: createEmployeesRepo(ctx.db),
       bus: deps.bus as never,
-      startScheduledWork: (request) => startScheduledWork(deps, request),
+      startScheduledWork: (request, onStored) => startScheduledWork(deps, request, onStored),
     });
     const wakeUp = (scheduledFor: number, title: string) =>
       wakeups.create({
@@ -179,7 +184,7 @@ describe('work from the schedule', () => {
       agentWakeupRequestsRepo: wakeups,
       employeesRepo: createEmployeesRepo(ctx.db),
       bus: deps.bus as never,
-      startScheduledWork: (request) => startScheduledWork(deps, request),
+      startScheduledWork: (request, onStored) => startScheduledWork(deps, request, onStored),
     });
     const due = { companyId, agentId: iris, scheduledFor: Date.now() - 1 };
     const scheduled = wakeups.create({ ...due, triggerType: 'schedule', triggerId: plan() });
@@ -190,5 +195,81 @@ describe('work from the schedule', () => {
 
     expect(enqueueChat).toHaveBeenCalledTimes(1);
     expect(wakeups.getById(scheduled)?.status).toBe('completed');
+  });
+
+  describe('is handed over once', () => {
+    let wakeups: ReturnType<typeof createAgentWakeupRequestsRepo>;
+    let heartbeat: ReturnType<typeof createHeartbeatService>;
+    let wakeupId: string;
+
+    beforeEach(() => {
+      wakeups = createAgentWakeupRequestsRepo(ctx.db);
+      heartbeat = createHeartbeatService({
+        agentWakeupRequestsRepo: wakeups,
+        employeesRepo: createEmployeesRepo(ctx.db),
+        bus: deps.bus as never,
+        startScheduledWork: (request, onStored) => startScheduledWork(deps, request, onStored),
+      });
+      wakeupId = wakeups.create({
+        companyId,
+        agentId: iris,
+        scheduledFor: Date.now() - 1,
+        triggerType: 'schedule',
+        triggerId: plan(),
+      });
+    });
+    const asked = () =>
+      deps.threadsRepo
+        .listByCompany(companyId)
+        .flatMap(({ id }) => deps.messagesRepo.listByThread(id));
+
+    it('when its outcome cannot be stored at first', async () => {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      ctx.raw.run(`CREATE TRIGGER broken BEFORE UPDATE ON agent_wakeup_requests
+        WHEN NEW.status = 'completed' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+      await heartbeat.processWakeupQueue(companyId);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(asked()).toEqual([]);
+      expect(deps.turnRequestsRepo.list()).toEqual([]);
+      expect(enqueueChat).not.toHaveBeenCalled();
+
+      ctx.raw.run('DROP TRIGGER broken');
+      wakeups.update(wakeupId, { nextRetryAt: Date.now() - 1 });
+      await heartbeat.processWakeupQueue(companyId);
+      await heartbeat.processWakeupQueue(companyId);
+      await heartbeat.processWakeupQueue(companyId);
+      expect(asked()).toHaveLength(1);
+      expect(enqueueChat).toHaveBeenCalledTimes(1);
+      expect(wakeups.getById(wakeupId)?.status).toBe('completed');
+    });
+
+    it('when the app closed while it was at it', async () => {
+      wakeups.markAsProcessing(wakeupId);
+      expect(wakeups.listCompaniesWithDueWork()).toEqual([companyId]);
+      await heartbeat.processWakeupQueue(companyId);
+      await heartbeat.processWakeupQueue(companyId);
+      expect(asked()).toHaveLength(1);
+      expect(enqueueChat).toHaveBeenCalledTimes(1);
+      expect(wakeups.getById(wakeupId)?.status).toBe('completed');
+    });
+
+    it('when what follows cannot be announced', async () => {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      emit.mockImplementation(({ type }) => {
+        if (type === 'message.persisted') throw new Error('nobody listens');
+      });
+      await heartbeat.processWakeupQueue(companyId);
+      emit.mockReset();
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(wakeups.getById(wakeupId)?.status).toBe('completed');
+      expect(asked()).toHaveLength(1);
+      expect(enqueueChat).toHaveBeenCalledTimes(1);
+    });
+
+    it('not at all after its workspace was archived meanwhile', () => {
+      wakeups.markAsProcessing(wakeupId);
+      wakeups.cancelDue(companyId);
+      expect(wakeups.listCompaniesWithDueWork()).toEqual([]);
+    });
   });
 });

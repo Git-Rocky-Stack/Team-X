@@ -13,6 +13,7 @@ import { createProjectsRepo } from '../db/repos/projects.js';
 import { createScheduleItemsRepo } from '../db/repos/schedule-items.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import {
   type AgenticToolsWriteDeps,
@@ -48,6 +49,8 @@ describe('work that is taken up again', () => {
     goalsRepo: createGoalsRepo(ctx.db),
     scheduleItemsRepo: createScheduleItemsRepo(ctx.db),
     agentWakeupRequestsRepo: createAgentWakeupRequestsRepo(ctx.db),
+    turnRequestsRepo: createTurnRequestsRepo(ctx.db),
+    runInTransaction: <T>(work: () => T): T => ctx.db.transaction(work),
   });
 
   beforeEach(async () => {

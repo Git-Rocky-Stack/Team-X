@@ -4,33 +4,46 @@ import { HUMAN_USER_ID } from '../db/human-user.js';
 import type { AgentWakeupRequestRow } from '../db/repos/agent-wakeup-requests.js';
 import type { ScheduleItemRow } from '../db/repos/schedule-items.js';
 import type { TicketsRepo } from '../db/repos/tickets.js';
+import { type StartTurnDeps, startTurn } from '../orchestrator/start-turn.js';
+import { describeScheduledWork } from '../orchestrator/turn-instruction.js';
 import { openDirectThread } from '../services/direct-thread.js';
 
 import type { Repositories } from './repositories.js';
-import { type StartTurnDeps, startTurn } from './start-turn.js';
 
 export interface ScheduledWorkDeps
-  extends StartTurnDeps,
+  extends Omit<StartTurnDeps, 'messagesRepo'>,
     Pick<
       Repositories,
       'scheduleItemsRepo' | 'threadsRepo' | 'messagesRepo' | 'turnRequestsRepo' | 'runInTransaction'
     > {
+  bus: NonNullable<StartTurnDeps['bus']>;
   ticketsRepo: Pick<TicketsRepo, 'getById' | 'wasRemoved'>;
 }
 
 export type ScheduledWakeup = Pick<AgentWakeupRequestRow, 'agentId' | 'triggerId'>;
 
-export function startScheduledWork(deps: ScheduledWorkDeps, wakeup: ScheduledWakeup): void {
+/**
+ * `onStored` writes down that the wakeup is done. It is stored together with what
+ * the wakeup asks for: one that is tried again has then asked for nothing yet, and
+ * one that has asked is never tried again.
+ */
+export function startScheduledWork(
+  deps: ScheduledWorkDeps,
+  wakeup: ScheduledWakeup,
+  onStored: () => void,
+): void {
   const { scheduleItemsRepo, threadsRepo, messagesRepo, turnRequestsRepo, bus } = deps;
   const employeeId = wakeup.agentId;
   const item = wakeup.triggerId ? scheduleItemsRepo.getById(wakeup.triggerId) : null;
   // Done, cancelled, deleted or given to somebody else since the wakeup was planned.
-  if (item?.status !== 'scheduled' || item.assigneeId !== employeeId) return;
+  if (item?.status !== 'scheduled' || item.assigneeId !== employeeId) {
+    onStored();
+    return;
+  }
 
   const { companyId } = item;
   const threadId =
     findTicketThread(deps, item, employeeId) ?? openDirectThread(deps, { companyId, employeeId });
-  // Together, so that a wakeup which fails here and is tried again asks once.
   const request = deps.runInTransaction(() => {
     const messageId = messagesRepo.append({
       threadId,
@@ -50,16 +63,22 @@ export function startScheduledWork(deps: ScheduledWorkDeps, wakeup: ScheduledWak
       },
     };
     turnRequestsRepo.add(asked);
+    threadsRepo.updateLastMessageAt(threadId, Date.now());
+    onStored();
     return asked;
   });
-  threadsRepo.updateLastMessageAt(threadId, Date.now());
-  bus.emit({
-    type: 'message.persisted',
-    companyId,
-    actorId: HUMAN_USER_ID,
-    actorKind: 'user',
-    payload: { threadId, messageId: request.messageId },
-  });
+  // The wakeup is done by now, so nothing below may make it look as if it had failed.
+  try {
+    bus.emit({
+      type: 'message.persisted',
+      companyId,
+      actorId: HUMAN_USER_ID,
+      actorKind: 'user',
+      payload: { threadId, messageId: request.messageId },
+    });
+  } catch (err) {
+    console.error(`[schedule] a message could not be announced for thread=${threadId}:`, err);
+  }
   startTurn(deps, { companyId, ...request });
 }
 
@@ -77,11 +96,4 @@ function findTicketThread(
     .some(({ memberId }) => memberId === employeeId);
   if (!isMember) threadsRepo.addMember({ threadId, memberId: employeeId, memberKind: 'employee' });
   return threadId;
-}
-
-function describeScheduledWork({ title, description }: ScheduleItemRow): string {
-  const details = description.trim();
-  return [`Scheduled for now: **${title}**`, details, 'Please start on this now.']
-    .filter(Boolean)
-    .join('\n\n');
 }

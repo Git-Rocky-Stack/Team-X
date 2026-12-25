@@ -346,6 +346,7 @@ function buildFixture(opts: FixtureOptions = {}): Fixture {
     threadsRepo: threads,
     messagesRepo: messages,
     runsRepo,
+    gate: { isArchived: () => false, assertOpen: () => undefined },
     bus,
     orchestrator,
     buildTools: (args) => {

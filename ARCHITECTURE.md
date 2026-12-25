@@ -443,8 +443,18 @@ pnpm dist:linux  # Linux
   and the run that replaces it are stored together or not at all, and a request can name the
   schedule entry or ticket it is for (`0041_turn_request_source`)
 - **A turn is checked twice**: when it leaves the queue, and again once its prompt is ready.
-  Budgets, pauses, archiving and whether it is still wanted can all change in between
+  Budgets, pauses, archiving, the proactive switch and whether it is still wanted can all
+  change in between. So can the ticket or schedule entry it is about: `turn-instruction.ts`
+  rewrites a waiting request from its record
+- **Model calls outside a turn share one last look** (`services/model-call-gate.ts`): the
+  command loop, the Copilot, meeting minutes, the palette and the planner's helpers ask it
+  right before the call, with nothing awaited in between. A quit closes it first
+- **A run names who pays for it when it opens** (`0043_run_bills`), and stays unposted until
+  every budget it counts against has its cost. Admission posts what is left over first
+- **What was called off is kept from the model, not from the person**
+  (`0044_withdrawn_messages`): `messagesRepo.listStanding` is what a turn reads,
+  `listByThread` is what the chat shows
 
 ---
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-25*

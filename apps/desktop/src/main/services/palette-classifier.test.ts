@@ -20,6 +20,7 @@
 import type { ProviderStreamEvent, ProviderStreamFn } from '@team-x/provider-router';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ModelCallRefusedError } from './model-call-gate.js';
 import {
   CLASSIFIER_FALLBACK_REPLY,
   createClassifierCompleteFor,
@@ -61,7 +62,9 @@ function makeDeps(overrides: {
     overrides.findSystemAgent ??
       ((companyId: string): FakeEmployee | null => ({ id: `sys-${companyId}`, companyId })),
   );
-  return { deps: { findSystemAgent, resolveProvider, logger: { warn } }, warn, resolveProvider };
+  const gate = { assertOpen: vi.fn() };
+  const deps = { findSystemAgent, resolveProvider, gate, logger: { warn } };
+  return { deps, warn, resolveProvider };
 }
 
 describe('createClassifierCompleteFor', () => {
@@ -192,16 +195,23 @@ describe('createClassifierCompleteFor — bounds', () => {
 
   it('does not call the model for a company over its budget cap', async () => {
     const { stream, calls } = cannedStream('{}');
-    const { deps, resolveProvider } = makeDeps({ stream });
+    const { deps, resolveProvider, warn } = makeDeps({ stream });
+    deps.gate.assertOpen.mockImplementation(() => {
+      throw new ModelCallRefusedError('Budget cap reached');
+    });
 
-    const isBudgetBlocked = vi.fn(() => true);
-    const out = await createClassifierCompleteFor({ ...deps, isBudgetBlocked })('co-1')({
+    const out = await createClassifierCompleteFor(deps)('co-1')({
       system: 'S',
       user: 'U',
     });
 
     expect(out).toBe(CLASSIFIER_FALLBACK_REPLY);
-    expect(isBudgetBlocked).toHaveBeenCalledWith({ companyId: 'co-1', employeeId: 'sys-co-1' });
+    expect(deps.gate.assertOpen).toHaveBeenCalledWith({
+      companyId: 'co-1',
+      employeeId: 'sys-co-1',
+    });
+    // It says nothing about the model, so it must not be logged as one that is missing.
+    expect(warn).not.toHaveBeenCalled();
     expect(resolveProvider).not.toHaveBeenCalled();
     expect(calls).toHaveLength(0);
   });

@@ -6,6 +6,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { copyFileSync, writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -71,8 +72,19 @@ describe('what a restore puts back', () => {
       countCompanies: () => 1,
       restartApp,
     });
-  const applyRestore = () =>
-    applyPendingRestore(paths, { newest: () => 100, run: () => undefined });
+  /** `onChecked` runs once the backup is known to be the chosen one, before it is copied. */
+  const applyRestore = (onChecked: () => void = () => undefined) =>
+    applyPendingRestore(
+      paths,
+      {
+        newest() {
+          onChecked();
+          return 100;
+        },
+        run: () => undefined,
+      },
+      vi.fn(),
+    );
   const notes = () => {
     const db = new Database(paths.dbPath, { fileMustExist: true });
     const rows = db.prepare('select title from notes order by title').all() as { title: string }[];
@@ -235,6 +247,61 @@ describe('what a restore puts back', () => {
       await expect(applyRestore()).rejects.toThrow('not the one you chose');
 
       await expectUntouched();
+    });
+
+    describe('of which a file was edited in the vault before', () => {
+      const inBackup = (name: string) => path.join(chosen, name);
+      const plan = 'companies/acme/vault/plan.md';
+
+      beforeEach(async () => {
+        await fs.writeFile(vaultFile('plan.md'), 'edited version A');
+        await fs.rm(chosen, { recursive: true });
+        chosen = (await service().create(path.join(root, 'edited'))).backupPath;
+        await makeVersion1(chosen);
+        await fs.writeFile(vaultFile('plan.md'), 'changed since');
+        live.exec("insert into notes values ('much later')");
+        await service().restore(chosen);
+        live.close();
+      });
+      const expectLaterWorkKept = async () => {
+        expect(notes()).toEqual(['kept', 'later', 'much later']);
+        expect(await read(vaultFile('plan.md'))).toBe('changed since');
+        expect(await applyRestore()).toBe(false);
+      };
+
+      it('changes nothing when that file is another one of the same size', async () => {
+        await fs.writeFile(inBackup(plan), 'edited version B');
+        await expect(applyRestore()).rejects.toThrow('not the one you chose');
+        await expectLaterWorkKept();
+      });
+
+      it('changes nothing when that file is replaced while it is restored', async () => {
+        const replace = () => writeFileSync(inBackup(plan), 'edited version B');
+        await expect(applyRestore(replace)).rejects.toThrow(/damaged.*plan\.md/);
+        await expectLaterWorkKept();
+      });
+
+      it('changes nothing when the database is replaced while it is restored', async () => {
+        const replace = () => {
+          const db = new Database(inBackup('team-x.sqlite'));
+          db.exec("insert into notes values ('from another day')");
+          db.close();
+        };
+        await expect(applyRestore(replace)).rejects.toThrow('database is damaged');
+        await expectLaterWorkKept();
+      });
+
+      it('leaves out a log that turns up while it is restored', async () => {
+        const donor = path.join(root, 'donor.sqlite');
+        await fs.copyFile(inBackup('team-x.sqlite'), donor);
+        const db = new Database(donor);
+        db.exec("insert into notes values ('from another day')");
+        const replace = () => copyFileSync(`${donor}-wal`, `${inBackup('team-x.sqlite')}-wal`);
+        expect(await applyRestore(replace)).toBe(true);
+        db.close();
+        expect(notes()).toEqual(['kept', 'later']);
+        expect(await read(vaultFile('plan.md'))).toBe('edited version A');
+      });
     });
 
     it('restores the chosen one from the place it was put back to', async () => {

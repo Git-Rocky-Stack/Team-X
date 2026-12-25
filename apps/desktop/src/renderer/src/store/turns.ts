@@ -9,7 +9,10 @@ import type {
 /** A reply being written now. */
 export interface Turn {
   employeeId: string;
+  /** What has streamed in here. */
   text: string;
+  /** How much of the reply came before `text`, in a window opened after it had begun. */
+  from: number;
   messageId: string | null;
 }
 
@@ -81,16 +84,19 @@ function start(state: TurnState, { threadId, employeeId }: WorkStartedPayload): 
   // Removed first, so the turn that started last is always the last entry.
   const turns = {
     ...without(state.turns, threadId),
-    [threadId]: { employeeId, text: '', messageId: null },
+    [threadId]: { employeeId, text: '', from: 0, messageId: null },
   };
   return clearFailure(withTurns(state, turns, employeeId), employeeId, threadId);
 }
 
 function append(state: TurnState, employeeId: string, payload: TokenDeltaPayload): TurnState {
-  const { threadId, messageId, delta } = payload;
+  const { threadId, messageId, offset, delta } = payload;
+  const before = state.turns[threadId];
+  const goesOn = before !== undefined && before.from + before.text.length === offset;
   const turn: Turn = {
     employeeId,
-    text: (state.turns[threadId]?.text ?? '') + delta,
+    text: goesOn ? before.text + delta : delta,
+    from: goesOn ? before.from : offset,
     messageId,
   };
   return withTurns(state, { ...state.turns, [threadId]: turn }, employeeId);

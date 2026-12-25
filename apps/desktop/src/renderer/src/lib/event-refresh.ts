@@ -55,11 +55,12 @@ const QUERIES = {
   threads: ({ companyId }) => [['threads', companyId]],
   tickets: ({ companyId }) => [['tickets', companyId], ['ticket-detail']],
   usage: () => [['telemetry']],
-  waiting: (event) => {
-    const threadId = payloadId(event, 'threadId');
-    // What changes a workspace, a ticket or somebody's job can end or free what waits anywhere.
-    return threadId === null ? [['chat-waiting']] : [['chat-waiting', threadId]];
-  },
+  waiting: (event) => named('chat-waiting', payloadId(event, 'threadId')),
+  /**
+   * What changes a workspace, a ticket, a schedule entry or somebody's job can end or
+   * free what waits in any conversation, not only the one that the event may name.
+   */
+  waitingAnywhere: () => [['chat-waiting']],
   vault: ({ companyId }) => [
     ['vault', 'files', companyId],
     ['vault', 'stats', companyId],
@@ -80,8 +81,8 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'work.started': ['waiting'],
   'token.delta': [],
   'thread.created': ['threads'],
-  'message.persisted': ['conversation', 'threads', 'tickets'],
-  'message.agent_to_agent': ['conversation', 'threads', 'tickets'],
+  'message.persisted': ['conversation', 'waiting', 'threads', 'tickets'],
+  'message.agent_to_agent': ['conversation', 'waiting', 'threads', 'tickets'],
   'work.completed': ['conversation', 'waiting', 'threads', 'tickets', 'usage', 'budgets', 'memory'],
   'work.failed': ['conversation', 'waiting', 'threads', 'tickets', 'usage', 'budgets', 'memory'],
   'employee.status_changed': ['people'],
@@ -125,7 +126,7 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'company.updated': ['workspaces'],
   'company.deleted': ['workspaces'],
   'company.paused': ['workspaces', 'budgets'],
-  'company.resumed': ['workspaces', 'budgets', 'waiting'],
+  'company.resumed': ['workspaces', 'budgets', 'waitingAnywhere'],
   'company.linkStarted': ['cloudLink'],
   'company.linked': ['cloudLink'],
   'company.linkFailed': ['cloudLink'],
@@ -139,7 +140,7 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'employee.promoted': ['people'],
   'employee.managerSet': ['people'],
   'employee.hired': ['people'],
-  'employee.fired': ['people', 'tickets', 'projects', 'schedule', 'routines', 'waiting'],
+  'employee.fired': ['people', 'tickets', 'projects', 'schedule', 'routines', 'waitingAnywhere'],
 
   'routine.created': ['routines'],
   'routine.updated': ['routines'],
@@ -147,10 +148,10 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'routine.runStarted': ['routines'],
   'routine.runCompleted': ['routines', 'artifacts'],
   'routine.runFailed': ['routines'],
-  'schedule.created': ['schedule'],
-  'schedule.updated': ['schedule'],
-  'schedule.completed': ['schedule'],
-  'schedule.deleted': ['schedule'],
+  'schedule.created': ['schedule', 'waitingAnywhere'],
+  'schedule.updated': ['schedule', 'waitingAnywhere'],
+  'schedule.completed': ['schedule', 'waitingAnywhere'],
+  'schedule.deleted': ['schedule', 'waitingAnywhere'],
 
   'budget.policyCreated': ['budgets'],
   'budget.policyUpdated': ['budgets'],
@@ -163,13 +164,13 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'approval.reviewed': ['approvals', 'budgets', 'permissions', 'extensions', 'artifacts'],
 
   'ticket.created': ['tickets', 'threads', 'schedule'],
-  'ticket.updated': ['tickets', 'threads', 'schedule'],
-  'ticket.assigned': ['tickets', 'threads', 'schedule'],
-  'ticket.participantAdded': ['tickets', 'threads'],
-  'ticket.participantRemoved': ['tickets', 'threads'],
-  'ticket.closed': ['tickets', 'threads', 'schedule', 'waiting'],
-  'ticket.reopened': ['tickets', 'threads', 'schedule', 'waiting'],
-  'ticket.commentAdded': ['tickets', 'threads', 'conversation'],
+  'ticket.updated': ['tickets', 'threads', 'schedule', 'waitingAnywhere'],
+  'ticket.assigned': ['tickets', 'threads', 'schedule', 'waitingAnywhere'],
+  'ticket.participantAdded': ['tickets', 'threads', 'waitingAnywhere'],
+  'ticket.participantRemoved': ['tickets', 'threads', 'waitingAnywhere'],
+  'ticket.closed': ['tickets', 'threads', 'schedule', 'waitingAnywhere'],
+  'ticket.reopened': ['tickets', 'threads', 'schedule', 'waitingAnywhere'],
+  'ticket.commentAdded': ['tickets', 'threads', 'conversation', 'waitingAnywhere'],
   'ticket.attachmentAdded': ['tickets', 'attachments'],
   'ticket.attachmentRemoved': ['tickets', 'attachments'],
 
@@ -200,7 +201,7 @@ const REFRESHES: Record<EventType, readonly Query[]> = {
   'proactive.work_completed': ['proactive'],
   'proactive.blocked': ['proactive'],
   'proactive.error': ['proactive'],
-  'proactive.enabled_changed': ['proactive', 'workspaces'],
+  'proactive.enabled_changed': ['proactive', 'workspaces', 'waitingAnywhere'],
   'proactive.budget_blocked': ['proactive'],
 
   'runtime.session.started': [],

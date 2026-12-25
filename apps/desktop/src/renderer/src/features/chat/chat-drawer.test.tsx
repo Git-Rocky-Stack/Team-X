@@ -105,7 +105,7 @@ describe('direct chat', () => {
       type: 'token.delta',
       companyId: 'co-1',
       actorId: 'emp-ada',
-      payload: { threadId: 'thread-1', messageId: 'msg-reply', delta: 'Shipping now' },
+      payload: { threadId: 'thread-1', messageId: 'msg-reply', offset: 0, delta: 'Shipping now' },
     });
     const text = screen.getByRole('dialog').textContent ?? '';
     const order = ['Ship it', 'Shipping now', 'And tell Bo'].map((part) => text.indexOf(part));

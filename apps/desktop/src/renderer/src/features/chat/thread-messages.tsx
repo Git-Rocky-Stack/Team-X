@@ -1,4 +1,5 @@
 import type { ChatMessage, Employee, WaitingMessage } from '@team-x/shared-types';
+import { useEffect } from 'react';
 
 import { MessageList } from './message-list.js';
 
@@ -16,10 +17,10 @@ interface ThreadMessagesProps {
   directWith?: string;
 }
 
-/**
- * What was said before the reply that is being written, and what was sent since.
- * What is stored of the reply so far is older than what has streamed in.
- */
+/** The words of a reply are saved a moment after they stream in. */
+const SAVED_SOON_MS = 200;
+
+/** What was said before the reply that is being written, and what was sent since. */
 function aroundReply(messages: ChatMessage[], turn: Turn, waiting: WaitingMessage[]) {
   const reply = messages.findIndex(({ id }) => id === turn.messageId);
   if (reply !== -1) return [messages.slice(0, reply), messages.slice(reply + 1)];
@@ -33,6 +34,17 @@ export function ThreadMessages({ threadId, employees, directWith }: ThreadMessag
   const { data: pending } = usePendingReplies(threadId);
   const turn = useAppStore((s) => (threadId ? s.turns[threadId] : undefined));
   const writer = employees.find((employee) => employee.id === turn?.employeeId)?.name;
+
+  // A window that opens in the middle of a reply has its beginning only as it is saved.
+  const saved = messages.find(({ id }) => id === turn?.messageId)?.content ?? '';
+  const from = turn?.from ?? 0;
+  const isBehind = !isPending && saved.length < from;
+  useEffect(() => {
+    if (!isBehind) return;
+    const timer = setInterval(() => void refetch({ cancelRefetch: false }), SAVED_SOON_MS);
+    return () => clearInterval(timer);
+  }, [isBehind, refetch]);
+  const written = isBehind ? saved : saved.slice(0, from) + (turn?.text ?? '');
 
   if (isPending || isError) {
     return (
@@ -61,7 +73,7 @@ export function ThreadMessages({ threadId, employees, directWith }: ThreadMessag
     <MessageList
       messages={before}
       sentSince={after}
-      streamingText={turn?.text ?? ''}
+      streamingText={written}
       isStreaming={turn !== undefined}
       employeeName={directWith ?? writer ?? 'Copilot'}
       isAgentThread={directWith === undefined}

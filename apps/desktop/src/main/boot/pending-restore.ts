@@ -7,6 +7,7 @@ import { newestMigrationTime, runMigrations } from '../db/migrate.js';
 import { dbPath } from '../db/paths.js';
 import {
   type AppMigrations,
+  type MissingFile,
   UnfinishedRestoreError,
   type WorkspacePaths,
   applyPendingRestore,
@@ -38,6 +39,19 @@ const migrations: AppMigrations = {
   },
 };
 
+/** As many as fit in a message box. */
+const MAX_NAMED_FILES = 10;
+
+/** The restore went well, but the person has to know what it could not bring back. */
+function tellWhatIsMissing(files: readonly MissingFile[]): void {
+  const names = files.slice(0, MAX_NAMED_FILES).map((file) => `${file.slug}: ${file.path}`);
+  if (files.length > names.length) names.push(`and ${files.length - names.length} more`);
+  dialog.showErrorBox(
+    `The backup was restored without ${files.length} ${files.length === 1 ? 'file' : 'files'}`,
+    `The backup lists these files but does not hold them, and they are not on this computer either:\n\n${names.join('\n')}`,
+  );
+}
+
 /**
  * Puts a requested backup in place. Must run before the database opens. A
  * failure changes nothing, so the app goes on starting with the data it had.
@@ -46,9 +60,11 @@ const migrations: AppMigrations = {
  */
 export async function finishPendingRestore(): Promise<void> {
   try {
-    if (await applyPendingRestore(workspacePaths(), migrations)) {
+    const missing: MissingFile[] = [];
+    if (await applyPendingRestore(workspacePaths(), migrations, (file) => missing.push(file))) {
       console.log('[main] backup restored');
     }
+    if (missing.length > 0) tellWhatIsMissing(missing);
   } catch (err) {
     if (err instanceof UnfinishedRestoreError) throw err;
     console.error('[main] restoring the backup failed:', err);

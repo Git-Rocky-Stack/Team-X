@@ -26,14 +26,29 @@
  */
 
 import type { CostStatus, TelemetryRunKind } from '@team-x/shared-types';
-import { type SQL, and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import {
+  type SQL,
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
+import { runBills } from '../schema-run-bills.js';
 import { employees, messages, runs, threads } from '../schema.js';
 
 export type RunRow = typeof runs.$inferSelect;
+export type RunBillRow = typeof runBills.$inferSelect;
 
 export type RunStatus = 'running' | 'success' | 'error' | 'cancelled';
 
@@ -58,6 +73,10 @@ export interface StartRunInput {
    * may not supply it; new orchestrator code MUST. Audit 2026-05-07 H4.
    */
   traceId?: string;
+  /** The runtime profile the call goes through, whose budget pays for it. */
+  runtimeProfileId?: string | null;
+  /** The ticket the work is for, when the conversation is not the one about it. */
+  ticketId?: string | null;
 }
 
 export interface FinishRunInput {
@@ -194,7 +213,42 @@ export function createRunsRepo<TRunResult>(
           traceId: input.traceId ?? null,
         })
         .run();
+      try {
+        const { runtimeProfileId = null, ticketId = null } = input;
+        db.insert(runBills).values({ runId: id, runtimeProfileId, ticketId }).run();
+      } catch (err) {
+        // Nobody could tell what it costs, or whom.
+        db.delete(runs).where(eq(runs.id, id)).run();
+        throw err;
+      }
       return id;
+    },
+
+    /** Who pays for a run. Null for one that an older version of the app opened. */
+    getBill(id: string): RunBillRow | null {
+      return db.select().from(runBills).where(eq(runBills.runId, id)).get() ?? null;
+    },
+
+    /** The runs of a workspace that have ended and whose cost the budgets do not know yet. */
+    listUnposted(companyId: string): string[] {
+      return db
+        .select({ id: runs.id })
+        .from(runBills)
+        .innerJoin(runs, eq(runs.id, runBills.runId))
+        .innerJoin(employees, eq(employees.id, runs.employeeId))
+        .where(
+          and(
+            isNull(runBills.postedAt),
+            ne(runs.status, 'running'),
+            eq(employees.companyId, companyId),
+          ),
+        )
+        .all()
+        .map(({ id }) => id);
+    },
+
+    markPosted(id: string): void {
+      db.update(runBills).set({ postedAt: Date.now() }).where(eq(runBills.runId, id)).run();
     },
 
     /**
@@ -591,3 +645,5 @@ export interface CostBreakdownRow {
   /** Runs in this row whose price is unknown, so `costUsd` leaves them out. */
   unpricedRuns: number;
 }
+
+export type RunsRepo = ReturnType<typeof createRunsRepo>;

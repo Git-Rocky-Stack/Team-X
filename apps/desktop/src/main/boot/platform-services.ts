@@ -19,6 +19,7 @@ import {
   createFileAllowlist,
   defaultAllowlistPath as mcpDefaultAllowlistPath,
 } from '../services/mcp-security.js';
+import { createModelCallGate } from '../services/model-call-gate.js';
 import { createOperatorAccessService } from '../services/operator-access-service.js';
 import { isTestMode } from '../services/provider-factory.js';
 import { createRunCheckpointService } from '../services/run-checkpoint-service.js';
@@ -186,6 +187,11 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
   // the IPC handler layer (which exposes providers.* channels) can
   // always reach them — the constructors are cheap (no keytar or DB
   // call until a method is actually invoked).
+  const modelCallGate = createModelCallGate({
+    companiesRepo,
+    isCapReached: (payer) => runtime.budgetGovernanceServiceInstance?.isCapReached(payer) ?? false,
+  });
+  runtime.modelCallGateInstance = modelCallGate;
   const testMode = isTestMode();
   const secretsStore = new SecretsStore();
 
@@ -197,6 +203,7 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     runCheckpointService,
     skillsService,
     bus,
+    modelCallGate,
     vaultService,
     mcpHost,
     testMode,

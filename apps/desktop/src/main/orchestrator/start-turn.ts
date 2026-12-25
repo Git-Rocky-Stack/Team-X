@@ -1,14 +1,24 @@
+import type { ActorKind, EventType } from '@team-x/shared-types';
+
+import type { MessageRow } from '../db/repos/messages.js';
 import type { TurnRequest as QueuedTurn } from '../db/repos/turn-requests.js';
-import type { EventBus } from '../orchestrator/event-bus.js';
-import type { Orchestrator } from '../orchestrator/index.js';
-import { AppClosingError } from '../orchestrator/turn-abort.js';
-import { isWorkFailureReported } from '../orchestrator/work-failure-reports.js';
 
-import type { Repositories } from './repositories.js';
+import type { Orchestrator } from './contracts.js';
+import { AppClosingError, isUserCancelledTurnError } from './turn-abort.js';
+import { isWorkFailureReported } from './work-failure-reports.js';
 
-export interface StartTurnDeps extends Pick<Repositories, 'messagesRepo'> {
+export interface StartTurnDeps {
+  messagesRepo: { listByThread(threadId: string): MessageRow[] };
   orchestrator: Pick<Orchestrator, 'enqueueChat' | 'enqueueAgentReply'>;
-  bus: Pick<EventBus, 'emit'>;
+  bus?: {
+    emit(event: {
+      type: EventType;
+      companyId: string;
+      actorId: string;
+      actorKind: ActorKind;
+      payload: unknown;
+    }): unknown;
+  };
 }
 
 export interface TurnRequest extends QueuedTurn {
@@ -31,14 +41,19 @@ export function startTurn(deps: StartTurnDeps, request: TurnRequest): void {
   const turn =
     kind === 'chat'
       ? orchestrator.enqueueChat({ threadId, employeeId, userMessageId: messageId, source })
-      : orchestrator.enqueueAgentReply({ threadId, employeeId, triggerMessageId: messageId });
+      : orchestrator.enqueueAgentReply({
+          threadId,
+          employeeId,
+          triggerMessageId: messageId,
+          source,
+        });
   turn.catch((err: unknown) => {
     // A message the app closed on is answered after the next start.
-    if (err instanceof AppClosingError) return;
+    if (err instanceof AppClosingError || isUserCancelledTurnError(err)) return;
     console.error(`[main] turn failed for thread=${threadId} employee=${employeeId}:`, err);
     // The orchestrator already reported a turn it refused before start.
     if (hasReply() || isWorkFailureReported(err)) return;
-    deps.bus.emit({
+    deps.bus?.emit({
       type: 'work.failed',
       companyId,
       actorId: 'orchestrator',

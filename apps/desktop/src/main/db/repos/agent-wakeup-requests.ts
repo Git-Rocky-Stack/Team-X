@@ -47,6 +47,12 @@ const willRetry = and(
   lt(agentWakeupRequests.attemptCount, agentWakeupRequests.maxAttempts),
 );
 
+/**
+ * Still to be done. Only one thing at a time works through these, so one that is
+ * marked as processing when somebody looks is one the app closed on.
+ */
+const isWaiting = inArray(agentWakeupRequests.status, ['pending', 'processing']);
+
 type AgentWakeupRequestsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
 export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequestsDb<TRunResult>) {
@@ -116,7 +122,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
     },
 
     /**
-     * Return pending wakeup requests that are due to execute.
+     * Return the wakeup requests that are due to execute.
      */
     listPendingDue(companyId: string): AgentWakeupRequestRow[] {
       const now = Date.now();
@@ -126,7 +132,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
         .where(
           and(
             eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'pending'),
+            isWaiting,
             lte(agentWakeupRequests.scheduledFor, now),
           ),
         )
@@ -276,12 +282,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
       const now = Date.now();
       db.update(agentWakeupRequests)
         .set({ status: 'cancelled', completedAt: now, updatedAt: now })
-        .where(
-          and(
-            eq(agentWakeupRequests.id, id),
-            or(inArray(agentWakeupRequests.status, ['pending', 'processing']), willRetry),
-          ),
-        )
+        .where(and(eq(agentWakeupRequests.id, id), or(isWaiting, willRetry)))
         .run();
     },
 
@@ -294,7 +295,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
           and(
             eq(agentWakeupRequests.companyId, companyId),
             lte(agentWakeupRequests.scheduledFor, now),
-            or(eq(agentWakeupRequests.status, 'pending'), willRetry),
+            or(isWaiting, willRetry),
           ),
         )
         .run();
@@ -330,10 +331,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
           and(
             ne(companies.status, 'archived'),
             or(
-              and(
-                eq(agentWakeupRequests.status, 'pending'),
-                lte(agentWakeupRequests.scheduledFor, now),
-              ),
+              and(isWaiting, lte(agentWakeupRequests.scheduledFor, now)),
               and(willRetry, lte(agentWakeupRequests.nextRetryAt, now)),
             ),
           ),

@@ -24,11 +24,12 @@
  */
 
 import type { AuthorKind } from '@team-x/shared-types';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
+import { withdrawnMessages } from '../schema-withdrawn-messages.js';
 import { messages } from '../schema.js';
 
 export type MessageRow = typeof messages.$inferSelect;
@@ -104,6 +105,35 @@ export function createMessagesRepo<TRunResult>(db: MessagesDb<TRunResult>) {
         .orderBy(asc(messages.createdAt))
         .all();
       return withRepliesBelow(rows);
+    },
+
+    /**
+     * `listByThread` without what was called off for this reader, or for everybody.
+     * Models read this. The person is shown all of it.
+     */
+    listStanding(threadId: string, readerId?: string): MessageRow[] {
+      const isForReader =
+        readerId === undefined
+          ? isNull(withdrawnMessages.employeeId)
+          : or(isNull(withdrawnMessages.employeeId), eq(withdrawnMessages.employeeId, readerId));
+      const withdrawn = db
+        .select({ id: withdrawnMessages.messageId })
+        .from(withdrawnMessages)
+        .innerJoin(messages, eq(messages.id, withdrawnMessages.messageId))
+        .where(and(eq(messages.threadId, threadId), isForReader))
+        .all();
+      const isWithdrawn = new Set(withdrawn.map(({ id }) => id));
+      return this.listByThread(threadId).filter(({ id }) => !isWithdrawn.has(id));
+    },
+
+    /** Keeps a message from the later turns of `readerId`, or of everybody when that is null. */
+    withdraw(messageId: string, readerId: string | null): void {
+      db.insert(withdrawnMessages).values({ messageId, employeeId: readerId }).run();
+    },
+
+    /** Undoes every `withdraw` of a message. */
+    reinstate(messageId: string): void {
+      db.delete(withdrawnMessages).where(eq(withdrawnMessages.messageId, messageId)).run();
     },
 
     /**

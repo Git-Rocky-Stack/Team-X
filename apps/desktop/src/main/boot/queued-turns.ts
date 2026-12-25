@@ -1,7 +1,8 @@
 /** Queues again what the last session was asked for and had not started. */
 
+import { type StartTurnDeps, startTurn } from '../orchestrator/start-turn.js';
+
 import type { Repositories } from './repositories.js';
-import { type StartTurnDeps, startTurn } from './start-turn.js';
 
 export interface QueuedTurnsDeps extends StartTurnDeps, Pick<Repositories, 'turnRequestsRepo'> {}
 

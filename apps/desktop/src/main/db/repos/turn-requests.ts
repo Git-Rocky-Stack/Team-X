@@ -17,7 +17,14 @@ export type TurnSource =
   /** The entry and the time it was planned for: moved, it is asked for anew. */
   | { kind: 'schedule'; scheduleItemId: string; startsAt: number }
   /** A ticket that nobody had. */
-  | { kind: 'work-scan'; ticketId: string };
+  | { kind: 'work-scan'; ticketId: string }
+  /**
+   * A ticket somebody was given: in its own words, in those of the colleague who
+   * hands it over, or as a note where the conversation about it had begun.
+   */
+  | { kind: AssignmentKind; ticketId: string };
+
+export type AssignmentKind = 'assignment' | 'delegation' | 'reassignment';
 
 export interface TurnRequest {
   /** `agent-reply` when a colleague asked: the turn then reads the conversation differently. */
@@ -31,18 +38,11 @@ export interface TurnRequest {
 type SourceColumns = Pick<typeof turnRequests.$inferSelect, 'sourceKind' | 'sourceId' | 'sourceAt'>;
 
 function writeSource(source: TurnSource | undefined): SourceColumns {
-  switch (source?.kind) {
-    case undefined:
-      return { sourceKind: null, sourceId: null, sourceAt: null };
-    case 'schedule':
-      return {
-        sourceKind: source.kind,
-        sourceId: source.scheduleItemId,
-        sourceAt: source.startsAt,
-      };
-    case 'work-scan':
-      return { sourceKind: source.kind, sourceId: source.ticketId, sourceAt: null };
-  }
+  if (!source) return { sourceKind: null, sourceId: null, sourceAt: null };
+  const { kind: sourceKind } = source;
+  return source.kind === 'schedule'
+    ? { sourceKind, sourceId: source.scheduleItemId, sourceAt: source.startsAt }
+    : { sourceKind, sourceId: source.ticketId, sourceAt: null };
 }
 
 function readSource({ sourceKind, sourceId, sourceAt }: SourceColumns): TurnSource | undefined {

@@ -26,6 +26,7 @@ import type {
 } from '@team-x/shared-types';
 
 import type { EnqueueChatArgs } from './contracts.js';
+import { describeScannedTicket } from './turn-instruction.js';
 
 // ---------------------------------------------------------------------------
 // Public interfaces
@@ -87,6 +88,8 @@ export interface ProactiveDispatcherDeps {
   settingsRepo?: {
     getProactive(): { enabled: boolean; autonomyMode: ExtensionsAutonomyMode };
   };
+  /** Whether the workspace may still start work on its own. */
+  isProactiveEnabled(companyId: string): boolean;
   budgetGovernance?: {
     assertExecutionAllowed(args: {
       companyId: string;
@@ -128,7 +131,10 @@ export interface ProactiveEnqueueError {
     | 'company_archived'
     | 'company_paused'
     | 'budget_blocked'
-    /** Somebody closed or took the ticket first. Nothing went wrong, so nothing is reported. */
+    /**
+     * Somebody closed or took the ticket first, or switched proactive work off.
+     * Nothing went wrong, so nothing is reported.
+     */
     | 'not_needed'
     | 'enqueue_failed';
   reason?: string;
@@ -181,11 +187,7 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
         return `Decompose goal ${sourceGoalId || triggerId} into actionable tickets and projects. Use the decompose_project tool to generate a structured breakdown with milestones, specific tickets, suggested assignees, dependencies, and priority levels.`;
 
       case 'work_scan':
-        return [
-          `Work on ticket ${triggerId}: ${ticket?.title ?? ''}`,
-          ticket?.description.trim() || 'The ticket has no description.',
-          'Review these requirements and propose an implementation approach. Coordinate with other employees as needed using the send_message_to_colleague tool.',
-        ].join('\n\n');
+        return describeScannedTicket(triggerId, ticket ?? { title: '', description: '' });
 
       case 'background_monitor':
         return `Background monitoring task ${triggerId}. Scan for unassigned tickets, stalled work, or optimization opportunities. Report findings and take action where authority permits.`;
@@ -336,8 +338,9 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
    * 1. Validate employee exists and belongs to company
    * 2. Validate company exists
    * 3. Check budget governance (if configured)
-   * 4. Check that the company is neither archived nor paused, and that a
-   *    ticket found by a scan is still open and unassigned
+   * 4. Check that the company is neither archived nor paused, that proactive
+   *    work is still switched on, and that a ticket found by a scan is still
+   *    open and unassigned
    * 5. Create proactive thread, linked to its ticket
    * 6. Append trigger message from system
    * 7. Call orchestrator.enqueueChat
@@ -409,6 +412,9 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
       });
       return { success: false, error: 'company_paused' };
     }
+
+    // Switched off while an earlier reply ran or the budgets were asked.
+    if (!deps.isProactiveEnabled(companyId)) return { success: false, error: 'not_needed' };
 
     // The scan listed the ticket a while ago, before the replies to earlier ones.
     const ticket = ticketId ? deps.ticketsRepo.getById(ticketId) : null;

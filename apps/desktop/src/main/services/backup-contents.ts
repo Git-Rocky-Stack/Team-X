@@ -23,6 +23,7 @@ const DB_FILE = 'team-x.sqlite';
 const VERSION = '2';
 
 export const backupDbPath = (backupPath: string) => path.join(backupPath, DB_FILE);
+export const backupLogPath = (backupPath: string) => `${backupDbPath(backupPath)}-wal`;
 
 /** Names one vault file among those of every workspace. */
 export const keyOf = (slug: string, name: string) => `${slug}/${name}`;
@@ -191,16 +192,21 @@ export interface BackupContents {
   /**
    * Differs between any two backups, so that one which has been put in the place
    * of another is noticed. The manifest names every file with its hash. Version 1
-   * has no hashes, so there its database, log and file sizes count as well.
+   * has no hashes, so there the files themselves count as well.
    */
   identity: string;
-  /** Null in a version 1 backup, as are the hashes of its files. */
-  dbSha256: string | null;
+  /**
+   * What to copy, by the hash that the copy must have. Version 2 lists what was
+   * backed up. Version 1 does not, so there it is what the files hold now, and
+   * whether they were damaged before is still to be checked (`isListed`).
+   */
+  dbSha256: string;
+  /** Version 1 may keep recent rows in a separate log. Null when there is none to copy. */
+  logSha256: string | null;
   /** By workspace. A workspace without files may be left out. */
-  vaults: Array<{
-    slug: string;
-    files: Array<{ path: string; sizeBytes: number; sha256: string | null }>;
-  }>;
+  vaults: Array<{ slug: string; files: VaultFileEntry[] }>;
+  /** Whether the hashes are from when the backup was made. */
+  isListed: boolean;
   /**
    * False when the sizes of a version 1 backup do not add up exactly. Then only
    * its database can tell whether a vault file is missing or cut short.
@@ -253,32 +259,42 @@ async function readUnlistedVaults(
     throw incomplete(`it should hold ${fileCount} vault files of ${expectedBytes} bytes`);
   }
 
-  const slugs = [...new Set(files.map(({ slug }) => slug))];
-  const vaults = slugs.map((slug) => ({
-    slug,
-    files: files.filter((file) => file.slug === slug).map((file) => ({ ...file, sha256: null })),
-  }));
+  const vaults: BackupContents['vaults'] = [];
+  for (const slug of new Set(files.map((file) => file.slug))) {
+    const entries: VaultFileEntry[] = [];
+    for (const { path: name, sizeBytes } of files.filter((file) => file.slug === slug)) {
+      const sha256 = await hashFile(path.join(vaultPath(companies, slug), name));
+      entries.push({ path: name, sizeBytes, sha256 });
+    }
+    vaults.push({ slug, files: entries });
+  }
   return { vaults, addsUp };
 }
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
-async function identifyVersion1(
+async function readVersion1(
   backupPath: string,
   manifestText: string,
-  vaults: BackupContents['vaults'],
-): Promise<string> {
+  manifest: BackupManifest,
+): Promise<BackupContents> {
+  const { vaults, addsUp } = await readUnlistedVaults(backupPath, manifest);
   const database = backupDbPath(backupPath);
-  const files = vaults.flatMap(({ slug, files }) =>
-    files.map((file) => `${keyOf(slug, file.path)}:${file.sizeBytes}`),
+  const dbSha256 = await hashFile(database);
+  const logSha256 = await orIfMissing(hashFile(backupLogPath(backupPath)), null);
+  const files = vaults.flatMap((vault) =>
+    vault.files.map((file) => `${keyOf(vault.slug, file.path)}:${file.sha256}`),
   );
-  return JSON.stringify([
-    manifestText,
-    await hashFile(database),
-    await orIfMissing(hashFile(`${database}-wal`), null),
-    files.sort(),
-  ]);
+  return {
+    identity: digest(JSON.stringify([manifestText, dbSha256, logSha256, files.sort()])),
+    dbSha256,
+    logSha256,
+    vaults,
+    isListed: false,
+    addsUp,
+    absent: null,
+    aliases: new Map(),
+  };
 }
-
-const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** Rejects a list that does not hold what the manifest counted when it was written. */
 function checkList({ vaults }: FileList, manifest: BackupManifest): void {
@@ -306,11 +322,7 @@ export async function readBackupContents(backupPath: string): Promise<BackupCont
   if ((await sizeOf(backupDbPath(backupPath))) !== manifest.dbSizeBytes) {
     throw incomplete('the database is missing or cut short');
   }
-  if (manifest.version === '1') {
-    const found = await readUnlistedVaults(backupPath, manifest);
-    const identity = digest(await identifyVersion1(backupPath, text, found.vaults));
-    return { identity, dbSha256: null, absent: null, aliases: new Map(), ...found };
-  }
+  if (manifest.version === '1') return readVersion1(backupPath, text, manifest);
 
   const list = listSchema.safeParse(json).data;
   if (!list) throw new Error(`This folder is not a Team-X backup: ${backupPath}`);
@@ -333,7 +345,16 @@ export async function readBackupContents(backupPath: string): Promise<BackupCont
     ),
   );
   const { dbSha256 } = list;
-  return { identity: digest(text), dbSha256, vaults, addsUp: true, absent, aliases };
+  return {
+    identity: digest(text),
+    dbSha256,
+    logSha256: null,
+    vaults,
+    isListed: true,
+    addsUp: true,
+    absent,
+    aliases,
+  };
 }
 
 // ---------------------------------------------------------------------------
