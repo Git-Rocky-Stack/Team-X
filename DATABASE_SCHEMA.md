@@ -1,6 +1,6 @@
 # Team-X Database Schema
 
-**Version:** 3.4.0 (released 2026-07-11; plus unreleased work on `main`)  
+**Version:** 3.6.0 (released 2026-12-23)  
 **Engine:** SQLite (WAL mode)  
 **ORM:** Drizzle ORM  
 **Migrations:** `apps/desktop/src/main/db/migrations/`
@@ -141,7 +141,7 @@ Thread membership edges.
 | `member_kind` | TEXT | NOT NULL | 'user' \| 'employee' |
 | `role_in_thread` | TEXT | | Optional role (e.g., "facilitator") |
 
-**Composite PK:** `(thread_id, member_id, member_kind)`
+**Indexes:** `idx_thread_members_thread` on `(thread_id)`. There is no key, so nothing in the database keeps somebody from being listed twice.
 
 ### `messages`
 
@@ -155,7 +155,7 @@ Chat + tool-call log.
 | `author_kind` | TEXT | NOT NULL | 'user' \| 'employee' \| 'system' |
 | `content` | TEXT | NOT NULL | Message text |
 | `tool_calls_json` | TEXT | | Serialized tool call array |
-| `parent_id` | TEXT | | Parent message for threading |
+| `parent_id` | TEXT | | The message this one answers. A reply with it is listed right below that message, whenever it was written |
 | `is_agent_initiated` | INTEGER | BOOLEAN, DEFAULT FALSE | True when agent → agent |
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
 
@@ -186,16 +186,20 @@ LLM call records (telemetry).
 | `thread_id` | TEXT | | |
 | `provider` | TEXT | NOT NULL | 'anthropic' \| 'openai' \| 'ollama', etc. |
 | `model` | TEXT | NOT NULL | Model name (e.g., "claude-opus-4") |
-| `prompt_tokens` | INTEGER | NOT NULL, DEFAULT 0 | |
+| `prompt_tokens` | INTEGER | NOT NULL, DEFAULT 0 | Input tokens outside the prompt cache |
 | `completion_tokens` | INTEGER | NOT NULL, DEFAULT 0 | |
+| `cache_read_tokens` | INTEGER | NOT NULL, DEFAULT 0 | Input tokens a prompt cache served |
+| `cache_write_tokens` | INTEGER | NOT NULL, DEFAULT 0 | Input tokens stored in a prompt cache |
 | `latency_ms` | INTEGER | NOT NULL, DEFAULT 0 | |
 | `cost_usd` | TEXT | NOT NULL, DEFAULT '0' | Decimal string (sub-cent precision) |
+| `cost_status` | TEXT | NOT NULL, DEFAULT 'known' | 'known' \| 'estimated' \| 'unknown'. An unknown cost is stored as 0 and is not free |
 | `tool_calls_count` | INTEGER | NOT NULL, DEFAULT 0 | |
 | `started_at` | INTEGER | NOT NULL | UNIX ms |
 | `ended_at` | INTEGER | | UNIX ms |
 | `status` | TEXT | NOT NULL, DEFAULT 'running' | 'running' \| 'success' \| 'error' \| 'cancelled' |
 | `error` | TEXT | | Error message if failed |
 | `kind` | TEXT | NOT NULL, DEFAULT 'work' | 'work' \| 'agentic' \| 'copilot' |
+| `trace_id` | TEXT | | Joins `events.trace_id`; NULL on rows older than the column |
 
 **Run Kind Discriminator:** Distinguishes Phase 1 chat (`work`), M31 agentic loop (`agentic`), and M33 copilot analyzer (`copilot`).
 
@@ -438,6 +442,8 @@ Unified authority matrix (capability + path grants).
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
 | `updated_at` | INTEGER | NOT NULL | UNIX ms |
 
+A `deny` for the capability `shell.ceo`, on the scope of a company, is the switch **CEO may run shell commands** turned off. No row means it is on.
+
 ### `authority_requests`
 
 Requested-but-not-yet-approved authority expansions.
@@ -530,6 +536,7 @@ Ledgered spend snapshots.
 | `provider` | TEXT | NOT NULL | |
 | `model` | TEXT | NOT NULL | |
 | `amount_usd` | TEXT | NOT NULL | Decimal string (spend) |
+| `cost_status` | TEXT | NOT NULL, DEFAULT 'known' | The status of the run's cost |
 | `occurred_at` | INTEGER | NOT NULL | UNIX ms |
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
 
@@ -544,7 +551,7 @@ Pending and resolved approval work items.
 | `id` | TEXT | PK | Nanoid |
 | `company_id` | TEXT | FK → companies.id, NOT NULL | |
 | `kind` | TEXT | NOT NULL | 'authority-request' \| 'planner-request' \| 'runtime-request' \| 'routine-request' \| 'budget-exception' \| 'deliverable-review' \| 'artifact-publish' |
-| `status` | TEXT | NOT NULL, DEFAULT 'pending' | 'pending' \| 'approved' \| 'denied' \| 'dismissed' |
+| `status` | TEXT | NOT NULL, DEFAULT 'pending' | 'pending' \| 'approved' \| 'denied' \| 'dismissed' \| 'expired' |
 | `priority` | TEXT | NOT NULL, DEFAULT 'medium' | 'low' \| 'medium' \| 'high' \| 'critical' |
 | `requested_by_operator_id` | TEXT | | |
 | `requested_by_employee_id` | TEXT | | |
@@ -754,6 +761,39 @@ Proactive execution queue.
 - `idx_agent_wakeup_requests_agent_scheduled` on `(agent_id, scheduled_for)`
 - `idx_agent_wakeup_requests_priority_scheduled` on `(priority, scheduled_for)`
 
+### `ticket_removals`
+
+Who was taken off which ticket. A row goes once the person is added again or given the ticket.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `ticket_id` | TEXT | PK, FK → tickets.id, NOT NULL, ON DELETE CASCADE | |
+| `employee_id` | TEXT | PK, FK → employees.id, NOT NULL, ON DELETE CASCADE | |
+| `removed_at` | INTEGER | NOT NULL | UNIX ms |
+
+**Indexes:** `idx_ticket_removals_employee` on `(employee_id)`
+
+### `turn_requests`
+
+Turns that have been asked for and have not started. A row goes once its turn starts, or is stopped or refused.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | INTEGER | PK, AUTOINCREMENT | The order in which they were asked for |
+| `kind` | TEXT | NOT NULL | 'chat' \| 'agent-reply' |
+| `thread_id` | TEXT | FK → threads.id, NOT NULL, ON DELETE CASCADE | |
+| `employee_id` | TEXT | FK → employees.id, NOT NULL, ON DELETE CASCADE | Who is to answer |
+| `message_id` | TEXT | FK → messages.id, NOT NULL, ON DELETE CASCADE | What they are to answer |
+| `created_at` | INTEGER | NOT NULL | UNIX ms |
+| `source_kind` | TEXT | | 'schedule' \| 'work-scan', for a turn that can be called off while it waits |
+| `source_id` | TEXT | | The schedule entry, or the ticket that a scan found |
+| `source_at` | INTEGER | | UNIX ms, the time the schedule entry was planned for |
+
+**Indexes:**
+- `ux_turn_requests_message` UNIQUE on `(thread_id, employee_id, message_id)`
+- `idx_turn_requests_employee` on `(employee_id)`
+- `idx_turn_requests_message` on `(message_id)`
+
 ### `schedule_items`
 
 User-scheduled work and reminders.
@@ -925,7 +965,8 @@ Facts extracted from conversations (including completed Copilot exchanges).
 
 ### `memory_summaries`
 
-Conversation summaries.
+Unused. It was made for conversation summaries, which nothing writes or reads. The table stays because
+released versions have it.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
@@ -993,9 +1034,14 @@ Knowledge-graph relationships.
 - `0037_enhanced_ai_memory.sql` — Enhanced AI persistence (4 tables): `memory_facts`,
   `memory_summaries`, `knowledge_nodes`, `knowledge_edges` (see
   [Enhanced AI Memory & Knowledge Graph](#enhanced-ai-memory--knowledge-graph))
-- **38 migrations (`0000`–`0037`), every one listed in `migrations/meta/_journal.json`**
+- `0038_run_cost_status.sql`: `cost_status` on `runs` and `budget_ledger_entries`
+- `0039_list_indexes.sql`: indexes on `messages`, `thread_members`, `events` and `tickets`
+- `0040_turn_requests.sql`: the `turn_requests` table, filled with the direct messages that wait for an answer
+- `0041_turn_request_source.sql`: `source_kind`, `source_id` and `source_at` on `turn_requests`
+- `0042_ticket_removals.sql`: the `ticket_removals` table, filled from the removals in the event log
+- **43 migrations (`0000`–`0042`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)
 
 ---
 
-*Last updated: 2026-10-07*
+*Last updated: 2026-12-23*

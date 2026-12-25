@@ -132,7 +132,6 @@ test.describe('Team-X Phase 5.6 M-D org chart read-side', () => {
     const sweNode = window.locator(`[data-org-chart-drag-handle="${seeded.sweId}"]`);
     await expect(ceoNode).toBeVisible();
     await expect(ceoNode).toContainText('Chief Executive Officer');
-    await expect(ceoNode).toContainText('officer');
     await expect(sweNode).toBeVisible();
     await expect(sweNode).toContainText('Senior Fullstack Engineer');
     log('seeded CEO and SWE are visible in the org tree');

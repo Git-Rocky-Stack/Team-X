@@ -27,7 +27,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildAnnIndex, queryAnnIndex } from './ann-index.js';
-import { rankBySimilarity } from './retriever.js';
+import { cosineSimilarity } from './cosine-similarity.js';
 
 /** mulberry32 — small seeded PRNG so every fixture below is reproducible. */
 function seededRandom(seed: number): () => number {
@@ -72,6 +72,15 @@ function clusteredVectors(
 
 const ids = (hits: { id: string }[]): string[] => hits.map((h) => h.id);
 
+/** Ground truth: the ten entries most like the query, every one of them scored. */
+function exactTopTen(query: number[], entries: { id: string; vector: number[] }[]) {
+  return entries
+    .map(({ id, vector }) => ({ id, similarity: cosineSimilarity(query, vector) }))
+    .filter(({ similarity }) => similarity >= 0)
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, 10);
+}
+
 describe('buildAnnIndex / queryAnnIndex', () => {
   it('matches brute force exactly when every cluster is probed', () => {
     // The defining property: nProbe = clusterCount visits every vector, so
@@ -86,11 +95,7 @@ describe('buildAnnIndex / queryAnnIndex', () => {
       threshold: 0,
       nProbe: index.clusterCount,
     });
-    const exact = rankBySimilarity(
-      query,
-      entries.map((e) => ({ id: e.id, vector: e.vector, meta: {} })),
-      { topK: 10, threshold: 0 },
-    );
+    const exact = exactTopTen(query, entries);
 
     expect(ids(approx)).toEqual(ids(exact));
     for (const [i, hit] of approx.entries()) {
@@ -103,15 +108,12 @@ describe('buildAnnIndex / queryAnnIndex', () => {
     // roughly a fifth of the corpus scanned.
     const entries = clusteredVectors(2000, 32, 32, 3);
     const index = buildAnnIndex(entries, { clusters: 32, seed: 5 });
-    const candidates = entries.map((e) => ({ id: e.id, vector: e.vector, meta: {} }));
 
     let hitCount = 0;
     let total = 0;
     const queries = clusteredVectors(40, 32, 32, 99);
     for (const q of queries) {
-      const exact = new Set(
-        ids(rankBySimilarity(q.vector, candidates, { topK: 10, threshold: 0 })),
-      );
+      const exact = new Set(ids(exactTopTen(q.vector, entries)));
       const approx = queryAnnIndex(index, q.vector, { topK: 10, threshold: 0, nProbe: 6 });
       for (const id of ids(approx)) if (exact.has(id)) hitCount++;
       total += exact.size;

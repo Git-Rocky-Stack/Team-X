@@ -15,12 +15,15 @@
  * persistence-only.
  */
 
-import { eq } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { tickets } from '../schema.js';
+import { ticketRemovals } from '../schema-ticket-removals.js';
+import { threads, tickets } from '../schema.js';
+
+import { unlessGone } from './employees.js';
 
 export type TicketRow = typeof tickets.$inferSelect;
 
@@ -50,14 +53,9 @@ export interface UpdateTicketInput {
   slaHours?: number | null;
   dueAt?: number | null;
   assigneeId?: string | null;
-}
-
-export interface AssignTicketInput {
-  ticketId: string;
-  assigneeId: string;
-  assignedBy: string;
-  companyId: string;
-  goalId?: string;
+  goalId?: string | null;
+  parentTicketId?: string | null;
+  dependenciesJson?: string;
 }
 
 type TicketsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
@@ -73,10 +71,27 @@ export interface AgentWakeupQueueLike {
   }): Promise<void>;
 }
 
+/** A status and what follows from it. Every write that changes the status uses this. */
+function statusFields(status: string, now: number) {
+  if (status !== 'done') {
+    return { status, closedAt: null, assigneeId: unlessGone(tickets.assigneeId) };
+  }
+  // Finishing it again keeps the time. One left on an open ticket by an older version is not its own.
+  const closedAt = sql`CASE WHEN ${tickets.status} = 'done' THEN coalesce(${tickets.closedAt}, ${now}) ELSE ${now} END`;
+  return { status, closedAt };
+}
+
 export function createTicketsRepo<TRunResult>(
   db: TicketsDb<TRunResult>,
   agentWakeupQueue?: AgentWakeupQueueLike,
 ) {
+  const removalOf = (ticketId: string, employeeId: string) =>
+    and(eq(ticketRemovals.ticketId, ticketId), eq(ticketRemovals.employeeId, employeeId));
+
+  function clearRemoval(ticketId: string, employeeId: string): void {
+    db.delete(ticketRemovals).where(removalOf(ticketId, employeeId)).run();
+  }
+
   return {
     /**
      * Insert a new ticket and return its id. The `assigneeId` is optional
@@ -116,10 +131,20 @@ export function createTicketsRepo<TRunResult>(
       return row ?? null;
     },
 
-    /** Return the ticket linked to one discussion thread, or null. */
+    /**
+     * Return the ticket that a thread is about, or null: the one it is the
+     * discussion of, or the one it names (`threads.ticketId`).
+     */
     getByThreadId(threadId: string): TicketRow | null {
-      const row = db.select().from(tickets).where(eq(tickets.threadId, threadId)).get();
-      return row ?? null;
+      const discussed = db.select().from(tickets).where(eq(tickets.threadId, threadId)).get();
+      if (discussed) return discussed;
+      const named = db
+        .select(getTableColumns(tickets))
+        .from(tickets)
+        .innerJoin(threads, eq(threads.ticketId, tickets.id))
+        .where(eq(threads.id, threadId))
+        .get();
+      return named ?? null;
     },
 
     /** Return every ticket belonging to a given company, newest first. */
@@ -147,23 +172,50 @@ export function createTicketsRepo<TRunResult>(
      * are overwritten — the rest are untouched. Always bumps `updatedAt`.
      */
     update(id: string, input: UpdateTicketInput): void {
-      const set: Record<string, unknown> = { updatedAt: Date.now() };
+      const now = Date.now();
+      const set: Record<string, unknown> = { updatedAt: now };
       if (input.title !== undefined) set.title = input.title;
       if (input.description !== undefined) set.description = input.description;
       if (input.priority !== undefined) set.priority = input.priority;
-      if (input.status !== undefined) set.status = input.status;
+      if (input.status !== undefined) Object.assign(set, statusFields(input.status, now));
       if (input.labelsJson !== undefined) set.labelsJson = input.labelsJson;
       if (input.slaHours !== undefined) set.slaHours = input.slaHours;
       if (input.dueAt !== undefined) set.dueAt = input.dueAt;
       if (input.assigneeId !== undefined) set.assigneeId = input.assigneeId;
+      if (input.goalId !== undefined) set.goalId = input.goalId;
+      if (input.parentTicketId !== undefined) set.parentTicketId = input.parentTicketId;
+      if (input.dependenciesJson !== undefined) set.dependenciesJson = input.dependenciesJson;
       db.update(tickets).set(set).where(eq(tickets.id, id)).run();
     },
 
-    /** Set the assignee. Does NOT create a thread or enqueue work. */
+    /** Remember that somebody was taken off a ticket, so that nothing puts them back by itself. */
+    recordRemoval(ticketId: string, employeeId: string): void {
+      const removedAt = Date.now();
+      db.insert(ticketRemovals)
+        .values({ ticketId, employeeId, removedAt })
+        .onConflictDoUpdate({
+          target: [ticketRemovals.ticketId, ticketRemovals.employeeId],
+          set: { removedAt },
+        })
+        .run();
+    },
+
+    /** Forget it, because somebody added them again. */
+    clearRemoval,
+
+    /** Whether somebody was taken off a ticket and not put back since. */
+    wasRemoved(ticketId: string, employeeId: string): boolean {
+      return (
+        db.select().from(ticketRemovals).where(removalOf(ticketId, employeeId)).get() !== undefined
+      );
+    },
+
+    /** Set the assignee, who is on the ticket from now on. Does NOT create a thread or enqueue work. */
     assign(id: string, assigneeId: string): void {
+      clearRemoval(id, assigneeId);
       const now = Date.now();
       db.update(tickets)
-        .set({ assigneeId, status: 'in-progress', updatedAt: now })
+        .set({ ...statusFields('in-progress', now), assigneeId, updatedAt: now })
         .where(eq(tickets.id, id))
         .run();
 
@@ -195,21 +247,37 @@ export function createTicketsRepo<TRunResult>(
       db.update(tickets).set({ threadId, updatedAt: Date.now() }).where(eq(tickets.id, id)).run();
     },
 
-    /** Close a ticket — sets status to 'done' and stamps closedAt. */
+    /** Finish a ticket. One that is finished already keeps its closing time. */
     close(id: string): void {
       const now = Date.now();
       db.update(tickets)
-        .set({ status: 'done', closedAt: now, updatedAt: now })
+        .set({ ...statusFields('done', now), updatedAt: now })
         .where(eq(tickets.id, id))
         .run();
     },
 
-    /** Reopen a closed ticket — sets status to 'open', clears closedAt. */
-    reopen(id: string): void {
-      db.update(tickets)
-        .set({ status: 'open', closedAt: null, updatedAt: Date.now() })
-        .where(eq(tickets.id, id))
-        .run();
+    /**
+     * Take a finished ticket up again. Any other ticket stays as it is. With
+     * `closedAt` that is also one that was finished again since: what was decided
+     * about the earlier work says nothing about the later. Returns whether it did.
+     */
+    reopen(id: string, closedAt?: number | null): boolean {
+      const now = Date.now();
+      const reopened = db
+        .update(tickets)
+        .set({ ...statusFields('open', now), updatedAt: now })
+        .where(
+          and(
+            eq(tickets.id, id),
+            eq(tickets.status, 'done'),
+            closedAt === undefined ? undefined : sql`${tickets.closedAt} is ${closedAt}`,
+          ),
+        )
+        .returning({ id: tickets.id })
+        .all();
+      return reopened.length > 0;
     },
   };
 }
+
+export type TicketsRepo = ReturnType<typeof createTicketsRepo>;

@@ -384,11 +384,3 @@ export function buildCopilotToolRegistry(
     buildSearchCompanyKnowledgeTool({ companyId: deps.companyId, knowledge: deps.knowledge }),
   ];
 }
-
-/** Canonical tool name exported by this module. Parallel to
- *  `AGENTIC_TOOL_NAMES` + `WRITE_SIDE_TOOL_NAMES` in the sibling
- *  modules so the full workspace tool-name registry is three arrays
- *  unioned without cross-module imports. */
-export const COPILOT_TOOL_NAMES = ['query_copilot_insights', 'search_company_knowledge'] as const;
-
-export type CopilotToolName = (typeof COPILOT_TOOL_NAMES)[number];

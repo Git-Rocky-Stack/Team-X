@@ -2,6 +2,7 @@ import type { AgentMessagePayload } from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
+import type { ToolAccess } from '../services/tool-permissions.js';
 
 import type {
   BuiltInToolDeps,
@@ -38,9 +39,19 @@ function fakeEmployee(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
     toolsAllowedJson: '[]',
     toolsDeniedJson: '[]',
     avatar: null,
+    isSystem: false,
     createdAt: Date.now(),
     ...overrides,
   };
+}
+
+/** Calls a tool as the model does: with plain JSON. */
+function run(
+  tool: ReturnType<typeof buildSendMessageTool>,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  if (!tool.execute) throw new Error(`${tool.name} cannot be called`);
+  return Promise.resolve(tool.execute(args as never));
 }
 
 function makeDeps(): {
@@ -134,10 +145,10 @@ describe('buildSendMessageTool', () => {
 
   it('sends a message and returns success', async () => {
     const tool = buildSendMessageTool(deps.deps, 'emp-ceo', 'company-1');
-    const result = await tool.execute({
+    const result = await run(tool, {
       recipientEmployeeId: 'emp-swe',
       message: 'Hello Iris',
-    } as never);
+    });
     const r = result as {
       success: boolean;
       threadId: string;
@@ -196,13 +207,25 @@ describe('buildSendMessageTool', () => {
     expect(deps.deps.materializeColleagueAssignment).not.toHaveBeenCalled();
   });
 
+  it('does not deliver to someone who has been fired', async () => {
+    const employees: BuiltInToolEmployeesRepo = {
+      ...deps.employees,
+      getById: () => fakeEmployee({ status: 'fired' }),
+    };
+    const tool = buildSendMessageTool({ ...deps.deps, employees }, 'emp-ceo', 'company-1');
+    await expect(
+      run(tool, { recipientEmployeeId: 'emp-swe', message: 'hello' }),
+    ).resolves.toMatchObject({ success: false, error: expect.stringContaining('not found') });
+    expect(deps.messages.append).not.toHaveBeenCalled();
+  });
+
   it('materializes action-oriented colleague messages into assigned ticket work', async () => {
     const tool = buildSendMessageTool(deps.deps, 'emp-ceo', 'company-1');
-    const result = await tool.execute({
+    const result = await run(tool, {
       recipientEmployeeId: 'emp-swe',
       message:
         "Chase, I am assigning you to the critical project: 'Determine which product will bring $20k MRR by May 30th'. Your immediate task is to audit Agent-X, System-X, and Team-X. Report back ASAP.",
-    } as never);
+    });
     const r = result as {
       success: boolean;
       ticketCreated: boolean;
@@ -235,7 +258,7 @@ describe('buildSendMessageTool', () => {
 
   it('rejects messaging a non-existent employee', async () => {
     const tool = buildSendMessageTool(deps.deps, 'emp-ceo', 'company-1');
-    const result = await tool.execute({ recipientEmployeeId: 'ghost', message: 'hi' } as never);
+    const result = await run(tool, { recipientEmployeeId: 'ghost', message: 'hi' });
     const r = result as { success: boolean; error: string };
     expect(r.success).toBe(false);
     expect(r.error).toContain('not found');
@@ -243,7 +266,7 @@ describe('buildSendMessageTool', () => {
 
   it('rejects messaging an employee in a different company', async () => {
     const tool = buildSendMessageTool(deps.deps, 'emp-ceo', 'company-1');
-    const result = await tool.execute({ recipientEmployeeId: 'emp-other', message: 'hi' } as never);
+    const result = await run(tool, { recipientEmployeeId: 'emp-other', message: 'hi' });
     const r = result as { success: boolean; error: string };
     expect(r.success).toBe(false);
     expect(r.error).toContain('not in your company');
@@ -251,10 +274,10 @@ describe('buildSendMessageTool', () => {
 
   it('rejects messaging yourself', async () => {
     const tool = buildSendMessageTool(deps.deps, 'emp-ceo', 'company-1');
-    const result = await tool.execute({
+    const result = await run(tool, {
       recipientEmployeeId: 'emp-ceo',
       message: 'hi me',
-    } as never);
+    });
     const r = result as { success: boolean; error: string };
     expect(r.success).toBe(false);
     expect(r.error).toContain('cannot message yourself');
@@ -269,7 +292,7 @@ describe('buildListColleaguesTool', () => {
   it('returns colleagues in the same company, excluding self', async () => {
     const { deps } = makeDeps();
     const tool = buildListColleaguesTool(deps, 'emp-ceo', 'company-1');
-    const result = (await tool.execute({} as never)) as Array<{ id: string; name: string }>;
+    const result = (await run(tool, {})) as Array<{ id: string; name: string }>;
 
     expect(result).toHaveLength(1);
     expect(result[0]?.id).toBe('emp-swe');
@@ -352,6 +375,26 @@ describe('buildBuiltInTools', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'list_colleagues',
       'send_message_to_colleague',
+    ]);
+  });
+
+  it('adds the execution tools only when the rules of the employee are known', () => {
+    const { deps } = makeDeps();
+    const execution = { userDataDir: 'unused', companySlug: 'co', employeeId: 'emp-ceo' };
+    const access: ToolAccess = {
+      allowed: ['filesystem.read'],
+      denied: [],
+      isPathAllowed: () => true,
+      isLocalOnly: () => false,
+    };
+    const offered = (extra: Partial<BuiltInToolDeps>) =>
+      buildBuiltInTools({ ...deps, ...extra }, 'emp-ceo', 'company-1').map((t) => t.name);
+
+    expect(offered({ execution })).toEqual(['send_message_to_colleague', 'list_colleagues']);
+    expect(offered({ execution, access })).toEqual([
+      'send_message_to_colleague',
+      'list_colleagues',
+      'filesystem',
     ]);
   });
 });

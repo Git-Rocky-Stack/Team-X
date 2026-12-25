@@ -59,9 +59,9 @@ meetings) and back-loads the headline Phase 5 capabilities
    requires reasoning across the org. The step log shows the loop
    planning, calling tools, and grounding the answer in real data.
 5. **Phase 5 headline #2: Write-side + proactive.** You ask the
-   loop to decompose a roadmap into tickets. The amber write-side
-   gate fires. On confirm, tickets land on the kanban. Seconds
-   later the copilot sidebar surfaces an insight about the
+   loop to decompose a roadmap into tickets. The palette asks you to
+   confirm. On confirm, tickets land on the kanban. Seconds
+   later the Copilot drawer shows an insight about the
    workload you just created.
 
 ---
@@ -71,9 +71,9 @@ meetings) and back-loads the headline Phase 5 capabilities
 - A live company with a CEO, a senior engineer, and a real backlog.
 - The command palette at `Cmd+K` parsing natural language into
   structured intents and running multi-step reasoning loops.
-- The copilot sidebar at `Cmd+Shift+K` with a proactive insight
+- The Copilot drawer at `Cmd+Shift+K` with a proactive insight
   that wasn't there 60 seconds ago.
-- Every mutation journaled in the Audit tab with a chip, a
+- Every mutation journaled in the Audit tab with an event name, a
   timestamp, and a payload summary.
 
 Nothing leaves your laptop. No cloud sync, no telemetry, no
@@ -86,7 +86,7 @@ filesystem vault under `%APPDATA%/Team-X/` (Windows) or
 
 ## Versioning
 
-This walkthrough is current as of **Team-X v3.4.0**. Every feature
+This walkthrough is current as of **Team-X v3.6.0**. Every feature
 referenced here ships in the current release and is covered by
 Playwright E2E tests. Future releases may change UI paths; this
 page updates in lockstep.
@@ -102,9 +102,10 @@ stable contracts) or open an issue.
 
 - **Want the Phase 6 add-on tour?** Run the capability evidence sequence: planner role-fit evidence, Copilot feedback suggestions, telemetry kind filters, and local insight export.
 - **Want to learn the command palette?** Review the keyboard shortcuts and command-palette sections in the user guide.
-- **Want to try the copilot without reading the tour?** Open the Copilot sidebar and review the Copilot Service behavior described in the guide.
+- **Want to try the copilot without reading the tour?** Open the Copilot drawer and review the Copilot Service behavior described in the guide.
 - **Want to run the task planner yourself?** Use `Cmd+K` / `Ctrl+K` and ask Team-X to decompose a project into tickets.
-- **Building your own F10 role pack?** Use the role-spec schema and signing workflow documented with the role-pack tooling.
+- **Running more than one client or company?** Follow [Multi-Workspace Operations](./scenarios/06-multi-workspace-operations.md). It ends with archiving a workspace, restoring it, and how both differ from deleting it and from restoring a backup.
+- **Writing your own roles?** See [Adding a role](../developer-guide/api-reference.md#adding-a-role). It takes a build from source.
 
 The Phase 6 add-on tour keeps Copilot advisory: role-fit evidence,
 feedback weights, telemetry filters, and export make the system easier

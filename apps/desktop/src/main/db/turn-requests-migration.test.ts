@@ -1,0 +1,131 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import initSqlJs, { type Database } from 'sql.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { migrationsFolder } from './test-helpers.js';
+
+const TAG = '0040_turn_requests';
+const SOURCE_TAG = '0041_turn_request_source';
+const REMOVALS_TAG = '0042_ticket_removals';
+
+function apply(raw: Database, tag: string): void {
+  const sql = readFileSync(join(migrationsFolder, `${tag}.sql`), 'utf8');
+  for (const statement of sql.split('--> statement-breakpoint')) raw.run(statement);
+}
+
+/** Applies every migration before 0040, so rows can be written the way an older app left them. */
+function applyEarlier(raw: Database): void {
+  const journal = JSON.parse(
+    readFileSync(join(migrationsFolder, 'meta', '_journal.json'), 'utf8'),
+  ) as { entries: Array<{ tag: string }> };
+  for (const { tag } of journal.entries) {
+    if (tag === TAG) return;
+    apply(raw, tag);
+  }
+}
+
+describe('migration 0040: turn requests', () => {
+  let raw: Database;
+
+  beforeEach(async () => {
+    const SQL = await initSqlJs();
+    raw = new SQL.Database();
+    applyEarlier(raw);
+    raw.run(`INSERT INTO companies (id, name, slug, status, settings_json, created_at) VALUES
+      ('live', 'Live', 'live', 'running', '{}', 1), ('shelved', 'Shelved', 'shelved', 'archived', '{}', 1)`);
+  });
+  afterEach(() => raw.close());
+
+  function hire(id: string, companyId: string, { status = 'idle', isSystem = 0 } = {}): void {
+    raw.run(
+      `INSERT INTO employees (id, company_id, role_pack_id, role_id, role_md_sha, level, name, title,
+         status, is_system, created_at) VALUES (?, ?, 'pack', 'role', 'sha', 'ic', ?, 'T', ?, ?, 1)`,
+      [id, companyId, id, status, isSystem],
+    );
+  }
+
+  /** A direct conversation; each message is `author: text`. */
+  function talk(threadId: string, companyId: string, employeeId: string, lines: string[]): void {
+    raw.run(
+      "INSERT INTO threads (id, company_id, kind, created_by, created_at) VALUES (?, ?, 'dm', 'rocky', 1)",
+      [threadId, companyId],
+    );
+    raw.run(
+      `INSERT INTO thread_members (thread_id, member_id, member_kind)
+       VALUES (?, 'rocky', 'user'), (?, ?, 'employee')`,
+      [threadId, threadId, employeeId],
+    );
+    for (const [index, line] of lines.entries()) {
+      const [author = '', text = ''] = line.split(': ');
+      raw.run(
+        `INSERT INTO messages (id, thread_id, author_id, author_kind, content, created_at)
+         VALUES (?, ?, ?, ?, ?, 5)`,
+        [`${threadId}-${index}`, threadId, author, author === 'rocky' ? 'user' : 'employee', text],
+      );
+    }
+  }
+
+  it('takes over the direct messages that nobody has answered yet', () => {
+    hire('iris', 'live');
+    hire('omar', 'live');
+    hire('gone', 'live', { status: 'fired' });
+    hire('robot', 'live', { isSystem: 1 });
+    hire('zoe', 'shelved');
+    talk('waiting', 'live', 'iris', ['rocky: One', 'iris: Two', 'rocky: Three']);
+    // Nothing in an older database keeps somebody from being listed twice.
+    raw.run("INSERT INTO thread_members VALUES ('waiting', 'iris', 'employee', NULL)");
+    talk('answered', 'live', 'omar', ['rocky: One', 'omar: Two']);
+    talk('stopped', 'live', 'omar', ['rocky: One', 'omar: ']);
+    talk('fired', 'live', 'gone', ['rocky: One']);
+    talk('system', 'live', 'robot', ['rocky: One']);
+    talk('archived', 'shelved', 'zoe', ['rocky: One']);
+
+    apply(raw, TAG);
+
+    const [rows] = raw.exec('SELECT kind, thread_id, employee_id, message_id FROM turn_requests');
+    expect(rows?.values).toEqual([['chat', 'waiting', 'iris', 'waiting-2']]);
+  });
+
+  it('keeps what was queued before a request said what it is for (0041)', () => {
+    hire('iris', 'live');
+    talk('waiting', 'live', 'iris', ['rocky: One']);
+    apply(raw, TAG);
+
+    apply(raw, SOURCE_TAG);
+
+    const [rows] = raw.exec(
+      'SELECT message_id, source_kind, source_id, source_at FROM turn_requests',
+    );
+    expect(rows?.values).toEqual([['waiting-0', null, null, null]]);
+  });
+
+  it('remembers who was taken off a ticket by an older version (0042)', () => {
+    const people = ['removed', 'returned', 'assigned', 'elsewhere'];
+    for (const id of people) hire(id, 'live');
+    talk('discussion', 'live', 'returned', []);
+    raw.run(
+      `INSERT INTO tickets (id, company_id, title, description, status, priority, assignee_id,
+         reporter_id, reporter_kind, thread_id, created_at, updated_at)
+       VALUES ('t', 'live', 'T', '', 'open', 'medium', 'assigned', 'rocky', 'user', 'discussion', 1, 1)`,
+    );
+    const log = (id: string, payload: string) =>
+      raw.run(
+        `INSERT INTO events (id, company_id, actor_id, actor_kind, event_type, payload_json, created_at)
+         VALUES (?, 'live', 'rocky', 'user', 'ticket.participantRemoved', ?, 7)`,
+        [id, payload],
+      );
+    for (const employeeId of people.slice(0, 3)) {
+      log(employeeId, JSON.stringify({ ticketId: 't', employeeId }));
+    }
+    log('again', JSON.stringify({ ticketId: 't', employeeId: 'removed' }));
+    log('deleted-ticket', JSON.stringify({ ticketId: 'gone', employeeId: 'removed' }));
+    log('broken', '{');
+
+    apply(raw, REMOVALS_TAG);
+
+    const [rows] = raw.exec('SELECT ticket_id, employee_id, removed_at FROM ticket_removals');
+    expect(rows?.values).toEqual([['t', 'removed', 7]]);
+  });
+});

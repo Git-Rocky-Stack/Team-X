@@ -12,6 +12,8 @@ import { nanoid } from 'nanoid';
 import type { Schema } from '../client.js';
 import { scheduleItems } from '../schema.js';
 
+import { unlessGone } from './employees.js';
+
 export type ScheduleItemRow = typeof scheduleItems.$inferSelect;
 
 export interface CreateScheduleItemInput {
@@ -108,6 +110,7 @@ export function createScheduleItemsRepo<TRunResult>(db: ScheduleItemsDb<TRunResu
       if (patch.description !== undefined) next.description = patch.description;
       if (patch.kind !== undefined) next.kind = patch.kind;
       if (patch.status !== undefined) next.status = patch.status;
+      if (patch.status === 'scheduled') next.assigneeId = unlessGone(scheduleItems.assigneeId);
       if (patch.priority !== undefined) next.priority = patch.priority;
       if (patch.startsAt !== undefined) next.startsAt = patch.startsAt;
       if (patch.endsAt !== undefined) next.endsAt = patch.endsAt;

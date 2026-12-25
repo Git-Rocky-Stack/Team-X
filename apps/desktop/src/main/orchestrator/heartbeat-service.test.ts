@@ -42,8 +42,8 @@ const mockEmployeesRepo: EmployeesRepo = {
 
 const mockEventBus: EventBus = {
   emit: vi.fn(),
-  on: vi.fn(),
-  off: vi.fn(),
+  subscribe: vi.fn(),
+  replaySince: vi.fn(),
 };
 
 function employeeRow(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
@@ -97,6 +97,7 @@ describe('HeartbeatService', () => {
     agentWakeupRequestsRepo: mockAgentWakeupRequestsRepo,
     employeesRepo: mockEmployeesRepo,
     bus: mockEventBus,
+    startScheduledWork: vi.fn(),
   });
 
   beforeEach(() => {
@@ -105,6 +106,7 @@ describe('HeartbeatService', () => {
       agentWakeupRequestsRepo: mockAgentWakeupRequestsRepo,
       employeesRepo: mockEmployeesRepo,
       bus: mockEventBus,
+      startScheduledWork: vi.fn(),
     });
   });
 

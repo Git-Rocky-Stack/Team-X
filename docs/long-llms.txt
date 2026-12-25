@@ -8,7 +8,7 @@
 
 **Name:** Team-X
 **Type:** AI-powered workforce desktop application
-**Version:** 3.5.0 (released 2026-10-08)
+**Version:** 3.6.0 (released 2026-12-23)
 **Status:** Production
 **Repository:** https://github.com/Git-Rocky-Stack/Team-X
 **Documentation Root:** https://github.com/Git-Rocky-Stack/Team-X/tree/main/docs
@@ -47,7 +47,7 @@ Team-X is a desktop application (Electron + React) that provides an AI-powered w
 - **State Management:** Zustand
 - **Styling:** Tailwind CSS
 - **Charts:** Recharts
-- **Icons:** Lucide React
+- **Icons:** none; every label and state is a word
 - **AI Providers:** Anthropic Claude, OpenAI GPT, Ollama (local LLaMA, Mistral)
 - **Protocol:** MCP (Model Context Protocol) for extensions
 
@@ -703,14 +703,14 @@ Team-X is open-source and community-supported. There is no hosted support email,
 
 **Cite Team-X as:**
 ```
-Team-X. (2026). AI-Powered Workforce Desktop Application (Version 3.5.0).
+Team-X. (2026). AI-Powered Workforce Desktop Application (Version 3.6.0).
 Retrieved from https://github.com/Git-Rocky-Stack/Team-X
 ```
 
 **APA Citation:**
 ```
 Team-X. (2026). Team-X: AI-powered workforce desktop application
-(Version 3.5.0) [Computer software]. https://github.com/Git-Rocky-Stack/Team-X
+(Version 3.6.0) [Computer software]. https://github.com/Git-Rocky-Stack/Team-X
 ```
 
 **BibTeX:**
@@ -718,7 +718,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 @software{teamx_2026,
   author = {Team-X},
   title = {Team-X: AI-Powered Workforce Desktop Application},
-  version = {3.5.0},
+  version = {3.6.0},
   year = {2026},
   url = {https://github.com/Git-Rocky-Stack/Team-X}
 }
@@ -728,7 +728,19 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 
 ## Version History
 
-**v3.5.0** (2026-10-08) — current release
+**v3.6.0** (2026-12-23), current release
+- Solid State design system across every renderer surface (`DESIGN.md`): metal plates, dark glass displays, amber inputs, black and silver finishes; words beside lamps, no icons
+- Permissions, folder limits and role limits are checked on every tool call, for MCP servers and for Team-X's own files, shell, git, document and web tools; folder limits follow links
+- "CEO may run shell commands" switch (on by default) in Settings → Extensions → Extension permissions
+- A rejected review reopens its ticket with the same assignee
+- Model calls run on `ai` 7: Claude 4.7 and later work, interrupted replies are errors, Stop cancels the provider request
+- New default models: `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `openai/gpt-oss-20b` (Groq), `zai-org/GLM-5.3-Flash` (Together), `glm-5p3-flash` (Fireworks)
+- Imported workspaces arrive switched off on the Safe level; Local Only also covers web pages and MCP servers on the web
+- Restores are checked and swapped in at the next start; failed and stopped runs count against budgets; firing keeps an employee's runs and costs
+- Migrations 0038 (run cost status) and 0039 (list indexes)
+- Release notes: docs/user-guide/whats-new.md
+
+**v3.5.0** (2026-10-08)
 - Models tab: native GGUF Library / Discover (Hugging Face) / Endpoints (LAN) / Runtime panels plus per-model benchmarks over 36 `localGguf.*` channels. A GGUF model is not yet an agent provider; Ollama remains the local agent-provider path
 - Enhanced AI: active whenever RAG is enabled with an embedding provider; grounds Copilot answers (`search_company_knowledge`); long-term memory and knowledge graph persist in SQLite (migration 0037)
 - RAG ranks in-process by cosine similarity: exact per company, IVF approximate index at 4,096+ vectors (no sqlite-vec)
@@ -740,7 +752,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 - Release notes: docs/user-guide/whats-new.md
 
 **v3.4.0** (2026-07-11)
-- Command Console / Carbon Pro design system across every renderer surface — dual-shift Night Ops + Day Shift
+- Command Console design system across every renderer surface, since replaced by Solid State (`DESIGN.md`) — dual-shift Night Ops + Day Shift
 - Local GGUF groundwork (the v3.3.0 scope) shipped inside this release as backend-only infrastructure
 
 **v3.2.1** (2026-05-12)
@@ -772,6 +784,6 @@ For complete documentation, see: https://github.com/Git-Rocky-Stack/Team-X/tree/
 
 ---
 
-*Generated: 2026-10-07*
-*Version: 3.5.0*
+*Generated: 2026-12-23*
+*Version: 3.6.0*
 *Platform: Team-X Desktop Application*

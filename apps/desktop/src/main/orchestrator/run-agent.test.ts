@@ -31,19 +31,23 @@ import { createMessagesRepo } from '../db/repos/messages.js';
 import { createRunsRepo } from '../db/repos/runs.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { MayStillRunError } from '../services/kill-process-tree.js';
 
 import { createEventBus } from './event-bus.js';
+import { runAgent } from './run-agent.js';
+import { AppClosingError } from './turn-abort.js';
+import type { CostCalculator } from './turn-bill.js';
 import {
-  type CostCalculator,
   MAX_TOOL_RESULT_REPLY_CHARS,
   TOOL_RESULT_TRUNCATION_MARKER,
   capToolResultString,
-  runAgent,
-} from './run-agent.js';
+} from './turn-replies.js';
 
 interface Fixture {
   ctx: TestDbHandle;
   bus: ReturnType<typeof createEventBus>;
+  /** Everything the bus sent out, live-only events included. */
+  seen: DashboardEvent[];
   messages: ReturnType<typeof createMessagesRepo>;
   runs: ReturnType<typeof createRunsRepo>;
   events: ReturnType<typeof createEventsRepo>;
@@ -64,6 +68,8 @@ async function buildFixture(): Promise<Fixture> {
   const runs = createRunsRepo(ctx.db);
   const events = createEventsRepo(ctx.db);
   const bus = createEventBus({ repo: events });
+  const seen: DashboardEvent[] = [];
+  bus.subscribe((event) => seen.push(event));
 
   const companyId = companies.create({
     name: 'Strategia-X',
@@ -98,6 +104,7 @@ async function buildFixture(): Promise<Fixture> {
   return {
     ctx,
     bus,
+    seen,
     messages,
     runs,
     events,
@@ -275,8 +282,8 @@ describe('runAgent', () => {
         },
       ]);
 
-      // -- Event sequence (replayed from the DB) --
-      const events = f.bus.replaySince(0);
+      // -- Event sequence (as subscribers saw it) --
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual([
         'work.started',
         'token.delta',
@@ -381,6 +388,31 @@ describe('runAgent', () => {
       // Final DB row reflects the same content (proves the wrapped
       // updateContent is on the live path, not just observed).
       expect(f.messages.listByThread(f.threadId)[0]?.content).toBe('abc');
+    });
+
+    it('names the employee when the work is done, with or without text', async () => {
+      const usage: StreamUsage = { promptTokens: 1, completionTokens: 1 };
+      const toolOnly: ProviderStreamFn = async function* () {
+        yield { toolCall: { toolCallId: 't', toolName: 'note', args: {} } };
+        yield { done: true, usage };
+      };
+      for (const provider of [fakeProvider(['hi'], usage), toolOnly]) {
+        await runAgent(f, {
+          companyId: f.companyId,
+          threadId: f.threadId,
+          employeeId: f.employeeId,
+          system: 's',
+          messages: [],
+          provider,
+          providerName: 'p',
+          model: 'm',
+        });
+      }
+      const completed = f.seen.filter((event) => event.type === 'work.completed');
+      expect(completed.map((e) => (e.payload as WorkCompletedPayload).employeeId)).toEqual([
+        f.employeeId,
+        f.employeeId,
+      ]);
     });
 
     it('emits work.started before any token.delta', async () => {
@@ -560,15 +592,14 @@ describe('runAgent', () => {
 
       // Bus emitted work.started + token.delta (for the partial chunk)
       // + work.failed — but NO work.completed.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       const types = events.map((e) => e.type);
       expect(types).toContain('work.started');
       expect(types).toContain('work.failed');
       expect(types).not.toContain('work.completed');
 
-      // Cost calculator must NOT be called on the error path — there
-      // were no usage tokens to charge for.
-      expect(f.costCalls).toHaveLength(0);
+      // The provider answered before it failed, so the turn was billed.
+      expect(f.runs.listByEmployee(f.employeeId)[0]?.costStatus).toBe('estimated');
     });
 
     it('a stream that ends without `done` is treated as a contract violation', async () => {
@@ -599,7 +630,7 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('error');
       expect(runRows[0]?.error).toMatch(/usage record/);
 
-      const types = f.bus.replaySince(0).map((e) => e.type);
+      const types = f.seen.map((e) => e.type);
       expect(types).toContain('work.failed');
       expect(types).not.toContain('work.completed');
     });
@@ -638,7 +669,7 @@ describe('runAgent', () => {
       expect(messages[0]?.content).toMatch(/couldn't complete that reply/i);
       expect(messages[0]?.content).toMatch(/no assistant text/i);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       const types = events.map((e) => e.type);
       expect(types).toEqual(['work.started', 'work.failed']);
       expect(types).not.toContain('work.completed');
@@ -649,7 +680,7 @@ describe('runAgent', () => {
         messageId: messages[0]?.id,
         error: expect.stringMatching(/without assistant text/),
       });
-      expect(f.costCalls).toHaveLength(0);
+      expect(runRows[0]).toMatchObject({ costUsd: '0.110000', costStatus: 'known' });
     });
 
     it('non-Error throws are coerced to a string in the error field', async () => {
@@ -731,13 +762,13 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('cancelled');
       expect(runRows[0]?.error).toMatch(/canceled|aborted/i);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.failed']);
       expect(events.map((e) => e.type)).not.toContain('work.completed');
 
       const messages = f.messages.listByThread(f.threadId);
       expect(messages[0]?.content).toBe('partial');
-      expect(f.costCalls).toHaveLength(0);
+      expect(runRows[0]?.costStatus).toBe('estimated');
     });
 
     it('a stalled provider stream is aborted, closes the run, and preserves partial text with a retry note', async () => {
@@ -784,10 +815,10 @@ describe('runAgent', () => {
       expect(messages[0]?.content).toMatch(/provider stalled/i);
       expect(messages[0]?.content).toMatch(/please retry/i);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.failed']);
       expect(events.map((e) => e.type)).not.toContain('work.completed');
-      expect(f.costCalls).toHaveLength(0);
+      expect(runRows[0]?.costStatus).toBe('estimated');
     });
 
     it('does not classify quiet first-token latency as a stalled provider stream', async () => {
@@ -844,7 +875,7 @@ describe('runAgent', () => {
       const messages = f.messages.listByThread(f.threadId);
       expect(messages[0]?.content).toBe('cold start reply');
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'token.delta', 'work.completed']);
       expect(f.costCalls).toHaveLength(1);
     });
@@ -897,7 +928,7 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('success');
       expect(runRows[0]?.toolCallsCount).toBe(1);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'tool.called', 'work.completed']);
       expect(f.costCalls).toHaveLength(1);
       expect(f.costCalls[0]).toMatchObject({ promptTokens: 20, completionTokens: 4 });
@@ -952,8 +983,241 @@ describe('runAgent', () => {
       expect(runRows[0]?.status).toBe('success');
       expect(runRows[0]?.toolCallsCount).toBe(1);
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'tool.called', 'work.completed']);
+    });
+  });
+
+  describe('what a turn costs and says when it does not end normally', () => {
+    const recordRunSpend = vi.fn(async (_runId: string) => undefined);
+
+    beforeEach(() => recordRunSpend.mockClear());
+
+    function run(
+      provider: ProviderStreamFn,
+      extra: { signal?: AbortSignal; idleTimeoutMs?: number } = {},
+    ) {
+      return runAgent(
+        { ...f, budgetGovernance: { recordRunSpend } },
+        {
+          companyId: f.companyId,
+          threadId: f.threadId,
+          employeeId: f.employeeId,
+          system: 'x'.repeat(400),
+          messages: [{ role: 'user', content: 'y'.repeat(400) }],
+          provider,
+          providerName: 'p',
+          model: 'm',
+          ...extra,
+        },
+      );
+    }
+
+    const lastRun = () => f.runs.listByEmployee(f.employeeId)[0];
+    const lastText = () => f.messages.listByThread(f.threadId).at(-1)?.content;
+
+    it('estimates a broken-off turn from its text and enters it in the budget', async () => {
+      await expect(
+        run(async function* () {
+          yield { delta: 'z'.repeat(40) };
+          throw new Error('server fell over');
+        }),
+      ).rejects.toThrow('server fell over');
+
+      expect(lastRun()).toMatchObject({
+        status: 'error',
+        promptTokens: 200,
+        completionTokens: 10,
+        costStatus: 'estimated',
+      });
+      expect(recordRunSpend).toHaveBeenCalledExactlyOnceWith(lastRun()?.id);
+    });
+
+    it('charges nothing when the provider never answered', async () => {
+      await expect(
+        run(async function* () {
+          yield* [];
+          throw new Error('wrong key');
+        }),
+      ).rejects.toThrow('wrong key');
+      expect(lastRun()).toMatchObject({ promptTokens: 0, costUsd: '0', costStatus: 'known' });
+    });
+
+    it('estimates the question of a turn that was stopped before its answer', async () => {
+      const stop = new AbortController();
+      await expect(
+        run(
+          async function* ({ signal }) {
+            yield* [];
+            stop.abort();
+            signal?.throwIfAborted();
+          },
+          { signal: stop.signal },
+        ),
+      ).rejects.toThrow();
+      expect(lastRun()).toMatchObject({
+        status: 'cancelled',
+        promptTokens: 200,
+        completionTokens: 0,
+        costStatus: 'estimated',
+      });
+    });
+
+    it('charges nothing for a turn that was stopped before its question went out', async () => {
+      await expect(
+        run(
+          async function* ({ signal }) {
+            yield* [];
+            signal?.throwIfAborted();
+          },
+          { signal: AbortSignal.abort() },
+        ),
+      ).rejects.toThrow();
+      expect(lastRun()).toMatchObject({ promptTokens: 0, costUsd: '0', costStatus: 'known' });
+    });
+
+    it('keeps what a stopped turn had been charged for its tool rounds', async () => {
+      const stop = new AbortController();
+      const call = { toolCallId: 'c', toolName: 'read_file' };
+      await expect(
+        run(
+          async function* ({ signal }) {
+            for (const promptTokens of [1000, 2000]) {
+              yield { toolCall: { ...call, args: {} } };
+              yield { toolResult: { ...call, result: 'contents' } };
+              yield { request: { promptTokens, completionTokens: 50 } };
+            }
+            yield { delta: 'z'.repeat(40) };
+            stop.abort();
+            signal?.throwIfAborted();
+          },
+          { signal: stop.signal },
+        ),
+      ).rejects.toThrow();
+      const { promptTokens = 0, completionTokens = 0, costStatus } = lastRun() ?? {};
+      expect(promptTokens).toBeGreaterThan(3200);
+      expect(completionTokens).toBe(110);
+      expect(costStatus).toBe('estimated');
+    });
+
+    it('does not take a model that thinks for a long time for a stalled one', async () => {
+      await run(
+        async function* () {
+          yield { delta: 'Let me check. ' };
+          for (let step = 0; step < 6; step++) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            yield { thinking: 'Hm. ' };
+          }
+          yield { delta: 'Done.' };
+          yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+        },
+        { idleTimeoutMs: 40 },
+      );
+      expect(lastRun()?.status).toBe('success');
+      expect(lastText()).toBe('Let me check. Done.');
+    });
+
+    it('takes the price the provider names, even a price of 0', async () => {
+      const request = { promptTokens: 5, completionTokens: 5 };
+      const usage = {
+        promptTokens: 10,
+        completionTokens: 10,
+        requests: [request, request],
+        costUsd: 0,
+      };
+      await run(fakeProvider(['ok'], usage));
+      expect(f.costCalls.at(-1)).toMatchObject(usage);
+      expect(lastRun()?.costStatus).toBe('known');
+    });
+
+    it('stores a reply that reached its length limit, and says so', async () => {
+      await run(async function* () {
+        yield { delta: 'First half' };
+        yield { done: true, cutShort: true, usage: { promptTokens: 1, completionTokens: 1 } };
+      });
+      expect(lastRun()?.status).toBe('success');
+      expect(lastText()).toBe(
+        "First half\n\nI couldn't finish that reply because it reached its length limit. Ask me to continue.",
+      );
+    });
+
+    it('says what failed instead of claiming the work is done', async () => {
+      await run(async function* () {
+        yield { toolCall: { toolCallId: 't', toolName: 'create_ticket', args: {} } };
+        yield {
+          toolResult: {
+            toolCallId: 't',
+            toolName: 'create_ticket',
+            result: { success: false, error: 'The title is missing.' },
+          },
+        };
+        yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+      });
+      expect(lastText()).toBe(
+        'I couldn\'t finish this. The tool "create ticket" failed: The title is missing.',
+      );
+    });
+
+    it('says that the app closed, and keeps the text so far', async () => {
+      const controller = new AbortController();
+      const turn = run(
+        async function* ({ signal }) {
+          yield { delta: 'Half' };
+          controller.abort(new AppClosingError());
+          signal?.throwIfAborted();
+        },
+        { signal: controller.signal },
+      );
+      await expect(turn).rejects.toThrow(AppClosingError);
+      expect(lastRun()?.status).toBe('cancelled');
+      expect(lastText()).toBe(
+        'Half\n\nThe app closed before I finished this reply. Please ask again.',
+      );
+    });
+
+    it('says that the program of a stopped runtime may still be running', async () => {
+      const controller = new AbortController();
+      const reason = new DOMException('This operation was aborted', 'AbortError');
+      const turn = run(
+        async function* () {
+          yield* [];
+          controller.abort(reason);
+          throw new MayStillRunError('The runtime', reason);
+        },
+        { signal: controller.signal },
+      );
+      // Whoever asked for the turn still learns that it was stopped, and nothing else.
+      await expect(turn).rejects.toBe(reason);
+      expect(lastRun()).toMatchObject({
+        status: 'cancelled',
+        error:
+          'Run canceled by user. The runtime was told to end, but it or something it started may still be running.',
+      });
+    });
+
+    it('stops while it waits to try again', async () => {
+      const controller = new AbortController();
+      const turn = run(
+        async function* () {
+          yield* [];
+          setTimeout(() => controller.abort(), 5);
+          throw Object.assign(new Error('HTTP 429'), { retryAfter: 30 });
+        },
+        { signal: controller.signal },
+      );
+      await expect(turn).rejects.toThrow();
+      expect(lastRun()).toMatchObject({ status: 'cancelled', error: 'Run canceled by user' });
+    }, 2_000);
+
+    it('tries again when the provider hangs up before it answers', async () => {
+      let attempts = 0;
+      await run(async function* () {
+        attempts++;
+        if (attempts === 1) throw new Error('The connection closed before the reply was complete.');
+        yield { delta: 'ok' };
+        yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+      });
+      expect(attempts).toBe(2);
     });
   });
 
@@ -1131,7 +1395,7 @@ describe('runAgent', () => {
 
       // No work.failed emitted — the user-visible event sequence looks
       // identical to a clean first-attempt success.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual([
         'work.started',
         'token.delta',
@@ -1184,7 +1448,7 @@ describe('runAgent', () => {
       // The renderer-visible event for the retry-exhausted case is the
       // same single `work.failed` it would have seen in any other
       // failure mode — only the message text changes.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.map((e) => e.type)).toEqual(['work.started', 'work.failed']);
     });
 
@@ -1375,7 +1639,7 @@ describe('runAgent', () => {
 
       // Every event emitted during the run shares the trace ID — the
       // audit's "reconstruct end-to-end run from logs" requirement.
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       expect(events.length).toBeGreaterThan(0);
       for (const e of events) {
         expect(e.traceId).toBe(result.traceId);
@@ -1549,7 +1813,7 @@ describe('runAgent', () => {
         },
       );
 
-      const events = f.bus.replaySince(0);
+      const events = f.seen;
       const tokenDeltas = events.filter((e) => e.type === 'token.delta');
       // One event per chunk — batching is DB-only.
       expect(tokenDeltas).toHaveLength(deltas.length);

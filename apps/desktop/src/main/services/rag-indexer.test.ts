@@ -20,9 +20,13 @@ function makeFakeBus() {
   };
 }
 
-function makeDeps(overrides: Partial<RagIndexerDeps> = {}): RagIndexerDeps & {
+type FakeDeps = RagIndexerDeps & {
+  bus: ReturnType<typeof makeFakeBus>;
+  logger: NonNullable<RagIndexerDeps['logger']>;
   indexed: Array<{ sourceType: string; sourceId: string; content: string }>;
-} {
+};
+
+function makeDeps(overrides: Partial<Omit<RagIndexerDeps, 'bus' | 'logger'>> = {}): FakeDeps {
   const indexed: Array<{ sourceType: string; sourceId: string; content: string }> = [];
   const bus = makeFakeBus();
   return {

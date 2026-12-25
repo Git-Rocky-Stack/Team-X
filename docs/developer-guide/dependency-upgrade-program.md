@@ -26,22 +26,26 @@ Overrides in the root `package.json` (`pnpm.overrides`) pin patched releases of 
 | chokidar | 3 | 4 | Folder-watcher tests; removes the main-process braces path |
 | AI SDK UI bindings | Vue/Svelte/Solid installed with `ai@3` | Removed by override | The app never imports them |
 
-Whole-graph `pnpm audit` went from 201 findings (6 critical, 90 high) to 1 high. That high is braces, a listed exception with no patched release (see Cohort 2).
+At v3.5.0, whole-graph `pnpm audit` went from 201 findings (6 critical, 90 high) to 1 high. That high is braces, a listed exception with no patched release (see Cohort 2).
+
+## Done (v3.6.0)
+
+| Cohort | From | To | Evidence |
+| --- | --- | --- | --- |
+| AI SDK | `ai` 3.4; `@ai-sdk/*` 0.0.x; OpenRouter 0.0.6; `ollama-ai-provider` 0.15 | `ai` 7.1; `@ai-sdk/*` 4.0; OpenRouter 3.1; Ollama through `@ai-sdk/openai-compatible` 3.0 | `wire-format.test.ts` runs all nine adapters through the real SDK against each provider's own stream format: text, tool rounds, token counts, refusals, early disconnects. **Still open:** a recorded live smoke for Anthropic, OpenAI and Ollama. The nightly Integration workflow covers Ollama. |
+| Zod | 3 | 4.6 | Every IPC and trust-boundary schema test, role-pack validation, signed-pack verification |
 
 ## Remaining cohorts
 
-Work them in this order. Each needs the evidence in its row before it merges. Every cohort also needs a green CI run on Windows, macOS and Linux.
+Work them in this order; the numbers are the original ones. Each needs the evidence in its row before it merges. Every cohort also needs a green CI run on Windows, macOS and Linux.
 
 | # | Cohort | Current → target | Why | Evidence required |
 | --- | --- | --- | --- | --- |
-| 1 | AI SDK | `ai` 3.4 → 7; `@ai-sdk/*` 0.0.x → 4; `ollama-ai-provider` 0.15 → 1; OpenRouter 0.0.6 → 3 | Clears the last 4 low advisories. Provider fixes only ship on current majors. | Provider-router adapter tests per provider. The Ollama adapter implements `LanguageModelV1` by hand and must move to the current model interface. Recorded live streaming smoke for Anthropic, OpenAI and Ollama. Tool-calling E2E. |
-| 2 | Tailwind | 3.4 → 4 | Removes the braces build-time exception (expires 2027-01-31). | Port `tailwind.config` to CSS `@theme` without changing DESIGN.md tokens. The console sweep source-pin tests must stay green. Before/after screenshots of every surface in Night Ops and Day Shift. |
+| 2 | Tailwind | 3.4 → 4 | Removes the braces build-time exception (expires 2027-01-31). | Port `tailwind.config` to CSS `@theme` without changing DESIGN.md tokens. The design contract test must stay green. Before/after screenshots of every surface in both finishes. |
 | 3 | TypeScript | 5.5 → 7 | Compiler speed; current lib types. | `pnpm typecheck` across all projects; `tsc --build` for composite references; ESLint typed rules. |
-| 4 | Zod | 3 → 4 | Smaller bundle; current API. | Every IPC and trust-boundary schema test; role-pack validation; signed-pack verification. |
 | 5 | Lint toolchain | Biome 1.9 → 2, ESLint 9 → 10 (plugins, `globals`, resolver) | Current rules; faster lint (see P3-1). | Clean lint on the full tree, with rule-diff notes for any rule renamed or retired. |
 | 6 | Build and test | Vite 6 → 8, electron-vite 4 → 5, `@vitejs/plugin-react` 4 → 6, Vitest 4 → 5, jsdom 25 → 30, `@testing-library/jest-dom` 6 → 7 | Keep the build chain on supported lines. | Production build, bundle-budget check, full test suite, E2E. |
 | 7 | Runtime small majors | `dotenv` 16 → 18, `nanoid` 5 → 6, `chokidar` 4 → 5 (needs Node ≥ 20.19), `@types/node` 20 → 24, `@types/better-sqlite3` 7 → 9 | Hygiene. | Unit tests for each touched module. |
-| 8 | CR-SQLite | `@vlcn.io/crsqlite-wasm` 0.12 → 0.16 | Sync correctness fixes. | Sync and merge tests; backup and restore round trip. |
 
 ## Rules for every cohort
 

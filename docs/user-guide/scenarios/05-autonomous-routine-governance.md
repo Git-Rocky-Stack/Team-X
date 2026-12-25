@@ -1,6 +1,6 @@
 # Scenario: Autonomous Routine Governance
 
-**Status:** Draft | **Last Updated:** 2026-05-03 | **Version:** 1.0
+**Status:** Draft | **Last Updated:** 2026-12-23 | **Version:** 1.0
 
 ---
 
@@ -41,11 +41,11 @@ This scenario demonstrates safely managing recurring automation routines in Team
 
 | Routine | Schedule | Monthly Cost | Owner | Status |
 |---------|----------|-------------|-------|--------|
-| Daily code review | MWF 9am | $22 | Elena | Active ✅ |
-| Nightly data sync | Daily 2am | $38 | James | Active ✅ |
-| Weekly summary | Mon 9am | $12 | Alex | Active ✅ |
-| Hourly health check | Hourly | $28 | James | Active ✅ |
-| Cost anomaly scan | Every 6h | $15 | Auto | Active ✅ |
+| Daily code review | MWF 9am | $22 | Elena | Active |
+| Nightly data sync | Daily 2am | $38 | James | Active |
+| Weekly summary | Mon 9am | $12 | Alex | Active |
+| Hourly health check | Hourly | $28 | James | Active |
+| Cost anomaly scan | Every 6h | $15 | Auto | Active |
 
 **Total Monthly Spend:** $115 (38% of $300 budget)
 
@@ -67,21 +67,18 @@ This scenario demonstrates safely managing recurring automation routines in Team
 
 ### Step 1: Define Routine Template
 
-**Navigate to:** Autonomy → Routines → Create Routine
+**Navigate to:** Autonomy → Routines → **Create Routine**
 
 **Configuration:**
 
 ```
 Name: Security Vulnerability Scanner
 
-Schedule:
-- Cron: 0 3 * * * (daily at 3am)
-- Timezone: America/Los_Angeles
+Runs: every day, at 03:00
 
-Work Template:
-Title: Scan {repos_count} repos for security vulnerabilities (auto-generated)
+Ticket title: Scan 15 repos for security vulnerabilities
 
-Description:
+Ticket description:
 Run dependency security scan on all monitored repositories.
 
 For each vulnerability found:
@@ -94,11 +91,9 @@ Tools:
 - pip-audit (for Python repos)
 - Custom scanner for other repos
 
-Assignee: Auto-detect from repo metadata
-Priority: Auto-set based on severity (CRITICAL → Critical)
-
-Budget Cap: $20/month
-Approval Required: Yes (if budget exceeded)
+Assignee: James (DevOps)
+Priority: High
+Labels: security, routine
 ```
 
 ---
@@ -108,64 +103,25 @@ Approval Required: Yes (if budget exceeded)
 **Budget Configuration:**
 
 ```
-Routine Budget: security-vulnerability-scan
-
-Monthly Limit: $20.00
-Warning Threshold: 80% ($16.00)
-Hard Stop: Enabled
-Approval Required: Enabled (for overrides)
+Create Budget (Autonomy → Budgets)
+Applies to: Routine, security-vulnerability-scan
+Monthly cap, USD: 20
+Warn at, percent: 80
 
 Projected Cost per Execution: ~$0.65
 Executions per Month: ~30 (daily)
 Projected Monthly Total: ~$19.50
 ```
 
-**Approval Workflow:**
-
-```
-Approval Gate: Write-side agentic action
-
-When routine creates tickets, confirmation required:
-- Shows number of vulnerabilities found
-- Shows estimated cost to create tickets
-- Operator approves/denies ticket creation
-
-Rationale: Prevents ticket spam if scanner malfunctions.
-```
-
 ---
 
 ### Step 3: Validate and Enable
 
-**Operator Action:** Run benchmark before enabling.
+**Operator Action:** Run it once before relying on the schedule.
 
-**Navigate to:** Autonomy → Benchmarks → Run Benchmarks
+**Navigate to:** Autonomy → Routines, open the routine, and click **Run Now**. It opens its ticket straight away. Read the result under **Runs**.
 
-**Select:** "Routine Execution" scenario
-
-**Benchmark Results:**
-
-```
-✅ Routine Execution          PASS (2.1s)
-
-• 5 repos scanned (sample of 15)
-• Vulnerabilities found: 3 (1 HIGH, 2 MEDIUM)
-• Tickets created: 2 (for HIGH severity)
-• Artifacts: 2 tickets + 1 summary report
-• Budget consumed: $0.65 (within execution cap)
-
-VALIDATION: Routine executed as expected. Safe to enable.
-```
-
-**Operator Action:** Enable routine
-
-```
-Navigate to: Autonomy → Routines → security-vulnerability-scan
-
-[Enable Routine]
-
-Routine enabled. Next execution: Today at 3am.
-```
+**Operator Action:** Switch on **Run on schedule** in the same panel. **Next run** shows when it will start.
 
 ---
 
@@ -176,7 +132,7 @@ Routine enabled. Next execution: Today at 3am.
 **Copilot Cost Insight (Day 15):**
 
 ```
-ℹ️  INFO  •  COST
+Info, Cost
 
 Routine "security-vulnerability-scan" spend tracking:
 
@@ -186,7 +142,7 @@ Cost per execution: $0.80 (slightly above $0.65 estimate)
 
 Reason for variance: Larger repos in scan increased token usage.
 
-Status: ✅ Within budget
+Status: Within budget
 Recommendation: Monitor for remaining 15 days. If trending high, 
 consider reducing scope or increasing budget.
 ```
@@ -233,7 +189,7 @@ consider reducing scope or increasing budget.
 **Detection:** Copilot alert
 
 ```
-⚠️  WARNING  •  OPERATIONAL
+Warning, Operational
 
 Routine "security-vulnerability-scan" missed scheduled execution.
 
@@ -241,16 +197,15 @@ Expected: Daily at 3:00am
 Last execution: 2 days ago
 Possible cause: Scheduler paused or error during execution
 
-[View Routine Logs]           [Trigger Manual Run]
 ```
 
 **Troubleshooting:**
 
-**Operator Action:** View routine logs
+**Operator Action:** Look at the routine's runs
 
-**Navigate to:** Autonomy → Routines → security-vulnerability-scan → View Logs
+**Navigate to:** Autonomy → Routines → security-vulnerability-scan → **Runs**, then open the ticket the run created
 
-**Log Analysis:**
+**What the ticket shows:**
 
 ```
 [2026-05-17 03:00:00] Routine started
@@ -269,12 +224,12 @@ Root cause: Network timeout connecting to npm registry during scan.
    ```
    Navigate to: Autonomy → Routines → security-vulnerability-scan → Edit
    
-   Add error handling:
+   Add to the ticket description:
    "If any repo scan fails, continue with other repos. Log failed 
     repos for manual retry."
    ```
 
-2. **Trigger manual run:** Click "Trigger Manual Run" in Copilot insight
+2. **Run it again:** Click **Run Now** in the routine
 
 3. **Verify:** Routine completes successfully
 
@@ -294,40 +249,17 @@ Assignee: Mike (Backend Engineer)
 
 ---
 
-### Issue: Ticket Approval Fatigue
+### Issue: Too Many Low-Severity Tickets
 
-**Detection:** Approval queue backlog
+**Detection:** The Tickets board fills with medium and low findings.
 
-**Approvals Panel:**
-
-```
-Approvals (8 pending)
-
-Routine: security-vulnerability-scan
-Triggered: MEDIUM severity tickets auto-generated
-
-[Review]  [Approve All]  [Deny All]
-```
-
-**Issue:** Routine creates many low-severity tickets, overwhelming approval queue.
-
-**Resolution:**
-
-**Operator Action:** Adjust routine configuration
+**Resolution:** Edit the routine and change its ticket description:
 
 ```
-Navigate to: Autonomy → Routines → security-vulnerability-scan → Edit
-
-Modify severity filtering:
-- CRITICAL: Auto-create ticket ✅
-- HIGH: Auto-create ticket ✅
-- MEDIUM: Create weekly summary (not per-ticket) ✅
-- LOW: Log only, no ticket ✅
-
-Rationale: Reduces noise, focuses on critical issues.
+- CRITICAL and HIGH: create a ticket
+- MEDIUM: add to one weekly summary
+- LOW: mention in the reply only
 ```
-
-**Result:** Approval queue backlog reduced by 70%.
 
 ---
 
@@ -346,14 +278,14 @@ Actions:
 1. Add deprecation notice to routine output
 2. Reduce frequency to weekly (reduce cost while evaluating)
 3. Monitor for 1 week
-4. If no issues, disable routine
+4. If no issues, switch off **Run on schedule**
 ```
 
 **Deprecation Process:**
 
 ```
 Step 1: Add notice (routine still runs)
-[2026-05-20 02:00:00] ⚠️  DEPRECATED: This routine is being evaluated 
+[2026-05-20 02:00:00] DEPRECATED: This routine is being evaluated 
 for replacement. Please contact ops if you depend on this data.
 
 Step 2: Reduce frequency (Day 7)
@@ -374,19 +306,19 @@ Routine deleted after 30-day grace period.
 
 ### 1. Routines Require Upfront Governance
 
-Setting budget caps, approval gates, and artifact tracking BEFORE enabling a routine prevents surprises. The validation run (benchmark) confirmed safe behavior before production.
+Setting a budget cap BEFORE enabling a routine prevents surprises. The first **Run Now** confirmed safe behavior before the schedule took over.
 
 ### 2. Copilot Monitors Routine Health
 
-Copilot surfaced the missed execution and approval backlog before they became critical. Routine-specific insights (budget tracking, execution counts) enabled proactive optimization.
+Copilot surfaced the missed execution before it became critical. Routine-specific insights (budget tracking, execution counts) enabled proactive optimization.
 
 ### 3. Artifacts Provide Audit Evidence
 
 Every routine execution produces artifacts (tickets created, reports generated). This audit trail is essential for compliance and troubleshooting.
 
-### 4. Approval Gates Prevent Spam
+### 4. Clear Instructions Prevent Spam
 
-The ticket approval workflow prevented the routine from creating hundreds of low-value tickets. Adjusting severity filtering based on operator feedback optimized the workflow.
+Telling the routine what deserves a ticket kept low-value tickets off the board.
 
 ### 5. Lifecycle Management Includes Deprecation
 

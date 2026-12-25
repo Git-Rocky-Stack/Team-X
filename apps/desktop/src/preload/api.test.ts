@@ -221,6 +221,17 @@ describe('buildTeamXApi', () => {
     });
   });
 
+  describe('chat.getPending', () => {
+    it('invokes chat.getPending with the thread', async () => {
+      const pending = { isReplying: true, waiting: [{ messageId: 'msg-1', heldBecause: null }] };
+      fake.setNextInvokeResult(pending);
+      expect(await api.chat.getPending('thread-7')).toBe(pending);
+      expect(fake.invokeCalls).toEqual([
+        { channel: PRELOAD_CHANNELS.chatGetPending, args: [{ threadId: 'thread-7' }] },
+      ]);
+    });
+  });
+
   describe('chat.resolveThread', () => {
     it('invokes chat.resolveThread with the request object verbatim', async () => {
       fake.setNextInvokeResult({ threadId: 'dm-1' });
@@ -550,6 +561,12 @@ describe('buildTeamXApi', () => {
         call: (a) => a.localGguf.library.setChatTemplate('m1', null),
         channel: 'localGguf.library.setChatTemplate',
         args: ['m1', null],
+      },
+      {
+        name: 'library.getAdvancedParams',
+        call: (a) => a.localGguf.library.getAdvancedParams('m1'),
+        channel: 'localGguf.library.getAdvancedParams',
+        args: ['m1'],
       },
       {
         name: 'library.setAdvancedParams',

@@ -1,6 +1,6 @@
 # Team-X Architecture
 
-**Version:** 3.4.0 (released 2026-07-11; unreleased work since on `main`)  
+**Version:** 3.6.0 (released 2026-12-23)  
 **Description:** Run an AI company. Not a prompt.
 
 ## Overview
@@ -46,7 +46,7 @@ Team-X/
 | Layer | Technology |
 |-------|------------|
 | **Desktop Shell** | Electron 44 |
-| **UI Framework** | React 19 + Vite 5 |
+| **UI Framework** | React 19 + Vite 6 |
 | **Styling** | Tailwind CSS 3 |
 | **Database** | SQLite + Drizzle ORM |
 | **State Management** | Zustand + TanStack Query |
@@ -160,17 +160,16 @@ Request/response and event streaming between main and renderer:
 
 **Request Channels** (invoke/handle):
 - `companies.*`, `employees.*`, `tickets.*`, `goals.*`, `projects.*`
-- `meetings.*`, `vault.*`, `backup.*`, `providers.*`
+- `roles.*`, `meetings.*`, `vault.*`, `backup.*`, `providers.*`
 - `command.*`, `copilot.*`, `rag.*`
-- `localGguf.*` (36 channels, registered by the `registerLocalGguf*Handlers` functions)
+- `localGguf.*` (37 channels, registered by the `registerLocalGguf*Handlers` functions)
 - `paperclip.*` (preview + save a converted Paperclip export), `privateOperator.*` (read-only access plan + snapshot)
-- `enhancedAi.*` (7 channels registered in main but not bridged to the renderer)
 
 **Event Channel** (one-way push):
 - `events.dashboard` — Fanned out to all BrowserWindows
 
 **Key Files:**
-- `apps/desktop/src/main/ipc/register.ts` — Channel registration
+- `apps/desktop/src/main/ipc/register.ts` — The list of channels and who answers them
 - `apps/desktop/src/main/ipc/handlers.ts` — Composes the pure handler modules
 - `apps/desktop/src/main/ipc/handlers/` — One handler module per bounded context (companies, employees, chat, tickets, schedule, planning, autonomy, extensions, settings, providers and data, operators and cloud, proactive and updater), plus the contract, dependency shapes, shared context and row mappers
 - `apps/desktop/src/preload/index.ts` — ContextBridge glue
@@ -185,24 +184,24 @@ NLU, RAG, and agentic loop capabilities:
 - `slot-filler.ts` — Extract parameters from natural language
 
 **Retrieval-Augmented Generation (RAG):**
-- `embeddings.ts` — Text embedding (Ollama, OpenAI)
-- `chunker.ts` — Split long content into chunks
-- `retriever.ts` — Vector similarity search
+- `chunker.ts`, `chunker-v2.ts`: Split long content into chunks, by size or at headings
+- `cosine-similarity.ts`: Exact vector ranking
+- `query-expansion.ts`, `reranker.ts`: Reworded searches, and a second ranking of what they find
 - `ann-index.ts` — IVF approximate nearest-neighbour index (k-means clusters, no native dependency)
 - `service.ts` — RAG orchestration: exact cosine scan per company, switching to the IVF index once a company holds 4,096 or more vectors
 
-**Enhanced AI (long-term memory, knowledge graph, planning):**
+**Enhanced AI (long-term memory, knowledge graph):**
 - `memory/long-term.ts` — LLM fact extraction with freshness scoring
 - `knowledge/graph.ts` — Cross-thread entity/relationship graph
-- `service/unified.ts` — Composes RAG, query expansion, memory, graph, planning and tracing
-- Desktop wiring: `apps/desktop/src/main/services/enhanced-ai.ts` (created whenever RAG is enabled with an embedding provider). Memory and the graph persist through `db/repos/enhanced-ai-memory.ts` into the four `0037_enhanced_ai_memory` tables (`memory_facts`, `memory_summaries`, `knowledge_nodes`, `knowledge_edges`). The stack grounds Copilot answers via the `search_company_knowledge` tool, and completed `copilot.ask` exchanges feed long-term memory
+- `service/company-knowledge.ts`: Finds passages, facts and related entities for a question, and extracts facts from a conversation
+- Desktop wiring: `apps/desktop/src/main/services/enhanced-ai.ts` (created whenever RAG is enabled with an embedding provider). Memory and the graph persist through `db/repos/enhanced-ai-memory.ts` into three of the `0037_enhanced_ai_memory` tables (`memory_facts`, `knowledge_nodes`, `knowledge_edges`; nothing uses the fourth, `memory_summaries`). The stack grounds Copilot answers via the `search_company_knowledge` tool, and completed `copilot.ask` exchanges feed long-term memory
 
 **Agentic Loop (ReAct):**
 - `loop.ts` — Multi-step reasoning with tools
 - `prompt.ts` — System prompt builder
 - `tool-registry.ts` — Tool discovery and invocation
 
-**Public surface:** `@team-x/intelligence` exports only the stable modules above. `src/public-api.test.ts` pins every exported name, types included, so a change to the surface is a reviewed decision. Retrieval evaluation, prompt versioning and the metrics dashboard live behind `@team-x/intelligence/experimental`. The app imports none of them, and they carry no compatibility promise.
+**Public surface:** `@team-x/intelligence` exports only what the app uses. `src/public-api.test.ts` pins every exported name, types included, so a change to the surface is a reviewed decision.
 
 ### 7. Telemetry & Cost Tracking
 
@@ -289,7 +288,8 @@ Team-X can launch external agent runtimes (Bash, HTTP, Codex, Cursor):
 - `authority_grants`: capability + path permissions
 - `authority_requests`: pending approval workflow
 - Per-scope: company, employee, extension
-- Permissions: allow, deny, prompt (ask user)
+- Permissions: allow, deny, prompt (refused until it is allowed, because nothing can ask during a run)
+- The CEO has the shell wherever the workspace gives it to others, also one hired while the role still denied it. Denying `shell.ceo` for the company turns that off (`authority-resolver-service.ts`)
 
 ### 3. Sandbox Isolation
 - Renderer: context isolation ON, Node integration OFF, Chromium sandbox ON, webSecurity ON
@@ -402,15 +402,15 @@ pnpm dist:linux  # Linux
 - Routine-driven work
 
 **v3.4.0 — Command Console aesthetic sweep** (released 2026-07-11):
-- Renderer recomposed onto the Command Console / Carbon Pro design system (`DESIGN.md`):
+- Renderer recomposed onto the Command Console design system (since replaced by Solid State, see `DESIGN.md`):
   faceplates, recessed wells, LCD readouts, stencil word-lamps, data-bound VU meters
 - Dual-shift theming — Night Ops (default) + Day Shift silver; displays stay dark in both
 - Local GGUF groundwork (the v3.3.0 scope) shipped inside this release as backend-only
   infrastructure: `@team-x/local-gguf-runtime`, `0036_local_gguf`, `localGguf.*` IPC
 
-**Unreleased (on `main` since v3.4.0):**
+**v3.5.0: every switch does what it says** (released 2026-10-08):
 - **Models tab** — Library / Discover (Hugging Face) / Endpoints / Runtime panels plus per-model
-  benchmarks over the 36 `localGguf.*` channels. The `@team-x/local-gguf-runtime` package holds
+  benchmarks over the `localGguf.*` channels. The `@team-x/local-gguf-runtime` package holds
   GPU probing (CUDA / ROCm / Vulkan / Metal / CPU), llama.cpp server lifecycle, LRU model pool,
   GGUF metadata parser and folder scanning + network-share-resilient watchers; the Hugging Face
   client and the benchmark runner live in `apps/desktop/src/main/services/local-gguf/`
@@ -424,6 +424,27 @@ pnpm dist:linux  # Linux
 - **Paperclip Import** (`paperclip.*`) — preview an export folder and save it as a package that
   Portability's `companies.importPackage` commits
 
+**v3.6.0: Solid State, and permissions that hold** (released 2026-12-23):
+- **Solid State**: the renderer is recomposed from `components/console` and the recipes in
+  `globals.css`; `DESIGN.md` is the source of truth and a contract test enforces it
+- **One permission check** (`services/tool-permissions.ts`): MCP tools and Team-X's own tools
+  are checked on every call against grants, folder limits (real paths, so links count) and the
+  role. `authority-resolver-service.ts` resolves the grants, with the CEO shell switch
+- **One model-call path** (`packages/provider-router/src/sdk-stream.ts`, `ai` 7) for all nine
+  provider adapters: errors in the middle of a reply fail the turn, and a stopped run cancels
+  the request
+- **Reviews act on tickets**: `review_deliverable` reopens a ticket whose work it rejects
+- **Staged restores**: a restore is validated and migrated as a copy, then swapped in at the next
+  start before the database opens
+- **Run costs carry a status** (`0038_run_cost_status`), and lists have indexes
+  (`0039_list_indexes`)
+- **The queue of turns is a table** (`0040_turn_requests`): a request is a row until its turn
+  starts, so a restart asks the same person about the same message. The message, its request
+  and the run that replaces it are stored together or not at all, and a request can name the
+  schedule entry or ticket it is for (`0041_turn_request_source`)
+- **A turn is checked twice**: when it leaves the queue, and again once its prompt is ready.
+  Budgets, pauses, archiving and whether it is still wanted can all change in between
+
 ---
 
-*Last updated: 2026-10-07*
+*Last updated: 2026-12-23*

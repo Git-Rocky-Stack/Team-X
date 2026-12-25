@@ -16,7 +16,6 @@ import type {
   ChatMessage,
   Company,
   CompanyPackageSecretBinding,
-  CompanySettings,
   CompanyStatus,
   CopilotExportRequest,
   DashboardEvent,
@@ -43,10 +42,11 @@ import type {
   TicketStatus,
 } from '@team-x/shared-types';
 
+import { parseCompanySettings, parseRecord, parseStringArray } from '../../db/json-columns.js';
 import type { CompanyRow } from '../../db/repos/companies.js';
 import type { CopilotExportFilter } from '../../db/repos/copilot-insights.js';
 import { COPILOT_SEVERITIES } from '../../db/repos/copilot-insights.js';
-import type { EmployeeRow } from '../../db/repos/employees.js';
+import { type EmployeeRow, FIRED_STATUS } from '../../db/repos/employees.js';
 import type { EventRow } from '../../db/repos/events.js';
 import type {
   AuthorityGrantRow,
@@ -243,13 +243,6 @@ export function rowToTicket(row: TicketRow): Ticket {
 }
 
 export function rowToCompany(row: CompanyRow): Company {
-  let settings: CompanySettings = {};
-  try {
-    const parsed = JSON.parse(row.settingsJson);
-    if (parsed && typeof parsed === 'object') settings = parsed as CompanySettings;
-  } catch {
-    // Corrupted JSON — fall back to empty settings.
-  }
   return {
     id: row.id,
     name: row.name,
@@ -260,40 +253,12 @@ export function rowToCompany(row: CompanyRow): Company {
     createdAt: row.createdAt,
     workspaceOriginId: row.workspaceOriginId ?? row.id,
     companyOriginId: row.companyOriginId ?? row.id,
-    settings,
+    settings: parseCompanySettings(row.settingsJson),
   };
 }
 
 export function rowToExtensionSummary(row: ExtensionRow): ExtensionSummary {
-  let manifest: Record<string, unknown> | null = null;
-  let requestedCapabilities: string[] = [];
-  let requestedPaths: string[] = [];
-  try {
-    if (row.manifestJson) {
-      const parsed = JSON.parse(row.manifestJson);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        manifest = parsed as Record<string, unknown>;
-      }
-    }
-  } catch {
-    manifest = null;
-  }
-  try {
-    const parsed = JSON.parse(row.requestedCapabilitiesJson);
-    if (Array.isArray(parsed)) {
-      requestedCapabilities = parsed.filter((value): value is string => typeof value === 'string');
-    }
-  } catch {
-    requestedCapabilities = [];
-  }
-  try {
-    const parsed = JSON.parse(row.requestedPathsJson);
-    if (Array.isArray(parsed)) {
-      requestedPaths = parsed.filter((value): value is string => typeof value === 'string');
-    }
-  } catch {
-    requestedPaths = [];
-  }
+  const manifest = parseRecord(row.manifestJson);
   return {
     id: row.id,
     kind: row.kind as ExtensionSummary['kind'],
@@ -305,8 +270,8 @@ export function rowToExtensionSummary(row: ExtensionRow): ExtensionSummary {
     version: row.version,
     updateChannel: row.updateChannel,
     manifest,
-    requestedCapabilities,
-    requestedPaths,
+    requestedCapabilities: parseStringArray(row.requestedCapabilitiesJson),
+    requestedPaths: parseStringArray(row.requestedPathsJson),
     enabled: row.enabled,
     trustState: row.trustState as ExtensionSummary['trustState'],
     runtimeRefId: row.runtimeRefId,
@@ -324,17 +289,6 @@ export function getManifestStringValue(
 }
 
 export function rowToAuthorityGrant(row: AuthorityGrantRow): AuthorityGrant {
-  let metadata: Record<string, unknown> | null = null;
-  try {
-    if (row.metadataJson) {
-      const parsed = JSON.parse(row.metadataJson);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        metadata = parsed as Record<string, unknown>;
-      }
-    }
-  } catch {
-    metadata = null;
-  }
   return {
     id: row.id,
     scopeKind: row.scopeKind as AuthorityGrant['scopeKind'],
@@ -342,7 +296,7 @@ export function rowToAuthorityGrant(row: AuthorityGrantRow): AuthorityGrant {
     resourceKind: row.resourceKind as AuthorityGrant['resourceKind'],
     resourceId: row.resourceId,
     permission: row.permission as AuthorityGrant['permission'],
-    metadata,
+    metadata: parseRecord(row.metadataJson),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -361,6 +315,12 @@ export function rowToAuthorityRequest(row: AuthorityRequestRow): AuthorityReques
     createdAt: row.createdAt,
     reviewedAt: row.reviewedAt,
   };
+}
+
+/** Someone who was fired keeps their row, so finding it does not mean they can take work. */
+export function assertEmployed(employee: EmployeeRow, channel: string): void {
+  if (employee.status !== FIRED_STATUS) return;
+  throw new Error(`[ipc] ${channel}: ${employee.name} no longer works here.`);
 }
 
 export function rowToEmployee(row: EmployeeRow): Employee {
@@ -504,7 +464,7 @@ export const SCHEDULE_ITEM_STATUSES: readonly ScheduleItemStatus[] = [
   'completed',
   'cancelled',
 ];
-export const SCHEDULE_PRIORITIES: readonly TicketPriority[] = ['low', 'medium', 'high', 'critical'];
+export const WORK_PRIORITIES: readonly TicketPriority[] = ['low', 'medium', 'high', 'critical'];
 
 export function rowToScheduleItem(row: ScheduleItemRow): ScheduleItem {
   return {
@@ -579,15 +539,10 @@ export function schedulePriorityWeight(priority: TicketPriority): number {
 }
 
 export function rowToMeeting(row: MeetingRow): Meeting {
-  let attendees: string[] = [];
-  try {
-    attendees = JSON.parse(row.attendeesJson);
-  } catch {
-    attendees = [];
-  }
   let actionItems: MeetingActionItem[] = [];
   try {
-    actionItems = JSON.parse(row.actionItemsJson);
+    const stored: unknown = JSON.parse(row.actionItemsJson);
+    if (Array.isArray(stored)) actionItems = stored;
   } catch {
     actionItems = [];
   }
@@ -600,7 +555,7 @@ export function rowToMeeting(row: MeetingRow): Meeting {
     mode: row.mode as MeetingMode,
     status: row.status as MeetingStatus,
     minutesMd: row.minutesMd,
-    attendees,
+    attendees: parseStringArray(row.attendeesJson),
     actionItems,
     startedAt: row.startedAt,
     endedAt: row.endedAt,

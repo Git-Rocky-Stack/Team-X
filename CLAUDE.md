@@ -12,15 +12,15 @@ This project lives under `Strategia-Enhanced-App/` and inherits rules from:
 
 ## Design System
 
-**Always read `DESIGN.md` before making any visual or UI decisions.** It is the canonical source of truth (created 2026-06-10 via `/design-consultation`, Rocky-approved): the Command Console direction — Carbon Pro chassis (brushed black aluminum, four-layer raised-hardware depth, hex bolts, phosphor LCD wells, functional VU meters), armed-red `#AA2024` as LIVE/command authority (dual-form rule: steady = live, blinking = unacknowledged), stencil word-lamps + annunciator rail, Archivo / Public Sans / Departure Mono / Iosevka, dual-shift theming (Night Ops + Day Shift silver, displays stay dark in both). All font choices, colors, spacing, depth recipes, and motion envelopes are defined there. Do not deviate without explicit user approval. In QA mode, flag any code that doesn't match DESIGN.md.
+**Always read `DESIGN.md` before making any visual or UI decisions.** It is the canonical source of truth: the **Solid State** direction, adopted 2026-12-23 at Rocky's request. Four materials (plate, tray, glass, pad) decide type and colour; words instead of glyphs everywhere; cyan is what the app reports, amber is what you set, red is only fault or destruction; one lit key per view; two finishes with displays dark in both. Font choices, colours, spacing, materials and motion are defined there. Do not deviate without explicit user approval. In QA mode, flag any code that doesn't match DESIGN.md.
 
-**Sweep complete (2026-07-10, Phase 8):** every renderer surface composes from the DESIGN.md console vocabulary (faceplates, wells, lamps, stripes, caps). The legacy composition families — the mission primitive library, the chooser-selection recipe and its tier variants, and the LED status-badge family — are deleted from the codebase. Do not reintroduce them; source-pin guards across the cluster-sweep tests enforce their absence.
+**Zero icons, glyphs, emoji and em dashes in anything the app shows.** Every surface composes from the console components (`components/console`) and the recipes in `globals.css`. The Command Console families (faceplate, well, cap, hex, stripe, stencil lamp tiles), the mission primitive library, the chooser-selection recipe with its tier variants, and the LED status-badge family are deleted. Do not reintroduce them; the design contract and cluster-sweep tests enforce their absence.
 
 ## Reusable visual primitives (in `apps/desktop/src/renderer/src/styles/globals.css`)
 
-When you reach for an existing pattern, **use the existing class — do not reinvent it inline**. New visual primitives belong in `globals.css` (console recipes section), not scattered across feature files. The full recipe vocabulary (caps, wells, LCDs, lamp/tag families) is documented in DESIGN.md.
+When you reach for an existing pattern, **use the existing class — do not reinvent it inline**. New visual primitives belong in `globals.css` (console recipes section), not scattered across feature files. The full recipe vocabulary (plate, tray, glass, pad, lamps, meters, digits) is documented in DESIGN.md.
 
-- **`.brand-range`** — `<input type="range">` slider styling. Visible rail + brand-red thumb with hover/focus glow. Apply with `className="brand-range"` and nothing else.
+- **`.brand-range`** — `<input type="range">` slider styling. A fader: recessed rail and machined thumb. Apply with `className="brand-range"` and nothing else.
 
 ## Key contacts
 

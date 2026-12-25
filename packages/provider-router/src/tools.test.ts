@@ -8,11 +8,11 @@ import { describe, expect, it, vi } from 'vitest';
  * with the correct arguments for each ToolSpec in the input array.
  */
 
-const toolCalls: Array<{ description: string; parameters: unknown; execute: unknown }> = [];
+const toolCalls: Array<{ description: string; inputSchema: unknown; execute: unknown }> = [];
 const jsonSchemaCalls: Array<Record<string, unknown>> = [];
 
 vi.mock('ai', () => ({
-  tool: (opts: { description: string; parameters: unknown; execute: unknown }) => {
+  tool: (opts: { description: string; inputSchema: unknown; execute: unknown }) => {
     toolCalls.push(opts);
     return { __kind: 'fake-tool', description: opts.description };
   },

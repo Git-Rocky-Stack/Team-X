@@ -87,14 +87,32 @@ describe('event bus (integration with events repo)', () => {
     // in events.ts AppendEventResult.
     const bus = createEventBus({ repo });
     const event = bus.emit({
+      type: 'work.queued',
+      companyId: 'co-1',
+      actorId: 'emp-1',
+      actorKind: 'employee',
+      payload: { threadId: 't1' },
+    });
+    const row = repo.since(0).find((r) => r.id === event.id);
+    expect(row?.createdAt).toBe(event.createdAt);
+  });
+
+  it('sends token deltas out without storing them', () => {
+    const bus = createEventBus({ repo });
+    const received: DashboardEvent[] = [];
+    bus.subscribe((event) => received.push(event));
+
+    const emitted = bus.emit({
       type: 'token.delta',
       companyId: 'co-1',
       actorId: 'emp-1',
       actorKind: 'employee',
       payload: { threadId: 't1', messageId: 'm1', delta: 'hi' },
     });
-    const row = repo.since(0).find((r) => r.id === event.id);
-    expect(row?.createdAt).toBe(event.createdAt);
+
+    expect(received).toEqual([emitted]);
+    expect(emitted.id).not.toBe('');
+    expect(repo.since(0)).toEqual([]);
   });
 
   it('replaySince returns deserialized DashboardEvents in createdAt order', async () => {
@@ -196,11 +214,11 @@ describe('event bus (integration with events repo)', () => {
     bus.subscribe((evt) => received.push(evt));
 
     const emitted = bus.emit({
-      type: 'token.delta',
+      type: 'work.queued',
       companyId: 'co-1',
       actorId: 'emp-1',
       actorKind: 'employee',
-      payload: { threadId: 't1', messageId: 'm1', delta: 'hello' },
+      payload: { threadId: 't1' },
     });
 
     expect(received).toHaveLength(1);
@@ -301,7 +319,7 @@ describe('event bus (integration with events repo)', () => {
   it('emit propagates traceId to repo.append, the returned event, and replaySince', () => {
     const bus = createEventBus({ repo });
     const traceId = '0123456789abcdef0123456789abcdef';
-    const subscriber = vi.fn<[DashboardEvent], void>();
+    const subscriber = vi.fn<(event: DashboardEvent) => void>();
     bus.subscribe(subscriber);
 
     const event = bus.emit({
@@ -371,6 +389,7 @@ function makeFakeRepo(): FakeRepo {
         actorKind: input.actorKind,
         eventType: input.eventType,
         payloadJson: JSON.stringify(input.payload),
+        traceId: input.traceId ?? null,
         createdAt,
       });
       return { id, createdAt };

@@ -7,6 +7,26 @@ interface MutationContext {
   previousOrgChart?: OrgchartGetResponse;
 }
 
+/** The chart once someone has left: their reports answer to their manager. */
+function withoutEmployee(chart: OrgchartGetResponse, employeeId: string): OrgchartGetResponse {
+  const managerId = chart.edges.find((edge) => edge.reportId === employeeId)?.managerId;
+  const reportIds = chart.edges
+    .filter((edge) => edge.managerId === employeeId)
+    .map((edge) => edge.reportId);
+  return {
+    ...chart,
+    employees: chart.employees.filter((employee) => employee.id !== employeeId),
+    edges: chart.edges
+      .filter((edge) => edge.reportId !== employeeId)
+      .map((edge) => (edge.managerId === employeeId && managerId ? { ...edge, managerId } : edge))
+      .filter((edge) => edge.managerId !== employeeId),
+    rootIds: [
+      ...chart.rootIds.filter((rootId) => rootId !== employeeId),
+      ...(managerId ? [] : reportIds),
+    ],
+  };
+}
+
 export function useFireEmployee(companyId: string) {
   const queryClient = useQueryClient();
   const queryKey = ['orgchart', companyId] as const;
@@ -18,23 +38,7 @@ export function useFireEmployee(companyId: string) {
       const previousOrgChart = queryClient.getQueryData<OrgchartGetResponse>(queryKey);
 
       if (previousOrgChart) {
-        const removedManagerEdges = previousOrgChart.edges.filter(
-          (edge) => edge.managerId === employeeId,
-        );
-        const orphanedReportIds = removedManagerEdges.map((edge) => edge.reportId);
-        queryClient.setQueryData<OrgchartGetResponse>(queryKey, {
-          ...previousOrgChart,
-          employees: previousOrgChart.employees.filter((employee) => employee.id !== employeeId),
-          edges: previousOrgChart.edges.filter(
-            (edge) => edge.managerId !== employeeId && edge.reportId !== employeeId,
-          ),
-          rootIds: Array.from(
-            new Set([
-              ...previousOrgChart.rootIds.filter((rootId) => rootId !== employeeId),
-              ...orphanedReportIds,
-            ]),
-          ),
-        });
+        queryClient.setQueryData(queryKey, withoutEmployee(previousOrgChart, employeeId));
       }
 
       return { previousOrgChart };

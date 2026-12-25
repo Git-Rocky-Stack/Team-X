@@ -1,134 +1,184 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+/** @vitest-environment jsdom */
+import '@/components/console/test-setup';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAppStore } from '../../store/app-store.js';
+import { ChatDrawer } from './chat-drawer.js';
 
-const currentDirname = dirname(fileURLToPath(import.meta.url));
-const CHAT_DRAWER_PATH = join(currentDirname, 'chat-drawer.tsx');
-const COMPOSER_PATH = join(currentDirname, 'composer.tsx');
-const THREAD_LIST_PATH = join(currentDirname, 'thread-list.tsx');
-const USE_CHAT_PATH = join(currentDirname, '..', '..', 'hooks', 'use-chat.ts');
+import { useAppStore } from '@/store/app-store.js';
+import { employee, installBridge, message, renderView, thread, ticket } from '@/test/harness';
 
-const chatDrawerSrc = readFileSync(CHAT_DRAWER_PATH, 'utf8');
-const composerSrc = readFileSync(COMPOSER_PATH, 'utf8');
-const threadListSrc = readFileSync(THREAD_LIST_PATH, 'utf8');
-const useChatSrc = readFileSync(USE_CHAT_PATH, 'utf8');
-const initialStoreState = useAppStore.getState();
+const send = vi.fn();
+const stop = vi.fn();
+const listMessages = vi.fn();
+const listThreads = vi.fn();
+let bridge: ReturnType<typeof installBridge>;
 
-afterEach(() => {
-  useAppStore.setState(initialStoreState, true);
+beforeEach(() => {
+  send.mockReset().mockResolvedValue({ threadId: 'thread-1', messageId: 'msg-2' });
+  stop.mockReset().mockResolvedValue({ stopped: true });
+  listMessages.mockReset().mockResolvedValue([message()]);
+  listThreads.mockReset().mockResolvedValue([thread()]);
+  bridge = installBridge({
+    chat: {
+      send,
+      stop,
+      getPending: async () => ({ isReplying: false, waiting: [] }),
+      list: listMessages,
+      listThreads,
+      resolveThread: async () => ({ threadId: 'thread-1' }),
+    },
+    tickets: { list: async () => [ticket({ threadId: 'thread-ticket' })] },
+  });
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 
-describe('Interruptible direct chat store', () => {
-  it('keeps queued follow-up messages in FIFO order per direct-chat employee', () => {
-    const store = useAppStore.getState() as {
-      pendingDirectChats?: Record<string, { queuedMessages: string[] }>;
-      enqueueQueuedDirectChatMessage?: (employeeId: string, content: string) => void;
-      dequeueQueuedDirectChatMessage?: (employeeId: string) => string | null;
-    };
-
-    expect(typeof store.enqueueQueuedDirectChatMessage).toBe('function');
-    expect(typeof store.dequeueQueuedDirectChatMessage).toBe('function');
-
-    store.enqueueQueuedDirectChatMessage?.('emp-1', 'first follow-up');
-    store.enqueueQueuedDirectChatMessage?.('emp-1', 'second follow-up');
-
-    expect(useAppStore.getState().pendingDirectChats?.['emp-1']?.queuedMessages).toEqual([
-      'first follow-up',
-      'second follow-up',
-    ]);
-    expect(store.dequeueQueuedDirectChatMessage?.('emp-1')).toBe('first follow-up');
-    expect(store.dequeueQueuedDirectChatMessage?.('emp-1')).toBe('second follow-up');
-    expect(store.dequeueQueuedDirectChatMessage?.('emp-1')).toBeNull();
+/** What the main process sends about a turn of Ada's. */
+const turn = (type: 'work.started' | 'work.completed' | 'work.failed', payload: object = {}) =>
+  bridge.emit({
+    type,
+    companyId: 'co-1',
+    payload: { threadId: 'thread-1', employeeId: 'emp-ada', ...payload },
   });
 
-  it('tracks stop and awaiting-reply flags separately from the queued messages', () => {
-    const store = useAppStore.getState() as {
-      pendingDirectChats?: Record<
-        string,
-        { queuedMessages: string[]; isStopping: boolean; awaitingReply: boolean }
-      >;
-      setDirectChatStopping?: (employeeId: string, isStopping: boolean) => void;
-      setDirectChatAwaitingReply?: (employeeId: string, awaitingReply: boolean) => void;
-    };
+/** Opens Ada's direct line. */
+async function openDirect() {
+  useAppStore.setState({ companyId: 'co-1' });
+  useAppStore.getState().setSelectedEmployee('emp-ada');
+  renderView(<ChatDrawer employees={[employee()]} />);
+  await screen.findByText('The build is green.');
+  return screen.getByRole('textbox', { name: 'Message Ada Reyes' });
+}
 
-    expect(typeof store.setDirectChatStopping).toBe('function');
-    expect(typeof store.setDirectChatAwaitingReply).toBe('function');
-
-    store.setDirectChatStopping?.('emp-1', true);
-    store.setDirectChatAwaitingReply?.('emp-1', true);
-
-    expect(useAppStore.getState().pendingDirectChats?.['emp-1']).toMatchObject({
-      queuedMessages: [],
-      isStopping: true,
-      awaitingReply: true,
+describe('direct chat', () => {
+  it('sends to the resolved thread and clears the field once it is sent', async () => {
+    const field = await openDirect();
+    await userEvent.type(field, 'Ship it{Control>}{Enter}{/Control}');
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      threadId: 'thread-1',
+      employeeId: 'emp-ada',
+      content: 'Ship it',
     });
+    await waitFor(() => expect(field).toHaveValue(''));
+  });
+
+  it('adds the conversation it starts to the lists', async () => {
+    listThreads.mockResolvedValueOnce([]);
+    useAppStore.setState({ companyId: 'co-1' });
+    renderView(<ChatDrawer employees={[employee()]} />);
+    await waitFor(() => expect(listThreads).toHaveResolvedTimes(1));
+
+    act(() => useAppStore.getState().setSelectedEmployee('emp-ada'));
+
+    await waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the text and says why when a message could not be sent', async () => {
+    send.mockRejectedValue(new Error('The database is locked.'));
+    const field = await openDirect();
+    await userEvent.type(field, 'Ship it{Control>}{Enter}{/Control}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The database is locked.');
+    expect(field).toHaveValue('Ship it');
+  });
+
+  it('stays writable while a reply is on its way, and hands over what you send', async () => {
+    const field = await openDirect();
+    turn('work.started');
+    await userEvent.type(field, 'One more thing');
+    await userEvent.click(screen.getByRole('button', { name: 'Queue' }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ content: 'One more thing' }));
+    await waitFor(() => expect(field).toHaveValue(''));
+  });
+
+  it('shows what waits below the reply that is being written', async () => {
+    listMessages.mockResolvedValue([
+      message({ id: 'msg-1', authorKind: 'user', content: 'Ship it' }),
+      message({ id: 'msg-reply', content: 'Ship' }),
+      message({ id: 'msg-2', authorKind: 'user', content: 'And tell Bo' }),
+      message({ id: 'msg-0', content: 'The build is green.' }),
+    ]);
+    await openDirect();
+    turn('work.started');
+    bridge.emit({
+      type: 'token.delta',
+      companyId: 'co-1',
+      actorId: 'emp-ada',
+      payload: { threadId: 'thread-1', messageId: 'msg-reply', delta: 'Shipping now' },
+    });
+    const text = screen.getByRole('dialog').textContent ?? '';
+    const order = ['Ship it', 'Shipping now', 'And tell Bo'].map((part) => text.indexOf(part));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+  });
+
+  it('can stop a reply', async () => {
+    await openDirect();
+    turn('work.started');
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(stop).toHaveBeenCalledExactlyOnceWith({ threadId: 'thread-1' });
+  });
+
+  it('stays on the direct line when the employee works in another thread', async () => {
+    await openDirect();
+    turn('work.started', { threadId: 'thread-ticket' });
+    expect(listMessages).not.toHaveBeenCalledWith('thread-ticket');
+  });
+
+  it('shows why a refused turn has no reply, and stops waiting for one', async () => {
+    const field = await openDirect();
+    await userEvent.type(field, 'Ship it{Control>}{Enter}{/Control}');
+    turn('work.failed', { error: 'Local only is set.' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ada Reyes could not reply. Local only is set.',
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 });
 
-describe('Interruptible direct chat renderer wiring', () => {
-  it('keeps the composer editable while a reply is in flight and surfaces queue + stop controls', () => {
-    expect(composerSrc).toContain('onQueue');
-    expect(composerSrc).toContain('onStop');
-    expect(composerSrc).toContain('queuedCount');
-    expect(composerSrc).not.toContain('disabled={disabled}');
-    expect(composerSrc).not.toContain('placeholder={disabled ?');
+describe('thread index', () => {
+  const ticketThread = thread({
+    id: 'thread-ticket',
+    kind: 'ticket',
+    subject: 'Fix the login page',
   });
 
-  it('wires the DM drawer through queued follow-ups instead of disabling the composer', () => {
-    expect(chatDrawerSrc).toContain('useStopChat');
-    expect(chatDrawerSrc).toContain('handleQueue');
-    expect(chatDrawerSrc).toContain('queuedCount={queuedCount}');
-    expect(chatDrawerSrc).toContain('onStop={handleStop}');
-    expect(chatDrawerSrc).not.toContain('disabled={isThinking || sendMutation.isPending}');
+  function openIndex() {
+    useAppStore.setState({ companyId: 'co-1' });
+    useAppStore.getState().openThreadList();
+    renderView(<ChatDrawer employees={[employee()]} />);
+  }
+
+  it('groups conversations by who is talking', async () => {
+    listThreads.mockResolvedValue([thread(), ticketThread]);
+    openIndex();
+    expect(await screen.findByRole('heading', { name: 'With you' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Tickets' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Meetings' })).toBeNull();
   });
 
-  it('keeps the direct-message drawer pinned to the resolved user DM thread', () => {
-    expect(chatDrawerSrc).toContain('const effectiveThreadId = activeThreadId;');
-    expect(chatDrawerSrc).not.toContain('activeThreadId ?? live?.lastThreadId');
-  });
-
-  it('adds an optional chat.stop hook that degrades cleanly until preload/main expose it', () => {
-    expect(useChatSrc).toContain('export function useStopChat()');
-    expect(useChatSrc).toContain("typeof chatApi.stop !== 'function'");
-    expect(useChatSrc).toContain('return { stopped: false }');
-  });
-
-  it('opens ticket threads in a left-side preview while preserving the thread index', () => {
-    expect(chatDrawerSrc).toContain('function TicketThreadPreviewPanel');
-    expect(chatDrawerSrc).toContain('data-thread-ticket-preview=""');
-    expect(chatDrawerSrc).toContain('const { data: tickets = [] } = useTickets(companyId);');
-    expect(chatDrawerSrc).toContain('const threadTicketPreviewId = threadTicketPreviewThreadId');
-    expect(chatDrawerSrc).toContain("if (thread.kind === 'ticket')");
-    expect(chatDrawerSrc).toContain('setActiveThreadId(threadId);');
-    expect(chatDrawerSrc).toContain('setThreadTicketPreviewThreadId(thread.id);');
-    expect(chatDrawerSrc).toContain('<TicketThreadPreviewPanel');
-    expect(chatDrawerSrc).toContain('onClose={() => setThreadTicketPreviewThreadId(null)}');
-  });
-
-  it('shows why a direct-line turn failed and stops waiting for a reply that will not come', () => {
-    // A refused turn (Settings → Privacy) emits work.failed with no
-    // work.started, so the thinking → idle transition never fires.
-    expect(chatDrawerSrc).toContain(
-      'live?.lastFailure && live.lastFailure.threadId === effectiveThreadId',
+  it('previews a ticket beside the index instead of leaving it', async () => {
+    listThreads.mockResolvedValue([ticketThread]);
+    openIndex();
+    await userEvent.click(await screen.findByRole('button', { name: /Fix the login page/ }));
+    const preview = document.querySelector<HTMLElement>('[data-thread-ticket-preview]');
+    expect(preview).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Threads' })).toBeInTheDocument();
+    await userEvent.click(
+      within(preview as HTMLElement).getByRole('button', { name: 'Close detail' }),
     );
-    expect(chatDrawerSrc).toContain('<TurnFailureNotice');
-    expect(chatDrawerSrc).toMatch(
-      /if \(!selectedId \|\| !turnFailure\) return;\s+setDirectChatAwaitingReply\(selectedId, false\);/,
-    );
-    // Sending again dismisses the old reason.
-    expect(chatDrawerSrc).toMatch(
-      /function dispatchDirectMessage[\s\S]*?clearEmployeeFailure\(selectedId\);[\s\S]*?sendMutation\.mutate/,
-    );
+    expect(document.querySelector('[data-thread-ticket-preview]')).toBeNull();
   });
 
-  it('labels ticket threads distinctly in the thread index', () => {
-    expect(threadListSrc).toContain("type ThreadKind = 'copilot' | 'agent' | 'ticket' | 'regular'");
-    expect(threadListSrc).toContain("if (thread.kind === 'ticket') return 'ticket';");
-    expect(threadListSrc).toContain('TicketCheck');
-    expect(threadListSrc).toContain('Ticket thread');
+  it('refreshes when a Copilot run ends', async () => {
+    openIndex();
+    await screen.findByRole('heading', { name: 'With you' });
+    listThreads.mockResolvedValue([
+      thread({ id: 'thread-copilot', subject: 'Plan the week', isSystemAgent: true }),
+    ]);
+    bridge.emit({ type: 'agentic.completed', companyId: 'co-1' });
+    expect(await screen.findByRole('heading', { name: 'Copilot' })).toBeInTheDocument();
   });
 });

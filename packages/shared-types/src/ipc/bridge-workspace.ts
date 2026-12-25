@@ -3,16 +3,14 @@
  * people, chat, extensions and authority.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { ApprovalItem } from '../approvals.js';
+import type { BudgetLedgerEntry, BudgetOverview, BudgetPolicy } from '../budgets.js';
 import type {
-  ApprovalItem,
   ArtifactRecord,
   AuthorityGrant,
   AuthorityRequest,
   AutonomyBenchmarkReport,
   AutonomyDoctorReport,
-  BudgetLedgerEntry,
-  BudgetOverview,
-  BudgetPolicy,
   ChatMessage,
   Company,
   CompanyCloudLinkStatus,
@@ -34,10 +32,11 @@ import type {
   Thread,
   ThreadDigest,
 } from '../entities.js';
+import type { DashboardEvent } from '../events.js';
 
-import type { DashboardEventListener, UnsubscribeFn } from './bridge.js';
 import type {
   AddMcpServerRequest,
+  ChangeAuthorityGrantsRequest,
   CreateAuthorityGrantRequest,
   GetEffectiveAuthorityRequest,
   InstallGithubSkillRequest,
@@ -51,6 +50,7 @@ import type {
   ReviewAuthorityRequestRequest,
   SelectDirectoryResponse,
   SelectFileResponse,
+  SelectFilesResponse,
   TestMcpConnectionRequest,
   TestMcpConnectionResponse,
   UpsertSkillAssignmentRequest,
@@ -103,6 +103,7 @@ import type {
   ListRoutineRunsRequest,
   ListRunCheckpointsRequest,
   PackThreadContextRequest,
+  PendingReplies,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   ReconnectCloudWorkspaceRequest,
@@ -110,6 +111,7 @@ import type {
   ResolveThreadResponse,
   ReviewApprovalItemRequest,
   RevokeOperatorInviteRequest,
+  RoleSummary,
   RunAgentImprovementRequest,
   RunAutonomyBenchmarkRequest,
   RunRoutineNowRequest,
@@ -124,6 +126,21 @@ import type {
   UpdateRuntimeProfileRequest,
   ValidateRuntimeProfileRequest,
 } from './shapes-workspace.js';
+
+/**
+ * Type of the callback a renderer passes to `events.onDashboard`. The
+ * renderer typically narrows on `event.type` (e.g. `token.delta`) and
+ * casts `event.payload` to the matching payload type (see
+ * `TokenDeltaPayload`, `WorkStartedPayload`, `WorkCompletedPayload`).
+ */
+export type DashboardEventListener = (event: DashboardEvent) => void;
+
+/**
+ * Returned from `events.onDashboard` — call it to stop receiving
+ * events. The renderer hooks this up to its `useEffect` cleanup
+ * returns so subscriptions don't outlive the component that made them.
+ */
+export type UnsubscribeFn = () => void;
 
 export interface TeamXApiWorkspace {
   system: {
@@ -140,6 +157,8 @@ export interface TeamXApiWorkspace {
      * selected path. Feeds `localGguf.library.addFile`.
      */
     selectGgufFile(options?: { title?: string }): Promise<SelectFileResponse>;
+    /** Open a native picker for one or more files of any type. Feeds `vault.upload`. */
+    selectFiles(options?: { title?: string }): Promise<SelectFilesResponse>;
   };
   companies: {
     /** Return every company. Phase 1 + Phase 5.6 onwards may return many. */
@@ -173,7 +192,7 @@ export interface TeamXApiWorkspace {
      * `companiesRepo.create`, then synchronously invokes
      * `ensureSystemForCompany(companyId)` which delegates to
      * `ensureSystemAgent` + `ensureSystemCopilot` (same path used by
-     * `seed.ts::seedIfEmpty` and `backupService.ensurePostRestoreSystemEmployees`).
+     * `seed.ts::seedIfEmpty` and the per-company pass at start-up).
      * After the bootstrap returns, the handler emits a `company.created`
      * bus event with the new company id + the two system employee ids
      * (architectural invariant #11) so renderer caches can invalidate.
@@ -207,6 +226,14 @@ export interface TeamXApiWorkspace {
      * Closes M33 T3 follow-up F3.
      */
     archive(companyId: string): Promise<void>;
+
+    /**
+     * Bring an archived workspace back: its row is live again, and the
+     * Copilot analyzer and routines that archiving stopped are running.
+     * Emits `company.restored`. Does nothing when the workspace is not
+     * archived. `list` returns archived workspaces with status `archived`.
+     */
+    restore(companyId: string): Promise<void>;
 
     /**
      * Update mutable fields on an existing, non-archived company. Phase
@@ -250,9 +277,17 @@ export interface TeamXApiWorkspace {
      */
     delete(req: CompaniesDeleteRequest): Promise<void>;
   };
+  roles: {
+    /** Every role in the role pack, without the ones the app uses for itself. */
+    list(): Promise<RoleSummary[]>;
+  };
   employees: {
-    /** Return every employee in the given company, mapped to the public Employee shape. */
-    list(companyId: string): Promise<Employee[]>;
+    /**
+     * Return the staff of the given company. People who were fired are left
+     * out unless `includeFired` is set, which is what a view of past work needs
+     * to name them.
+     */
+    list(companyId: string, options?: { includeFired?: boolean }): Promise<Employee[]>;
 
     /**
      * Create a new employee for the given company from a role-pack role.
@@ -262,9 +297,9 @@ export interface TeamXApiWorkspace {
     create(req: HireEmployeeRequest): Promise<HireEmployeeResponse>;
 
     /**
-     * Permanently remove an employee. Destructive — gated behind the
-     * command-palette confirmation step when invoked via NLU. Throws
-     * if the id does not resolve to a live row.
+     * Fire an employee. Their record and history stay, with status `fired`;
+     * their open tickets become unassigned and their reports move up to
+     * their manager. Throws when they were fired before. Cannot be undone.
      */
     fire(req: FireEmployeeRequest): Promise<void>;
 
@@ -440,8 +475,14 @@ export interface TeamXApiWorkspace {
     /** Return every message in a thread, oldest-first, mapped to ChatMessage shape. */
     list(threadId: string): Promise<ChatMessage[]>;
 
-    /** Best-effort stop for the active direct-message turn on a thread. */
+    /**
+     * Stops the reply that is being written in a thread, or gives up what waits
+     * in it when there is none.
+     */
     stop(req: StopChatRequest): Promise<StopChatResponse>;
+
+    /** Whether a reply is being written in a thread, and what waits for one. */
+    getPending(threadId: string): Promise<PendingReplies>;
 
     /**
      * Resolve (or lazily create) the user↔employee DM thread for the
@@ -512,6 +553,8 @@ export interface TeamXApiWorkspace {
     listRequests(req: ListAuthorityRequestsRequest): Promise<AuthorityRequest[]>;
     /** Create a company-default or employee-override authority grant. */
     create(req: CreateAuthorityGrantRequest): Promise<{ grantId: string }>;
+    /** Take permissions of a workspace away and add others, all of them or none. */
+    change(req: ChangeAuthorityGrantsRequest): Promise<void>;
     /** Delete one persisted authority grant. */
     delete(grantId: string): Promise<void>;
     /** Approve or deny one pending extension authority request. */

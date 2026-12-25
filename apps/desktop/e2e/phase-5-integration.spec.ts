@@ -189,8 +189,8 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     log('test body entered');
 
     // --- 0. Phase badge + seeded company -----------------------------------
-    await expect(window.getByText('Phase 6', { exact: true })).toBeVisible();
-    log('Phase 6 badge visible');
+    await expect(window.locator('[data-app-version]')).toBeVisible();
+    log('app version visible');
 
     const companyId = await window.evaluate(async () => {
       // biome-ignore lint/suspicious/noExplicitAny: Electron renderer window.teamx IPC bridge
@@ -320,8 +320,8 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
 
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
     await expect(intentChip).toBeVisible({ timeout: 10_000 });
-    await expect(intentChip).toHaveAccessibleName(/Route to Agent/);
-    log('intent chip = Route to Agent');
+    await expect(intentChip).toHaveAccessibleName(/Route to agent/);
+    log('intent chip = Route to agent');
 
     // Regression guard inside Step 2: write-side gate MUST be absent
     // (no write-side keywords in this phrase). Destructive gate is
@@ -378,7 +378,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
 
     const intentChip3 = dialog3.locator('[aria-label^="Intent:"]');
     await expect(intentChip3).toBeVisible({ timeout: 10_000 });
-    await expect(intentChip3).toHaveAccessibleName(/Route to Agent/);
+    await expect(intentChip3).toHaveAccessibleName(/Route to agent/);
 
     await window.keyboard.press('Enter');
     // Amber write-side confirmation card — the destructive-red variant
@@ -418,7 +418,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     // --- STEP 5 — M34 copilot UI (Cmd+Shift+K → dismiss → ask) -------------
     const toolbarToggle = window.locator('[data-copilot-toolbar-toggle]');
     await expect(toolbarToggle).toBeVisible();
-    // Toggle via the toolbar Sparkles button — equivalent to
+    // Toggle via the top-bar Copilot key — equivalent to
     // `Cmd+Shift+K` per the T7 keyboard handler and less environment-
     // dependent across CI hosts. The shortcut itself is covered by
     // copilot-ui.spec.ts's full keyboard-path coverage.
@@ -426,7 +426,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
 
     const sidebar = window.locator('[data-copilot-sidebar-root]');
     await expect(sidebar).toBeVisible();
-    log('copilot sidebar mounted via toolbar Sparkles');
+    log('copilot sidebar mounted via top-bar Copilot key');
 
     const insightCard = sidebar.locator('[data-copilot-insight-id]').first();
     await expect(insightCard).toBeVisible();

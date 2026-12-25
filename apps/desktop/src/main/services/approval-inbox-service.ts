@@ -8,14 +8,16 @@ import type {
   EventType,
 } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
 import type { ApprovalDecisionRow, ApprovalItemRow, BudgetsRepo } from '../db/repos/budgets.js';
+import type { EmployeesRepo } from '../db/repos/employees.js';
 import type { AuthorityRepo, AuthorityRequestRow } from '../db/repos/extensions.js';
 import type {
   PendingDelegationRow,
   PendingDelegationsRepo,
 } from '../db/repos/pending-delegations.js';
 import type { createProjectsRepo } from '../db/repos/projects.js';
-import type { createTicketsRepo } from '../db/repos/tickets.js';
+import type { TicketsRepo } from '../db/repos/tickets.js';
 
 export interface ListApprovalInboxItemsInput {
   companyId: string;
@@ -76,7 +78,6 @@ export interface ApprovalInboxEventBus {
   }): unknown;
 }
 
-type TicketsRepo = ReturnType<typeof createTicketsRepo>;
 type ProjectsRepo = ReturnType<typeof createProjectsRepo>;
 
 export interface ApprovalInboxServiceDeps {
@@ -97,6 +98,10 @@ export interface ApprovalInboxServiceDeps {
   orchestrator?: ApprovalInboxOrchestrator;
   /** Required when `pendingDelegationsRepo` is wired — for materialization events. */
   bus?: ApprovalInboxEventBus;
+  /** Names the employee of a budget, and says whether a delegate still works here. */
+  employeesRepo?: Pick<EmployeesRepo, 'getById'>;
+  /** Names the routine of a budget. */
+  routinesRepo?: { getById(id: string): { name: string } | null };
   artifactService?: {
     recordApprovalOutcomeArtifact(input: {
       companyId: string;
@@ -113,18 +118,6 @@ export interface ApprovalInboxServiceDeps {
   };
 }
 
-function parsePayloadJson(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Fall through.
-  }
-  return null;
-}
-
 function toApprovalDecision(row: ApprovalDecisionRow): ApprovalDecision {
   return {
     id: row.id,
@@ -134,7 +127,7 @@ function toApprovalDecision(row: ApprovalDecisionRow): ApprovalDecision {
     decision: row.decision as ApprovalDecision['decision'],
     decidedByOperatorId: row.decidedByOperatorId,
     rationale: row.rationale,
-    payload: parsePayloadJson(row.payloadJson),
+    payload: parseRecord(row.payloadJson),
     createdAt: row.createdAt,
   };
 }
@@ -147,7 +140,11 @@ function withLatestDecision(item: ApprovalItem, budgetsRepo: BudgetsRepo): Appro
   };
 }
 
-function budgetRowToApprovalItem(row: ApprovalItemRow, budgetsRepo: BudgetsRepo): ApprovalItem {
+function budgetRowToApprovalItem(
+  row: ApprovalItemRow,
+  budgetsRepo: BudgetsRepo,
+  summary: string,
+): ApprovalItem {
   return withLatestDecision(
     {
       id: row.id,
@@ -159,8 +156,8 @@ function budgetRowToApprovalItem(row: ApprovalItemRow, budgetsRepo: BudgetsRepo)
       requestedByEmployeeId: row.requestedByEmployeeId,
       subjectRefKind: row.subjectRefKind as ApprovalItem['subjectRefKind'],
       subjectRefId: row.subjectRefId,
-      summary: row.summary,
-      payload: parsePayloadJson(row.payloadJson),
+      summary,
+      payload: parseRecord(row.payloadJson),
       createdAt: row.createdAt,
       resolvedAt: row.resolvedAt,
     },
@@ -211,7 +208,7 @@ function pendingDelegationToApprovalItem(row: PendingDelegationRow): ApprovalIte
     requestedByEmployeeId: row.reporterKind === 'operator' ? null : row.reporterId,
     subjectRefKind: 'pending-delegation',
     subjectRefId: row.id,
-    summary: `Delegate "${row.subtaskTitle}" to ${row.assigneeName || row.assigneeId}`,
+    summary: `Delegate "${row.subtaskTitle}" to ${row.assigneeName || 'an employee without a name'}`,
     payload: {
       planId: row.planId,
       subtaskTitle: row.subtaskTitle,
@@ -232,6 +229,9 @@ function pendingDelegationToApprovalItem(row: PendingDelegationRow): ApprovalIte
   };
 }
 
+const isGone = (employee: { status: string } | null) =>
+  employee === null || employee.status === 'fired' || employee.status === 'archived';
+
 export function createApprovalInboxService({
   budgetsRepo,
   authorityRepo,
@@ -240,8 +240,26 @@ export function createApprovalInboxService({
   projectsRepo,
   orchestrator,
   bus,
+  employeesRepo,
+  routinesRepo,
   artifactService,
 }: ApprovalInboxServiceDeps) {
+  /** Built from the payload on every read, because the stored summary carries the id of its scope. */
+  function budgetSummary(row: ApprovalItemRow): string {
+    const { scopeKind, scopeRefId } = parseRecord(row.payloadJson) ?? {};
+    const required = (scope: string) => `Budget approval required for ${scope}.`;
+    if (scopeKind === 'company') return required('the workspace');
+    if (typeof scopeRefId !== 'string') return row.summary;
+    if (scopeKind === 'employee' && employeesRepo) {
+      return required(employeesRepo.getById(scopeRefId)?.name ?? 'a deleted employee');
+    }
+    if (scopeKind === 'routine' && routinesRepo) {
+      const routine = routinesRepo.getById(scopeRefId);
+      return required(routine ? `the routine "${routine.name}"` : 'a deleted routine');
+    }
+    return row.summary;
+  }
+
   function listItems(input: ListApprovalInboxItemsInput): ApprovalItem[] {
     const items: ApprovalItem[] = [];
 
@@ -249,7 +267,7 @@ export function createApprovalInboxService({
       items.push(
         ...budgetsRepo
           .listApprovalItems(input.companyId, 'budget-exception', input.status)
-          .map((row) => budgetRowToApprovalItem(row, budgetsRepo)),
+          .map((row) => budgetRowToApprovalItem(row, budgetsRepo, budgetSummary(row))),
       );
     }
 
@@ -275,7 +293,7 @@ export function createApprovalInboxService({
     }
 
     if (input.kind === undefined || input.kind === 'authority-request') {
-      if (input.status !== 'dismissed') {
+      if (input.status !== 'dismissed' && input.status !== 'expired') {
         items.push(
           ...authorityRepo
             .listRequestsByCompany(
@@ -325,6 +343,12 @@ export function createApprovalInboxService({
       if (!existing || existing.companyId !== input.companyId) {
         throw new Error(`[approvals] budget approval item not found: ${input.itemId}`);
       }
+      if (existing.status === 'expired') {
+        throw new Error(
+          '[approvals] This request is out of date, because the budget or what was spent has ' +
+            'changed. Decide on the new one, if there is one.',
+        );
+      }
       if (existing.status !== 'pending') {
         throw new Error(
           `[approvals] budget approval item ${input.itemId} is already ${existing.status}`,
@@ -354,7 +378,7 @@ export function createApprovalInboxService({
             decision: input.decision,
             subjectRefKind: existing.subjectRefKind,
             subjectRefId: existing.subjectRefId,
-            summary: existing.summary,
+            summary: budgetSummary(existing),
             rationale: input.rationale ?? null,
             approvedByOperatorId: input.operatorId,
             createdAt,
@@ -369,7 +393,7 @@ export function createApprovalInboxService({
         throw new Error(`[approvals] budget approval item disappeared: ${input.itemId}`);
       }
       return {
-        item: budgetRowToApprovalItem(resolved, budgetsRepo),
+        item: budgetRowToApprovalItem(resolved, budgetsRepo, budgetSummary(resolved)),
         grantId: null,
       };
     }
@@ -546,6 +570,12 @@ export function createApprovalInboxService({
         };
       }
 
+      if (employeesRepo && isGone(employeesRepo.getById(pending.assigneeId))) {
+        throw new Error(
+          `[approvals] ${pending.assigneeName || 'This employee'} no longer works here. Deny this request, then delegate the work to someone else.`,
+        );
+      }
+
       // input.decision === 'approved' — materialize the pending row
       // into a real ticket using the existing tickets repo + project
       // linker + orchestrator queue path. This reuses the exact code
@@ -608,7 +638,7 @@ export function createApprovalInboxService({
               originalAssigneeId: updated.assigneeId,
               ticketId,
               escalatedTo: input.operatorId,
-              reason: `Ticket ${ticketId} was created on approval, but the assignee could not be queued: ${reason}`,
+              reason: `The ticket "${pending.subtaskTitle}" was created on approval, but ${pending.assigneeName || 'the assignee'} could not start on it: ${reason}`,
             },
           });
         } catch {

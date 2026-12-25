@@ -20,6 +20,7 @@ import type {
   BudgetLedgerEntry,
   BudgetOverview,
   BudgetPolicy,
+  ChangeAuthorityGrantsRequest,
   ChatMessage,
   CompaniesCreateRequest,
   CompaniesCreateResponse,
@@ -77,6 +78,7 @@ import type {
   ListBudgetPoliciesRequest,
   ListCompanyTemplatesRequest,
   ListCompanyTemplatesResponse,
+  ListEmployeesRequest,
   ListEventsRequest,
   ListEventsResponse,
   ListExtensionsRequest,
@@ -98,15 +100,19 @@ import type {
   OrgchartGetResponse,
   PackThreadContextRequest,
   PackedThreadContext,
+  PendingReplies,
+  PendingRepliesRequest,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   ReconnectCloudWorkspaceRequest,
   RemoveSkillRequest,
   ResolveThreadRequest,
   ResolveThreadResponse,
+  RestoreCompanyRequest,
   ReviewApprovalItemRequest,
   ReviewAuthorityRequestRequest,
   RevokeOperatorInviteRequest,
+  RoleSummary,
   Routine,
   RoutineRun,
   RunAgentImprovementRequest,
@@ -163,10 +169,17 @@ export interface IpcHandlersWorkspace {
    * `companies.archive` — soft-delete a company. The handler quiesces
    * the copilot path (analyzer stop + event-window clear) BEFORE
    * flipping the row to `status = 'archived'`, then fans out a
-   * `company.archived` bus event (architectural invariant #11).
+   * `company.archived` bus event (architectural invariant #11). The turns
+   * that wait in the workspace are dropped for good.
    * Idempotent — re-archiving is safe. Phase 5 — M33 F3.
    */
   companiesArchive(req: ArchiveCompanyRequest): Promise<void>;
+
+  /**
+   * `companies.restore`: undo `companies.archive`. What the workspace missed
+   * meanwhile is not made up for. Does nothing when the workspace is live.
+   */
+  companiesRestore(req: RestoreCompanyRequest): Promise<void>;
 
   /**
    * `companies.create` — create a new company AND seed its two system
@@ -221,13 +234,15 @@ export interface IpcHandlersWorkspace {
    */
   companiesDelete(req: CompaniesDeleteRequest): Promise<void>;
 
+  /** `roles.list`: every role someone can be hired into, from the loaded role pack. */
+  rolesList(): Promise<RoleSummary[]>;
   /**
    * `employees.list` — return every employee in a given company,
    * mapped from the raw DB row to the public `Employee` shape from
    * shared-types. The renderer uses this to drive the dashboard cards
    * + the chat drawer's recipient list.
    */
-  employeesList(req: { companyId: string }): Promise<Employee[]>;
+  employeesList(req: ListEmployeesRequest): Promise<Employee[]>;
   /** `operators.list` — return the operator access entries for a company. */
   operatorsList(req: ListOperatorsRequest): Promise<OperatorAccessEntry[]>;
   /** `operators.readiness` — return sharing posture and readiness for a company. */
@@ -406,8 +421,11 @@ export interface IpcHandlersWorkspace {
    */
   chatList(req: { threadId: string }): Promise<ChatMessage[]>;
 
-  /** `chat.stop` — best-effort stop for the active direct-message turn on a thread. */
+  /** `chat.stop` stops the reply being written in a thread, or gives up what waits in it. */
   chatStop(req: StopChatRequest): Promise<StopChatResponse>;
+
+  /** `chat.getPending`: whether a reply is being written in a thread, and what waits for one. */
+  chatGetPending(req: PendingRepliesRequest): Promise<PendingReplies>;
 
   /**
    * `chat.resolveThread` — resolve (or lazily create) the user↔employee
@@ -517,6 +535,9 @@ export interface IpcHandlersWorkspace {
 
   /** `authority.create` — create a company-default or employee-override authority grant. */
   authorityCreate(req: CreateAuthorityGrantRequest): Promise<{ grantId: string }>;
+
+  /** `authority.change` — take permissions of a workspace away and add others, all or none. */
+  authorityChange(req: ChangeAuthorityGrantsRequest): Promise<void>;
 
   /** `authority.delete` — delete one persisted authority grant. */
   authorityDelete(req: DeleteAuthorityGrantRequest): Promise<void>;

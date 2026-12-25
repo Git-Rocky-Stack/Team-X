@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+
 import type { IpcProvidersService } from './handlers.js';
 import { createIpcHandlers } from './handlers.js';
 
@@ -17,9 +19,6 @@ import { createIpcHandlers } from './handlers.js';
  * with a typed `{ models: [], status: 'error', detail }` instead of rejecting,
  * and that the two benign cases (bad input, removed provider) stay silent.
  */
-
-// A placeholder for the dep surfaces the listModels handler never touches.
-const noop = {} as never;
 
 function buildProvidersService(
   getImpl: () => ReturnType<IpcProvidersService['get']>,
@@ -42,16 +41,7 @@ function buildProvidersService(
 
 function buildHandlers(getImpl: () => ReturnType<IpcProvidersService['get']>) {
   const providersService = buildProvidersService(getImpl);
-  return createIpcHandlers({
-    companiesRepo: noop,
-    employeesRepo: noop,
-    threadsRepo: noop,
-    messagesRepo: noop,
-    orchestrator: noop,
-    roleLookup: noop,
-    bus: noop,
-    providersService,
-  } as Parameters<typeof createIpcHandlers>[0]);
+  return createIpcHandlers(makeHandlerDeps({ providersService }));
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>;

@@ -12,6 +12,7 @@
  * The 2 event-triggered debounce tests live in copilot-event-trigger.test.ts.
  */
 
+import type { ProviderStreamFn } from '@team-x/provider-router';
 import type {
   ActorKind,
   CopilotAnalyzedPayload,
@@ -27,28 +28,30 @@ import { COPILOT_CATEGORY_WEIGHTS_DEFAULT } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CopilotInsightRow } from '../db/repos/copilot-insights.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
 
-import * as analyzerModule from './copilot-analyzer-service.js';
+import { createCopilotAnalyzerService } from './copilot-analyzer-service.js';
+import type {
+  CopilotAnalyzerCompaniesRepo,
+  CopilotAnalyzerCompleteFn,
+  CopilotAnalyzerEmployeesRepo,
+  CopilotAnalyzerEventBus,
+  CopilotAnalyzerEventWindow,
+  CopilotAnalyzerInsightsRepo,
+  CopilotAnalyzerOrchestratorLike,
+  CopilotAnalyzerResolvedComplete,
+  CopilotAnalyzerRunsRepo,
+  CopilotAnalyzerServiceDeps,
+  CopilotAnalyzerSettings,
+} from './copilot-analyzer-types.js';
 import {
-  type CopilotAnalyzerCompaniesRepo,
-  type CopilotAnalyzerCompleteFn,
-  type CopilotAnalyzerEmployeesRepo,
-  type CopilotAnalyzerEventBus,
-  type CopilotAnalyzerEventWindow,
-  type CopilotAnalyzerInsightsRepo,
-  type CopilotAnalyzerOrchestratorLike,
-  type CopilotAnalyzerResolvedComplete,
-  type CopilotAnalyzerRunsRepo,
-  type CopilotAnalyzerServiceDeps,
-  type CopilotAnalyzerSettings,
   type InsightDraft,
   MAX_CRITICAL_DRAFTS_PER_TICK,
   applyCriticalCeiling,
-  buildAnalysisPrompt,
-  createCopilotAnalyzerService,
   parseDrafts,
-  summarizeEventWindow,
-} from './copilot-analyzer-service.js';
+  weightInsightDrafts,
+} from './copilot-drafts.js';
+import { buildAnalysisPrompt, summarizeEventWindow } from './copilot-prompts.js';
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -60,6 +63,7 @@ interface BusEmission {
   actorId: string;
   actorKind: ActorKind;
   payload: unknown;
+  traceId?: string;
 }
 
 function makeFakeBus(): { bus: CopilotAnalyzerEventBus; emissions: BusEmission[] } {
@@ -71,6 +75,7 @@ function makeFakeBus(): { bus: CopilotAnalyzerEventBus; emissions: BusEmission[]
       actorId: string;
       actorKind: ActorKind;
       payload: T;
+      traceId?: string;
     }) => {
       emissions.push({ ...input });
       return {
@@ -120,8 +125,8 @@ function makeFakeRunsRepo(): FakeRunsRepo {
 
 interface FakeInsightsRepo extends CopilotAnalyzerInsightsRepo {
   readonly upserts: Array<Parameters<CopilotAnalyzerInsightsRepo['upsertWithDedup']>[0]>;
-  readonly listStaleCalls: number[];
-  readonly expireStaleCalls: number[];
+  readonly listStaleCalls: [now: number, companyId: string][];
+  readonly expireStaleCalls: [now: number, companyId: string][];
   stale: CopilotInsightRow[];
   active: CopilotInsightRow[];
   mergeIds: Set<string>;
@@ -129,8 +134,8 @@ interface FakeInsightsRepo extends CopilotAnalyzerInsightsRepo {
 
 function makeFakeInsightsRepo(): FakeInsightsRepo {
   const upserts: FakeInsightsRepo['upserts'] = [];
-  const listStaleCalls: number[] = [];
-  const expireStaleCalls: number[] = [];
+  const listStaleCalls: FakeInsightsRepo['listStaleCalls'] = [];
+  const expireStaleCalls: FakeInsightsRepo['expireStaleCalls'] = [];
   const repo: FakeInsightsRepo = {
     upserts,
     listStaleCalls,
@@ -144,14 +149,14 @@ function makeFakeInsightsRepo(): FakeInsightsRepo {
       const merged = repo.mergeIds.has(draft.title);
       return { id: `insight-${upserts.length}`, merged };
     },
-    expireStale: (now) => {
-      expireStaleCalls.push(now);
+    expireStale: (now, companyId) => {
+      expireStaleCalls.push([now, companyId]);
       const count = repo.stale.length;
       repo.stale = [];
       return count;
     },
-    listStale: (now) => {
-      listStaleCalls.push(now);
+    listStale: (now, companyId) => {
+      listStaleCalls.push([now, companyId]);
       return repo.stale.slice();
     },
   };
@@ -243,20 +248,6 @@ function makeWeights(overrides: Partial<CopilotCategoryWeights> = {}): CopilotCa
     ...COPILOT_CATEGORY_WEIGHTS_DEFAULT,
     ...overrides,
   };
-}
-
-function weightInsightDrafts(
-  drafts: readonly InsightDraft[],
-  weights: CopilotCategoryWeights,
-): InsightDraft[] {
-  return (
-    analyzerModule as unknown as {
-      weightInsightDrafts: (
-        drafts: readonly InsightDraft[],
-        weights: CopilotCategoryWeights,
-      ) => InsightDraft[];
-    }
-  ).weightInsightDrafts(drafts, weights);
 }
 
 function scriptedComplete(scripts: string[]): {
@@ -437,8 +428,9 @@ describe('copilot-analyzer-service — buildAnalysisPrompt determinism', () => {
       createdAt: i,
     }));
     const summary = summarizeEventWindow(manyEvents);
-    expect(summary.length).toBeLessThanOrEqual(2001); // cap + newline allowance
-    expect(summary.endsWith('… (truncated)')).toBe(true);
+    expect(summary.length).toBeLessThanOrEqual(2000);
+    expect(summary.startsWith('(older events left out)\n- [')).toBe(true);
+    expect(summary.endsWith(`at=${manyEvents.length - 1}`)).toBe(true);
   });
 });
 
@@ -480,6 +472,59 @@ describe('copilot-analyzer-service — Zod schema + nudge retry', () => {
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect(analyzed).toBeDefined();
     expect((analyzed?.payload as CopilotAnalyzedPayload).reason).toBe('malformed_output');
+  });
+});
+
+describe('copilot-analyzer-service — what an analysis costs', () => {
+  it('counts the call that broke off, and the one before it', async () => {
+    let asked = 0;
+    const stream: ProviderStreamFn = async function* () {
+      asked += 1;
+      yield { delta: 'Not a list. ' };
+      if (asked === 2) throw new Error('socket hang up');
+      yield { done: true, usage: { promptTokens: 1000, completionTokens: 1000 } };
+    };
+    const calls = createModelCalls({
+      calcCost: ({ promptTokens }) => (promptTokens / 1000).toFixed(6),
+      provider: 'openrouter',
+      model: 'some-model',
+    });
+    const { deps, bus, runsRepo } = baseDeps({
+      resolveComplete: async () => ({
+        complete: async ({ system, user, signal }) => {
+          const { text, bill } = await calls.ask({
+            providerFactory: stream,
+            system,
+            messages: [{ role: 'user', content: user }],
+            signal,
+          });
+          const { promptTokens, completionTokens, costUsd } = bill;
+          return {
+            text,
+            promptTokens,
+            completionTokens,
+            costUsd: Number(costUsd),
+            provider: 'openrouter',
+            model: 'some-model',
+          };
+        },
+        provider: 'openrouter',
+        model: 'some-model',
+        bill: calls.bill,
+      }),
+    });
+
+    await createCopilotAnalyzerService(deps).tick('co-1');
+
+    const [finish] = runsRepo.finishes;
+    expect(finish?.input).toMatchObject({
+      status: 'error',
+      completionTokens: 1003,
+      costStatus: 'estimated',
+    });
+    expect(Number(finish?.input.costUsd)).toBeGreaterThan(1);
+    const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
+    expect((analyzed?.payload as CopilotAnalyzedPayload).tokensOut).toBe(1003);
   });
 });
 
@@ -598,13 +643,13 @@ describe('copilot-analyzer-service — dedup integration', () => {
 });
 
 describe('copilot-analyzer-service — expiry cycle', () => {
-  it('calls expireStale with current now at top of tick', async () => {
+  it('calls expireStale with current now and its own workspace at top of tick', async () => {
     const { resolved } = resolvedFromScripts([validDraftsJson(0)]);
     const { deps, insightsRepo } = baseDeps({ resolveComplete: resolved, now: () => 55_555 });
     const svc = createCopilotAnalyzerService(deps);
     await svc.tick('co-1');
-    expect(insightsRepo.listStaleCalls).toEqual([55_555]);
-    expect(insightsRepo.expireStaleCalls).toEqual([55_555]);
+    expect(insightsRepo.listStaleCalls).toEqual([[55_555, 'co-1']]);
+    expect(insightsRepo.expireStaleCalls).toEqual([[55_555, 'co-1']]);
   });
 
   it('emits copilot.expired per stale row before the delete sweep', async () => {
@@ -668,6 +713,100 @@ describe('copilot-analyzer-service — AbortController', () => {
     // Terminal copilot.analyzed still emitted
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect(analyzed).toBeDefined();
+  });
+});
+
+describe('copilot-analyzer-service — one analysis at a time', () => {
+  it('shares a running analysis, and stop still reaches it', async () => {
+    let calls = 0;
+    const { deps, bus } = baseDeps({
+      resolveComplete: async () => ({
+        complete: (req) => {
+          calls += 1;
+          return new Promise((_resolve, reject) => {
+            req.signal.addEventListener('abort', () => reject(new Error('stopped')));
+          });
+        },
+        provider: 'test-mode',
+        model: 'test-copilot',
+      }),
+    });
+    const svc = createCopilotAnalyzerService(deps);
+    const first = svc.tick('co-1');
+    const second = svc.tick('co-1');
+    await new Promise((r) => setTimeout(r, 0));
+    svc.stop('co-1');
+
+    expect((await first).status).toBe('cancelled');
+    expect(await second).toEqual(await first);
+    expect(calls).toBe(1);
+    expect(bus.emissions.filter((e) => e.type === 'copilot.analyzed')).toHaveLength(1);
+  });
+
+  it('puts one trace id on the run and on every event', async () => {
+    const { deps, bus, runsRepo, insightsRepo } = baseDeps({
+      resolveComplete: async () => ({
+        complete: async () => ({
+          text: validDraftsJson(1),
+          promptTokens: 1,
+          completionTokens: 1,
+          costUsd: 0,
+          provider: 'test-mode',
+          model: 'test-copilot',
+        }),
+        provider: 'test-mode',
+        model: 'test-copilot',
+      }),
+    });
+    insightsRepo.stale = [insightRow()];
+    await createCopilotAnalyzerService(deps).tick('co-1');
+
+    const traceId = runsRepo.starts[0]?.traceId;
+    expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(bus.emissions.map((e) => [e.type, e.traceId])).toEqual([
+      ['copilot.expired', traceId],
+      ['copilot.insight', traceId],
+      ['copilot.analyzed', traceId],
+    ]);
+  });
+
+  it('counts what a stopped analysis had already used', async () => {
+    const recordRunSpend = vi.fn(() => Promise.resolve());
+    let calls = 0;
+    const { deps, runsRepo } = baseDeps({
+      resolveComplete: async () => ({
+        complete: (req) => {
+          calls += 1;
+          if (calls === 1) {
+            return Promise.resolve({
+              text: 'not a list',
+              promptTokens: 10,
+              completionTokens: 5,
+              costUsd: 0.25,
+              provider: 'test-mode',
+              model: 'test-copilot',
+            });
+          }
+          return new Promise((_resolve, reject) => {
+            req.signal.addEventListener('abort', () => reject(new Error('stopped')));
+          });
+        },
+        provider: 'test-mode',
+        model: 'test-copilot',
+      }),
+      budgetGovernance: {
+        assertExecutionAllowed: async () => ({ allowed: true, reason: null }),
+        recordRunSpend,
+      },
+    });
+    const svc = createCopilotAnalyzerService(deps);
+    const running = svc.tick('co-1');
+    await vi.waitFor(() => expect(calls).toBe(2));
+    svc.stop('co-1');
+    await running;
+
+    expect(runsRepo.finishes[0]?.input).toMatchObject({ status: 'cancelled', costUsd: '0.250000' });
+    expect(recordRunSpend).toHaveBeenCalledWith('run-1');
   });
 });
 

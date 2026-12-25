@@ -268,6 +268,22 @@ describe('DiscoverPanel — the transfer list', () => {
     await waitFor(() => expect(bridge.localGguf.hf.pauseDownload).toHaveBeenCalledWith('dl-1'));
   });
 
+  it('says why a transfer could not be paused', async () => {
+    const user = userEvent.setup();
+    setBridge(makeBridge({ downloads: [DOWNLOADING] }));
+    bridge.localGguf.hf.pauseDownload.mockRejectedValue(new Error('Already finished'));
+    mount();
+    await user.click(await screen.findByRole('button', { name: /pause/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Already finished');
+  });
+
+  it('reports unreadable downloads as a failure, never as none', async () => {
+    bridge.localGguf.hf.activeDownloads.mockRejectedValue(new Error('Service stopped'));
+    mount();
+    expect(await screen.findByText('Service stopped')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing is downloading')).not.toBeInTheDocument();
+  });
+
   it('offers resume, not pause, for a paused transfer', async () => {
     const user = userEvent.setup();
     setBridge(makeBridge({ downloads: [{ ...DOWNLOADING, state: 'paused' }] }));
@@ -302,7 +318,7 @@ describe('DiscoverPanel — the transfer list', () => {
     const user = userEvent.setup();
     setBridge(
       makeBridge({
-        downloads: [{ ...DOWNLOADING, state: 'failed', errorMessage: 'HTTP 404 — file not found' }],
+        downloads: [{ ...DOWNLOADING, state: 'failed', errorMessage: 'HTTP 404, file not found' }],
       }),
     );
     mount();
@@ -317,6 +333,7 @@ describe('DiscoverPanel — the transfer list', () => {
     setBridge(makeBridge({ downloads: [{ ...DOWNLOADING, state: 'paused' }] }));
     mount();
     await screen.findByText('Qwen3-8B-Q4_K_M.gguf');
-    expect(screen.getAllByText('PAUSED').length).toBeGreaterThan(0);
+    expect(screen.getByText('Paused')).toBeInTheDocument();
+    expect(screen.getByText('Resuming continues from here.')).toBeInTheDocument();
   });
 });

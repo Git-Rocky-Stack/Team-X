@@ -9,7 +9,7 @@
  *     authoritative values from the main process after every write.
  *   - `useRagStats(companyId)` — per-company embedding stats for the
  *     summary card (chunk count, last-indexed-at, enabled flag).
- *   - `useRebuildRag(companyId)` — destructive rebuild-all action.
+ *   - `useRebuildRag(companyId)` — indexes every source again; the old index stays until then.
  *   - `useDeleteRag(companyId)` — destructive wipe-all action.
  *
  * All hooks route through the preload bridge via `@/lib/ipc`. The

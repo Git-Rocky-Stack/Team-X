@@ -1,7 +1,7 @@
 /**
  * React Query hooks for the Copilot IPC surface (Phase 5 — M34).
  *
- * Exposes five hooks that wrap `window.teamx.copilot.*` via the shared
+ * Exposes four hooks that wrap `window.teamx.copilot.*` via the shared
  * `ipc` module:
  *
  *   - `useCopilotInsights(companyId, filters?)` — useQuery over
@@ -21,10 +21,6 @@
  *   - `useCopilotExport()` — useMutation over `copilot.export`.
  *     Read-only local file export; intentionally no local query
  *     invalidation because the main process emits no bus event.
- *   - `useCopilotConfigure()` — useMutation over `copilot.configure`
- *     (test-only manual-tick; production code paths use
- *     `settings.setCopilot` from M33 T7). Intentionally exposed here
- *     because the Playwright E2E uses it to force a synchronous tick.
  *
  * Invalidation keys follow the naming convention set by use-command.ts
  * and use-vault.ts: `['copilot-insights', companyId]` + optional
@@ -40,8 +36,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CopilotAskArgs,
   CopilotAskResult,
-  CopilotConfigureArgs,
-  CopilotConfigureResult,
   CopilotDismissArgs,
   CopilotDismissResult,
   CopilotExportRequest,
@@ -49,9 +43,7 @@ import type {
   CopilotInsight,
   CopilotInsightListArgs,
   CopilotInsightListResult,
-  DashboardEvent,
 } from '@team-x/shared-types';
-import { useEffect } from 'react';
 
 import { ipc } from '@/lib/ipc.js';
 
@@ -74,30 +66,6 @@ export function useCopilotInsights(
     limit?: number;
   },
 ) {
-  const queryClient = useQueryClient();
-
-  // Bus-driven cache invalidation per invariant #11. The main process
-  // emits `copilot.insight` when the analyzer persists a new row,
-  // `copilot.dismissed` when the user dismisses, and `copilot.expired`
-  // during the per-cycle expiry sweep. All three invalidate the
-  // insights list so React Query refetches server truth.
-  useEffect(() => {
-    if (!companyId) return;
-
-    const unsubscribe = ipc.events.onDashboard((event: DashboardEvent) => {
-      if (event.companyId !== companyId) return;
-      if (
-        event.type === 'copilot.insight' ||
-        event.type === 'copilot.dismissed' ||
-        event.type === 'copilot.expired'
-      ) {
-        queryClient.invalidateQueries({ queryKey: [INSIGHTS_KEY, companyId] });
-      }
-    });
-
-    return unsubscribe;
-  }, [companyId, queryClient]);
-
   return useQuery<CopilotInsightListResult>({
     queryKey: [
       INSIGHTS_KEY,
@@ -179,22 +147,5 @@ export function useAskCopilot() {
 export function useCopilotExport() {
   return useMutation<CopilotExportResponse, Error, CopilotExportRequest>({
     mutationFn: (req) => ipc.copilot.export(req),
-  });
-}
-
-/**
- * Test-only manual-tick. Fires the analyzer once and resolves when
- * the tick completes with `{ insightsGenerated }`. Production paths
- * use `settings.setCopilot` (M33 T7) to update cadence — this is
- * gated on `isTestMode()` in the main-process handler and returns
- * a clear error in production.
- */
-export function useCopilotConfigure() {
-  const queryClient = useQueryClient();
-  return useMutation<CopilotConfigureResult, Error, CopilotConfigureArgs>({
-    mutationFn: (args) => ipc.copilot.configure(args),
-    onSuccess: (_result, args) => {
-      queryClient.invalidateQueries({ queryKey: [INSIGHTS_KEY, args.companyId] });
-    },
   });
 }

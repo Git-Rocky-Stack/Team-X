@@ -2,7 +2,8 @@
  * createAgenticLoop — pure ReAct orchestrator using native function-calling.
  *
  * Each iteration:
- *   1. Check budgets (steps, tokens, wall-clock, external cancel).
+ *   1. Check budgets (steps, tokens, working time) and the caller's cancel.
+ *      Running out of time or a cancel also ends a call that is in flight.
  *   2. Call complete() with the system prompt + structured transcript +
  *      tool descriptors. The provider returns assistant text plus zero or
  *      more native tool-call events.
@@ -27,6 +28,8 @@
  */
 
 import { buildProviderToolDescriptors, buildSystemPrompt } from './prompt.js';
+import { raceAbort } from './race-abort.js';
+import { type RunClock, createRunClock } from './run-clock.js';
 import { type ToolRegistry, createToolRegistry } from './tool-registry.js';
 import {
   type AgenticLoop,
@@ -42,7 +45,6 @@ import {
   type LoopMessage,
   type LoopMessageToolCallPart,
   type LoopProviderCompletion,
-  type LoopProviderToolCall,
   type LoopProviderToolDescriptor,
   type LoopRun,
   type LoopStatus,
@@ -115,7 +117,26 @@ interface RunContext {
   readonly now: () => number;
 }
 
+/**
+ * Runs the loop under one signal that ends every call in flight, whether the
+ * caller stopped the run or its time ran out.
+ */
 async function runLoop(ctx: RunContext): Promise<LoopRun> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const externalSignal = ctx.options.signal;
+  if (externalSignal?.aborted) abort();
+  externalSignal?.addEventListener('abort', abort, { once: true });
+  const clock = createRunClock(ctx.budget.timeoutMs, ctx.now, abort);
+  try {
+    return await iterate(ctx, controller.signal, clock);
+  } finally {
+    clock.dispose();
+    externalSignal?.removeEventListener('abort', abort);
+  }
+}
+
+async function iterate(ctx: RunContext, signal: AbortSignal, clock: RunClock): Promise<LoopRun> {
   const runId = ctx.idGen();
   const startTime = ctx.now();
   const steps: LoopStep[] = [];
@@ -138,17 +159,7 @@ async function runLoop(ctx: RunContext): Promise<LoopRun> {
   };
   const transcript: LoopMessage[] = [{ role: 'user', content: ctx.userText }];
 
-  // Combine external signal with our own controller so we can abort
-  // tool calls when budgets blow.
-  const internalController = new AbortController();
   const externalSignal = ctx.options.signal;
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      internalController.abort();
-    } else {
-      externalSignal.addEventListener('abort', () => internalController.abort(), { once: true });
-    }
-  }
 
   // Helper closures that capture run-scoped state.
   const emit = (step: LoopStep): void => {
@@ -203,21 +214,26 @@ async function runLoop(ctx: RunContext): Promise<LoopRun> {
     return finalize(status);
   };
 
-  // ---------- main iteration ----------
-  while (true) {
-    // Cancellation
+  /** Ends the run when the caller stopped it or its time ran out; null while it may go on. */
+  const finishIfStopped = (): LoopRun | null => {
     if (externalSignal?.aborted) {
       return emitErrorAndFinish('canceled', 'Run canceled by caller.', 'canceled');
     }
-    // Wall-clock timeout
-    const elapsed = ctx.now() - startTime;
-    if (elapsed >= ctx.budget.timeoutMs) {
+    const workedMs = clock.workedMs();
+    if (signal.aborted || workedMs >= ctx.budget.timeoutMs) {
       return emitErrorAndFinish(
         'budget_timeout',
-        `Wall-clock budget of ${ctx.budget.timeoutMs}ms exhausted (elapsed ${elapsed}ms).`,
+        `Time budget of ${ctx.budget.timeoutMs}ms exhausted (worked ${workedMs}ms).`,
         'budget_exhausted',
       );
     }
+    return null;
+  };
+
+  // ---------- main iteration ----------
+  while (true) {
+    const stopped = finishIfStopped();
+    if (stopped) return stopped;
     // Iteration cap — operator-facing tool-turn budget (audit 2026-05-07 H9).
     // Each loop pass = one LLM completion call + zero-or-more tool dispatches.
     // This is the binding constraint in normal operation; the maxSteps ceiling
@@ -250,16 +266,24 @@ async function runLoop(ctx: RunContext): Promise<LoopRun> {
     // ---------- LLM call ----------
     let completion: LoopProviderCompletion;
     try {
-      completion = await ctx.deps.complete({
-        system: ctx.systemPrompt,
-        messages: transcript.slice(),
-        tools: ctx.toolDescriptors,
-        signal: internalController.signal,
-      });
+      const { waitForTurn } = ctx.deps;
+      if (waitForTurn) {
+        await clock.whileStopped(() => raceAbort(waitForTurn(signal), signal));
+      }
+      completion = await raceAbort(
+        ctx.deps.complete({
+          system: ctx.systemPrompt,
+          messages: transcript.slice(),
+          tools: ctx.toolDescriptors,
+          signal,
+        }),
+        signal,
+      );
     } catch (err) {
+      const stoppedMidCall = signal.aborted ? finishIfStopped() : null;
+      if (stoppedMidCall) return stoppedMidCall;
       const msg = err instanceof Error ? err.message : String(err);
-      // Provider abort during cancel = canceled, otherwise provider_error.
-      if (externalSignal?.aborted || /abort|canceled/i.test(msg)) {
+      if (/abort|canceled/i.test(msg)) {
         return emitErrorAndFinish('canceled', `Provider aborted: ${msg}`, 'canceled');
       }
       return emitErrorAndFinish('provider_error', msg, 'failed');
@@ -383,9 +407,12 @@ async function runLoop(ctx: RunContext): Promise<LoopRun> {
         name: tc.toolName,
         rawArgs: tc.args,
         runId,
-        signal: internalController.signal,
+        signal,
         timeoutMs: ctx.toolTimeoutMs,
       });
+
+      const stoppedMidTool = signal.aborted ? finishIfStopped() : null;
+      if (stoppedMidTool) return stoppedMidTool;
 
       if (invocation.kind === 'unknown_tool') {
         return emitErrorAndFinish(
@@ -439,7 +466,7 @@ async function runLoop(ctx: RunContext): Promise<LoopRun> {
     }
 
     // Append a single `tool` message carrying every tool-result for this
-    // turn — Anthropic's CoreToolMessage shape supports multiple
+    // turn — the provider's tool-message shape supports multiple
     // tool-result parts per message.
     transcript.push({
       role: 'tool',
@@ -507,13 +534,6 @@ function safeStringify(value: unknown): string {
     return String(value);
   }
 }
-
-// Re-export the formatter so consumers (and tests) can verify exactly the
-// observation shape the loop produces without reaching into internals.
-export { formatObservation as formatToolObservation };
-
-// Re-export the tool-call type alias for ergonomic consumers.
-export type { LoopProviderToolCall };
 
 let _idCounter = 0;
 function defaultIdGen(): string {

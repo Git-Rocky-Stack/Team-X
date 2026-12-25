@@ -3,33 +3,54 @@ import type {
   ArtifactRecord,
   AssembledContextBlock,
   AssembledThreadContext,
-  CompanySettings,
-  ContextBlockPriority,
-  ContextTurn,
   RoutineRun,
   RunCheckpoint,
   ThreadDigest,
 } from '@team-x/shared-types';
 
 import type { CompanyRow } from '../db/repos/companies.js';
-import type { EmployeeRow } from '../db/repos/employees.js';
 import type { GoalRow } from '../db/repos/goals.js';
 import type { MessageRow } from '../db/repos/messages.js';
 import type { ProjectRow } from '../db/repos/projects.js';
 import type { ThreadRow } from '../db/repos/threads.js';
 import type { TicketRow } from '../db/repos/tickets.js';
 
-import { formatEvidenceLine } from './retrieval-orchestrator.js';
-import type {
-  RetrievalConfig,
-  RetrievalEvidencePack,
-  RetrievalRecentMessage,
+import {
+  type ContextAssemblerEmployeesRepo,
+  formatApprovalBlock,
+  formatArtifactBlock,
+  formatCheckpointBlock,
+  formatCompanyBlock,
+  formatDigestBlock,
+  formatGoalBlock,
+  formatProjectBlock,
+  formatRosterBlock,
+  formatRoutineRunBlock,
+  formatTicketBlock,
+  shouldIncludeTurn,
+  toTurn,
+  withTaskLast,
+} from './context-blocks.js';
+import {
+  BLOCK_KIND_ORDER,
+  blockPriorityRank,
+  checkpointPriority,
+  isOpenProject,
+  queryTerms,
+  rankProjectForContext,
+  scoreAgainstTerms,
+  shouldIncludeProjectAreaSnapshot,
+  sortProjectsForContext,
+} from './context-ranking.js';
+import {
+  type RetrievalConfig,
+  type RetrievalEvidencePack,
+  type RetrievalRecentMessage,
+  type RetrieveEvidenceInput,
+  formatEvidenceLine,
 } from './retrieval-orchestrator.js';
 
-export const DEFAULT_CONTEXT_RECENT_TURN_LIMIT = 12;
-
-const PROVIDER_EMPTY_ASSISTANT_TEXT =
-  "I couldn't complete that reply. Provider returned no assistant text.";
+const DEFAULT_CONTEXT_RECENT_TURN_LIMIT = 12;
 
 const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
   topK: 4,
@@ -41,224 +62,6 @@ const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
 
 function defaultCountTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
-}
-
-function parseCompanySettings(raw: string): CompanySettings | null {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as CompanySettings;
-    }
-  } catch {
-    // Fall through.
-  }
-  return null;
-}
-
-function parseStringArray(raw: string | null | undefined): string[] {
-  try {
-    const parsed = JSON.parse(raw ?? '[]');
-    if (Array.isArray(parsed)) {
-      return parsed.filter(
-        (value): value is string => typeof value === 'string' && value.trim().length > 0,
-      );
-    }
-  } catch {
-    // Fall through.
-  }
-  return [];
-}
-
-function authorKindToRole(row: MessageRow): ContextTurn['role'] {
-  if (row.authorKind === 'employee') return 'assistant';
-  if (row.authorKind === 'system') return 'system';
-  return 'user';
-}
-
-function shouldIncludeTurn(row: MessageRow): boolean {
-  const trimmed = row.content.trim();
-  if (trimmed.length === 0) return false;
-  if (row.authorKind !== 'user' && trimmed === PROVIDER_EMPTY_ASSISTANT_TEXT) {
-    return false;
-  }
-  return true;
-}
-
-function formatCompanyBlock(company: CompanyRow): string {
-  const settings = parseCompanySettings(company.settingsJson);
-  const lines = [`Name: ${company.name}`, `Status: ${company.status}`];
-  if (settings?.mission) lines.push(`Mission: ${String(settings.mission)}`);
-  return lines.join('\n');
-}
-
-function formatEmployeeReference(
-  employeesRepo: ContextAssemblerEmployeesRepo | undefined,
-  companyId: string,
-  employeeId: string | null,
-): string | null {
-  if (!employeeId) return null;
-  const employee = employeesRepo?.getById(employeeId) ?? null;
-  if (
-    !employee ||
-    employee.companyId !== companyId ||
-    employee.isSystem ||
-    employee.status === 'archived' ||
-    employee.status === 'fired'
-  ) {
-    return 'unassigned (stored employee id is not in the active roster)';
-  }
-  return `${employee.name} (${employee.title})`;
-}
-
-function formatRosterBlock(employees: EmployeeRow[]): string {
-  if (employees.length === 0) {
-    return 'No active non-system employees are currently rostered.';
-  }
-  const lines = [
-    'Use these employees only when naming, tagging, or assigning work. Do not invent employee ids.',
-  ];
-  for (const employee of employees) {
-    lines.push(`- ${employee.name} (${employee.title}, ${employee.level}); id: ${employee.id}`);
-  }
-  return lines.join('\n');
-}
-
-function formatTicketBlock(
-  ticket: TicketRow,
-  employeesRepo?: ContextAssemblerEmployeesRepo,
-): string {
-  const lines = [
-    `Title: ${ticket.title}`,
-    `Status: ${ticket.status}`,
-    `Priority: ${ticket.priority}`,
-  ];
-  const assignee = formatEmployeeReference(employeesRepo, ticket.companyId, ticket.assigneeId);
-  if (assignee) lines.push(`Assignee: ${assignee}`);
-  const labels = parseStringArray(ticket.labelsJson);
-  if (labels.length > 0) lines.push(`Labels: ${labels.join(', ')}`);
-  if (ticket.description.trim().length > 0) {
-    lines.push('Description:');
-    lines.push(ticket.description.trim());
-  }
-  return lines.join('\n');
-}
-
-function formatTimestamp(value: number | null | undefined): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString().slice(0, 10);
-}
-
-function formatProjectBlock(
-  project: ProjectRow,
-  relationship?: string,
-  employeesRepo?: ContextAssemblerEmployeesRepo,
-): string {
-  const lines = [
-    `Title: ${project.title}`,
-    `Status: ${project.status}`,
-    `Priority: ${project.priority}`,
-  ];
-  if (relationship) lines.push(`Relationship: ${relationship}`);
-  const lead = formatEmployeeReference(employeesRepo, project.companyId, project.leadId);
-  if (lead) lines.push(`Lead: ${lead}`);
-  const targetDate = formatTimestamp(project.targetDate);
-  if (targetDate) lines.push(`Target date: ${targetDate}`);
-  if (project.description.trim().length > 0) {
-    lines.push('Description:');
-    lines.push(project.description.trim());
-  }
-  return lines.join('\n');
-}
-
-function formatGoalBlock(goal: GoalRow): string {
-  const lines = [
-    `Title: ${goal.title}`,
-    `Status: ${goal.status}`,
-    `Progress: ${goal.progressPct}%`,
-  ];
-  const targetDate = formatTimestamp(goal.targetDate);
-  if (targetDate) lines.push(`Target date: ${targetDate}`);
-  if (goal.description.trim().length > 0) {
-    lines.push('Description:');
-    lines.push(goal.description.trim());
-  }
-  return lines.join('\n');
-}
-
-function formatApprovalBlock(item: ApprovalItem): string {
-  const lines = [
-    `Summary: ${item.summary}`,
-    `Kind: ${item.kind}`,
-    `Status: ${item.status}`,
-    `Subject: ${item.subjectRefKind} ${item.subjectRefId}`,
-  ];
-  if (item.latestDecision?.rationale) {
-    lines.push(`Latest rationale: ${item.latestDecision.rationale}`);
-  }
-  return lines.join('\n');
-}
-
-function formatRoutineRunBlock(run: RoutineRun): string {
-  const lines = [`Routine: ${run.routineId}`, `Status: ${run.status}`, `Reason: ${run.reason}`];
-  if (run.ticketId) lines.push(`Ticket: ${run.ticketId}`);
-  if (run.message?.trim()) lines.push(`Message: ${run.message.trim()}`);
-  if (run.errorMessage?.trim()) lines.push(`Error: ${run.errorMessage.trim()}`);
-  return lines.join('\n');
-}
-
-function formatArtifactBlock(artifact: ArtifactRecord): string {
-  const lines = [
-    `Title: ${artifact.title}`,
-    `Kind: ${artifact.kind}`,
-    `Outcome: ${artifact.outcomeKind}`,
-    `Status: ${artifact.status}`,
-  ];
-  if (artifact.summary?.trim()) lines.push(`Summary: ${artifact.summary.trim()}`);
-  if (artifact.uri) lines.push(`URI: ${artifact.uri}`);
-  return lines.join('\n');
-}
-
-function formatDigestBlock(digest: ThreadDigest): string {
-  const lines = [digest.summary.trim()];
-  if (digest.pinnedFacts.length > 0) {
-    lines.push('');
-    lines.push('Pinned facts:');
-    for (const fact of digest.pinnedFacts) {
-      lines.push(`- ${fact.fact}`);
-    }
-  }
-  return lines.join('\n');
-}
-
-function formatCheckpointBlock(checkpoint: RunCheckpoint): string {
-  const lines = [checkpoint.progressSummary];
-  if (checkpoint.objective?.trim()) lines.unshift(`Objective: ${checkpoint.objective.trim()}`);
-  if (checkpoint.blockers.length > 0) {
-    lines.push('');
-    lines.push('Blockers:');
-    for (const blocker of checkpoint.blockers) {
-      lines.push(`- ${blocker.kind}: ${blocker.summary}`);
-    }
-  }
-  if (checkpoint.nextAction?.trim()) {
-    lines.push('');
-    lines.push(`Next action: ${checkpoint.nextAction.trim()}`);
-  }
-  return lines.join('\n');
-}
-
-function toTurn(row: MessageRow, countTokens: (text: string) => number): ContextTurn {
-  return {
-    messageId: row.id,
-    role: authorKindToRole(row),
-    authorId: row.authorId,
-    authorKind: row.authorKind as ContextTurn['authorKind'],
-    content: row.content,
-    createdAt: row.createdAt,
-    estimatedTokens: countTokens(row.content),
-  };
 }
 
 function pushBlock(
@@ -275,137 +78,19 @@ function pushBlock(
   });
 }
 
-function checkpointPriority(checkpoint: RunCheckpoint): ContextBlockPriority {
-  if (
-    checkpoint.checkpointKind === 'approval-blocked' ||
-    checkpoint.checkpointKind === 'budget-blocked'
-  ) {
-    return 'critical';
-  }
-  return 'high';
-}
-
 function dedupeRowsById<T extends { id: string }>(rows: T[]): T[] {
-  const seen = new Set<string>();
-  const next: T[] = [];
-  for (const row of rows) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    next.push(row);
-  }
-  return next;
+  return [...new Map(rows.map((row) => [row.id, row])).values()];
 }
-
-const PROJECT_QUERY_TERMS = [
-  'project',
-  'projects',
-  'goal',
-  'goals',
-  'mrr',
-  'revenue',
-  'north star',
-  'target',
-  'targets',
-];
-
-const PROJECT_QUERY_STOP_WORDS = new Set([
-  'about',
-  'area',
-  'current',
-  'from',
-  'into',
-  'regarding',
-  'review',
-  'show',
-  'tell',
-  'the',
-  'this',
-  'with',
-]);
-
-function shouldIncludeProjectAreaSnapshot(recentUserText: string): boolean {
-  const normalized = recentUserText.toLowerCase();
-  return PROJECT_QUERY_TERMS.some((term) => normalized.includes(term));
-}
-
-function queryTerms(text: string): string[] {
-  return Array.from(new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? [])).filter(
-    (term) => term.length > 2 && !PROJECT_QUERY_STOP_WORDS.has(term),
-  );
-}
-
-function scoreAgainstTerms(text: string, terms: readonly string[]): number {
-  const normalized = text.toLowerCase();
-  let score = 0;
-  for (const term of terms) {
-    if (normalized.includes(term)) score += 1;
-  }
-  return score;
-}
-
-function isOpenProject(project: ProjectRow): boolean {
-  return !['archived', 'completed'].includes(project.status.toLowerCase());
-}
-
-function rankProjectForContext(
-  project: ProjectRow,
-  goal: GoalRow | null,
-  terms: readonly string[],
-) {
-  const searchable = [
-    project.title,
-    project.description,
-    project.status,
-    project.priority,
-    goal?.title ?? '',
-    goal?.description ?? '',
-    goal?.status ?? '',
-  ].join('\n');
-  return scoreAgainstTerms(searchable, terms);
-}
-
-function sortProjectsForContext(a: ProjectRow, b: ProjectRow): number {
-  const aOpen = isOpenProject(a) ? 1 : 0;
-  const bOpen = isOpenProject(b) ? 1 : 0;
-  return bOpen - aOpen || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt;
-}
-
-function blockPriorityRank(priority: ContextBlockPriority): number {
-  switch (priority) {
-    case 'critical':
-      return 0;
-    case 'high':
-      return 1;
-    case 'medium':
-      return 2;
-    case 'low':
-      return 3;
-  }
-}
-
-const BLOCK_KIND_ORDER: Record<AssembledContextBlock['kind'], number> = {
-  ticket: 0,
-  digest: 1,
-  checkpoint: 2,
-  project: 3,
-  goal: 4,
-  approval: 5,
-  company: 6,
-  routine: 7,
-  artifact: 8,
-  retrieval: 9,
-};
 
 export interface AssembleThreadContextInput {
   companyId: string;
   threadId: string;
   employeeId?: string | null;
   recentTurnLimit?: number;
-}
-
-export interface ContextAssemblerEmployeesRepo {
-  getById(id: string): EmployeeRow | null;
-  listVisibleByCompany(companyId: string): EmployeeRow[];
+  /** What the turn may read. The whole thread when left out. */
+  conversation?: MessageRow[];
+  /** The message that the turn answers. */
+  taskMessageId?: string;
 }
 
 export interface ContextAssemblerServiceDeps {
@@ -443,16 +128,11 @@ export interface ContextAssemblerServiceDeps {
   routineService?: {
     listRuns(input: { companyId: string; limit?: number }): RoutineRun[];
   };
+  routinesRepo?: { getById(id: string): { name: string } | null };
   artifactService?: {
     list(input: { companyId: string; limit?: number }): ArtifactRecord[];
   };
-  retrieveEvidence?: (input: {
-    companyId: string;
-    recentMessages: RetrievalRecentMessage[];
-    excludeSourceIds: string[];
-    config: RetrievalConfig;
-    countTokens: (text: string) => number;
-  }) => Promise<RetrievalEvidencePack>;
+  retrieveEvidence?: (input: RetrieveEvidenceInput) => Promise<RetrievalEvidencePack>;
   getRetrievalConfig?: () => RetrievalConfig;
   countTokens?: (text: string) => number;
   now?: () => number;
@@ -478,6 +158,17 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
     now = Date.now,
   } = deps;
 
+  /** Evidence is an extra: a search that fails must not cost the turn the rest of its context. */
+  async function findEvidence(input: RetrieveEvidenceInput): Promise<RetrievalEvidencePack> {
+    const nothing: RetrievalEvidencePack = { queries: [], entries: [] };
+    try {
+      return (await retrieveEvidence?.(input)) ?? nothing;
+    } catch (err) {
+      console.warn('[context-assembler] retrieval failed, going on without evidence:', err);
+      return nothing;
+    }
+  }
+
   return {
     async assembleThreadContext(
       input: AssembleThreadContextInput,
@@ -493,10 +184,11 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
         );
       }
 
-      const allTurns = messagesRepo.listByThread(input.threadId).filter(shouldIncludeTurn);
-      const recentTurns = allTurns
+      const conversation = input.conversation ?? messagesRepo.listByThread(input.threadId);
+      const recentTurns = withTaskLast(conversation, input.taskMessageId)
+        .filter(shouldIncludeTurn)
         .slice(-(input.recentTurnLimit ?? DEFAULT_CONTEXT_RECENT_TURN_LIMIT))
-        .map((row) => toTurn(row, countTokens));
+        .map((row) => toTurn(row, countTokens, input.taskMessageId));
       const recentUserText = recentTurns
         .filter((turn) => turn.role === 'user')
         .map((turn) => turn.content)
@@ -594,7 +286,7 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
           id: `ticket:${ticket.id}`,
           kind: 'ticket',
           priority: 'critical',
-          title: `Ticket ${ticket.id}`,
+          title: `Ticket ${ticket.title}`,
           body: formatTicketBlock(ticket, employeesRepo),
           sourceRefId: ticket.id,
           sourceLabel: ticket.status,
@@ -658,7 +350,7 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
       for (const project of selectedProjects) {
         const relationshipParts: string[] = [];
         if (ticketProjectIds.has(project.id) && ticket) {
-          relationshipParts.push(`linked to current ticket ${ticket.id}`);
+          relationshipParts.push(`linked to current ticket "${ticket.title}"`);
         }
         if (input.employeeId && project.leadId === input.employeeId) {
           relationshipParts.push('assigned to current employee as project lead');
@@ -768,13 +460,15 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
       const relevantRoutineRuns = recentRoutineRuns
         .filter((run) => (ticket ? run.ticketId === ticket.id : false))
         .slice(0, 2);
+      const nameRoutine = (run: RoutineRun) =>
+        deps.routinesRepo?.getById(run.routineId)?.name ?? 'without a name';
       for (const run of relevantRoutineRuns) {
         pushBlock(blocks, countTokens, {
           id: `routine:${run.id}`,
           kind: 'routine',
           priority: 'medium',
-          title: `Routine Run ${run.routineId}`,
-          body: formatRoutineRunBlock(run),
+          title: `Routine Run ${nameRoutine(run)}`,
+          body: formatRoutineRunBlock(run, nameRoutine(run)),
           sourceRefId: run.id,
           sourceLabel: run.status,
           metadata: {
@@ -832,7 +526,7 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
             sourceId: turn.messageId,
           }));
         if (recentUserMessages.length > 0) {
-          const evidence = await retrieveEvidence({
+          const evidence = await findEvidence({
             companyId: input.companyId,
             recentMessages: recentUserMessages,
             excludeSourceIds: recentUserMessages.map((message) => message.sourceId),
@@ -845,7 +539,7 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
               id: `retrieval:${entry.sourceType}:${entry.sourceId}:${entry.chunkIndex}`,
               kind: 'retrieval',
               priority: 'low',
-              title: `Retrieved ${entry.sourceType} ${entry.sourceId}`,
+              title: `Retrieved ${entry.sourceType}`,
               body: formatEvidenceLine(entry),
               sourceRefId: entry.sourceId,
               sourceLabel: entry.sourceType,

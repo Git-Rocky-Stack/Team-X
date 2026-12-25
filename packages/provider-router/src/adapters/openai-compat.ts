@@ -1,85 +1,43 @@
 /**
- * Generic OpenAI-compatible adapter for the provider router.
- *
- * Wraps `@ai-sdk/openai` with a REQUIRED `baseURL` so the user can
- * point at any OpenAI-compatible endpoint (LM Studio, vLLM, Oobabooga,
- * LocalAI, llama.cpp server, Anyscale, etc.).
- *
- * Unlike the standard OpenAI adapter, `baseURL` is mandatory here —
- * if the user wanted the official OpenAI API they would use the `openai`
- * provider kind instead.
+ * Any server that speaks OpenAI's Chat Completions API: LM Studio, vLLM,
+ * LocalAI, a llama.cpp server. Together, Fireworks and Ollama build on it.
  */
 
-import { createOpenAI } from '@ai-sdk/openai';
-import { type CoreMessage, type CoreTool, streamText } from 'ai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
+import { requireText } from '../adapter-options.js';
+import { type SdkStreamSettings, makeSdkStream } from '../sdk-stream.js';
 import type { ProviderStreamFn } from '../stream.js';
 
 export interface OpenAICompatAdapterOptions {
-  /** API key for the target endpoint. Required. */
   apiKey: string;
-  /** Model id as recognized by the target endpoint. */
+  /** Model id as the server knows it. */
   model: string;
-  /** Base URL of the OpenAI-compatible endpoint. REQUIRED. */
   baseURL: string;
 }
 
-/**
- * Build a `ProviderStreamFn` bound to an OpenAI-compatible endpoint.
- *
- * Throws at construction time if `baseURL` is missing — this is the
- * distinguishing trait from the standard OpenAI adapter.
- */
 export function makeOpenAICompatStream(options: OpenAICompatAdapterOptions): ProviderStreamFn {
-  if (typeof options.apiKey !== 'string' || options.apiKey.trim() === '') {
-    throw new Error('[provider-router/openai-compat] apiKey is required and must be non-empty');
-  }
-  if (typeof options.model !== 'string' || options.model.trim() === '') {
-    throw new Error('[provider-router/openai-compat] model is required and must be non-empty');
-  }
-  if (typeof options.baseURL !== 'string' || options.baseURL.trim() === '') {
-    throw new Error(
-      '[provider-router/openai-compat] baseURL is required for OpenAI-compatible endpoints',
-    );
-  }
+  return makeKeyedCompatStream('openai-compat', options);
+}
 
-  const provider = createOpenAI({ apiKey: options.apiKey, baseURL: options.baseURL });
+/** `name` is the adapter named in errors. */
+export function makeKeyedCompatStream(
+  name: string,
+  options: OpenAICompatAdapterOptions,
+): ProviderStreamFn {
+  requireText(name, 'apiKey', options.apiKey);
+  return makeCompatStream(name, options);
+}
 
-  return async function* openaiCompatStream({ system, messages, tools, maxSteps, signal }) {
-    const result = await streamText({
-      model: provider(options.model),
-      system,
-      messages: messages as CoreMessage[],
-      abortSignal: signal,
-      ...(tools && Object.keys(tools).length > 0
-        ? { tools: tools as Record<string, CoreTool>, maxSteps: maxSteps ?? 1 }
-        : {}),
-    });
+export function makeCompatStream(
+  name: string,
+  { apiKey, model, baseURL }: Omit<OpenAICompatAdapterOptions, 'apiKey'> & { apiKey?: string },
+  settings: Omit<SdkStreamSettings, 'model'> = {},
+): ProviderStreamFn {
+  requireText(name, 'model', model);
+  requireText(name, 'baseURL', baseURL);
 
-    for await (const part of result.fullStream) {
-      switch (part.type) {
-        case 'text-delta':
-          yield { delta: part.textDelta };
-          break;
-        case 'tool-call':
-          yield {
-            toolCall: {
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              args: part.args as Record<string, unknown>,
-            },
-          };
-          break;
-      }
-    }
-
-    const usage = await result.usage;
-    yield {
-      done: true,
-      usage: {
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-      },
-    };
-  };
+  // Without includeUsage the server sends no token counts for a stream.
+  const provider = createOpenAICompatible({ name, apiKey, baseURL, includeUsage: true });
+  return makeSdkStream({ ...settings, model: provider(model) });
 }

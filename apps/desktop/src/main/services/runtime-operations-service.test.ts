@@ -6,6 +6,7 @@ import { createRuntimeSessionsRepo } from '../db/repos/runtime-sessions.js';
 import { createTicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { expectOutcome } from '../test-utils/checkout-outcome.js';
 
 import { createRuntimeOperationsService } from './runtime-operations-service.js';
 import { createRuntimeSessionService } from './runtime-session-service.js';
@@ -64,14 +65,17 @@ describe('runtime operations service', () => {
       currentTicketId: ticketId,
       now: 200,
     });
-    const checkout = ticketCheckoutsRepo.claim({
-      companyId,
-      ticketId,
-      employeeId,
-      runtimeSessionId: session.id,
-      expiresAt: 1_000,
-      now: 150,
-    });
+    const { checkout } = expectOutcome(
+      ticketCheckoutsRepo.claim({
+        companyId,
+        ticketId,
+        employeeId,
+        runtimeSessionId: session.id,
+        expiresAt: 1_000,
+        now: 150,
+      }),
+      'claimed',
+    );
 
     const snapshot = service.snapshot(companyId);
 
@@ -91,7 +95,7 @@ describe('runtime operations service', () => {
     ]);
     expect(snapshot.activeCheckouts).toEqual([
       expect.objectContaining({
-        id: checkout.checkout.id,
+        id: checkout.id,
         ticketId,
         runtimeSessionId: session.id,
         status: 'active',
@@ -105,18 +109,21 @@ describe('runtime operations service', () => {
       ticketCheckoutsRepo,
       now: () => 500,
     });
-    const checkout = ticketCheckoutsRepo.claim({
-      companyId,
-      ticketId,
-      employeeId,
-      expiresAt: 300,
-      now: 100,
-    });
+    const { checkout } = expectOutcome(
+      ticketCheckoutsRepo.claim({
+        companyId,
+        ticketId,
+        employeeId,
+        expiresAt: 300,
+        now: 100,
+      }),
+      'claimed',
+    );
 
     const snapshot = service.snapshot(companyId);
 
     expect(snapshot.activeCheckouts).toEqual([]);
-    expect(ticketCheckoutsRepo.getById(checkout.checkout.id)?.status).toBe('expired');
+    expect(ticketCheckoutsRepo.getById(checkout.id)?.status).toBe('expired');
   });
 
   it('marks stale runtime sessions before projecting Mission Control operations', () => {

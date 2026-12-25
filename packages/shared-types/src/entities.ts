@@ -1,3 +1,5 @@
+import type { BudgetPolicy } from './budgets.js';
+
 /**
  * Who authored a chat message. Narrow by design — messages are authored
  * by one of these three concrete agents. Event emission uses the wider
@@ -15,7 +17,7 @@ export type AuthorKind = 'employee' | 'user' | 'system';
  */
 export type ActorKind = AuthorKind | 'orchestrator' | 'provider';
 
-export type EmployeeStatus = 'idle' | 'thinking' | 'blocked' | 'error';
+export type EmployeeStatus = 'idle' | 'thinking' | 'blocked' | 'error' | 'fired';
 
 // ---------------------------------------------------------------------------
 // Employee level hierarchy (Phase 5.6 M-C step d hardening — BUG-001)
@@ -99,12 +101,13 @@ export function getLevelRank(level: string | null | undefined): number | null {
  *  - `meeting`  — meeting primitive holds the pause (M16). All new
  *    dispatch is deferred until the meeting ends.
  *  - `paused`   — explicit user pause (future). No new dispatch.
+ *  - `budget-paused`: a budget cap stops all work until it is raised or approved.
  *  - `archived` — soft-delete. Dispatcher + copilot analyzer both
  *    treat the company as inactive. The `companies.archive` IPC (M33
  *    follow-up F3) stops the analyzer timer and clears the rolling
  *    event window before writing this status.
  */
-export type CompanyStatus = 'running' | 'meeting' | 'paused' | 'archived';
+export type CompanyStatus = 'running' | 'meeting' | 'paused' | 'budget-paused' | 'archived';
 
 // ---------------------------------------------------------------------------
 // Meetings (Phase 3 — M16)
@@ -235,6 +238,8 @@ export interface Ticket {
   dueAt: number | null;
   /** Associated discussion thread (kind: 'ticket'). Created on first assignment. */
   threadId: string | null;
+  goalId?: string | null;
+  parentTicketId?: string | null;
   createdAt: number;
   updatedAt: number;
   closedAt: number | null;
@@ -319,25 +324,6 @@ export interface CompanyCloudLinkStatus extends CompanyCloudLinkMetadata {
   isLinked: boolean;
   canLink: boolean;
   canUnlink: boolean;
-}
-
-export const CLOUD_INBOUND_ACTION_KINDS = [
-  'approval-review',
-  'membership-sync',
-  'sharing-mode-request',
-  'artifact-review',
-  'sync-request',
-] as const;
-export type CloudInboundActionKind = (typeof CLOUD_INBOUND_ACTION_KINDS)[number];
-
-export interface CloudInboundActionEnvelope {
-  id: string;
-  companyId: string;
-  cloudWorkspaceId: string;
-  kind: CloudInboundActionKind;
-  issuedAt: number;
-  issuedByOperatorId: string | null;
-  payload: Record<string, unknown> | null;
 }
 
 export const COMPANY_SHARING_READINESS = ['ready', 'warning', 'blocked'] as const;
@@ -567,12 +553,6 @@ export interface TicketCheckout {
   updatedAt: number;
 }
 
-export type TicketCheckoutClaimResult =
-  | { outcome: 'claimed'; checkout: TicketCheckout }
-  | { outcome: 'already-owned-by-self'; checkout: TicketCheckout }
-  | { outcome: 'expired-reclaimed'; checkout: TicketCheckout; previousCheckout: TicketCheckout }
-  | { outcome: 'conflict'; conflictingCheckout: TicketCheckout };
-
 export const AUTONOMY_BENCHMARK_SCENARIO_IDS = [
   'single-ticket-claim-completion',
   'race-for-one-ticket',
@@ -682,9 +662,7 @@ export interface AutonomyDoctorFinding {
 
 export interface AutonomyDoctorCheck {
   id: AutonomyDoctorCheckId;
-  label: string;
   status: AutonomyDoctorStatus;
-  summary: string;
   checkedAt: number;
   findings: AutonomyDoctorFinding[];
 }
@@ -784,148 +762,6 @@ export interface RoutineRun {
   ticketId: string | null;
   message: string | null;
   errorMessage: string | null;
-}
-
-export const BUDGET_SCOPE_KINDS = ['company', 'employee', 'runtime-profile', 'routine'] as const;
-export type BudgetScopeKind = (typeof BUDGET_SCOPE_KINDS)[number];
-
-export const BUDGET_POLICY_PERIODS = ['monthly'] as const;
-export type BudgetPolicyPeriod = (typeof BUDGET_POLICY_PERIODS)[number];
-
-export const BUDGET_ALERT_LEVELS = ['ok', 'warning', 'approval-required', 'exceeded'] as const;
-export type BudgetAlertLevel = (typeof BUDGET_ALERT_LEVELS)[number];
-
-export const APPROVAL_ITEM_KINDS = [
-  'authority-request',
-  'planner-request',
-  'runtime-request',
-  'routine-request',
-  'budget-exception',
-  'deliverable-review',
-  'artifact-publish',
-  /**
-   * C4 (audit 2026-05-07) — write-side amber gate moved to the tool layer.
-   * `delegate_subtask` no longer inserts into `tickets` directly; it parks
-   * the delegation in `pending_delegations` and surfaces it here for
-   * operator approval. Materialization on approve creates the actual
-   * ticket and emits `task.delegated` with the full score breakdown.
-   */
-  'delegation-request',
-] as const;
-export type ApprovalItemKind = (typeof APPROVAL_ITEM_KINDS)[number];
-
-export const APPROVAL_ITEM_STATUSES = ['pending', 'approved', 'denied', 'dismissed'] as const;
-export type ApprovalItemStatus = (typeof APPROVAL_ITEM_STATUSES)[number];
-
-export const APPROVAL_DECISION_STATUSES = ['approved', 'denied', 'dismissed'] as const;
-export type ApprovalDecisionStatus = (typeof APPROVAL_DECISION_STATUSES)[number];
-
-export const APPROVAL_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
-export type ApprovalPriority = (typeof APPROVAL_PRIORITIES)[number];
-
-export const APPROVAL_SUBJECT_KINDS = [
-  'budget-policy',
-  'extension',
-  'planner',
-  'company',
-  'employee',
-  'runtime-profile',
-  'routine',
-  'deliverable',
-  'artifact',
-  /** C4 (audit 2026-05-07) — `pending_delegations` row id. */
-  'pending-delegation',
-] as const;
-export type ApprovalSubjectKind = (typeof APPROVAL_SUBJECT_KINDS)[number];
-
-export interface BudgetPolicy {
-  id: string;
-  companyId: string;
-  scopeKind: BudgetScopeKind;
-  scopeRefId: string;
-  period: BudgetPolicyPeriod;
-  hardCapUsd: string;
-  warningThresholdPct: number;
-  autoPause: boolean;
-  requireApprovalAboveUsd: string | null;
-  enabled: boolean;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface BudgetLedgerEntry {
-  id: string;
-  companyId: string;
-  budgetPolicyId: string | null;
-  scopeKind: BudgetScopeKind;
-  scopeRefId: string;
-  runId: string;
-  runKind: 'work' | 'agentic' | 'copilot';
-  threadId: string | null;
-  employeeId: string;
-  runtimeProfileId: string | null;
-  routineId: string | null;
-  provider: string;
-  model: string;
-  amountUsd: string;
-  occurredAt: number;
-  createdAt: number;
-}
-
-export interface ApprovalItem {
-  id: string;
-  companyId: string;
-  kind: ApprovalItemKind;
-  status: ApprovalItemStatus;
-  priority: ApprovalPriority;
-  requestedByOperatorId: string | null;
-  requestedByEmployeeId: string | null;
-  subjectRefKind: ApprovalSubjectKind;
-  subjectRefId: string;
-  summary: string;
-  payload: Record<string, unknown> | null;
-  createdAt: number;
-  resolvedAt: number | null;
-  latestDecision?: ApprovalDecision | null;
-}
-
-export interface ApprovalDecision {
-  id: string;
-  companyId: string;
-  approvalKind: ApprovalItemKind;
-  approvalRefId: string;
-  decision: ApprovalDecisionStatus;
-  decidedByOperatorId: string | null;
-  rationale: string | null;
-  payload: Record<string, unknown> | null;
-  createdAt: number;
-}
-
-export interface BudgetPolicySummary extends BudgetPolicy {
-  currentSpendUsd: string;
-  remainingUsd: string;
-  warningSpendUsd: string;
-  approvalSpendUsd: string | null;
-  alertLevel: BudgetAlertLevel;
-}
-
-export interface BudgetProviderMixRow {
-  provider: string;
-  amountUsd: string;
-}
-
-export interface BudgetOverview {
-  companyId: string;
-  period: BudgetPolicyPeriod;
-  periodStartAt: number;
-  periodEndAt: number;
-  companySpendUsd: string;
-  activePolicyCount: number;
-  warningCount: number;
-  exceededCount: number;
-  pendingApprovalCount: number;
-  providerMix: BudgetProviderMixRow[];
-  policySummaries: BudgetPolicySummary[];
 }
 
 export const ARTIFACT_RECORD_KINDS = [
@@ -1466,6 +1302,15 @@ export interface CompanyPackageSecretBinding {
   value: string;
 }
 
+/** Something a package brings that does nothing until a person turns it on. */
+export interface CompanyPackageSwitchedOffItem {
+  id: string;
+  kind: 'runtime' | 'routine' | 'skill' | 'mcp';
+  name: string;
+  /** What it would run, open or do, in one sentence. */
+  detail: string;
+}
+
 export interface CompanyImportPreview {
   manifest: CompanyPackageManifest;
   warnings: string[];
@@ -1477,6 +1322,7 @@ export interface CompanyImportPreview {
   runtimeProfileKinds?: RuntimeProfileKind[];
   runtimeTemplateNotes?: string[];
   plan?: CompanyPackageImportPlan;
+  switchedOff?: CompanyPackageSwitchedOffItem[];
   source?: CompanyPackageSourceRef;
 }
 
@@ -1524,88 +1370,6 @@ function isCompanyPackageSectionArray(value: unknown): value is CompanyPackageSe
 
 function isOperatorAuthMode(value: unknown): value is OperatorAuthMode {
   return typeof value === 'string' && (OPERATOR_AUTH_MODES as readonly string[]).includes(value);
-}
-
-export function isCloudWorkspaceLinkState(value: unknown): value is CloudWorkspaceLinkState {
-  return (
-    typeof value === 'string' && (CLOUD_WORKSPACE_LINK_STATES as readonly string[]).includes(value)
-  );
-}
-
-export function validateCloudSyncCursorState(
-  value: unknown,
-): CompanyPackageValidationResult<CloudSyncCursorState> {
-  if (!isPlainRecord(value)) {
-    return { ok: false, error: 'cursor must be an object' };
-  }
-  if (!(value.outboundCursor === null || typeof value.outboundCursor === 'string')) {
-    return { ok: false, error: 'cursor.outboundCursor must be a string or null' };
-  }
-  if (!(value.inboundCursor === null || typeof value.inboundCursor === 'string')) {
-    return { ok: false, error: 'cursor.inboundCursor must be a string or null' };
-  }
-  return {
-    ok: true,
-    value: {
-      outboundCursor: typeof value.outboundCursor === 'string' ? value.outboundCursor : null,
-      inboundCursor: typeof value.inboundCursor === 'string' ? value.inboundCursor : null,
-    },
-  };
-}
-
-export function validateCloudInboundActionEnvelope(
-  value: unknown,
-): CompanyPackageValidationResult<CloudInboundActionEnvelope> {
-  if (!isPlainRecord(value)) {
-    return { ok: false, error: 'action must be an object' };
-  }
-  if (!isNonEmptyString(value.id)) {
-    return { ok: false, error: 'action.id must be a non-empty string' };
-  }
-  if (!isNonEmptyString(value.companyId)) {
-    return { ok: false, error: 'action.companyId must be a non-empty string' };
-  }
-  if (!isNonEmptyString(value.cloudWorkspaceId)) {
-    return { ok: false, error: 'action.cloudWorkspaceId must be a non-empty string' };
-  }
-  if (
-    typeof value.kind !== 'string' ||
-    !(CLOUD_INBOUND_ACTION_KINDS as readonly string[]).includes(value.kind)
-  ) {
-    return {
-      ok: false,
-      error: `action.kind must be one of ${CLOUD_INBOUND_ACTION_KINDS.join(', ')}`,
-    };
-  }
-  if (typeof value.issuedAt !== 'number' || !Number.isFinite(value.issuedAt)) {
-    return { ok: false, error: 'action.issuedAt must be a finite number' };
-  }
-  if (
-    !(
-      value.issuedByOperatorId === null ||
-      value.issuedByOperatorId === undefined ||
-      isNonEmptyString(value.issuedByOperatorId)
-    )
-  ) {
-    return { ok: false, error: 'action.issuedByOperatorId must be a non-empty string or null' };
-  }
-  if (!(value.payload === null || value.payload === undefined || isPlainRecord(value.payload))) {
-    return { ok: false, error: 'action.payload must be an object or null' };
-  }
-
-  return {
-    ok: true,
-    value: {
-      id: value.id,
-      companyId: value.companyId,
-      cloudWorkspaceId: value.cloudWorkspaceId,
-      kind: value.kind as CloudInboundActionKind,
-      issuedAt: value.issuedAt,
-      issuedByOperatorId:
-        typeof value.issuedByOperatorId === 'string' ? value.issuedByOperatorId : null,
-      payload: isPlainRecord(value.payload) ? value.payload : null,
-    },
-  };
 }
 
 export function validateCompanyPackageManifest(

@@ -21,28 +21,29 @@ function makeEvent(overrides: Partial<DashboardEvent>): DashboardEvent {
   };
 }
 
+const PERSISTED_RUN: TelemetryRecentRunRow = {
+  runId: 'run-persisted',
+  threadId: 'thr-9',
+  threadSubject: 'Audit the release train',
+  employeeId: 'emp-1',
+  employeeName: 'Iris',
+  employeeTitle: 'Ops Lead',
+  provider: 'openai',
+  model: 'gpt-5.4',
+  status: 'success',
+  error: null,
+  promptTokens: 120,
+  completionTokens: 80,
+  costUsd: '0.012',
+  costStatus: 'known',
+  toolCallsCount: 2,
+  startedAt: 100,
+  endedAt: 150,
+};
+
 describe('agent-runs-projections', () => {
   it('projects persisted telemetry runs into dashboard cards', () => {
-    const projected = projectTelemetryRecentRuns([
-      {
-        runId: 'run-persisted',
-        threadId: 'thr-9',
-        threadSubject: 'Audit the release train',
-        employeeId: 'emp-1',
-        employeeName: 'Iris',
-        employeeTitle: 'Ops Lead',
-        provider: 'openai',
-        model: 'gpt-5.4',
-        status: 'success',
-        error: null,
-        promptTokens: 120,
-        completionTokens: 80,
-        costUsd: '0.012',
-        toolCallsCount: 2,
-        startedAt: 100,
-        endedAt: 150,
-      } satisfies TelemetryRecentRunRow,
-    ]);
+    const projected = projectTelemetryRecentRuns([PERSISTED_RUN]);
 
     expect(projected).toHaveLength(1);
     expect(projected[0]?.label).toBe('Audit the release train');
@@ -97,6 +98,14 @@ describe('agent-runs-projections', () => {
     expect(stepped[0]?.status).toBe('running');
   });
 
+  it('shows a stored error without the tag of the code that raised it', () => {
+    const [run] = projectTelemetryRecentRuns([
+      { ...PERSISTED_RUN, status: 'error', error: '[external-runtime] HTTP adapter returned 500' },
+    ]);
+
+    expect(run?.failureReason).toBe('HTTP adapter returned 500');
+  });
+
   it('latches failed terminal state with a failure reason', () => {
     const failed = reduceDashboardAgentRuns(
       [],
@@ -105,7 +114,7 @@ describe('agent-runs-projections', () => {
         payload: {
           runId: 'run-2',
           threadId: 'thr-2',
-          reason: 'budget_exhausted',
+          reason: 'budget_tokens',
           message: 'Token budget exhausted',
           totalSteps: 4,
           tokensIn: 100,
@@ -117,8 +126,33 @@ describe('agent-runs-projections', () => {
     );
 
     expect(failed[0]?.status).toBe('failed');
-    expect(failed[0]?.failureReason).toBe('budget_exhausted');
+    expect(failed[0]?.failureReason).toBe('Reached the limit of tokens per run');
     expect(failed[0]?.latestPhase).toBe('failed');
+  });
+
+  it('learns from the run history whether a live run had a price', () => {
+    const live = reduceDashboardAgentRuns(
+      [],
+      makeEvent({ type: 'agentic.completed', payload: { runId: 'r', threadId: 't', costUsd: 0 } }),
+    );
+    expect(live[0]?.costStatus).toBeNull();
+    const history = projectTelemetryRecentRuns([
+      { runId: 'r', threadId: 't', costUsd: '0', costStatus: 'unknown' } as TelemetryRecentRunRow,
+    ]);
+    expect(mergeDashboardAgentRuns(history, live)[0]?.costStatus).toBe('unknown');
+    expect(mergeDashboardAgentRuns([], live)[0]?.costStatus).toBeNull();
+  });
+
+  it('believes the history when it says that a running run has ended', () => {
+    const row = { runId: 'r', threadId: 't', costUsd: '0.5', startedAt: 10, endedAt: null };
+    const cached = projectTelemetryRecentRuns([
+      { ...row, status: 'running' } as TelemetryRecentRunRow,
+    ]).map((run) => ({ ...run, stepCount: 3 }));
+    const fresh = projectTelemetryRecentRuns([
+      { ...row, status: 'success', endedAt: 25 } as TelemetryRecentRunRow,
+    ]);
+    const [run] = mergeDashboardAgentRuns(fresh, cached);
+    expect(run).toMatchObject({ status: 'completed', costUsd: 0.5, stepCount: 3 });
   });
 
   it('lets live runs override persisted seeds for the same runId', () => {
@@ -137,6 +171,7 @@ describe('agent-runs-projections', () => {
         promptTokens: 10,
         completionTokens: 12,
         costUsd: '0.004',
+        costStatus: 'known',
         toolCallsCount: 0,
         startedAt: 10,
         endedAt: 25,
@@ -168,6 +203,61 @@ describe('agent-runs-projections', () => {
     expect(merged[0]?.latestPhase).toBe('tool_call');
     expect(merged[0]?.status).toBe('running');
     expect(merged[0]?.tokensIn).toBe(44);
+  });
+
+  describe('a run that outlasts the ones after it', () => {
+    const LONG = { ...PERSISTED_RUN, runId: 'long', status: 'running' as const, endedAt: null };
+    const short = (n: number) => ({
+      ...PERSISTED_RUN,
+      runId: `short-${n}`,
+      startedAt: 200 + n,
+      endedAt: 210 + n,
+    });
+    const SHORT = Array.from({ length: 8 }, (_, n) => short(n));
+    const ids = (runs: readonly { runId: string }[]) => runs.map((run) => run.runId);
+
+    it('stays in the list, which holds six runs otherwise', () => {
+      const projected = projectTelemetryRecentRuns([LONG, ...SHORT]);
+      expect(projected).toHaveLength(6);
+      expect(ids(projected)).toContain('long');
+      expect(projectTelemetryRecentRuns(SHORT)).toHaveLength(6);
+    });
+
+    it('stays while the others end one by one', () => {
+      let runs = projectTelemetryRecentRuns([LONG]);
+      for (let n = 0; n < 8; n++) {
+        runs = reduceDashboardAgentRuns(
+          runs,
+          makeEvent({
+            type: 'agentic.completed',
+            createdAt: 300 + n,
+            payload: { runId: `short-${n}`, threadId: 'thr-1', totalSteps: 1, durationMs: 1 },
+          }),
+        );
+      }
+      expect(runs).toHaveLength(6);
+      expect(runs.filter((run) => run.status === 'running').map((run) => run.runId)).toEqual([
+        'long',
+      ]);
+    });
+
+    it('is not hidden by other runs in progress', () => {
+      const running = SHORT.map((row) => ({ ...row, status: 'running' as const, endedAt: null }));
+      expect(projectTelemetryRecentRuns([LONG, ...running, short(9)])).toHaveLength(9);
+    });
+
+    it('is over once a newer history no longer has it', () => {
+      const shown = projectTelemetryRecentRuns([LONG]);
+      expect(ids(mergeDashboardAgentRuns(projectTelemetryRecentRuns(SHORT), shown))).not.toContain(
+        'long',
+      );
+    });
+
+    it('is not over because a history from before its start does not have it', () => {
+      const before = projectTelemetryRecentRuns([{ ...short(0), startedAt: 10, endedAt: 20 }]);
+      const shown = projectTelemetryRecentRuns([LONG]);
+      expect(ids(mergeDashboardAgentRuns(before, shown))).toContain('long');
+    });
   });
 
   it('formats dashboard-facing phase labels', () => {

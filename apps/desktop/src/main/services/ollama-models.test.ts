@@ -16,11 +16,11 @@
  * silently presenting the default as a detected model.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listOllamaModels } from './ollama-models.js';
 
-let warnSpy: ReturnType<typeof vi.spyOn>;
+let warnSpy: MockInstance<typeof console.warn>;
 
 beforeEach(() => {
   // Suppress (and capture) the helper's warn-on-real-failure output so the

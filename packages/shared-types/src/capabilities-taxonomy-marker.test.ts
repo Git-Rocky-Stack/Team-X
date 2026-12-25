@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CAPABILITY_CATEGORIES, CAPABILITY_CATEGORY_MAP, CAPABILITY_LIST } from './capabilities.js';
+import { CAPABILITY_CATEGORY_MAP, CAPABILITY_LIST } from './capabilities.js';
 
 describe('M36 capabilities taxonomy marker', () => {
   it('pins the locked category names and capability count', () => {
-    expect(CAPABILITY_CATEGORIES).toEqual([
+    expect(Object.keys(CAPABILITY_CATEGORY_MAP)).toEqual([
       'engineering',
       'product',
       'design',

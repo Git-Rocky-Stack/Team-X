@@ -1,34 +1,27 @@
-/**
- * Boot phase — the core IPC handler surface: the services only the IPC
- * layer consumes (backup, autonomy doctor + benchmark, agent improvement,
- * updater, meetings) and the `createIpcHandlers` factory over every repo
- * and service built so far. Registration on `ipcMain` happens later, via
- * `registerIpcHandlers`, once the command palette is wired on top.
- */
-
-import { join } from 'node:path';
-
-import { app } from 'electron';
+import { app, shell } from 'electron';
 
 import type { DbHandle, TeamXDb } from '../db/client.js';
-import { getDb } from '../db/client.js';
-import { dbPath } from '../db/paths.js';
+import { createDb } from '../db/client.js';
+import { runMigrations } from '../db/migrate.js';
 import { createIpcHandlers } from '../ipc/handlers.js';
 import type { Orchestrator } from '../orchestrator/index.js';
 import { createMeetingService } from '../orchestrator/meeting-service.js';
 import { createAgentImprovementService } from '../services/agent-improvement-service.js';
-import { createInMemoryAutonomyBenchmarkScenarioContext } from '../services/autonomy-benchmark-memory-context.js';
+import { createBenchmarkContextFactory } from '../services/autonomy-benchmark-memory-context.js';
 import { createAutonomyBenchmarkService } from '../services/autonomy-benchmark-service.js';
 import { createAutonomyDoctorService } from '../services/autonomy-doctor-service.js';
 import { createBackupService } from '../services/backup.js';
 import type { CopilotEventWindow } from '../services/copilot-event-window.js';
 import { detectHardware } from '../services/profiler.js';
+import { probeProvider } from '../services/provider-probe.js';
 import type { RoleLoader } from '../services/role-loader.js';
 import { ensureSystemAgent, ensureSystemCopilot } from '../services/system-agent-bootstrap.js';
 import { createUpdaterService } from '../services/updater.js';
 
 import { calcCost } from './cost.js';
 import type { GovernanceServices } from './governance-services.js';
+import { resolveMigrationsFolder } from './paths.js';
+import { restartApp, workspacePaths } from './pending-restore.js';
 import type { PlatformServices } from './platform-services.js';
 import type { ProviderRouting } from './provider-routing.js';
 import type { RagAndContext } from './rag.js';
@@ -39,7 +32,7 @@ export interface CoreIpcDeps
   extends Repositories,
     PlatformServices,
     GovernanceServices,
-    Pick<ProviderRouting, 'resolveProvider'>,
+    Pick<ProviderRouting, 'resolveProvider' | 'providerFactory'>,
     Pick<RagAndContext, 'contextAssemblerService' | 'contextPackerService'> {
   db: TeamXDb;
   dbHandle: DbHandle;
@@ -58,6 +51,7 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     roleLoader,
     copilotEventWindow,
     resolveProvider,
+    providerFactory,
     contextAssemblerService,
     contextPackerService,
     // Repositories
@@ -69,6 +63,8 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     goalsRepo,
     projectsRepo,
     scheduleItemsRepo,
+    turnRequestsRepo,
+    runInTransaction,
     meetingsRepo,
     orgEdgesRepo,
     runsRepo,
@@ -105,21 +101,13 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
   } = deps;
 
   const backupService = createBackupService({
-    dbPath: dbPath(),
-    companiesBasePath: join(app.getPath('userData'), 'companies'),
-    backupsDir: join(app.getPath('userData'), 'backups'),
+    ...workspacePaths(),
     appVersion: app.getVersion(),
-    checkpointWal: () => {
-      const rawDb = getDb();
-      // Drizzle's run() for raw SQL pragma
-      try {
-        (rawDb as unknown as { run: (q: unknown) => void }).run({
-          toSQL: () => ({ sql: 'PRAGMA wal_checkpoint(TRUNCATE)', params: [] }),
-        });
-      } catch {
-        // Fallback: just proceed without checkpoint
-      }
+    snapshotDatabase: async (destination) => {
+      await dbHandle.raw.backup(destination);
     },
+    countCompanies: () => companiesRepo.list().length,
+    restartApp,
   });
   const autonomyDoctorService = createAutonomyDoctorService({
     dbDiagnostics: {
@@ -143,11 +131,16 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     secretsStore,
   });
   const autonomyBenchmarkService = createAutonomyBenchmarkService({
-    createScenarioContext: createInMemoryAutonomyBenchmarkScenarioContext,
+    createScenarioContext: createBenchmarkContextFactory(() => {
+      const { db: scenarioDb, raw } = createDb(':memory:');
+      runMigrations(scenarioDb, resolveMigrationsFolder());
+      return { db: scenarioDb, close: () => raw.close() };
+    }),
   });
   const agentImprovementService = createAgentImprovementService({
     ticketsRepo,
     eventsRepo,
+    employeesRepo,
     bus,
   });
 
@@ -186,6 +179,8 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     goalsRepo,
     projectsRepo,
     scheduleItemsRepo,
+    turnRequestsRepo,
+    runInTransaction,
     agentWakeupRequestsRepo,
     meetingsRepo,
     orgEdgesRepo,
@@ -223,9 +218,15 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     authorityRepo,
     authorityResolver,
     providersService,
+    probeProvider: async (providerId) =>
+      providerFactory
+        ? probeProvider(providerFactory, providerId)
+        : { ok: false, error: 'Test mode contacts no provider.' },
     secretsStore,
     settingsRepo,
     vaultService,
+    revealInFolder: (absolutePath) => shell.showItemInFolder(absolutePath),
+    exportDir: () => app.getPath('downloads'),
     backupService,
     auditRepo,
     updaterService,
@@ -312,29 +313,9 @@ export function buildCoreIpcHandlers(deps: CoreIpcDeps) {
     bus: {
       emit: (input) => bus.emit(input),
     },
-    // Post-restore bootstrap (M33 F4). Closes over `db`,
-    // `companiesRepo`, and `roleLoader` so the handler stays free
-    // of drizzle + role-loader imports. The closure re-reads
-    // `companiesRepo.list()` on EACH invocation so it sees the
-    // just-restored DB — calling-time resolution is essential since
-    // the restore swaps the underlying file while the drizzle handle
-    // remains live.
-    ensurePostRestoreBootstrap: () =>
-      backupService.ensurePostRestoreSystemEmployees({
-        listCompanyIds: () => companiesRepo.list().map((c) => c.id),
-        ensureSystemForCompany: (companyId) => {
-          const agent = ensureSystemAgent({ db, companyId, roleLookup: roleLoader });
-          const copilot = ensureSystemCopilot({ db, companyId, roleLookup: roleLoader });
-          return {
-            agentCreated: agent.created,
-            copilotCreated: copilot.created,
-          };
-        },
-      }),
     // Per-company system-employee bootstrap — invoked by `companies.create`
     // (Phase 5.6 M-C step b — restores Cluster A multi-company CRUD per
-    // audit row 10.12). Same `db` + `roleLoader` handles the F4
-    // post-restore sweep uses; idempotent at the bootstrap layer
+    // audit row 10.12). Idempotent at the bootstrap layer
     // (findSystemByRoleId short-circuits if the rows already exist).
     // Returns BOTH the employee ids AND the created/found flags so the
     // IPC handler can include the ids in the response without a

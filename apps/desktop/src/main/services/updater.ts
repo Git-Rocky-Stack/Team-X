@@ -80,18 +80,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
         const { autoUpdater } = await import('electron-updater');
 
         const result = await autoUpdater.checkForUpdates();
-        if (!result || !result.updateInfo) {
-          return { status: 'not-available' };
-        }
+        if (!result?.isUpdateAvailable) return { status: 'not-available' };
 
         const info = result.updateInfo;
-        const currentVersion = (await import('electron')).app.getVersion();
-
-        // Compare versions: if the remote version is the same or older, no update.
-        if (info.version === currentVersion) {
-          return { status: 'not-available' };
-        }
-
         const releaseNotes =
           typeof info.releaseNotes === 'string'
             ? info.releaseNotes

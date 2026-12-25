@@ -14,17 +14,24 @@ import type {
   SendChatRequest,
   SendChatResponse,
   TelemetryRunKind,
+  TestProviderConnectionResponse,
+  WaitingMessage,
 } from '@team-x/shared-types';
 
 import type { CompanyRow, UpdateCompanyInput } from '../../db/repos/companies.js';
 import type {
   CreateEmployeeInput,
   EmployeeRow,
+  ListEmployeesOptions,
   PromoteEmployeeInput,
   UpdateEmployeeProfileInput,
 } from '../../db/repos/employees.js';
 import type { EventRow } from '../../db/repos/events.js';
-import type { AuthorityGrantRow, AuthorityRequestRow } from '../../db/repos/extensions.js';
+import type {
+  AuthorityGrantRow,
+  AuthorityRequestRow,
+  CreateAuthorityGrantInput,
+} from '../../db/repos/extensions.js';
 import type { CreateGoalInput, GoalRow, UpdateGoalInput } from '../../db/repos/goals.js';
 import type { McpServersRepo } from '../../db/repos/mcp-servers.js';
 import type { MeetingRow } from '../../db/repos/meetings.js';
@@ -56,6 +63,8 @@ import type {
   ThreadWithMembers,
 } from '../../db/repos/threads.js';
 import type { CreateTicketInput, TicketRow, UpdateTicketInput } from '../../db/repos/tickets.js';
+import type { TurnRequestsRepo } from '../../db/repos/turn-requests.js';
+import type { CalledOff } from '../../orchestrator/contracts.js';
 import type { createMeetingService } from '../../orchestrator/meeting-service.js';
 import type { AuthorityResolverService } from '../../services/authority-resolver-service.js';
 import type { ExtensionsRegistryService } from '../../services/extensions-registry-service.js';
@@ -93,12 +102,7 @@ import type {
   IpcVaultService,
 } from './deps-services.js';
 
-/**
- * Hardcoded id of the (single) human user in Phase 1. Replaced by a
- * real users table in Phase 2 — the constant is exported so the IPC
- * register layer and any future settings UI can reference one source.
- */
-export const HUMAN_USER_ID = 'rocky';
+export { HUMAN_USER_ID } from '../../db/human-user.js';
 
 /**
  * Re-export shared-types symbols that handler consumers (tests, the
@@ -152,6 +156,8 @@ export interface IpcCompaniesRepo {
    * analyzer tick cannot observe a stale buffer after the row flips.
    */
   archive(id: string): void;
+  /** Make an archived company live again. Leaves any other company alone. */
+  restore(id: string): void;
   /**
    * Update mutable fields — only keys present in `patch` get written;
    * empty patch is a SQL no-op. Phase 5.6 M-C step e — backs the
@@ -179,7 +185,7 @@ export interface IpcEmployeesRepo {
    * `employees.list` to hide the framework-internal `system-agent`
    * pseudo-employee from the renderer.
    */
-  listVisibleByCompany(companyId: string): EmployeeRow[];
+  listVisibleByCompany(companyId: string, options?: ListEmployeesOptions): EmployeeRow[];
   getById(id: string): EmployeeRow | null;
   /**
    * Look up the system pseudo-employee for a company + roleId, or null
@@ -187,7 +193,8 @@ export interface IpcEmployeesRepo {
    */
   findSystemByRoleId(companyId: string, roleId: string): EmployeeRow | null;
   create(input: CreateEmployeeInput): string;
-  delete(id: string): void;
+  /** Mark as fired and hand back open work; the row and its name stay. */
+  fire(id: string): void;
   /**
    * Atomic role swap — backs the `employees.promote` IPC handler.
    * Phase 5.6 M-C step d (audit row 2.19). Updates the role-bound
@@ -223,6 +230,9 @@ export interface IpcTicketsRepo {
   setThreadId(id: string, threadId: string): void;
   close(id: string): void;
   reopen(id: string): void;
+  recordRemoval(ticketId: string, employeeId: string): void;
+  clearRemoval(ticketId: string, employeeId: string): void;
+  wasRemoved(ticketId: string, employeeId: string): boolean;
 }
 
 export interface IpcTicketAttachmentsRepo {
@@ -273,7 +283,10 @@ export interface IpcAgentWakeupRequestsRepo {
     scheduledFor?: number;
     context?: unknown;
   }): string;
+  getById(id: string): { status: string } | null;
   cancel(id: string): void;
+  /** Drops the work of a workspace whose time has come. */
+  cancelDue(companyId: string): void;
 }
 
 /**
@@ -338,6 +351,12 @@ export interface IpcOrchestrator {
     userMessageId: string;
   }): Promise<void>;
   stopThread(threadId: string): boolean;
+  listWaiting(threadId: string): WaitingMessage[];
+  isReplying(threadId: string): boolean;
+  /** Gives up every turn that waits in a workspace. */
+  dropQueuedTurns(companyId: string): void;
+  /** Ends the turns that wait for a schedule entry, or for somebody's part in a conversation. */
+  callOff(what: CalledOff): void;
   updateConcurrency(args: {
     slots?: number;
     providerCaps?: Record<string, number>;
@@ -350,6 +369,7 @@ export interface IpcOrchestrator {
  */
 export interface IpcRoleLookup {
   getSpec(roleId: string): RoleSpec | null;
+  listRoles(): RoleSpec[];
 }
 
 // ---------------------------------------------------------------------------
@@ -379,14 +399,11 @@ export interface IpcRunsRepo {
 }
 
 export interface IpcAuthorityRepo {
-  createGrant(input: {
-    scopeKind: 'company' | 'employee' | 'extension';
-    scopeId: string;
-    resourceKind: 'capability' | 'path';
-    resourceId: string;
-    permission: 'allow' | 'deny' | 'prompt';
-    metadataJson?: string | null;
-  }): string;
+  createGrant(input: CreateAuthorityGrantInput): string;
+  changeGrants(change: { remove: string[]; add: CreateAuthorityGrantInput[] }): {
+    removed: AuthorityGrantRow[];
+    added: AuthorityGrantRow[];
+  };
   getGrantById(id: string): AuthorityGrantRow | null;
   listByCompany(companyId: string): AuthorityGrantRow[];
   listForEmployee(companyId: string, employeeId: string): AuthorityGrantRow[];
@@ -434,6 +451,9 @@ export interface IpcHandlerDeps {
   goalsRepo: IpcGoalsRepo;
   projectsRepo: IpcProjectsRepo;
   scheduleItemsRepo: IpcScheduleItemsRepo;
+  turnRequestsRepo: Pick<TurnRequestsRepo, 'add'>;
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  runInTransaction: <T>(work: () => T) => T;
   agentWakeupRequestsRepo?: IpcAgentWakeupRequestsRepo;
   meetingsRepo: IpcMeetingsRepo;
   orgEdgesRepo: IpcOrgEdgesRepo;
@@ -465,6 +485,8 @@ export interface IpcHandlerDeps {
   authorityRepo?: IpcAuthorityRepo;
   authorityResolver?: AuthorityResolverService;
   providersService: IpcProvidersService;
+  /** Ask a provider for a real answer. Never rejects: a refusal is the result. */
+  probeProvider: (providerId: string) => Promise<TestProviderConnectionResponse>;
   /**
    * Proactive trigger service — goal decomposition and background work scanning.
    * Optional in the deps type, but every `proactive.*` handler throws
@@ -476,6 +498,10 @@ export interface IpcHandlerDeps {
   secretsStore: IpcSecretsStore;
   settingsRepo: IpcSettingsRepo;
   vaultService: IpcVaultService;
+  /** Show a path in the operating system's file manager (Electron `shell.showItemInFolder`). */
+  revealInFolder: (absolutePath: string) => void;
+  /** Folder that exported files are written to. */
+  exportDir: () => string;
   backupService: IpcBackupService;
   auditRepo: IpcAuditRepo;
   updaterService: IpcUpdaterService;
@@ -505,27 +531,10 @@ export interface IpcHandlerDeps {
    */
   bus?: IpcEventBus;
   /**
-   * Post-restore bootstrap callback — invoked by `backup.restore`
-   * AFTER the DB + vault files have been swapped in. Composition
-   * root captures `db` + `companiesRepo` + `roleLookup` in the
-   * closure and delegates to
-   * `backupService.ensurePostRestoreSystemEmployees`. Optional so
-   * existing tests + pre-F4 callers don't need to wire it; the
-   * handler passes the counts through to the response as
-   * `undefined` when the dep is missing. Phase 5 — M33 F4.
-   */
-  ensurePostRestoreBootstrap?: () => {
-    companiesScanned: number;
-    agentsCreated: number;
-    copilotsCreated: number;
-    skipped: Array<{ companyId: string; reason: string }>;
-  };
-  /**
    * Per-company system-employee bootstrap callback — invoked by
    * `companies.create` AFTER the new company row inserts and BEFORE
    * the `company.created` bus event fires. Composition root captures
-   * `db` + `roleLookup` (the same handles the F4 post-restore sweep
-   * uses) and delegates to `ensureSystemAgent` + `ensureSystemCopilot`
+   * `db` + `roleLookup` and delegates to `ensureSystemAgent` + `ensureSystemCopilot`
    * from `services/system-agent-bootstrap.ts`.
    *
    * Returns the seeded employee ids so the IPC response can hand them

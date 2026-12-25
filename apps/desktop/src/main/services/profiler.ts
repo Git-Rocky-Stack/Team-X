@@ -4,10 +4,9 @@
  * Runs once at startup and caches the result for the session. Used by
  * the strategy picker to auto-select between Hybrid/Always-On/Lean.
  *
- * Cross-platform: `wmic` on Windows, `system_profiler` on macOS,
- * `nvidia-smi` (then `lspci`) on Linux. The macOS and Linux branches reuse
- * the parsers from `@team-x/local-gguf-runtime`'s GPU probe rather than
- * re-implementing them.
+ * `nvidia-smi` on Windows and Linux, then PowerShell or `lspci` for other
+ * cards; `system_profiler` on macOS. Output is parsed by the GPU probe of
+ * `@team-x/local-gguf-runtime` where it has a parser.
  *
  * Phase 3 — M19.
  */
@@ -34,60 +33,24 @@ export function detectHardware(): HardwareProfile {
   const totalRamGb = Math.round((totalmem() / 1024 ** 3) * 10) / 10;
   const plat = platform();
 
-  let gpuDetected = false;
-  let gpuName: string | null = null;
-  let gpuVramGb: number | null = null;
+  const gpu = detectGpu(plat, totalRamGb);
 
-  if (plat === 'win32') {
-    try {
-      // Use execFileSync (not execSync) to avoid shell injection.
-      // wmic is a direct executable — no shell features needed.
-      const output = execFileSync(
-        'wmic',
-        ['path', 'win32_videocontroller', 'get', 'Name,AdapterRAM', '/value'],
-        { encoding: 'utf-8', timeout: 5000 },
-      );
-      const lines = output
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      let ram = 0;
-      let name = '';
-      for (const line of lines) {
-        if (line.startsWith('AdapterRAM=')) {
-          ram = Number.parseInt(line.split('=')[1] ?? '0', 10);
-        }
-        if (line.startsWith('Name=')) {
-          name = line.split('=').slice(1).join('=');
-        }
-      }
-      // Filter out generic Windows display adapters
-      if (
-        name &&
-        !name.toLowerCase().includes('basic') &&
-        !name.toLowerCase().includes('microsoft basic')
-      ) {
-        gpuDetected = true;
-        gpuName = name;
-        gpuVramGb = ram > 0 ? Math.round((ram / 1024 ** 3) * 10) / 10 : null;
-      }
-    } catch {
-      // GPU detection failed — assume none
-    }
-  } else if (plat === 'darwin') {
-    const mac = detectDarwinGpu(totalRamGb);
-    gpuDetected = mac.detected;
-    gpuName = mac.name;
-    gpuVramGb = mac.vramGb;
-  } else if (plat === 'linux') {
-    const linux = detectLinuxGpu();
-    gpuDetected = linux.detected;
-    gpuName = linux.name;
-    gpuVramGb = linux.vramGb;
-  }
-
-  cachedProfile = { cpuCores, totalRamGb, gpuDetected, gpuName, gpuVramGb, platform: plat };
+  cachedProfile = {
+    cpuCores,
+    totalRamGb,
+    gpuDetected: gpu.detected,
+    gpuName: gpu.name,
+    gpuVramGb: gpu.vramGb,
+    platform: plat,
+  };
   return cachedProfile;
+}
+
+function detectGpu(plat: NodeJS.Platform, totalRamGb: number): GpuDetection {
+  if (plat === 'win32') return detectNvidiaGpu() ?? detectWindowsGpu();
+  if (plat === 'darwin') return detectDarwinGpu(totalRamGb);
+  if (plat === 'linux') return detectNvidiaGpu() ?? detectLinuxGpu();
+  return NO_GPU;
 }
 
 interface GpuDetection {
@@ -160,12 +123,8 @@ function detectDarwinGpu(totalRamGb: number): GpuDetection {
   }
 }
 
-/**
- * Linux GPU detection: `nvidia-smi` first because it reports exact VRAM,
- * then `lspci` as the vendor-neutral fallback for AMD/Intel parts where no
- * vendor tool is guaranteed to be installed.
- */
-function detectLinuxGpu(): GpuDetection {
+/** `nvidia-smi` ships with the driver on Windows and Linux, and reports exact VRAM. */
+function detectNvidiaGpu(): GpuDetection | null {
   try {
     const output = execFileSync(
       'nvidia-smi',
@@ -173,17 +132,59 @@ function detectLinuxGpu(): GpuDetection {
       { encoding: 'utf-8', timeout: 5000 },
     );
     const device = parseNvidiaSmiCsv(output).devices[0];
-    if (device) {
-      return {
-        detected: true,
-        name: device.name,
-        vramGb: Math.round((device.vramMb / 1024) * 10) / 10,
-      };
-    }
+    if (!device) return null;
+    return {
+      detected: true,
+      name: device.name,
+      vramGb: Math.round((device.vramMb / 1024) * 10) / 10,
+    };
   } catch {
-    // No NVIDIA tooling — fall through to lspci.
+    return null;
   }
+}
 
+/** Win32_VideoController counts VRAM in 32 bits, so from 4 GB up the figure is wrong. */
+const ADAPTER_RAM_LIMIT = 4 * 1024 ** 3 - 1024 ** 2;
+
+interface VideoController {
+  Name: string | null;
+  AdapterRAM: number | null;
+}
+
+/**
+ * Any GPU Windows knows about. Asks through PowerShell because `wmic`, which
+ * answered this before, is no longer part of Windows 11.
+ */
+function detectWindowsGpu(): GpuDetection {
+  try {
+    const output = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'ConvertTo-Json -Compress @(Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM)',
+      ],
+      { encoding: 'utf-8', timeout: 5000, windowsHide: true },
+    );
+    const [best] = (JSON.parse(output) as VideoController[])
+      // Microsoft's own entries are the basic, remote and Hyper-V displays.
+      .filter(({ Name }) => Name && !/^microsoft\b/i.test(Name))
+      .sort((a, b) => (b.AdapterRAM ?? 0) - (a.AdapterRAM ?? 0));
+    if (!best) return NO_GPU;
+    const ram = best.AdapterRAM ?? 0;
+    return {
+      detected: true,
+      name: best.Name,
+      vramGb: ram > 0 && ram < ADAPTER_RAM_LIMIT ? Math.round((ram / 1024 ** 3) * 10) / 10 : null,
+    };
+  } catch {
+    return NO_GPU;
+  }
+}
+
+/** `lspci`: vendor-neutral, for AMD and Intel parts without a vendor tool. */
+function detectLinuxGpu(): GpuDetection {
   try {
     const output = execFileSync('lspci', [], { encoding: 'utf-8', timeout: 5000 });
     for (const line of output.split('\n')) {

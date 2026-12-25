@@ -4,10 +4,16 @@ import type {
   LoopProviderCompletion,
   Tool,
 } from '@team-x/intelligence';
-import type { EventType } from '@team-x/shared-types';
+import {
+  type ActorKind,
+  type DashboardEvent,
+  type EventType,
+  SYSTEM_AGENT_ROLE_ID,
+} from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { createAgenticLoopService } from './agentic-loop-service.js';
 import {
   type AgenticLoopEmployeeContext,
   type AgenticLoopEmployeeLookup,
@@ -21,10 +27,8 @@ import {
   type AgenticLoopRunsRepoStartInput,
   type AgenticLoopServiceDeps,
   type AgenticLoopThreadsRepo,
-  SYSTEM_AGENT_ROLE_ID,
   budgetsFromAgenticSettings,
-  createAgenticLoopService,
-} from './agentic-loop-service.js';
+} from './agentic-loop-types.js';
 
 // ---------------------------------------------------------------------------
 // Fakes — hand-rolled, pinpoint the service logic rather than smearing
@@ -143,19 +147,10 @@ class FakeEventBus implements AgenticLoopEventBus {
     type: EventType;
     companyId: string;
     actorId: string;
-    actorKind: string;
+    actorKind: ActorKind;
     payload: T;
     traceId?: string;
-  }): {
-    id: string;
-    type: EventType;
-    companyId: string;
-    actorId: string;
-    actorKind: string;
-    payload: T;
-    createdAt: number;
-    traceId?: string | null;
-  } {
+  }): DashboardEvent<T> {
     this.emitted.push({
       type: input.type,
       companyId: input.companyId,
@@ -169,7 +164,7 @@ class FakeEventBus implements AgenticLoopEventBus {
       type: input.type,
       companyId: input.companyId,
       actorId: input.actorId,
-      actorKind: input.actorKind as never,
+      actorKind: input.actorKind,
       payload: input.payload,
       createdAt: Date.now(),
       traceId: input.traceId ?? null,
@@ -657,6 +652,52 @@ describe('createAgenticLoopService', () => {
     expect(post?.status).toBe('completed');
   });
 
+  it('does not count a pause against the time limit of the run', async () => {
+    const paused = buildFixture({
+      budgets: { maxSteps: 8, maxTokens: 8000, timeoutMs: 30 },
+    });
+    paused.orchestrator.paused = true;
+    const service = createAgenticLoopService(paused.deps);
+    const { runId } = await service.start({ companyId: paused.companyId, userText: 'wait' });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    paused.orchestrator.paused = false;
+    await service.waitForRun(runId);
+    expect(service.getRun(runId)?.status).toBe('completed');
+  });
+
+  it('closes every open run when the app quits, and starts no other', async () => {
+    const hanging = buildFixture();
+    hanging.deps.resolveComplete = async () => ({
+      complete: () => new Promise(() => undefined),
+      provider: 'fake',
+      model: 'fake-model',
+    });
+    const service = createAgenticLoopService(hanging.deps);
+    const request = { companyId: hanging.companyId, userText: 'go' };
+    await service.start(request);
+    await service.start(request);
+
+    await service.stopAll();
+
+    expect(hanging.runsRepo.finished.map(({ input }) => input.status)).toEqual([
+      'cancelled',
+      'cancelled',
+    ]);
+    await expect(service.start(request)).rejects.toThrow(/app closed/);
+  });
+
+  it('forgets old finished runs, not the latest ones', async () => {
+    const service = createAgenticLoopService(fx.deps);
+    const runIds: string[] = [];
+    for (let i = 0; i < 52; i++) {
+      const { runId } = await service.start({ companyId: fx.companyId, userText: 'go' });
+      await service.waitForRun(runId);
+      runIds.push(runId);
+    }
+    expect(service.getRun(runIds[0] ?? '')).toBeNull();
+    expect(service.getRun(runIds[51] ?? '')).not.toBeNull();
+  });
+
   it('propagates a resolveComplete error without writing a runs row', async () => {
     const fixture = buildFixture({ resolveThrows: true });
     const service = createAgenticLoopService(fixture.deps);
@@ -777,7 +818,7 @@ describe('createAgenticLoopService', () => {
     // Hold the completion open via a never-resolving provider so the run
     // stays in status='running' long enough to snapshot.
     const fixture = buildFixture();
-    let releasePending: (() => void) | null = null;
+    let releasePending = (): void => undefined;
     const pending = new Promise<void>((resolve) => {
       releasePending = resolve;
     });
@@ -804,7 +845,7 @@ describe('createAgenticLoopService', () => {
     expect(snap).not.toBeNull();
     expect(snap?.terminal).toBeNull();
 
-    releasePending?.();
+    releasePending();
     await service.waitForRun(runId);
   });
 

@@ -55,9 +55,6 @@ describe('User Guide shell wiring', () => {
     expect(sidenavSrc).toContain('data-user-guide-nav=""');
     expect(sidenavSrc).toContain('User Guide');
     expect(sidenavSrc).toContain("setActiveView('user-guide')");
-    expect(sidenavSrc).toContain(
-      'Role-based onboarding, setup checklists, and deep links into the live shell.',
-    );
     expect(sidenavSrc).toContain('guideSummary.coreRemaining');
   });
 
@@ -86,21 +83,11 @@ describe('User Guide shell wiring', () => {
     expect(guideContentSrc).toContain("id: 'portability-sharing'");
     expect(guideContentSrc).toContain("id: 'portability-reviewed'");
     expect(guideContentSrc).toContain("id: 'improvement-loop-reviewed'");
-    expect(guideContentSrc).toContain(
-      'Queue shared operator invites in Autonomy > Access before expecting invited or cloud posture to become actionable.',
-    );
-    expect(guideContentSrc).toContain(
-      'Use Doctor before long-running external agents so database, backup, runtime, secret, provider, MCP, and budget posture is checked in one report.',
-    );
-    expect(guideContentSrc).toContain(
-      'Use Improve to run the agent self-improvement loop. It inspects recent work failures, runtime failures, blocked tickets, and stale in-progress tickets, then opens deduped correction tickets through the normal queue.',
-    );
-    expect(guideContentSrc).toContain(
-      'When a human comments on a ticket, Team-X wakes every employee participant and historical employee author on that ticket thread, not just the last pair of speakers.',
-    );
-    expect(guideContentSrc).toContain(
-      'Right-click misspelled words in editable fields to use Chromium spelling suggestions, Add to Dictionary, and standard edit actions.',
-    );
+    // What a person has to know before relying on each of these.
+    expect(guideContentSrc).toContain('An invite is recorded here but not sent');
+    expect(guideContentSrc).toContain('Run Doctor, fix what it lists under');
+    expect(guideContentSrc).toContain('Scans recent failures and stalled tickets');
+    expect(guideContentSrc).toContain('Right-click a misspelled word for suggestions');
     expect(guideHookSrc).toContain("if (action.view === 'autonomy' && action.autonomySubview) {");
     expect(guideHookSrc).toContain('setAutonomySubview(action.autonomySubview);');
   });

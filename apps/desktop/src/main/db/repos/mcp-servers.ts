@@ -2,12 +2,12 @@
  * Repositories for MCP servers and tool calls.
  */
 
-import { eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { mcpServers, toolCalls } from '../schema.js';
+import { extensions, mcpServers, toolCalls } from '../schema.js';
 
 type McpDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
@@ -157,36 +157,32 @@ interface DefaultMcpServer {
 }
 
 /**
- * Well-known MCP servers from the Strategia stack. Seeded as global
- * servers (companyId=null) with enabled=false so they appear in the
- * settings UI as ready-to-enable templates. Users enable after
- * installing the corresponding MCP server on their machine.
+ * Templates a workspace can add with one choice. They are global rows
+ * (companyId=null) that start switched off.
+ *
+ * Only servers on the web belong here. A local one needs a program path, which
+ * differs per machine, and an entry the person makes in the executable
+ * allowlist. A template must not make either choice for them.
  */
 const DEFAULT_MCP_SERVERS: DefaultMcpServer[] = [
   {
     name: 'Context7',
-    transport: 'stdio',
-    configJson: JSON.stringify({
-      command: 'npx',
-      args: ['-y', '@upstash/context7-mcp@latest'],
-    }),
-  },
-  {
-    name: 'Supabase',
-    transport: 'stdio',
-    configJson: JSON.stringify({
-      command: 'npx',
-      args: ['-y', 'supabase-mcp-server@latest'],
-    }),
+    transport: 'sse',
+    configJson: JSON.stringify({ url: 'https://mcp.context7.com/mcp' }),
   },
 ];
 
+/** What earlier versions seeded: a bare `npx`, which the host never starts. */
+const RETIRED_CONFIGS = ['@upstash/context7-mcp@latest', 'supabase-mcp-server@latest'].map((pkg) =>
+  JSON.stringify({ command: 'npx', args: ['-y', pkg] }),
+);
+
 /**
- * Ensure default MCP templates exist as global rows. Idempotent —
- * inserts only the missing well-known templates so upgrades can pick up
- * new built-ins without resetting the table.
+ * Brings the built-in templates up to date: adds the missing ones and takes
+ * away retired ones nobody changed or switched on. Returns how many it added.
  */
 export function seedDefaultMcpServers<TRunResult>(db: McpDb<TRunResult>): number {
+  removeRetiredTemplates(db);
   const existingGlobal = new Set(
     db
       .select({ name: mcpServers.name })
@@ -196,22 +192,35 @@ export function seedDefaultMcpServers<TRunResult>(db: McpDb<TRunResult>): number
       .map((row) => row.name),
   );
 
-  const now = Date.now();
-  let inserted = 0;
-  for (const server of DEFAULT_MCP_SERVERS) {
-    if (existingGlobal.has(server.name)) continue;
+  const missing = DEFAULT_MCP_SERVERS.filter(({ name }) => !existingGlobal.has(name));
+  for (const server of missing) {
     db.insert(mcpServers)
       .values({
+        ...server,
         id: nanoid(),
         companyId: null,
-        name: server.name,
-        transport: server.transport,
-        configJson: server.configJson,
         enabled: false,
-        installedAt: now,
+        installedAt: Date.now(),
       })
       .run();
-    inserted += 1;
   }
-  return inserted;
+  return missing.length;
+}
+
+function removeRetiredTemplates<TRunResult>(db: McpDb<TRunResult>): void {
+  const retired = db
+    .select({ id: mcpServers.id })
+    .from(mcpServers)
+    .where(
+      and(
+        isNull(mcpServers.companyId),
+        eq(mcpServers.enabled, false),
+        inArray(mcpServers.configJson, RETIRED_CONFIGS),
+      ),
+    )
+    .all()
+    .map((row) => row.id);
+  if (retired.length === 0) return;
+  db.delete(extensions).where(inArray(extensions.runtimeRefId, retired)).run();
+  db.delete(mcpServers).where(inArray(mcpServers.id, retired)).run();
 }

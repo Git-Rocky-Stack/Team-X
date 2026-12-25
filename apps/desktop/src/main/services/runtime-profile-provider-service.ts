@@ -6,7 +6,7 @@ import type { PrivacyTier, RuntimeProfile } from '@team-x/shared-types';
 import type { EmployeeRow } from '../db/repos/employees.js';
 
 import type { ExternalRuntimeAdapters } from './external-runtime-adapters.js';
-import { nonLocalHostReason } from './local-gguf/endpoint-service.js';
+import { nonLocalHostReason } from './local-gguf/local-network.js';
 import {
   PrivacyTierViolationError,
   type ProviderFactory,

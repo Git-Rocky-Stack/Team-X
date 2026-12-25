@@ -1,15 +1,16 @@
 import type { Employee } from '@team-x/shared-types';
-import { Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import { CreateGoalDialog } from './create-goal-dialog.js';
 import { GoalDetailPanel } from './goal-detail.js';
 import { GoalRow } from './goal-row.js';
 
-import { SubviewState } from '@/components/console/index.js';
+import { Plate, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import { useGoalEventSync, useGoals } from '@/hooks/use-goals.js';
+import { DetailSheet } from '@/components/ui/detail-sheet.js';
+import { useGoals } from '@/hooks/use-goals.js';
 import { useProjects } from '@/hooks/use-projects.js';
+import { GOAL_STATUSES } from '@/lib/work-labels.js';
 import { useAppStore } from '@/store/app-store.js';
 
 interface GoalsViewProps {
@@ -18,64 +19,77 @@ interface GoalsViewProps {
 }
 
 export function GoalsView({ companyId, employees }: GoalsViewProps) {
-  const { data: goals = [], isLoading } = useGoals(companyId);
+  const { data: goals = [], isLoading, isError, refetch } = useGoals(companyId);
   const { data: projects = [] } = useProjects(companyId);
-  useGoalEventSync(companyId);
   const activeGoalId = useAppStore((s) => s.activeGoalId);
   const setActiveGoalId = useAppStore((s) => s.setActiveGoalId);
   const [createOpen, setCreateOpen] = useState(false);
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <SubviewState lampLabel="STBY" lampTone="hold" title="Loading goals…" />
-      </div>
-    );
+  function body() {
+    if (isLoading) return <ViewState state="loading" title="Loading goals" />;
+    if (isError) {
+      return (
+        <ViewState
+          state="error"
+          title="Goals could not be loaded"
+          action={
+            <Button size="xs" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          }
+        />
+      );
+    }
+    if (goals.length === 0) {
+      return (
+        <ViewState
+          state="empty"
+          title="No goals yet"
+          description="Create one, then point projects at it to see how close it is."
+        />
+      );
+    }
+    return GOAL_STATUSES.map((status) => {
+      const group = goals.filter((goal) => goal.status === status.value);
+      if (group.length === 0) return null;
+      return (
+        <Plate key={status.value} title={status.label} note={String(group.length)}>
+          <div className="glass divide-y divide-hairline">
+            {group.map((goal) => (
+              <GoalRow
+                key={goal.id}
+                goal={goal}
+                projectCount={projects.filter((project) => project.goalId === goal.id).length}
+                onClick={() => setActiveGoalId(goal.id)}
+              />
+            ))}
+          </div>
+        </Plate>
+      );
+    });
   }
 
   return (
-    <div className="flex h-full">
-      <div className={`flex-1 overflow-y-auto ${activeGoalId ? 'hidden lg:block' : ''}`}>
-        <div className="p-4">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-h2 text-foreground">Company Goals ({goals.length})</h2>
-            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-3.5 w-3.5" />
-              New Goal
-            </Button>
-          </div>
+    <div className="rack">
+      <ViewHeader
+        title="Goals"
+        description="What the company is trying to achieve, measured by finished projects."
+        actions={
+          <Button size="xs" onClick={() => setCreateOpen(true)} disabled={!companyId}>
+            Create Goal
+          </Button>
+        }
+      />
+      {body()}
 
-          {goals.length === 0 ? (
-            <SubviewState
-              lampLabel="STBY"
-              lampTone="off"
-              title="No goals yet"
-              description="Create a goal to start tracking progress across projects."
-            />
-          ) : (
-            <div className="flex flex-col gap-2">
-              {goals.map((goal) => {
-                const goalProjects = projects.filter((p) => p.goalId === goal.id);
-                return (
-                  <GoalRow
-                    key={goal.id}
-                    goal={goal}
-                    projectCount={goalProjects.length}
-                    onClick={() => setActiveGoalId(goal.id)}
-                    isActive={goal.id === activeGoalId}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {activeGoalId && (
-        <div className="w-full shrink-0 lg:w-[400px]">
-          <GoalDetailPanel goalId={activeGoalId} employees={employees} />
-        </div>
-      )}
+      <DetailSheet
+        open={activeGoalId !== null}
+        onClose={() => setActiveGoalId(null)}
+        label="Goal"
+        description="Progress, status and projects for one goal."
+      >
+        {activeGoalId ? <GoalDetailPanel goalId={activeGoalId} employees={employees} /> : null}
+      </DetailSheet>
 
       <CreateGoalDialog open={createOpen} onOpenChange={setCreateOpen} companyId={companyId} />
     </div>

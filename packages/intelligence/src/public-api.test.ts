@@ -1,13 +1,11 @@
 /**
- * The intelligence package's public surface (audit 2026-10-07 P2-4).
+ * The intelligence package's public surface.
  *
- * Every name the root export (`@team-x/intelligence`) offers, values and
- * types alike, is pinned in a snapshot, read through the TypeScript compiler
- * so a type-only export counts too. Adding, removing or renaming an export
- * fails this test until the snapshot is updated (`vitest -u`), which puts the
- * change in front of a reviewer as a deliberate API decision, not a side
- * effect. The experimental subpath is pinned the same way, and the two must
- * never overlap.
+ * Every name `@team-x/intelligence` offers, values and types alike, is pinned
+ * in a snapshot, read through the TypeScript compiler so a type-only export
+ * counts too. Adding, removing or renaming an export fails this test until
+ * the snapshot is updated (`vitest -u`), which puts the change in front of a
+ * reviewer as a deliberate API decision, not a side effect.
  */
 
 import { dirname, join } from 'node:path';
@@ -39,18 +37,8 @@ function exportedNames(entry: string): string[] {
 }
 
 describe('@team-x/intelligence public API', () => {
-  const stable = exportedNames('index.ts');
-  const experimental = exportedNames('experimental.ts');
-
-  it('exports exactly the stable surface', () => {
-    expect(stable).toMatchSnapshot();
-  });
-
-  it('keeps experimental subsystems behind /experimental', () => {
-    expect(experimental).toMatchSnapshot();
-  });
-
-  it('never offers an experimental name from the stable root', () => {
-    expect(stable.filter((name) => experimental.includes(name))).toEqual([]);
-  });
+  // It compiles the package, which takes three seconds on a CI runner and more on a busy one.
+  it('exports exactly these names', () => {
+    expect(exportedNames('index.ts')).toMatchSnapshot();
+  }, 30_000);
 });

@@ -1,104 +1,28 @@
-/**
- * AddProviderDialog — register a new LLM provider.
- *
- * Phase 3 — M18.
- */
+import {
+  PRIVACY_TIER_PROVIDER_LABEL,
+  type PrivacyTier,
+  type ProviderKind,
+} from '@team-x/shared-types';
+import { useState } from 'react';
 
-import type { PrivacyTier, ProviderKind } from '@team-x/shared-types';
-import { useEffect, useState } from 'react';
+import { PROVIDER_KINDS } from './provider-kinds.js';
 
-import { Button } from '@/components/ui/button.js';
-import { Dialog } from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormDialog } from '@/components/ui/form-dialog.js';
 import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
 import { useAddProvider } from '@/hooks/use-providers.js';
 
-// ---------------------------------------------------------------------------
-// Static data
-// ---------------------------------------------------------------------------
+const TIERS = Object.entries(PRIVACY_TIER_PROVIDER_LABEL) as [PrivacyTier, string][];
 
-interface KindOption {
-  value: ProviderKind;
-  label: string;
-  defaultTier: PrivacyTier;
-  needsKey: boolean;
-  needsBaseUrl: boolean;
-}
-
-const KIND_OPTIONS: KindOption[] = [
-  {
-    value: 'ollama',
-    label: 'Ollama (Local)',
-    defaultTier: 'local',
-    needsKey: false,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'anthropic',
-    label: 'Anthropic',
-    defaultTier: 'proprietary-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'openai',
-    label: 'OpenAI',
-    defaultTier: 'proprietary-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'google',
-    label: 'Google AI',
-    defaultTier: 'proprietary-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'groq',
-    label: 'Groq',
-    defaultTier: 'proprietary-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'openrouter',
-    label: 'OpenRouter',
-    defaultTier: 'open-source-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'together',
-    label: 'Together AI',
-    defaultTier: 'open-source-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'fireworks',
-    label: 'Fireworks AI',
-    defaultTier: 'open-source-cloud',
-    needsKey: true,
-    needsBaseUrl: false,
-  },
-  {
-    value: 'custom-openai',
-    label: 'Custom (OpenAI-compatible)',
-    defaultTier: 'proprietary-cloud',
-    needsKey: true,
-    needsBaseUrl: true,
-  },
-];
-
-const TIER_OPTIONS: { value: PrivacyTier; label: string }[] = [
-  { value: 'local', label: 'Local' },
-  { value: 'open-source-cloud', label: 'Open-source Cloud' },
-  { value: 'proprietary-cloud', label: 'Proprietary Cloud' },
-];
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
+const EMPTY_FORM = {
+  kind: 'anthropic' as ProviderKind,
+  name: 'Anthropic',
+  privacyTier: 'proprietary-cloud' as PrivacyTier,
+  apiKey: '',
+  baseUrl: '',
+  defaultModel: '',
+};
 
 interface AddProviderDialogProps {
   open: boolean;
@@ -106,203 +30,151 @@ interface AddProviderDialogProps {
 }
 
 export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps) {
-  const addMut = useAddProvider();
+  const addProvider = useAddProvider();
+  const [form, setForm] = useState(EMPTY_FORM);
+  const kind = PROVIDER_KINDS.find((entry) => entry.value === form.kind);
+  const baseUrl = kind?.needsBaseUrl ? form.baseUrl.trim() : '';
+  const defaultModel = kind?.needsBaseUrl ? form.defaultModel.trim() : '';
+  const canSubmit =
+    form.name.trim().length > 0 && (!kind?.needsBaseUrl || (baseUrl && defaultModel) !== '');
 
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<ProviderKind>('anthropic');
-  const [privacyTier, setPrivacyTier] = useState<PrivacyTier>('proprietary-cloud');
-  const [apiKey, setApiKey] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
-
-  const kindMeta = KIND_OPTIONS.find((o) => o.value === kind);
-
-  // The panel is hand-rolled (machined-plate, no Radix DialogContent), so
-  // Radix's built-in Escape handling never mounts — without this listener
-  // the dialog is keyboard-inescapable and its scrim blocks the whole app.
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onOpenChange(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onOpenChange]);
-
-  function resetForm() {
-    setName('');
-    setKind('anthropic');
-    setPrivacyTier('proprietary-cloud');
-    setApiKey('');
-    setBaseUrl('');
-  }
-
-  function handleKindChange(newKind: ProviderKind) {
-    setKind(newKind);
-    const meta = KIND_OPTIONS.find((o) => o.value === newKind);
-    if (meta) setPrivacyTier(meta.defaultTier);
-    if (!name || KIND_OPTIONS.some((o) => o.label === name)) {
-      setName(meta?.label ?? '');
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      setForm(EMPTY_FORM);
+      addProvider.reset();
     }
+    onOpenChange(next);
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) return;
+  /** The name follows the type until the operator types one of their own. */
+  function handleKindChange(value: ProviderKind) {
+    const next = PROVIDER_KINDS.find((entry) => entry.value === value);
+    if (!next) return;
+    setForm((current) => ({
+      ...current,
+      kind: value,
+      privacyTier: next.defaultTier,
+      name:
+        !current.name.trim() || PROVIDER_KINDS.some((entry) => entry.label === current.name)
+          ? next.label
+          : current.name,
+    }));
+  }
 
-    const configJson = baseUrl.trim() ? JSON.stringify({ baseUrl: baseUrl.trim() }) : undefined;
-
-    addMut.mutate(
+  function handleSubmit() {
+    addProvider.mutate(
       {
-        name: name.trim(),
-        kind,
-        privacyTier,
-        apiKey: apiKey.trim() || undefined,
-        configJson,
+        name: form.name.trim(),
+        kind: form.kind,
+        privacyTier: form.privacyTier,
+        apiKey: (kind?.needsKey && form.apiKey.trim()) || undefined,
+        configJson: baseUrl ? JSON.stringify({ baseUrl, defaultModel }) : undefined,
       },
-      {
-        onSuccess: () => {
-          resetForm();
-          onOpenChange(false);
-        },
-      },
+      { onSuccess: () => handleOpenChange(false) },
     );
   }
 
-  // Shared console-select styling for the native selects (well-input recipe).
-  const selectClass = 'well-input flex h-10 w-full px-3 py-2 text-body';
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <div className={`fixed inset-0 z-50 ${open ? 'block' : 'hidden'}`} aria-hidden={!open}>
-        <div
-          className="fixed inset-0 bg-[var(--scrim)]"
-          onClick={() => onOpenChange(false)}
-          onKeyDown={() => {
-            /* no-op: backdrop dismiss is pointer-only; keyboard dismiss is the window Escape listener above */
-          }}
-          role="presentation"
-        />
-        <div className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-overlay border border-[var(--hairline-strong)] bg-[var(--carbon-850)] p-6 shadow-xl">
-          <h2 className="text-h3 text-foreground">Add Provider</h2>
-          <p className="mt-1 text-body-sm text-muted-foreground">
-            Register a new LLM provider for your agents to use.
-          </p>
-
-          <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3">
-            {/* Kind */}
-            <div>
-              <label htmlFor="provider-kind" className="text-label text-muted-foreground">
-                Provider Type *
-              </label>
-              <select
-                id="provider-kind"
-                value={kind}
-                onChange={(e) => handleKindChange(e.target.value as ProviderKind)}
-                className={`${selectClass} mt-1`}
-              >
-                {KIND_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Name */}
-            <div>
-              <label htmlFor="provider-name" className="text-label text-muted-foreground">
-                Display Name *
-              </label>
-              <Input
-                id="provider-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. My OpenAI Account"
-                className="mt-1 text-body"
-              />
-            </div>
-
-            {/* Privacy Tier */}
-            <div>
-              <label htmlFor="provider-tier" className="text-label text-muted-foreground">
-                Privacy Tier
-              </label>
-              <select
-                id="provider-tier"
-                value={privacyTier}
-                onChange={(e) => setPrivacyTier(e.target.value as PrivacyTier)}
-                className={`${selectClass} mt-1`}
-              >
-                {TIER_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* API Key (conditional) */}
-            {kindMeta?.needsKey && (
-              <div>
-                <label htmlFor="provider-key" className="text-label text-muted-foreground">
-                  API Key
-                </label>
-                <Input
-                  id="provider-key"
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-..."
-                  className="mt-1 text-code"
-                />
-                <p className="mt-1 text-caption text-muted-foreground/70">
-                  Stored in your OS keychain. Never saved to disk.
-                </p>
-              </div>
-            )}
-
-            {/* Base URL (conditional) */}
-            {kindMeta?.needsBaseUrl && (
-              <div>
-                <label htmlFor="provider-url" className="text-label text-muted-foreground">
-                  Base URL *
-                </label>
-                <Input
-                  id="provider-url"
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://my-llm-server.example.com/v1"
-                  className="mt-1 text-code"
-                />
-              </div>
-            )}
-
-            {/* Footer buttons */}
-            <div className="mt-2 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  resetForm();
-                  onOpenChange(false);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={!name.trim() || addMut.isPending}>
-                {addMut.isPending ? 'Adding...' : 'Add Provider'}
-              </Button>
-            </div>
-
-            {addMut.isError && (
-              <p className="text-body text-[var(--led-nogo)] mt-1">
-                Failed to add provider. Check your inputs and try again.
-              </p>
-            )}
-          </form>
-        </div>
+    <FormDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      title="Add provider"
+      description="Connects a model service that employees can run on."
+      submitLabel="Add provider"
+      pendingLabel="Adding…"
+      pending={addProvider.isPending}
+      canSubmit={canSubmit}
+      onSubmit={handleSubmit}
+      error={addProvider.error}
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Type" htmlFor="provider-kind">
+          <NativeSelect
+            id="provider-kind"
+            value={form.kind}
+            onChange={(event) => handleKindChange(event.target.value as ProviderKind)}
+          >
+            {PROVIDER_KINDS.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Name" htmlFor="provider-name">
+          <Input
+            id="provider-name"
+            value={form.name}
+            onChange={(event) => setForm({ ...form, name: event.target.value })}
+          />
+        </Field>
       </div>
-    </Dialog>
+
+      {kind?.needsBaseUrl ? (
+        <>
+          <Field
+            label="Server address"
+            htmlFor="provider-url"
+            hint="The address ending in the API version."
+          >
+            <Input
+              id="provider-url"
+              value={form.baseUrl}
+              onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
+              placeholder="https://models.example.com/v1"
+              spellCheck={false}
+            />
+          </Field>
+          <Field
+            label="Default model"
+            htmlFor="provider-model"
+            hint="Runs when an employee names no model."
+          >
+            <Input
+              id="provider-model"
+              value={form.defaultModel}
+              onChange={(event) => setForm({ ...form, defaultModel: event.target.value })}
+              placeholder="The name this server gives it"
+              spellCheck={false}
+            />
+          </Field>
+        </>
+      ) : null}
+
+      {kind?.needsKey ? (
+        <Field
+          label="API key"
+          htmlFor="provider-key"
+          hint="Kept in your system keychain, never in the database. You can add it later."
+        >
+          <Input
+            id="provider-key"
+            type="password"
+            autoComplete="off"
+            value={form.apiKey}
+            onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
+            placeholder="Paste a key"
+          />
+        </Field>
+      ) : null}
+
+      <Field
+        label="Privacy tier"
+        htmlFor="provider-tier"
+        hint="The Privacy tab decides which tiers may run."
+      >
+        <NativeSelect
+          id="provider-tier"
+          value={form.privacyTier}
+          onChange={(event) => setForm({ ...form, privacyTier: event.target.value as PrivacyTier })}
+        >
+          {TIERS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+    </FormDialog>
   );
 }

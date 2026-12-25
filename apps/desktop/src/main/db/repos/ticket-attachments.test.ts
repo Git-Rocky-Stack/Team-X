@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { present } from '../../test-utils/present.js';
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
 import { createCompaniesRepo } from './companies.js';
@@ -124,7 +125,7 @@ describe('ticket attachments repo', () => {
       const list = attachmentsRepo.listByTicket(ticketId);
       expect(list).toHaveLength(2);
       // Newest first
-      expect(list[0]?.attachedAt).toBeGreaterThanOrEqual(list[1]?.attachedAt);
+      expect(list[0]?.attachedAt).toBeGreaterThanOrEqual(present(list[1]).attachedAt);
     });
 
     it('returns empty array for ticket with no attachments', () => {

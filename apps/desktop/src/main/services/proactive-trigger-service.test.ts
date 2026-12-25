@@ -17,6 +17,7 @@ import type {
 } from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { EnqueueChatArgs } from '../orchestrator/contracts.js';
 import { createProactiveDispatcher } from '../orchestrator/proactive-dispatch.js';
 
 import {
@@ -76,11 +77,7 @@ class FakeOrchestrator {
     this.failNext = message;
   }
 
-  async enqueueChat(args: {
-    threadId: string;
-    employeeId: string;
-    userMessageId: string;
-  }): Promise<void> {
+  async enqueueChat(args: EnqueueChatArgs): Promise<void> {
     this.enqueuedChats.push({
       companyId: 'co-test',
       employeeId: args.employeeId,
@@ -94,6 +91,7 @@ class FakeOrchestrator {
       throw new Error(message);
     }
 
+    args.onStarted?.();
     if (this.holdCount > 0) {
       this.holdCount -= 1;
       this.startedSignal?.();
@@ -508,6 +506,7 @@ function buildFixture(): Fixture {
     },
     ticketsRepo: {
       listByCompany: (cid) => ticketsRepo.listByCompany(cid),
+      wasRemoved: () => false,
     },
     projectsRepo: {
       listByCompany: () => [],
@@ -532,7 +531,9 @@ function buildFixture(): Fixture {
       },
       threadsRepo: {
         create: (input) => threadsRepo.create(input),
-        getById: (id) => threadsRepo.getById(id),
+      },
+      ticketsRepo: {
+        getById: (id) => ticketsRepo.listByCompany(companyId).find((t) => t.id === id) ?? null,
       },
       messagesRepo: {
         append: (input) => messagesRepo.append(input),
@@ -541,7 +542,7 @@ function buildFixture(): Fixture {
         getById: (id) => employeesRepo.getById(id),
       },
       companiesRepo: {
-        getById: (id) => (id === companyId ? { id } : null),
+        getById: (id) => (id === companyId ? { id, status: 'running' } : null),
       },
       bus: {
         emit: (input) => bus.emit(input),
@@ -813,8 +814,9 @@ describe('proactive-trigger-service', () => {
         status: 'active',
       });
 
-      // Deny capability for proactive work
+      // Everything is allowed but proactive work: the denial wins, wherever it stands.
       fixture.authorityResolver.setEmployeeAuthority(employeeId, [
+        { resourceKind: 'capability', resourceId: '*', permission: 'allow' },
         {
           resourceKind: 'capability',
           resourceId: 'proactive_work',

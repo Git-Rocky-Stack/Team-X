@@ -8,16 +8,16 @@
  *   4. `registerCopilotIpcHandlers`  — the `copilot.*` channels (T5/T6).
  */
 
-import { streamAgent } from '@team-x/provider-router';
 import { ipcMain } from 'electron';
 
 import { buildCopilotHandlers } from '../ipc/copilot-handlers.js';
-import type { AgenticLoopService } from '../services/agentic-loop-service.js';
-import {
-  type CopilotAnalyzerCompleteFn,
-  type CopilotAnalyzerService,
-  createCopilotAnalyzerService,
-} from '../services/copilot-analyzer-service.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
+import type { AgenticLoopService } from '../services/agentic-loop-types.js';
+import { createCopilotAnalyzerService } from '../services/copilot-analyzer-service.js';
+import type {
+  CopilotAnalyzerCompleteFn,
+  CopilotAnalyzerService,
+} from '../services/copilot-analyzer-types.js';
 import { createCopilotEventTrigger } from '../services/copilot-event-trigger.js';
 import {
   type CopilotEventWindow,
@@ -117,8 +117,8 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
     copilotInsightsRepo: {
       listActive: (filter) => copilotInsightsRepo.listActive(filter),
       upsertWithDedup: (draft, ctx) => copilotInsightsRepo.upsertWithDedup(draft, ctx),
-      expireStale: (now) => copilotInsightsRepo.expireStale(now),
-      listStale: (now) => copilotInsightsRepo.listStale(now),
+      expireStale: (now, companyId) => copilotInsightsRepo.expireStale(now, companyId),
+      listStale: (now, companyId) => copilotInsightsRepo.listStale(now, companyId),
     },
     copilotEventWindow: {
       snapshot: (cid) => copilotEventWindow.snapshot(cid),
@@ -166,53 +166,24 @@ export function bootCopilotAnalyzer(deps: CopilotAnalyzerDeps): CopilotAnalyzerS
       // employee applies here too, and Settings → Privacy is enforced once.
       const resolved = await resolveProvider(emp);
       const { providerName, model, stream } = resolved;
+      const calls = createModelCalls({ calcCost, provider: providerName, model });
       const complete: CopilotAnalyzerCompleteFn = async ({ system, user, signal }) => {
-        let text = '';
-        let promptTokens = 0;
-        let completionTokens = 0;
-        let cachedInputTokens: number | undefined;
-        let cacheWriteTokens: number | undefined;
-        for await (const chunk of streamAgent({
+        const { text, bill } = await calls.ask({
           providerFactory: stream,
           system,
           messages: [{ role: 'user', content: user }],
-        })) {
-          if (signal.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
-          }
-          if (chunk.kind === 'delta') {
-            text += chunk.delta;
-          } else if (chunk.kind === 'done') {
-            promptTokens = chunk.usage.promptTokens;
-            completionTokens = chunk.usage.completionTokens;
-            // C3 — Anthropic prompt-caching surfaces these when the
-            // adapter has cache control on. Copilot ticks share their
-            // system prompt across iterations so caching pays off
-            // quickly here.
-            cachedInputTokens = chunk.usage.cachedInputTokens;
-            cacheWriteTokens = chunk.usage.cacheWriteTokens;
-          }
-        }
-        // C3 — real cost-per-call so the copilot run row attributes
-        // spend correctly.
-        const costUsdString = calcCost({
-          provider: providerName,
-          model,
-          promptTokens,
-          completionTokens,
-          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-          ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+          signal,
         });
         return {
           text,
-          promptTokens,
-          completionTokens,
-          costUsd: Number(costUsdString),
+          promptTokens: bill.promptTokens,
+          completionTokens: bill.completionTokens,
+          costUsd: Number(bill.costUsd),
           provider: providerName,
           model,
         };
       };
-      return { complete, provider: providerName, model };
+      return { complete, provider: providerName, model, bill: calls.bill };
     },
   });
   runtime.copilotAnalyzerServiceInstance = copilotAnalyzerServiceInstance;

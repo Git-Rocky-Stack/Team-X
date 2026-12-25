@@ -1,289 +1,166 @@
-import { FolderOpen, Globe2 } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button.js';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormDialog } from '@/components/ui/form-dialog.js';
 import { Input } from '@/components/ui/input.js';
+import { RadioPads } from '@/components/ui/radio-pads.js';
 import { useInstallGithubSkill, useInstallLocalSkill } from '@/hooks/use-extensions.js';
-import { requireString } from '@/lib/required.js';
-import { cn } from '@/lib/utils.js';
+import { errorMessage } from '@/lib/errors.js';
+import { ipc } from '@/lib/ipc.js';
 
 interface InstallSkillDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  companyId: string | null;
+  companyId: string;
 }
 
-type SkillInstallSource = 'local' | 'url';
+type SkillSource = 'local' | 'url';
 
-const LAST_LOCAL_SKILL_PATH_KEY = 'teamx.lastLocalSkillPath';
+const SOURCES: { value: SkillSource; label: string }[] = [
+  { value: 'local', label: 'A folder' },
+  { value: 'url', label: 'A web address' },
+];
 
-function formatInstallError(message: string | null): string | null {
-  if (!message) return null;
-  if (message.includes('local skill folder not found')) {
-    return 'The selected local folder does not exist.';
-  }
-  if (message.includes('local skill path must be a directory')) {
-    return 'The selected local path must point to a folder.';
-  }
-  if (
-    message.includes('missing teamx-skill.json') ||
-    message.includes('missing team-x-skill.json')
-  ) {
-    return 'That folder or repo is missing `teamx-skill.json` or `team-x-skill.json`.';
-  }
-  if (message.includes('missing referenced file')) {
-    return 'The skill manifest references a prompt or instruction file that is missing.';
-  }
-  if (message.includes('GitHub repository not found')) {
-    return 'The GitHub repository could not be found or is not publicly reachable.';
-  }
-  if (message.includes('GitHub skill file not found')) {
-    return 'The GitHub source does not contain the referenced skill manifest or prompt files.';
-  }
-  if (message.includes('public skill URL must use https')) {
-    return 'Public skill URLs must use HTTPS.';
-  }
-  if (message.includes('public skill URL is missing')) {
-    return 'That public URL does not expose `teamx-skill.json` or `team-x-skill.json`.';
-  }
-  if (message.includes('public skill file not found')) {
-    return 'The public skill manifest references a prompt or instruction file that could not be downloaded.';
-  }
-  return message;
+const LAST_FOLDER_KEY = 'teamx.lastLocalSkillPath';
+
+/** What the installer reports, and what it means to the person who pressed Install. */
+const INSTALL_ERRORS: readonly [cause: string, message: string][] = [
+  ['local skill folder not found', 'That folder does not exist.'],
+  ['local skill path must be a directory', 'That path is a file. Choose the folder it is in.'],
+  ['missing teamx-skill.json', 'There is no teamx-skill.json or team-x-skill.json there.'],
+  ['missing team-x-skill.json', 'There is no teamx-skill.json or team-x-skill.json there.'],
+  ['missing referenced file', 'The skill refers to a file that is missing from the folder.'],
+  ['GitHub repository not found', 'That GitHub repository does not exist or is private.'],
+  ['GitHub skill file not found', 'The skill refers to a file that is missing from GitHub.'],
+  ['public skill URL must use https', 'The address must start with https.'],
+  ['public skill URL is missing', 'There is no teamx-skill.json or team-x-skill.json there.'],
+  ['public skill file not found', 'The skill refers to a file that could not be downloaded.'],
+];
+
+function installError(error: unknown): string | null {
+  if (!error) return null;
+  const message = errorMessage(error);
+  const cause = message.toLowerCase();
+  return INSTALL_ERRORS.find(([text]) => cause.includes(text.toLowerCase()))?.[1] ?? message;
 }
 
-function readLastLocalSkillPath(): string {
+/** The last folder is a convenience: storage that refuses is no reason to stop. */
+function readLastFolder(): string {
   try {
-    return window.localStorage.getItem(LAST_LOCAL_SKILL_PATH_KEY) ?? '';
+    return window.localStorage.getItem(LAST_FOLDER_KEY) ?? '';
   } catch {
     return '';
   }
 }
 
-function rememberLastLocalSkillPath(value: string): void {
+function rememberFolder(folderPath: string): void {
   try {
-    window.localStorage.setItem(LAST_LOCAL_SKILL_PATH_KEY, value);
+    window.localStorage.setItem(LAST_FOLDER_KEY, folderPath);
   } catch {
-    // Local storage is an ergonomic cache only.
+    // Same as above.
   }
 }
 
 export function InstallSkillDialog({ open, onOpenChange, companyId }: InstallSkillDialogProps) {
   const installLocal = useInstallLocalSkill(companyId);
   const installUrl = useInstallGithubSkill(companyId);
-  const [source, setSource] = useState<SkillInstallSource>('local');
-  const [folderPath, setFolderPath] = useState(() => readLastLocalSkillPath());
+  const [source, setSource] = useState<SkillSource>('local');
+  const [folderPath, setFolderPath] = useState(readLastFolder);
   const [sourceUrl, setSourceUrl] = useState('');
-  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const chooseFolder = useMutation({
+    mutationFn: () => ipc.system.selectDirectory({ title: 'Select a skill folder' }),
+    onSuccess: ({ canceled, folderPath: chosen }) => {
+      if (canceled || !chosen) return;
+      setFolderPath(chosen);
+      rememberFolder(chosen);
+    },
+  });
+  const local = source === 'local';
 
-  function resetForm() {
-    setSource('local');
-    setFolderPath(readLastLocalSkillPath());
-    setSourceUrl('');
-    setDirectoryError(null);
-    installLocal.reset();
-    installUrl.reset();
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      setSource('local');
+      setFolderPath(readLastFolder());
+      setSourceUrl('');
+      installLocal.reset();
+      installUrl.reset();
+      chooseFolder.reset();
+    }
+    onOpenChange(next);
   }
 
-  function closeDialog() {
-    resetForm();
-    onOpenChange(false);
-  }
-
-  function canSubmit(): boolean {
-    if (!companyId) return false;
-    if (source === 'local') return folderPath.trim().length > 0;
-    return sourceUrl.trim().length > 0;
-  }
-
-  async function handleBrowseFolder() {
-    setDirectoryError(null);
-    try {
-      const result = await window.teamx.system.selectDirectory();
-      if (result.canceled || !result.folderPath) return;
-      setFolderPath(result.folderPath);
-      rememberLastLocalSkillPath(result.folderPath);
-    } catch (err) {
-      setDirectoryError(err instanceof Error ? err.message : 'Could not open the folder picker.');
+  function handleSubmit() {
+    if (local) {
+      const chosen = folderPath.trim();
+      installLocal.mutate(
+        { companyId, folderPath: chosen },
+        {
+          onSuccess: () => {
+            rememberFolder(chosen);
+            handleOpenChange(false);
+          },
+        },
+      );
+    } else {
+      installUrl.mutate(
+        { companyId, sourceUrl: sourceUrl.trim() },
+        { onSuccess: () => handleOpenChange(false) },
+      );
     }
   }
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canSubmit()) return;
-    const requiredCompanyId = requireString(companyId, 'companyId');
-    try {
-      if (source === 'local') {
-        await installLocal.mutateAsync({
-          companyId: requiredCompanyId,
-          folderPath: folderPath.trim(),
-        });
-        rememberLastLocalSkillPath(folderPath.trim());
-      } else {
-        await installUrl.mutateAsync({
-          companyId: requiredCompanyId,
-          sourceUrl: sourceUrl.trim(),
-        });
-      }
-      closeDialog();
-    } catch {
-      // Mutation state drives the inline error copy.
-    }
-  }
-
-  const activeMutationError = source === 'local' ? installLocal.error : installUrl.error;
-  const activeError = formatInstallError(
-    activeMutationError instanceof Error ? activeMutationError.message : null,
-  );
-  const isPending = installLocal.isPending || installUrl.isPending;
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) resetForm();
-        onOpenChange(nextOpen);
-      }}
+      onOpenChange={handleOpenChange}
+      title="Install skill"
+      description="Copies a skill into this workspace. It must contain a teamx-skill.json file."
+      submitLabel="Install skill"
+      pendingLabel="Installing…"
+      pending={installLocal.isPending || installUrl.isPending}
+      canSubmit={(local ? folderPath : sourceUrl).trim().length > 0}
+      onSubmit={handleSubmit}
+      error={installError(local ? (installLocal.error ?? chooseFolder.error) : installUrl.error)}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Install Skill</DialogTitle>
-          <DialogDescription>
-            Load a Team-X skill from an editable local folder path or a public HTTPS URL. Skill
-            sources must include `teamx-skill.json` or `team-x-skill.json`.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-2 sm:grid-cols-2" role="tablist" aria-label="Skill source">
-            <button
+      <RadioPads label="Install from" options={SOURCES} value={source} onChange={setSource} />
+      {local ? (
+        <Field label="Folder" htmlFor="skill-folder-path">
+          <div className="flex items-center gap-2">
+            <Input
+              id="skill-folder-path"
+              value={folderPath}
+              onChange={(event) => setFolderPath(event.target.value)}
+              placeholder="C:\Skills\release-notes"
+              spellCheck={false}
+            />
+            <Button
               type="button"
-              role="tab"
-              aria-selected={source === 'local'}
-              className={cn(
-                'flex h-auto min-h-14 w-full items-start gap-2 rounded-inset border px-3 py-2 text-left text-body transition-colors',
-                source === 'local'
-                  ? 'border-[var(--armed-edge)] bg-[var(--armed-soft)]'
-                  : 'border-[var(--hairline)] hover:border-[var(--hairline-strong)]',
-              )}
-              onClick={() => setSource('local')}
-              data-skill-source-local=""
+              variant="outline"
+              size="sm"
+              onClick={() => chooseFolder.mutate()}
+              disabled={chooseFolder.isPending}
             >
-              <FolderOpen className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                <span className="block text-body-strong">Local Folder</span>
-                <span className="block text-caption text-muted-foreground">
-                  Browse or type any folder path.
-                </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={source === 'url'}
-              className={cn(
-                'flex h-auto min-h-14 w-full items-start gap-2 rounded-inset border px-3 py-2 text-left text-body transition-colors',
-                source === 'url'
-                  ? 'border-[var(--armed-edge)] bg-[var(--armed-soft)]'
-                  : 'border-[var(--hairline)] hover:border-[var(--hairline-strong)]',
-              )}
-              onClick={() => setSource('url')}
-              data-skill-source-url=""
-            >
-              <Globe2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                <span className="block text-body-strong">Public URL</span>
-                <span className="block text-caption text-muted-foreground">
-                  GitHub, raw GitHub, or direct manifest URL.
-                </span>
-              </span>
-            </button>
+              Browse
+            </Button>
           </div>
-
-          {source === 'local' ? (
-            <div className="space-y-1.5">
-              <label htmlFor="skill-folder-path" className="text-label text-muted-foreground">
-                Folder Path
-              </label>
-              <div className="flex gap-2">
-                <Input
-                  id="skill-folder-path"
-                  value={folderPath}
-                  onChange={(event) => {
-                    setFolderPath(event.target.value);
-                    setDirectoryError(null);
-                  }}
-                  placeholder="C:\\path\\to\\team-x-skill"
-                  className="text-code"
-                  data-skill-folder-path=""
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleBrowseFolder()}
-                  disabled={isPending}
-                  data-skill-folder-browse=""
-                >
-                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                  Browse
-                </Button>
-              </div>
-              <p className="text-caption text-muted-foreground">
-                Team-X snapshots the manifest and referenced prompt files into workspace app data,
-                then applies the current autonomy policy automatically. The field is editable; the
-                last successful folder is remembered as your local default.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <label htmlFor="skill-source-url" className="text-label text-muted-foreground">
-                Public URL
-              </label>
-              <Input
-                id="skill-source-url"
-                value={sourceUrl}
-                onChange={(event) => setSourceUrl(event.target.value)}
-                placeholder="https://github.com/acme/team-x-skills/tree/main/ops-briefing"
-                className="text-code"
-                data-skill-source-url-input=""
-              />
-              <p className="text-caption text-muted-foreground">
-                Supports GitHub repo, tree, blob, raw GitHub, and direct HTTPS manifest URLs. Folder
-                URLs are checked for `teamx-skill.json` and `team-x-skill.json`.
-              </p>
-            </div>
-          )}
-
-          {directoryError && (
-            <div className="rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-nogo)]">
-              {directoryError}
-            </div>
-          )}
-
-          {activeError && (
-            <div className="rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-nogo)]">
-              {activeError}
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={closeDialog} disabled={isPending}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canSubmit() || isPending}>
-              {source === 'local' ? 'Install Local Skill' : 'Install from URL'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </Field>
+      ) : (
+        <Field
+          label="Address"
+          htmlFor="skill-source-url"
+          hint="A public GitHub repository, folder or file, or a direct link to teamx-skill.json."
+        >
+          <Input
+            id="skill-source-url"
+            value={sourceUrl}
+            onChange={(event) => setSourceUrl(event.target.value)}
+            placeholder="https://github.com/acme/skills/tree/main/ops-briefing"
+            spellCheck={false}
+          />
+        </Field>
+      )}
+    </FormDialog>
   );
 }

@@ -125,7 +125,7 @@ describe('private operator access service', () => {
     });
 
     expect(snapshot.access.status).toBe('blocked');
-    expect(snapshot.access.warnings.join('\n')).toMatch(/Refusing private operator bind host/i);
+    expect(snapshot.access.warnings.join('\n')).toMatch(/will not listen on 0\.0\.0\.0/);
     expect(snapshot.runtimeOperations).toBeNull();
     expect(runtimeOperationsService.snapshot).not.toHaveBeenCalled();
   });
@@ -158,7 +158,7 @@ describe('private operator access service', () => {
       expect.arrayContaining([
         expect.objectContaining({
           action: 'secrets.write',
-          reason: expect.stringMatching(/local-only/i),
+          reason: expect.stringMatching(/only be changed on this machine/),
         }),
       ]),
     );

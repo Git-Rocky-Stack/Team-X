@@ -22,9 +22,7 @@ describe('role-pack integration', () => {
     expect(spec.frontmatter.tools_allowed).toEqual(
       expect.arrayContaining(['browse', 'email', 'calendar', 'context7', 'episodic-memory']),
     );
-    expect(spec.frontmatter.tools_denied).toEqual(
-      expect.arrayContaining(['shell', 'filesystem_write']),
-    );
+    expect(spec.frontmatter.tools_denied).toEqual(['filesystem_write']);
     expect(spec.frontmatter.capabilities).toContain('executive_leadership');
     expect(spec.frontmatter.capabilities).toContain('business_strategy');
     expect(spec.frontmatter.kpis.length).toBeGreaterThan(0);

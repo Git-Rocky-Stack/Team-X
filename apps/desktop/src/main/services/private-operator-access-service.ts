@@ -26,11 +26,6 @@ export type {
   PrivateOperatorAccessStatus,
   PrivateOperatorMissionControlSnapshot,
 };
-export {
-  PRIVATE_OPERATOR_ACCESS_ACTIONS,
-  PRIVATE_OPERATOR_ACCESS_MODES,
-} from '@team-x/shared-types';
-
 export interface PrivateOperatorAccessServiceDeps {
   operatorAccessService: Pick<
     OperatorAccessService,
@@ -42,6 +37,13 @@ export interface PrivateOperatorAccessServiceDeps {
 
 const DEFAULT_BIND_HOST = '127.0.0.1';
 const DEFAULT_PORT = 48731;
+/** What each read-only action shows on the other device. */
+const READ_ACTIONS: ReadonlyArray<[PrivateOperatorAccessAction, string]> = [
+  ['mission-control.read', 'Who is working and what needs attention.'],
+  ['runtime.read', 'Which runtimes are running and whether they respond.'],
+  ['tickets.read', 'Tickets and their discussions.'],
+  ['artifacts.read', 'What employees have delivered.'],
+];
 const LOCALHOST_ALIASES = new Set(['127.0.0.1', 'localhost', '::1']);
 
 function normalizeMode(
@@ -82,35 +84,35 @@ function selectOperator(
 function guidanceForMode(mode: PrivateOperatorAccessMode): string[] {
   if (mode === 'tailscale') {
     return [
-      'Bind Team-X to localhost and expose it through a device-scoped Tailscale funnel or private tailnet route.',
-      'Keep the Team-X listener off public interfaces; tunnel policy owns device admission and audit.',
-      'Start with read-only mobile Mission Control before enabling approval review actions.',
+      'Leave Team-X on this machine and share it with your own devices through your tailnet.',
+      'Decide in Tailscale which devices may connect. It also keeps the record of who did.',
+      'Start with reading. Allow approvals once that works.',
     ];
   }
   if (mode === 'hosted-bridge') {
     return [
-      'Use the hosted bridge only for read-only supervision until workspace sync and hosted auth are healthy.',
-      'Mirror runtime and ticket state outward; do not accept runtime launch or secret mutation callbacks.',
-      'Require operator membership provenance before any approval action is accepted.',
+      'Use the bridge for reading only until sync and sign-in are proven.',
+      'Send status out. Do not take in requests to start work or change secrets.',
+      'Accept an approval only from someone who is a member of this workspace.',
     ];
   }
   return [
-    'Bind to localhost only by default.',
-    'Use a private tunnel such as Tailscale when a mobile device needs access off the desktop.',
-    'Enable read-only Mission Control first, approval review second, and runtime or secret mutation last.',
+    'Nothing outside this machine can connect.',
+    'To use a phone, choose a private tunnel such as Tailscale.',
+    'Allow reading first, then approvals, then starting work.',
   ];
 }
 
 function guardrailsForMode(mode: PrivateOperatorAccessMode): string[] {
   const common = [
-    'Never bind the private operator surface to 0.0.0.0 or a LAN address.',
-    'Never include decrypted runtime secrets in snapshots, logs, URLs, or renderer-visible payloads.',
-    'Treat the remote surface as supervision, not as an unattended runtime launcher.',
+    'Team-X listens on this machine only, never on 0.0.0.0 or a network address.',
+    'Secrets are never sent, logged or put in a link.',
+    'Remote access is for watching over work, not for running it unattended.',
   ];
   if (mode === 'hosted-bridge') {
     return [
       ...common,
-      'Hosted bridge callbacks may request reviews, but Team-X keeps launch and secret mutation local-only.',
+      'The bridge may ask for a review. Starting work and changing secrets stay on this machine.',
     ];
   }
   return common;
@@ -132,19 +134,19 @@ export function createPrivateOperatorAccessService({
     const selected = selectOperator(operators, input.operatorId);
 
     if (!selected) {
-      warnings.push('No operator membership is available for this workspace.');
+      warnings.push('Nobody is a member of this workspace yet.');
     } else if (input.operatorId && selected.operator.id !== input.operatorId) {
-      warnings.push(`Operator ${input.operatorId} does not belong to this workspace.`);
+      warnings.push('The chosen operator is not a member of this workspace.');
     }
 
     if (!LOCALHOST_ALIASES.has(bindHost.toLowerCase())) {
       warnings.push(
-        `Refusing private operator bind host "${bindHost}". Use 127.0.0.1 and place private tunnel policy in front of it.`,
+        `Team-X will not listen on ${bindHost}. Use 127.0.0.1 and put a private tunnel in front of it.`,
       );
     }
 
     if (port < 1024 || port > 65_535) {
-      warnings.push(`Port ${port} is outside the supported private operator range 1024-65535.`);
+      warnings.push(`Port ${port} cannot be used. Choose one from 1024 to 65535.`);
     }
 
     const blocked = warnings.length > 0;
@@ -155,20 +157,8 @@ export function createPrivateOperatorAccessService({
     const canManageRuntimes = Boolean(selected?.membership.canManageRuntimes);
     const isPrivileged = role === 'owner' || role === 'admin';
 
-    for (const action of [
-      'mission-control.read',
-      'runtime.read',
-      'tickets.read',
-      'artifacts.read',
-    ] as const) {
-      pushAction(
-        actions,
-        action,
-        !blocked,
-        blocked
-          ? 'Read-only supervision is unavailable until the private operator guardrails pass.'
-          : 'Read-only mobile Mission Control is the first enabled private operator capability.',
-      );
+    for (const [action, shows] of READ_ACTIONS) {
+      pushAction(actions, action, !blocked, blocked ? 'Resolve the warnings above first.' : shows);
     }
 
     pushAction(
@@ -176,10 +166,10 @@ export function createPrivateOperatorAccessService({
       'approvals.review',
       !blocked && Boolean(input.allowApprovalActions) && canApprove,
       !input.allowApprovalActions
-        ? 'Approval review actions are second-stage and require an explicit operator opt-in.'
+        ? 'Off until you allow it. Reading comes first.'
         : canApprove
-          ? 'This operator can review approval work after read-only access is proven.'
-          : 'This operator membership cannot approve budget or authority requests.',
+          ? 'Your role may approve spending or permissions.'
+          : 'Your role may not approve spending or permissions.',
     );
 
     pushAction(
@@ -187,10 +177,10 @@ export function createPrivateOperatorAccessService({
       'runtime.launch',
       !blocked && Boolean(input.allowRuntimeActions) && canManageRuntimes,
       !input.allowRuntimeActions
-        ? 'Runtime launch remains disabled until the operator explicitly enables late-stage control.'
+        ? 'Off until you allow it. Work can then be started from the other device.'
         : canManageRuntimes
-          ? 'Runtime launch is allowed only after read-only and approval stages are already explicit.'
-          : 'This operator membership cannot manage runtimes.',
+          ? 'Your role may start and stop runtimes.'
+          : 'Your role may not manage runtimes.',
     );
 
     pushAction(
@@ -202,12 +192,12 @@ export function createPrivateOperatorAccessService({
         isPrivileged &&
         mode === 'localhost',
       !input.allowSecretChanges
-        ? 'Secret changes are the final stage and stay disabled by default.'
+        ? 'Off until you allow it, and only ever on this machine.'
         : mode !== 'localhost'
-          ? 'Secret changes stay local-only and are blocked for tunneled or hosted supervision.'
+          ? 'Secrets can only be changed on this machine.'
           : canManageRuntimes && isPrivileged
-            ? 'Secret changes require a localhost-only privileged operator session.'
-            : 'Secret changes require an owner or admin who can manage runtimes.',
+            ? 'Your role may change secrets on this machine.'
+            : 'Only an owner or admin who manages runtimes may change secrets.',
     );
 
     const allowedActions = actions.filter((action) => action.allowed);

@@ -13,6 +13,7 @@
  *       employeeId to AgenticLoopService.start
  */
 
+import type { ToolContext } from '@team-x/intelligence';
 import { SYSTEM_AGENT_ROLE_ID, SYSTEM_COPILOT_ROLE_ID } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -54,8 +55,8 @@ function makeRepo(listActiveImpl: CopilotToolInsightsRepo['listActive']): Copilo
   return { listActive: listActiveImpl };
 }
 
-function makeCtx(): { signal: AbortSignal; stepIndex: number } {
-  return { signal: new AbortController().signal, stepIndex: 0 };
+function makeCtx(): ToolContext {
+  return { signal: new AbortController().signal, runId: 'run-1' };
 }
 
 // ---------------------------------------------------------------------------
@@ -77,7 +78,7 @@ describe('query_copilot_insights — happy path', () => {
       { category: 'cost', severity: 'critical' },
       // Playwright's ToolContext carries more fields; the tool only
       // touches `signal`, so a narrow fake suffices here.
-      makeCtx() as unknown as Parameters<typeof tool.execute>[1],
+      makeCtx(),
     );
 
     // The tool MUST override any `companyId` argument with the
@@ -136,10 +137,7 @@ describe('query_copilot_insights — limit clamp + truncation', () => {
       copilotInsightsRepo: makeRepo(listActive),
     });
 
-    const page = await tool.execute(
-      { limit: 2 },
-      makeCtx() as unknown as Parameters<typeof tool.execute>[1],
-    );
+    const page = await tool.execute({ limit: 2 }, makeCtx());
     expect(listActive).toHaveBeenCalledWith(expect.objectContaining({ limit: 3 }));
     expect(page.rows.map((r) => r.id)).toEqual(['a', 'b']);
     expect(page.truncated).toBe(true);
@@ -154,10 +152,7 @@ describe('query_copilot_insights — limit clamp + truncation', () => {
     });
     // zod accepts limit=50 (MAX_COPILOT_ROWS) — confirm over-fetch is
     // exactly 51, not 99 or an unclamped value.
-    await tool2.execute(
-      { limit: MAX_COPILOT_ROWS },
-      makeCtx() as unknown as Parameters<typeof tool2.execute>[1],
-    );
+    await tool2.execute({ limit: MAX_COPILOT_ROWS }, makeCtx());
     expect(listActive2).toHaveBeenCalledWith(
       expect.objectContaining({ limit: MAX_COPILOT_ROWS + 1 }),
     );
@@ -212,10 +207,7 @@ describe('query_copilot_insights — includeDismissed', () => {
     });
 
     // Default behaviour (flag absent) — only the active row.
-    const defaultResult = await tool.execute(
-      {},
-      makeCtx() as unknown as Parameters<typeof tool.execute>[1],
-    );
+    const defaultResult = await tool.execute({}, makeCtx());
     expect(defaultResult.rows.map((r) => r.id)).toEqual(['live']);
     expect(listActive).toHaveBeenLastCalledWith(
       expect.objectContaining({ includeDismissed: false }),
@@ -223,10 +215,7 @@ describe('query_copilot_insights — includeDismissed', () => {
 
     // Explicit opt-in — both rows surface, and the dismissed flag
     // carries through unchanged on the wire projection.
-    const inclusiveResult = await tool.execute(
-      { includeDismissed: true },
-      makeCtx() as unknown as Parameters<typeof tool.execute>[1],
-    );
+    const inclusiveResult = await tool.execute({ includeDismissed: true }, makeCtx());
     expect(inclusiveResult.rows.map((r) => r.id)).toEqual(['live', 'gone']);
     expect(inclusiveResult.rows[1]?.dismissedAt).toBe(2_000_000);
     expect(listActive).toHaveBeenLastCalledWith(

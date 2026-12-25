@@ -1,21 +1,11 @@
-import type { Employee, Ticket, TicketPriority } from '@team-x/shared-types';
-import { Clock } from 'lucide-react';
+import type { Employee, Ticket } from '@team-x/shared-types';
 
-import { LampTile, type LampTone, RecessedWell, Tag } from '@/components/console/index.js';
+import { parseLabels } from './ticket-labels.js';
 
-const PRIORITY_TONE: Record<TicketPriority, LampTone> = {
-  critical: 'nogo',
-  high: 'hold',
-  medium: 'off',
-  low: 'off',
-};
-
-const PRIORITY_LABEL: Record<TicketPriority, string> = {
-  critical: 'Critical',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-};
+import { Lamp } from '@/components/console/index.js';
+import { formatDate } from '@/lib/format.js';
+import { cn } from '@/lib/utils.js';
+import { PRIORITIES, isRaisedPriority, workLabel } from '@/lib/work-labels.js';
 
 interface TicketCardProps {
   ticket: Ticket;
@@ -24,75 +14,35 @@ interface TicketCardProps {
 }
 
 export function TicketCard({ ticket, employees, onClick }: TicketCardProps) {
-  const assignee = ticket.assigneeId
-    ? employees.find((employee) => employee.id === ticket.assigneeId)
-    : null;
-
-  const labels: string[] = (() => {
-    try {
-      return JSON.parse(ticket.labelsJson);
-    } catch {
-      return [];
-    }
-  })();
-
-  const hasSla = ticket.slaHours !== null && ticket.slaHours > 0;
-  const isOverdue = ticket.dueAt !== null && ticket.dueAt > 0 && Date.now() > ticket.dueAt;
+  const assignee = employees.find((employee) => employee.id === ticket.assigneeId);
+  const labels = parseLabels(ticket.labelsJson);
+  const overdue = ticket.dueAt !== null && ticket.status !== 'done' && ticket.dueAt < Date.now();
+  const priority = workLabel(PRIORITIES, ticket.priority);
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="w-full text-left"
+      className="pad w-full space-y-2 p-3 text-left"
       data-ticket-card={ticket.id}
     >
-      <RecessedWell className="group cursor-pointer space-y-3 p-3.5 transition-transform hover:-translate-y-0.5">
-        <div className="flex items-start justify-between gap-2">
-          <h4 className="line-clamp-2 text-body-strong leading-snug text-[var(--display-fg)]">
-            {ticket.title}
-          </h4>
-          <LampTile
-            label={PRIORITY_LABEL[ticket.priority] ?? 'Medium'}
-            tone={PRIORITY_TONE[ticket.priority] ?? 'off'}
-            small
-            interactive={false}
-            className="shrink-0"
-          />
-        </div>
-
-        {ticket.description ? (
-          <p className="line-clamp-2 text-caption text-silver-mute">{ticket.description}</p>
+      <span className="line-clamp-3 text-body-sm text-foreground">{ticket.title}</span>
+      <span className="flex items-baseline justify-between gap-3 text-caption text-muted-foreground">
+        <span className="truncate">{assignee?.name ?? 'Unassigned'}</span>
+        {ticket.dueAt ? (
+          <span className={cn('shrink-0', overdue && 'text-fault')}>
+            {overdue ? 'Overdue' : `Due ${formatDate(ticket.dueAt)}`}
+          </span>
         ) : null}
-
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            {assignee ? (
-              <div className="flex min-w-0 items-center gap-2">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-card border border-[var(--hairline)] text-[10px] font-semibold text-[var(--display-fg)]">
-                  {assignee.name.charAt(0).toUpperCase()}
-                </div>
-                <span className="truncate text-caption text-silver-mute">{assignee.name}</span>
-              </div>
-            ) : (
-              <span className="text-caption italic text-silver-mute">Unassigned</span>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            {labels.length > 0 ? (
-              <Tag>
-                {labels[0]}
-                {labels.length > 1 ? ` +${labels.length - 1}` : ''}
-              </Tag>
-            ) : null}
-            {hasSla || isOverdue ? (
-              <Clock
-                className={`h-3.5 w-3.5 ${isOverdue ? 'text-led-nogo' : 'text-silver-mute'}`}
-              />
-            ) : null}
-          </div>
-        </div>
-      </RecessedWell>
+      </span>
+      {isRaisedPriority(ticket.priority) || labels.length > 0 ? (
+        <span className="flex items-center gap-2 text-caption text-muted-foreground">
+          {isRaisedPriority(ticket.priority) ? (
+            <Lamp label={priority.label} tone={priority.tone} />
+          ) : null}
+          <span className="truncate">{labels.join(', ')}</span>
+        </span>
+      ) : null}
     </button>
   );
 }

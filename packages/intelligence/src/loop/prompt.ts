@@ -25,7 +25,7 @@
  * Phase 5 — M31 — T2. Few-shot examples: H2 (audit 2026-05-07).
  */
 
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import type { LoopProviderToolDescriptor } from './types.js';
 
@@ -169,12 +169,24 @@ ${toolsSection}`;
 //
 // Lives here (next to the prompt builder) because both are pure, both run
 // once per loop construction, and both depend only on the public `Tool`
-// shape. The zod → JSON Schema conversion is delegated to `zod-to-json-schema`
-// at the package boundary — keeping that import in this single module
-// localises the tooling cost.
+// shape.
 // ---------------------------------------------------------------------------
 
-import { zodToJsonSchema } from 'zod-to-json-schema';
+/**
+ * A tool's arguments as the providers want them described. `input` because the
+ * model writes the arguments before defaults apply, and closed objects so it
+ * does not invent parameters. `$schema` goes: Anthropic rejects unknown keys.
+ */
+function toolInputSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _, ...jsonSchema } = z.toJSONSchema(schema, {
+    target: 'draft-7',
+    io: 'input',
+    override: ({ jsonSchema }) => {
+      if (jsonSchema.type === 'object') jsonSchema.additionalProperties ??= false;
+    },
+  });
+  return jsonSchema;
+}
 
 export function buildProviderToolDescriptors(
   tools: readonly PromptTool[],
@@ -182,11 +194,6 @@ export function buildProviderToolDescriptors(
   return tools.map((t) => ({
     name: t.name,
     description: t.description,
-    jsonSchema: zodToJsonSchema(t.schema, {
-      target: 'jsonSchema7',
-      // Strip the `$schema` URL — providers don't need it and Anthropic
-      // rejects unknown top-level keys in the tool input_schema.
-      $refStrategy: 'none',
-    }) as Record<string, unknown>,
+    jsonSchema: toolInputSchema(t.schema),
   }));
 }

@@ -1,20 +1,25 @@
 /**
  * One model call made outside an agent turn — Enhanced AI fact extraction
- * and query expansion, the command palette's intent classification — held
- * to the same budget and accounting an agent turn is.
+ * and query expansion, the command palette's intent classification, the
+ * planner's own questions — held to the same budget and accounting an agent
+ * turn is.
  *
  * Those callers used to stream straight from the provider: no admission
  * check, no `runs` row, nothing posted to the ledger, so budget caps did not
  * stop them and budgets, approvals and Telemetry → Cost never saw the
  * tokens. The admission check here is read-only (`isBudgetBlocked`): an
- * auxiliary call is refused at a hard cap, but never pauses the company or
- * files an approval on its own — the agent turn it serves does that.
+ * auxiliary call is refused at a hard cap that nobody approved spending past,
+ * but never pauses the company or files an approval on its own — the agent
+ * turn it serves does that.
  */
 
-import { type ProviderStreamFn, streamAgent } from '@team-x/provider-router';
+import type { ProviderStreamFn } from '@team-x/provider-router';
 
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
-import type { CostCalculator } from '../orchestrator/run-agent.js';
+import { createModelCalls } from '../orchestrator/model-calls.js';
+import type { CostCalculator } from '../orchestrator/turn-bill.js';
+
+export type IsBudgetBlocked = (payer: { companyId: string; employeeId: string }) => boolean;
 
 export interface GovernedCompletionAccounting {
   runsRepo: {
@@ -29,8 +34,8 @@ export interface GovernedCompletionAccounting {
 export interface GovernedCompletionDeps {
   /** Absent: the call is streamed but not recorded (unit suites, test mode). */
   accounting?: GovernedCompletionAccounting;
-  /** True when the company is over a budget hard cap. Read-only. */
-  isBudgetBlocked?: (companyId: string) => boolean;
+  /** True when a budget that pays for this employee holds the call back. Read-only. */
+  isBudgetBlocked?: IsBudgetBlocked;
   now?: () => number;
 }
 
@@ -47,7 +52,7 @@ export interface GovernedCompletionInput {
 /** Thrown when the company is over a budget hard cap; nothing was called. */
 export class BudgetBlockedCompletionError extends Error {
   constructor(companyId: string) {
-    super(`budget hard cap reached for company "${companyId}" — model call skipped`);
+    super(`budget hard cap reached for company "${companyId}", so the model was not called`);
     this.name = 'BudgetBlockedCompletionError';
   }
 }
@@ -56,8 +61,9 @@ export async function runGovernedCompletion(
   deps: GovernedCompletionDeps,
   input: GovernedCompletionInput,
 ): Promise<string> {
-  if (deps.isBudgetBlocked?.(input.companyId)) {
-    throw new BudgetBlockedCompletionError(input.companyId);
+  const { companyId, employeeId } = input;
+  if (deps.isBudgetBlocked?.({ companyId, employeeId })) {
+    throw new BudgetBlockedCompletionError(companyId);
   }
   const now = deps.now ?? Date.now;
   const accounting = deps.accounting ?? null;
@@ -65,38 +71,30 @@ export async function runGovernedCompletion(
 
   const runId =
     accounting?.runsRepo.start({
-      employeeId: input.employeeId,
+      employeeId,
       provider: resolved.providerName,
       model: resolved.model,
       kind: 'agentic',
     }) ?? null;
 
+  const calls = createModelCalls({
+    calcCost: accounting?.calcCost ?? (() => '0'),
+    provider: resolved.providerName,
+    model: resolved.model,
+  });
   const startedAt = now();
   let text = '';
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let cachedInputTokens: number | undefined;
-  let cacheWriteTokens: number | undefined;
   let streamError: unknown = null;
   try {
-    for await (const chunk of streamAgent({
+    ({ text } = await calls.ask({
       providerFactory: resolved.stream,
       system: input.system,
       messages: [{ role: 'user', content: input.prompt }],
       ...(input.signal ? { signal: input.signal } : {}),
       ...(runId ? { runId } : {}),
-      companyId: input.companyId,
-      employeeId: input.employeeId,
-    })) {
-      if (chunk.kind === 'delta') {
-        text += chunk.delta;
-      } else if (chunk.kind === 'done') {
-        promptTokens = chunk.usage.promptTokens;
-        completionTokens = chunk.usage.completionTokens;
-        cachedInputTokens = chunk.usage.cachedInputTokens;
-        cacheWriteTokens = chunk.usage.cacheWriteTokens;
-      }
-    }
+      companyId,
+      employeeId,
+    }));
   } catch (err) {
     streamError = err;
   }
@@ -106,19 +104,8 @@ export async function runGovernedCompletion(
     // provider that billed tokens before failing still spent the budget.
     accounting.runsRepo.finish(runId, {
       status: streamError ? 'error' : 'success',
-      promptTokens,
-      completionTokens,
-      cacheReadTokens: cachedInputTokens ?? 0,
-      cacheWriteTokens: cacheWriteTokens ?? 0,
+      ...calls.bill(),
       latencyMs: Math.max(0, now() - startedAt),
-      costUsd: accounting.calcCost({
-        provider: resolved.providerName,
-        model: resolved.model,
-        promptTokens,
-        completionTokens,
-        ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-        ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-      }),
       ...(streamError
         ? { error: streamError instanceof Error ? streamError.message : String(streamError) }
         : {}),

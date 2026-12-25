@@ -1,6 +1,6 @@
 {
   "name": "@team-x/role-schema",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -9,16 +9,16 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run"
   },
   "dependencies": {
     "@team-x/shared-types": "workspace:*",
     "yaml": "^2.8.3",
-    "zod": "^3.23.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "typescript": "5.5.4",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

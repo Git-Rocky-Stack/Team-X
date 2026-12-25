@@ -38,14 +38,11 @@
 ```
 ┌─────────┐     ┌──────────────┐     ┌──────────┐     ┌──────────┐
 │  Open   │────▶│ In Progress  │────▶│ Blocked  │────▶│   Done   │
-│ [HOLD]  │     │   [EXEC]     │     │ [NO-GO]  │     │  [GO]    │
 └─────────┘     └──────────────┘     └──────────┘     └──────────┘
      ▲                                   │                 │
      │                                   │                 │
-     └───────────────────────────────────┘                 │
-                   Drag to any lane                       │
-                                                          │
-                                                   Drag out of Done to reopen
+     └───────────────────────────────────┴─────────────────┘
+          Any status can follow any other, including Done
 ```
 
 | Status | Meaning | When to Use |
@@ -55,7 +52,7 @@
 | **Blocked** | Waiting on dependency or decision | External blockage, needs input, cannot proceed |
 | **Done** | Work completed | Verified deliverable, resolved issue, finished task |
 
-**Reopening:** Drag a Done card back to Open or In Progress on the Kanban board to resume work; there is no "Reopen" button. The audit trail preserves the original completion.
+**Reopening:** Drag a Done card back to Open or In Progress, or change **Status** in the ticket. The audit trail preserves the original completion.
 
 ### Priority Levels
 
@@ -92,21 +89,19 @@ The classifier extracts:
 
 ### Method 2: Tickets Tab (Full Control)
 
-**Advantages:** Full field access, attachments, participant selection, project linking
+**Advantages:** Every field in one form
 
 **Steps:**
-1. Click **Tickets** in top navigation
-2. Click **Create Ticket** button (top-right)
+1. Click **Tickets** in the left rail
+2. Click **Create Ticket** (top right)
 3. Fill in fields:
    - **Title**: Short, specific description
-   - **Description**: Full requirements (use rich text for formatting)
-   - **Priority**: Select from dropdown
-   - **Assignee**: Choose owner (optional; unassigned tickets stay in Open)
-   - **Participants**: Add collaborators (optional)
-   - **Project**: Link to initiative (optional)
-   - **Due Date**: Set deadline (optional)
-   - **Attachments**: Add vault files (optional)
-4. Click **Create**
+   - **Description**: Full requirements
+   - **Assignee**: Choose owner (optional; an assigned employee starts work as soon as the ticket is filed)
+   - **Priority**: Low, Medium, High or Critical
+   - **Due date**: Set deadline (optional)
+4. Click **Create Ticket**
+5. To add people or files, open the ticket. To link it to a project, open the project and add the ticket there
 
 ### Method 3: Task Planner (Decomposition)
 
@@ -122,7 +117,7 @@ The Task Planner:
 1. Analyzes the project scope
 2. Generates 5-10 subtask tickets (configurable via `planner_max_tickets`)
 3. Assigns each subtask using workload scoring (role-fit + availability)
-4. Shows amber confirmation gate before creating tickets
+4. Asks you to confirm before creating tickets
 5. Writes all tickets to the queue with proper assignees
 
 See [Task Planner documentation](../task-planner.md) for full details.
@@ -154,16 +149,19 @@ See [Task Planner documentation](../task-planner.md) for full details.
 ### Reading the Board
 
 **Column counts** tell you queue health:
-- **Open (HOLD lamp)**: Backlog → High count = need capacity or prioritization
-- **In Progress (EXEC lamp)**: Active work → Low count = good flow, High count = WIP scattering
-- **Blocked (NO-GO lamp)**: Stalled work → Any count > 0 needs attention
-- **Done (GO lamp)**: Completed work → Review before archival to verify quality
+- **Open** (unlit lamp): Backlog → High count = need capacity or prioritization
+- **In progress** (blue lamp): Active work → Low count = good flow, High count = WIP scattering
+- **Blocked** (amber lamp): Stalled work → Any count > 0 needs attention
+- **Done** (green lamp): Completed work → Review before archival to verify quality
+
+In a window narrower than 1280 pixels, the board shows two columns by two.
 
 **Card information at a glance:**
 - **Title**: What the work is
 - **Assignee**: Who owns it (blank = unassigned)
 - **Priority lamp**: Urgency level (Critical / High light a lamp; Medium / Low stay unlit)
-- **Project tag** (if linked): Which initiative
+- **Due date**: Shown when set; reads "Overdue" in red once it has passed
+- **Labels**: Shown when the ticket has any
 
 **Drag-and-drop:** Move cards between columns to update status. The audit log records every status change.
 
@@ -171,54 +169,50 @@ See [Task Planner documentation](../task-planner.md) for full details.
 
 ## Ticket Detail Panel
 
-Click any ticket card to open the **detail rail** on the right. It stacks the ticket's identity, live status, collaboration, and full discussion in one scrollable column. Everything in the rail is read-and-collaborate: **status is not editable here**; you change it by dragging the card between Kanban columns.
+Click any ticket card to open it in a drawer over the board. The drawer holds the ticket's status, people, files, and full discussion in one scrollable column. You can change **Status** and **Assignee** here.
 
 ### Identity & Status
 
-The top of the rail carries the ticket's identity and two **non-interactive** stencil word-lamps:
-
-- **Ticket ID**: the short 8-character identifier, shown as a mono tag beside the "Detail rail" label.
-- **Title**: the ticket's headline.
-- **Status lamp**: reflects the current column and **cannot be changed from the rail**; drag the card between columns to change status (see [Updating Status](#updating-status)). Lamp words: **HOLD** (amber) = Open, **EXEC** (teal) = In Progress, **NO-GO** (red) = Blocked, **GO** (green) = Done.
-- **Priority lamp**: **NO-GO** (red) = Critical, **HOLD** (amber) = High, unlit = Medium / Low.
-- **Assignee**: the owner's avatar and name, or "Unassigned".
-- **Close (×)**: dismisses the rail. There is no `⋮` overflow menu, no status dropdown, and no "Reopen" button anywhere in the rail.
+- **Title**: the ticket's headline, with a **Close** button that closes the drawer.
+- **Status lamp**: the current status in words, followed by priority, due date, closing date and labels.
+- **Status**: pick Open, In progress, Blocked or Done (see [Updating Status](#updating-status)).
+- **Assignee**: pick who owns the ticket. Work can change hands, but an assigned ticket cannot go back to unassigned.
 
 ### Description & Ticket Memory
 
 - **Description**: the full requirements text, shown when the ticket has one.
-- **Ticket memory**: a memory card exposing the latest digest and the resumable checkpoint trail behind this ticket's thread (see [Ticket Memory](#ticket-memory)).
+- **Ticket memory**: one line below the discussion, once the thread has a digest or checkpoint (see [Ticket Memory](#ticket-memory)).
 
 ### Participants
 
-- Lists every employee on the ticket thread; the assignee is tagged **Owner**.
-- Add a participant with the employee picker, or remove one with the ✕ control on their chip.
+- **People** lists every employee on the ticket thread; the owner is marked "assignee".
+- Pick someone from **Add someone to the discussion**, or click **Remove** beside a name.
 - New participants inherit the full thread history.
 
 ### Attachments
 
-- Vault files linked to this ticket: source material, requirements docs, reference designs.
-- Click **Attach** to pick a file from the company vault; agent-created deliverables can be attached the same way.
+- **Files** lists the vault files linked to this ticket: source material, requirements docs, reference designs.
+- Pick a file from **Attach a file from the vault**; agent-created deliverables can be attached the same way.
 
 ### Discussion Thread
 
 The heart of the ticket: the full conversation history, newest at the bottom.
 
 **What you see:**
-- **Your messages**: highlighted with the armed-red tint and labeled "You".
-- **Employee replies**: plain cards labeled with the agent's name.
-- **System notes**: centered, italic status lines for automated events.
+- **Your messages**: labeled "You".
+- **Employee replies**: labeled with the employee's name.
+- **System notes**: short status lines for automated events.
 
 **Thread behavior:**
-- **Streaming**: employee responses appear token-by-token in real time.
 - **History**: the full conversation is preserved from creation to close.
-- **Composer**: type a comment and press **Enter** (or **Send**) to post; **Shift+Enter** inserts a newline.
-- **Empty state**: a "No discussion yet." standby lamp shows until the first message lands.
+- **Composer**: type a comment and press **Ctrl/Cmd+Enter** (or **Comment**) to post; **Enter** inserts a newline.
+- **Empty state**: "Nothing said yet." shows until the first message lands.
 
 ### Closing
 
-- The composer footer carries a single **Close Ticket** button (alongside the comment **Send** button).
-- Once the ticket is Done, the composer is replaced by a "Ticket closed on <date>" line. Reopening is not a rail action; drag the card out of **Done** on the board to resume work.
+- Set **Status** to Done. The header then shows the date it was closed.
+- To reopen the ticket, set **Status** back to Open or In progress.
+- A ticket whose work an agent reviews and rejects reopens by itself, with the same employee.
 
 ---
 
@@ -237,7 +231,7 @@ When a human adds a comment to a ticket thread:
 **Example scenario:**
 
 ```
-Ticket #42: "Fix login bug"
+Ticket: "Fix login bug"
 - Created by: You (human)
 - Participants: Mike (SWE), Sarah (QA)
 - Thread history:
@@ -290,14 +284,7 @@ Long-running ticket threads accumulate context. Team-X uses **digests** and **ch
 
 ### Memory Card
 
-Inside the ticket detail panel, the **Memory Card** shows:
-
-| Field | Meaning |
-|-------|---------|
-| **Digest Status** | Current digest summary of thread |
-| **Last Checkpoint** | When state was last snapshotted |
-| **Token Count** | Total tokens in thread context |
-| **Context Budget** | How many tokens remain before truncation |
+Once a thread has a digest or a checkpoint, the ticket shows one line below the discussion: "Remembers:" and a short summary. Click **Inspect** to see the digest and checkpoints in Autonomy → Memory.
 
 ### When Memory Matters
 
@@ -306,7 +293,7 @@ Inside the ticket detail panel, the **Memory Card** shows:
 **Problem:** If you comment "What did we decide about the error handling?", the employee needs to scroll through 50 messages to find the answer.
 
 **Solution:**
-1. Check the Memory Card for digest summary
+1. Read the "Remembers:" line for the digest summary
 2. If digest doesn't capture it, ask for checkpoint: "Summarize our error handling decision and checkpoint it"
 3. Future questions reference the checkpoint instead of replaying raw history
 
@@ -336,7 +323,7 @@ Configure default memory behavior in **Settings → Memory**:
 1. CREATE
    - You: Press Ctrl+K → "File a critical ticket: login crashes on Safari"
    - System: Classifies intent, prompts for priority (you select Critical)
-   - Result: Ticket #47 created in Open, assigned to Mike (SWE)
+   - Result: the ticket is created in Open, assigned to Mike (SWE)
 
 2. ASSIGN & START
    - Mike sees ticket in his queue, status changes to In Progress
@@ -409,7 +396,7 @@ Configure default memory behavior in **Settings → Memory**:
 - No extra prompting needed → they "own" the work
 
 **Reassigning:**
-- Open ticket detail → change Assignee field
+- Open the ticket → change **Assignee**
 - Previous assignee notified, new assignee receives ticket
 - Audit log records the reassignment
 
@@ -423,24 +410,27 @@ Configure default memory behavior in **Settings → Memory**:
 **Method 1: Drag and drop (primary)**
 - Drag the ticket card between columns on the Kanban board (Open / In Progress / Blocked / Done)
 - Status updates automatically, and the audit log records the change
-- The status lamp in the detail rail is display-only: there is no status dropdown
 
-**Method 2: Command Palette**
+**Method 2: In the ticket**
+- Open the ticket and pick a new **Status**
+
+**Method 3: Command Palette**
 ```
-Press Ctrl+K → "Close ticket #47"
-Press Ctrl+K → "Mark ticket #42 as blocked"
+Press Ctrl+K → "Close the login bug"
+Press Ctrl+K → "Reopen the auth bug"
 ```
 
 ### Managing Participants
 
 **Adding participants:**
-- Open ticket detail → Activity section → Participants
-- Click "Add participant" → select employee(s)
+- Open the ticket → **People**
+- Pick an employee from **Add someone to the discussion**
 - New participants see full thread history
 
 **Removing participants:**
-- Click "×" next to participant name
+- Click **Remove** beside the participant's name
 - They lose access to future thread updates
+- They stay off the ticket until you add them again or give them the ticket. Work scheduled for them on it reaches them in their own chat
 - Historical comments remain visible
 
 **Why add participants?**
@@ -451,10 +441,9 @@ Press Ctrl+K → "Mark ticket #42 as blocked"
 ### Attaching Files
 
 **From vault:**
-1. Open ticket detail → Activity section → Attachments
-2. Click "Attach file"
-3. Select from vault files
-4. File appears in ticket, visible to all participants
+1. Open the ticket → **Files**
+2. Pick a file from **Attach a file from the vault**
+3. File appears in ticket, visible to all participants
 
 **Agent-created files:**
 When an employee creates a deliverable (code, doc, design):
@@ -473,14 +462,14 @@ When an employee creates a deliverable (code, doc, design):
 ### Closing and Reopening
 
 **Closing:**
-1. Click **Close Ticket** at the bottom of the detail rail
+1. Set **Status** to Done in the ticket, or drag the card to Done
 2. Card moves to the Done column
 3. Assignee and participants notified
 4. Audit log records closure
 
 **Reopening:**
-1. Drag the card out of **Done** (back to Open or In Progress) on the Kanban board; there is no "Reopen" button
-2. Work resumes and the comment composer becomes available again
+1. Set **Status** back to Open or In progress, or drag the card out of **Done**
+2. Work resumes
 3. The assignee is retained (reassign if needed)
 4. The audit log preserves the original completion alongside the reopen
 
@@ -532,7 +521,7 @@ See attached API spec for endpoint details.
 - Project card shows completion percentage
 - Easy to answer "How is Q2 Launch going?"
 
-**How:** In ticket detail, select Project from dropdown. Project must exist first.
+**How:** Open the project from the Projects board and pick the ticket from **Add a ticket**.
 
 ### 4. Add Participants Proactively
 
@@ -561,8 +550,8 @@ See attached API spec for endpoint details.
 - Deadlines slip
 
 **Daily rhythm:**
-1. Mission Control → check "Blocked Work" metric
-2. If > 0, click to filter blocked tickets
+1. Mission Control → check the **Blocked** metric
+2. If > 0, click it to open the ticket board and read the Blocked column
 3. Read block reason, unblock or reassign
 
 ### 7. Close Tickets Explicitly
@@ -598,8 +587,8 @@ See attached API spec for endpoint details.
 **Diagnosis:** Memory budget exceeded, oldest messages dropped
 
 **Fix:**
-1. Check Memory Card in ticket detail
-2. Increase **Pack Budget** in Settings → Memory
+1. Check the "Remembers:" line in the ticket
+2. Increase **Context for every agent turn** in Settings → Agents → Memory
 3. Ask employee to summarize and checkpoint key decisions
 
 ### "Ticket shows in wrong column"
@@ -615,12 +604,11 @@ See attached API spec for endpoint details.
 
 **Diagnosis:**
 - Wrong workspace selected?
-- Ticket filtered out?
-- Accidentally deleted?
+- Moved to another column?
 
 **Fix:**
 1. Check workspace switcher (top-left)
-2. Clear filters (search, status, assignee)
+2. Look in every column, including Done
 3. Check Audit log for ticket creation event
 
 ---

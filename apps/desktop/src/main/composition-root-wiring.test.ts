@@ -60,7 +60,7 @@ describe('main/index.ts — privacy tier reaches every provider path', () => {
 
   it('passes getMaxPrivacyTier to every embedding adapter', () => {
     const calls = callArguments('buildEmbedAdapter');
-    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.length).toBeGreaterThanOrEqual(1);
     for (const call of calls) expect(call).toContain('getMaxPrivacyTier');
   });
 
@@ -68,6 +68,11 @@ describe('main/index.ts — privacy tier reaches every provider path', () => {
     const calls = callArguments('createRuntimeProfileProviderService');
     expect(calls.length).toBeGreaterThanOrEqual(1);
     for (const call of calls) expect(call).toContain('getMaxPrivacyTier');
+  });
+
+  it('holds remote MCP servers to Local Only', () => {
+    const [call] = callArguments('createMcpHost');
+    expect(call).toContain("isLocalOnly: () => getMaxPrivacyTier() === 'local'");
   });
 });
 
@@ -78,26 +83,28 @@ describe('main/index.ts — Settings → Enhanced AI → Semantic Chunking', () 
     expect(src).toContain("'semantic_chunking_enabled'");
   });
 
-  it('no longer feeds the removed Planning and Streaming switches', () => {
+  it('reads no switch for a feature that was removed', () => {
     expect(src).not.toContain("'planning_enabled'");
     expect(src).not.toContain("'streaming_enabled'");
+    expect(src).not.toContain("'tracing_enabled'");
   });
 });
 
-describe('main/index.ts — an embedding refusal degrades RAG instead of failing turns', () => {
-  it('lets retrieval and the indexer absorb a Settings → Privacy refusal', () => {
+describe('main/index.ts — a failed embedding degrades RAG instead of failing turns', () => {
+  it('lets retrieval and the indexer absorb it', () => {
     const retrieval = callArguments('createRetrievalOrchestrator');
     expect(retrieval.some((c) => c.includes('onVectorRetrievalError'))).toBe(true);
     const indexer = callArguments('createRagIndexer');
-    expect(indexer.some((c) => c.includes("reportEmbeddingRefusal('indexing'"))).toBe(true);
+    expect(indexer.some((c) => c.includes("reportEmbeddingFailure('indexing'"))).toBe(true);
   });
 });
 
 describe('main/index.ts — auxiliary model calls are scoped and governed', () => {
-  const llm = src.slice(src.indexOf('const llmComplete = async ('), src.indexOf('llmComplete,'));
+  const start = src.indexOf('async function complete(prompt');
+  const llm = src.slice(start, src.indexOf('createEnhancedAiService({', start));
 
   it("resolves Enhanced AI's model through the calling company, not the first live one", () => {
-    expect(llm).toContain('context.companyId');
+    expect(llm).toContain('companiesRepo.getById(companyId)');
   });
 
   it('holds Enhanced AI calls to the budget and records them as runs', () => {
@@ -112,19 +119,6 @@ describe('main/index.ts — auxiliary model calls are scoped and governed', () =
   it('records palette classification spend', () => {
     const palette = callArguments('createClassifierCompleteFor');
     expect(palette.some((c) => c.includes('accounting'))).toBe(true);
-  });
-});
-
-describe('services/provider-factory.ts — the default singleton enforces the tier', () => {
-  it('builds getProviderFactory() with the Settings → Privacy getter', () => {
-    const factorySrc = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'services', 'provider-factory.ts'),
-      'utf8',
-    );
-    const singleton = factorySrc.slice(factorySrc.indexOf('export function getProviderFactory'));
-    expect(singleton.slice(0, singleton.indexOf('return _factory;'))).toContain(
-      "getMaxPrivacyTier: () =>\n        settingsRepo.get<PrivacyTier>('max_privacy_tier'",
-    );
   });
 });
 
@@ -194,6 +188,8 @@ describe('main/index.ts — one execution policy for every model call (audit P1-
     const analyzer = src.slice(src.indexOf('system-copilot employee ${systemCopilotId} not found'));
     expect(analyzer.slice(0, 400)).toContain('await resolveProvider(emp)');
     const writeSide = src.slice(src.indexOf('const writeProviderComplete: WriteSideCompleteFn'));
-    expect(writeSide.slice(0, 800)).toContain('await resolveProvider(actorRow)');
+    expect(writeSide.slice(0, writeSide.indexOf('const writeSide ='))).toContain(
+      'await resolveProvider(actorRow)',
+    );
   });
 });

@@ -95,11 +95,11 @@ describe('PrivacySection — blocked-provider readout', () => {
     expect(within(well).getByText('Open-Source Cloud')).toBeVisible();
   });
 
-  it('marks each refused provider with a steady NO-GO lamp, not an icon', async () => {
+  it('marks each refused provider with a Blocked lamp, not an icon', async () => {
     const { container } = renderSection();
     const well = await blockedWell(container);
 
-    expect(within(well).getAllByText('NO-GO')).toHaveLength(2);
+    expect(within(well).getAllByText('Blocked')).toHaveLength(2);
   });
 
   it('spells out what happens to runs on a refused provider', async () => {
@@ -137,8 +137,8 @@ describe('PrivacySection — blocked-provider readout', () => {
     const well = await blockedWell(container);
 
     expect(within(well).getByText('No configured provider is blocked at this tier.')).toBeVisible();
-    expect(within(well).getByText('CLEAR')).toBeVisible();
-    expect(within(well).queryByText('NO-GO')).toBeNull();
+    expect(within(well).getByText('Clear')).toBeVisible();
+    expect(within(well).queryByText('Blocked')).toBeNull();
   });
 
   it('keeps the per-provider availability list', async () => {

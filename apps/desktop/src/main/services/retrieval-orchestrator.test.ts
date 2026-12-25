@@ -228,7 +228,7 @@ describe('createRetrievalOrchestrator', () => {
 // that augment the existing pipeline without changing its output contract:
 //   1. Before the per-query loop runs, the latest user message is run
 //      through `QueryExpansionService.expand()` (with the per-company
-//      EntityContext) to generate semantic + synonym + entity-substitution
+//      EntityContext) to generate semantic + entity-substitution
 //      variants. Variants merge with the 3-query base from
 //      `shapeRetrievalQueries`, deduped, capped at MAX_EXPANDED_QUERIES (8).
 //   2. After the orchestrator's composite scorer runs, the top-N
@@ -247,8 +247,6 @@ function buildEntityContext(): EntityContext {
     companyId: 'co-1',
     employees: [{ id: 'emp-cmo', name: 'Iris', aliases: [] }],
     projects: [{ id: 'P-1', name: 'CMO Onboarding', aliases: [] }],
-    goals: [{ id: 'G-1', name: 'Hire CMO', aliases: [] }],
-    tickets: [{ id: 'T-42', title: 'CMO onboarding blocked', tags: [] }],
   };
 }
 
@@ -295,7 +293,7 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
       const orchestrator = createRetrievalOrchestrator(
         makeDeps({
           vectorRetrieve,
-          queryExpansion: createQueryExpansionService({ hydeEnabled: false }),
+          queryExpansion: createQueryExpansionService(),
           entityContextProvider: () => buildEntityContext(),
         }),
       );
@@ -326,8 +324,6 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
         expand: vi.fn(async () => {
           throw new Error('LLM unavailable');
         }),
-        retrieveWithExpansion: vi.fn(),
-        getStats: () => ({ totalExpansions: 0, avgExpansionsPerQuery: 0, methodCounts: {} }),
       };
 
       const orchestrator = createRetrievalOrchestrator(
@@ -365,8 +361,6 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
           vectorRetrieve: async () => [],
           queryExpansion: {
             expand: expandFn,
-            retrieveWithExpansion: vi.fn(),
-            getStats: () => ({ totalExpansions: 0, avgExpansionsPerQuery: 0, methodCounts: {} }),
           },
           // entityContextProvider intentionally omitted.
         }),
@@ -390,13 +384,9 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
       const flood = Array.from({ length: 50 }, (_, i) => `expansion variant ${i}`);
       const prolificExpansion = {
         expand: vi.fn(async () => ({
-          original: 'q',
           expansions: flood,
           weights: flood.map(() => 1),
-          method: 'combined' as const,
         })),
-        retrieveWithExpansion: vi.fn(),
-        getStats: () => ({ totalExpansions: 0, avgExpansionsPerQuery: 0, methodCounts: {} }),
       };
 
       const orchestrator = createRetrievalOrchestrator(
@@ -451,10 +441,11 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
             id === 'V-design-spec'
               ? {
                   id,
-                  companyId: 'co-1',
-                  title: 'API design spec',
-                  contentText: 'Authoritative vault file design spec for the API surface.',
-                  createdAt: 1,
+                  originalName: 'API design spec',
+                  mimeType: 'text/markdown',
+                  sizeBytes: 57,
+                  extractedText: 'Authoritative vault file design spec for the API surface.',
+                  tagsJson: '[]',
                   updatedAt: Date.UTC(2026, 3, 21, 10, 0, 0),
                 }
               : null,
@@ -513,7 +504,6 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
           ],
           reranker: {
             rerank: failingRerank,
-            getStats: () => ({ totalReranks: 0, totalCandidates: 0, avgCandidatesPerRerank: 0 }),
           },
         }),
       );
@@ -591,7 +581,6 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
           ],
           reranker: {
             rerank,
-            getStats: () => ({ totalReranks: 0, totalCandidates: 0, avgCandidatesPerRerank: 0 }),
           },
         }),
       );
@@ -636,14 +625,15 @@ describe('createRetrievalOrchestrator — H10 audit (2026-05-07): wired query ex
             id === 'V-1'
               ? {
                   id,
-                  companyId: 'co-1',
-                  title: 'CMO onboarding plan',
-                  contentText: 'Vault file: CMO onboarding plan with concrete steps',
-                  createdAt: 1,
+                  originalName: 'CMO onboarding plan',
+                  mimeType: 'text/markdown',
+                  sizeBytes: 51,
+                  extractedText: 'Vault file: CMO onboarding plan with concrete steps',
+                  tagsJson: '[]',
                   updatedAt: Date.UTC(2026, 3, 20, 10, 0, 0),
                 }
               : null,
-          queryExpansion: createQueryExpansionService({ hydeEnabled: false }),
+          queryExpansion: createQueryExpansionService(),
           entityContextProvider: () => buildEntityContext(),
           reranker: createRerankerService(createLexicalCrossEncoder()),
         }),

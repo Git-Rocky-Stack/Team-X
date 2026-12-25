@@ -1,12 +1,7 @@
 /**
- * Renderer level displays vs. the role-pack level spelling.
- *
- * An employee hired from a Senior Management role reaches the renderer with
- * `level: 'senior_management'`: the hire handler copies the role frontmatter
- * verbatim and `rowToEmployee` passes it through. The floor view and the org
- * chart node both key their level tables on the hyphenated
- * `'senior-management'`, so these tests render the real components with an
- * employee whose level is read out of a shipped Senior Management role file.
+ * Role packs spell a level `senior_management` where the app writes
+ * `senior-management`, and the hire handler copies the pack's spelling. The
+ * level here is read from a shipped role file.
  *
  * @vitest-environment jsdom
  */
@@ -17,11 +12,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Employee } from '@team-x/shared-types';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { FloorView } from './dashboard/floor-view.js';
-import { OrgChartNode } from './orgchart/org-chart-node.js';
 
 const currentDirname = dirname(fileURLToPath(import.meta.url));
 // apps/desktop/src/renderer/src/features -> repo root is up 6 directories.
@@ -58,39 +52,10 @@ function hiredVp(): Employee {
   };
 }
 
-const noop = () => undefined;
-
-describe('renderer level displays for a hired Senior Management employee', () => {
-  it('floor view: files the employee under Sr. Mgmt, not the unrecognized-level bucket', () => {
+describe('a hired Senior Management employee', () => {
+  it('sits with senior management on the floor, not with the unrecognized levels', () => {
     render(<FloorView employees={[hiredVp()]} />);
-    expect(screen.getByText('Sr. Mgmt (1)')).toBeInTheDocument();
-    expect(screen.queryByText('other (1)')).not.toBeInTheDocument();
-  });
-
-  it('floor view: labels the cell Sr. Mgmt and gives it the senior-management bezel', () => {
-    render(<FloorView employees={[hiredVp()]} />);
-    const cell = screen.getByRole('button', { name: /Dana Okafor/ });
-    expect(within(cell).getByText('Sr. Mgmt')).toBeInTheDocument();
-    expect(cell.className).toContain('border-[var(--led-hold-edge)]');
-  });
-
-  it('org chart node: shows the canonical level with the senior-management palette', () => {
-    render(
-      <ul>
-        <OrgChartNode
-          employee={hiredVp()}
-          depth={0}
-          childCount={0}
-          managerOptions={[]}
-          onChat={noop}
-          onProfile={noop}
-          onPromote={noop}
-          onFire={noop}
-          onSetManager={noop}
-        />
-      </ul>,
-    );
-    const badge = screen.getByText('senior-management');
-    expect(badge.className).toContain('text-[var(--silver)]');
+    expect(screen.getByRole('heading', { name: 'Senior management' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Other' })).toBeNull();
   });
 });

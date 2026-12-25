@@ -16,7 +16,7 @@ const PACKAGE_VERSION = app.getVersion();
  * Displays app metadata, MIT license notice, GitHub repository link,
  * and credits. Opens URLs in the default browser.
  */
-export function showAboutDialog(): void {
+function showAboutDialog(): void {
   // BrowserWindow.fromWebContents expects a WebContents instance, not a
   // string id — the previous call (`fromWebContents('about-strategia-x' as any)`)
   // always returned null and only the fallback ever ran. The fallback is
@@ -64,7 +64,7 @@ export function showAboutDialog(): void {
  * macOS would extend this with an app-level menu, but Phase 1
  * targets Windows 11 first.
  */
-export function buildMenuTemplate(): Electron.MenuItemConstructorOptions[] {
+function buildMenuTemplate(): Electron.MenuItemConstructorOptions[] {
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       role: 'fileMenu',

@@ -1,6 +1,6 @@
 # Autonomy Control Plane
 
-The **Autonomy** tab is the operating control plane for Team-X execution. Mission Control shows what is happening now; Autonomy explains why execution is allowed, how it is governed, and which recurring or external systems are shaping the workload.
+**Autonomy** is the operating control plane for Team-X execution. Mission Control shows what is happening now; Autonomy explains why execution is allowed, how it is governed, and which recurring or external systems are shaping the workload.
 
 Use this page when preparing unattended work, reviewing runtime health, approving risky actions, or turning repeated failures into durable tickets.
 
@@ -9,7 +9,7 @@ Use this page when preparing unattended work, reviewing runtime health, approvin
 | Subview | Use it for |
 |---------|------------|
 | Doctor | Run deterministic readiness checks for database integrity, backups, runtime posture, secrets, providers, MCP health, and budget blockers. |
-| Benchmarks | Replay deterministic autonomy scenarios and inspect pass rates, duplicate-work prevention, recovery timing, spend, and artifact evidence. |
+| Bench | Replay deterministic autonomy scenarios and inspect pass rates, duplicate-work prevention, recovery timing, spend, and artifact evidence. |
 | Improve | Run the agent self-improvement loop and review open improvement tickets plus recent loop history. |
 | Runtimes | Bind employees to explicit execution profiles and inspect live runtime posture. |
 | Routines | Define recurring operating loops that materialize as visible work instead of hidden background automation. |
@@ -23,7 +23,7 @@ Use this page when preparing unattended work, reviewing runtime health, approvin
 
 The **Improve** subview turns operational patterns into ordinary tickets so the team fixes process problems through the same durable queue as product work. It is the user-facing agent self-improvement loop: the loop does not silently patch behavior, hide failures, or mutate role prompts without review. It opens visible correction tickets.
 
-When you click **Run Improvement Loop**, Team-X inspects recent events and tickets for these signals:
+When you click **Scan Now**, Team-X inspects recent events and tickets for these signals:
 
 - repeated `work.failed` events
 - `runtime.execution.failed` or `runtime.session.stale` events
@@ -55,10 +55,10 @@ The loop dedupes by signal so rerunning it is safe. If the same blocked-ticket o
 
 Before launching long or external work:
 
-1. Run **Doctor** to confirm the workspace is ready.
+1. Open **Doctor** to confirm the workspace is ready.
 2. Check **Runtimes** so every employee has explicit execution posture.
 3. Review **Budgets** and **Approvals** so spend and authority blockers are visible before work starts.
-4. Use **Benchmarks** when you need repeatable evidence that runtime mechanics still behave correctly.
+4. Use **Bench** when you need repeatable evidence that runtime mechanics still behave correctly.
 5. Run **Improve** after failures, stalls, or a heavy work session so repeated problems become actionable correction tickets.
 6. Inspect **Artifacts** and **Memory** when the question is what a runtime produced or what context a long thread retained.
 

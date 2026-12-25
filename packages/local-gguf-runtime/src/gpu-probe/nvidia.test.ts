@@ -26,7 +26,7 @@ describe('parseNvidiaSmiCsv', () => {
     ].join('\n');
     const out = parseNvidiaSmiCsv(raw);
     expect(out.devices).toHaveLength(2);
-    expect(out.devices[1].name).toBe('NVIDIA GeForce RTX 3090');
+    expect(out.devices[1]?.name).toBe('NVIDIA GeForce RTX 3090');
   });
 
   it('returns empty devices on empty input', () => {
@@ -37,8 +37,8 @@ describe('parseNvidiaSmiCsv', () => {
   it('tolerates extra whitespace', () => {
     const raw = '  NVIDIA RTX A6000  ,  49152 MiB  ,  535.86  ,  8.6  ';
     const out = parseNvidiaSmiCsv(raw);
-    expect(out.devices[0].vramMb).toBe(49152);
-    expect(out.devices[0].name).toBe('NVIDIA RTX A6000');
+    expect(out.devices[0]?.vramMb).toBe(49152);
+    expect(out.devices[0]?.name).toBe('NVIDIA RTX A6000');
   });
 
   it('parses the real dual-TITAN S2 fixture format', () => {
@@ -48,8 +48,8 @@ describe('parseNvidiaSmiCsv', () => {
     ].join('\n');
     const out = parseNvidiaSmiCsv(raw);
     expect(out.devices).toHaveLength(2);
-    expect(out.devices[0].vramMb).toBe(12288);
-    expect(out.devices[0].backend).toBe('cuda');
+    expect(out.devices[0]?.vramMb).toBe(12288);
+    expect(out.devices[0]?.backend).toBe('cuda');
     expect(out.driverVersion).toBe('582.28');
   });
 
@@ -57,7 +57,7 @@ describe('parseNvidiaSmiCsv', () => {
     const raw = ['NVIDIA GeForce GTX TITAN X, 12288 MiB, 582.28, 5.2', ''].join('\r\n');
     const out = parseNvidiaSmiCsv(raw);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].vramMb).toBe(12288);
+    expect(out.devices[0]?.vramMb).toBe(12288);
     expect(out.driverVersion).toBe('582.28');
   });
 });
@@ -74,7 +74,7 @@ describe('probeNvidia', () => {
     };
     const result = await probeNvidia(deps);
     expect(result.available).toBe(true);
-    expect(result.devices[0].vramMb).toBe(24564);
+    expect(result.devices[0]?.vramMb).toBe(24564);
     expect(result.driverVersion).toBe('555.42');
   });
 

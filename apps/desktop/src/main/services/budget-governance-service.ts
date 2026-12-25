@@ -1,11 +1,7 @@
 import type {
   ActorKind,
-  ApprovalDecision,
   ApprovalItem,
   ApprovalItemStatus,
-  BudgetAlertLevel,
-  BudgetApprovalRequestedPayload,
-  BudgetCompanyPausedPayload,
   BudgetExceededPayload,
   BudgetLedgerEntry,
   BudgetOverview,
@@ -17,20 +13,36 @@ import type {
   BudgetPolicyUpdatedPayload,
   BudgetScopeKind,
   BudgetWarningPayload,
+  CostStatus,
   EventType,
 } from '@team-x/shared-types';
 
-import type {
-  ApprovalDecisionRow,
-  ApprovalItemRow,
-  BudgetLedgerEntryRow,
-  BudgetPolicyRow,
-  BudgetsRepo,
-} from '../db/repos/budgets.js';
+import { HUMAN_USER_ID } from '../db/human-user.js';
+import type { ApprovalItemRow, BudgetsRepo } from '../db/repos/budgets.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { RoutineRunRow } from '../db/repos/routines.js';
 import type { RunRow } from '../db/repos/runs.js';
 import type { TicketRow } from '../db/repos/tickets.js';
+
+import {
+  type BudgetAdmissionInput,
+  type BudgetAdmissionResult,
+  type BudgetOrchestrator,
+  type BudgetPayer,
+  createBudgetAdmission,
+} from './budget-admission.js';
+import {
+  currentMonthlyWindow,
+  formatUsd,
+  normalizeThreshold,
+  normalizeUsdInput,
+  parseUsd,
+  rowToApprovalDecision,
+  rowToApprovalItem,
+  rowToBudgetLedgerEntry,
+  rowToBudgetPolicy,
+  summarizePolicy,
+} from './budget-records.js';
 
 export interface CreateBudgetPolicyInput {
   companyId: string;
@@ -65,20 +77,6 @@ export interface ListApprovalItemsInput {
   status?: ApprovalItemStatus;
 }
 
-export interface BudgetAdmissionInput {
-  companyId: string;
-  employeeId?: string | null;
-  routineId?: string | null;
-  executionKind: 'routine' | 'agentic' | 'copilot';
-}
-
-export interface BudgetAdmissionResult {
-  allowed: boolean;
-  policy: BudgetPolicySummary | null;
-  reason: string | null;
-  approvalItem: ApprovalItem | null;
-}
-
 export interface BudgetGovernanceServiceDeps {
   budgetsRepo: BudgetsRepo;
   employeesRepo: {
@@ -105,9 +103,7 @@ export interface BudgetGovernanceServiceDeps {
       payload: T;
     }): unknown;
   };
-  orchestrator?: {
-    pauseCompany(companyId: string): Promise<void>;
-  };
+  orchestrator?: BudgetOrchestrator;
   operatorId?: string;
   now?(): number;
   logger?: {
@@ -125,158 +121,11 @@ export interface BudgetGovernanceService {
   getOverview(companyId: string): BudgetOverview;
   listApprovalItems(input: ListApprovalItemsInput): ApprovalItem[];
   assertExecutionAllowed(input: BudgetAdmissionInput): Promise<BudgetAdmissionResult>;
+  /** Whether a cap stops work for this employee now. It only looks: nothing is asked or paused. */
+  isCapReached(payer: BudgetPayer): boolean;
   recordRunSpend(runId: string): Promise<void>;
-}
-
-function parsePayloadJson(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Fall through.
-  }
-  return null;
-}
-
-function formatUsd(value: number): string {
-  return Number.isFinite(value) ? value.toFixed(6) : '0.000000';
-}
-
-function parseUsd(value: string | null | undefined, label: string): number {
-  const parsed = Number(value ?? '');
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`[budgets] ${label} must be a non-negative USD amount`);
-  }
-  return parsed;
-}
-
-function normalizeUsdInput(
-  value: string | null | undefined,
-  label: string,
-): string | null | undefined {
-  if (value === null) return null;
-  if (value === undefined) return undefined;
-  return formatUsd(parseUsd(value, label));
-}
-
-function normalizeThreshold(value: number | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  if (!Number.isFinite(value) || value < 1 || value > 100) {
-    throw new Error('[budgets] warningThresholdPct must be between 1 and 100');
-  }
-  return Math.round(value);
-}
-
-function currentMonthlyWindow(nowMs: number): { startAt: number; endAt: number } {
-  const start = new Date(nowMs);
-  start.setDate(1);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start.getTime());
-  end.setMonth(end.getMonth() + 1);
-  end.setMilliseconds(end.getMilliseconds() - 1);
-  return {
-    startAt: start.getTime(),
-    endAt: end.getTime(),
-  };
-}
-
-function rowToBudgetPolicy(row: BudgetPolicyRow): BudgetPolicy {
-  return {
-    id: row.id,
-    companyId: row.companyId,
-    scopeKind: row.scopeKind as BudgetScopeKind,
-    scopeRefId: row.scopeRefId,
-    period: row.period as BudgetPolicyPeriod,
-    hardCapUsd: row.hardCapUsd,
-    warningThresholdPct: row.warningThresholdPct,
-    autoPause: row.autoPause,
-    requireApprovalAboveUsd: row.requireApprovalAboveUsd,
-    enabled: row.enabled,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function rowToBudgetLedgerEntry(row: BudgetLedgerEntryRow): BudgetLedgerEntry {
-  return {
-    id: row.id,
-    companyId: row.companyId,
-    budgetPolicyId: row.budgetPolicyId,
-    scopeKind: row.scopeKind as BudgetScopeKind,
-    scopeRefId: row.scopeRefId,
-    runId: row.runId,
-    runKind: row.runKind as BudgetLedgerEntry['runKind'],
-    threadId: row.threadId,
-    employeeId: row.employeeId,
-    runtimeProfileId: row.runtimeProfileId,
-    routineId: row.routineId,
-    provider: row.provider,
-    model: row.model,
-    amountUsd: row.amountUsd,
-    occurredAt: row.occurredAt,
-    createdAt: row.createdAt,
-  };
-}
-
-function rowToApprovalItem(row: ApprovalItemRow): ApprovalItem {
-  return {
-    id: row.id,
-    companyId: row.companyId,
-    kind: row.kind as ApprovalItem['kind'],
-    status: row.status as ApprovalItem['status'],
-    priority: row.priority as ApprovalItem['priority'],
-    requestedByOperatorId: row.requestedByOperatorId,
-    requestedByEmployeeId: row.requestedByEmployeeId,
-    subjectRefKind: row.subjectRefKind as ApprovalItem['subjectRefKind'],
-    subjectRefId: row.subjectRefId,
-    summary: row.summary,
-    payload: parsePayloadJson(row.payloadJson),
-    createdAt: row.createdAt,
-    resolvedAt: row.resolvedAt,
-  };
-}
-
-function rowToApprovalDecision(row: ApprovalDecisionRow): ApprovalDecision {
-  return {
-    id: row.id,
-    companyId: row.companyId,
-    approvalKind: row.approvalKind as ApprovalDecision['approvalKind'],
-    approvalRefId: row.approvalRefId,
-    decision: row.decision as ApprovalDecision['decision'],
-    decidedByOperatorId: row.decidedByOperatorId,
-    rationale: row.rationale,
-    payload: parsePayloadJson(row.payloadJson),
-    createdAt: row.createdAt,
-  };
-}
-
-function summarizePolicy(policy: BudgetPolicy, currentSpendUsd: string): BudgetPolicySummary {
-  const spend = Number(currentSpendUsd);
-  const hardCap = Number(policy.hardCapUsd);
-  const warningSpend = hardCap * (policy.warningThresholdPct / 100);
-  const approvalSpend = policy.requireApprovalAboveUsd
-    ? Number(policy.requireApprovalAboveUsd)
-    : null;
-
-  let alertLevel: BudgetAlertLevel = 'ok';
-  if (spend >= hardCap) {
-    alertLevel = 'exceeded';
-  } else if (approvalSpend !== null && spend >= approvalSpend) {
-    alertLevel = 'approval-required';
-  } else if (spend >= warningSpend) {
-    alertLevel = 'warning';
-  }
-
-  return {
-    ...policy,
-    currentSpendUsd: formatUsd(spend),
-    remainingUsd: formatUsd(Math.max(0, hardCap - spend)),
-    warningSpendUsd: formatUsd(warningSpend),
-    approvalSpendUsd: approvalSpend === null ? null : formatUsd(approvalSpend),
-    alertLevel,
-  };
+  /** Makes the budget pause match the budgets as they stand now. */
+  reevaluateCompanyPause(companyId: string): Promise<void>;
 }
 
 export function createBudgetGovernanceService(
@@ -291,7 +140,7 @@ export function createBudgetGovernanceService(
     runtimeProfilesService,
     bus,
     orchestrator,
-    operatorId = 'rocky',
+    operatorId = HUMAN_USER_ID,
     now = () => Date.now(),
     logger = console,
   } = deps;
@@ -312,15 +161,13 @@ export function createBudgetGovernanceService(
   }
 
   function getSummary(policy: BudgetPolicy, referenceMs: number): BudgetPolicySummary {
-    const window = currentMonthlyWindow(referenceMs);
-    const currentSpendUsd = budgetsRepo.sumLedgerAmount(
-      policy.companyId,
-      policy.scopeKind,
-      policy.scopeRefId,
-      window.startAt,
-      window.endAt,
+    const { startAt, endAt } = currentMonthlyWindow(referenceMs);
+    const { companyId, scopeKind, scopeRefId } = policy;
+    return summarizePolicy(
+      policy,
+      budgetsRepo.sumLedgerAmount(companyId, scopeKind, scopeRefId, startAt, endAt),
+      budgetsRepo.uncertainSpend(companyId, scopeKind, scopeRefId, startAt, endAt),
     );
-    return summarizePolicy(policy, currentSpendUsd);
   }
 
   function hydrateApprovalItem(row: ApprovalItemRow): ApprovalItem {
@@ -345,6 +192,7 @@ export function createBudgetGovernanceService(
     const policySummaries = listPolicies(companyId).map((policy) =>
       getSummary(policy, referenceMs),
     );
+    const activePolicies = policySummaries.filter((policy) => policy.enabled);
     const approvals = budgetsRepo.listApprovalItems(companyId, 'budget-exception', 'pending');
 
     return {
@@ -359,10 +207,17 @@ export function createBudgetGovernanceService(
         window.startAt,
         window.endAt,
       ),
-      activePolicyCount: policySummaries.filter((policy) => policy.enabled).length,
-      warningCount: policySummaries.filter((policy) => policy.alertLevel === 'warning').length,
-      exceededCount: policySummaries.filter((policy) => policy.alertLevel === 'exceeded').length,
+      activePolicyCount: activePolicies.length,
+      warningCount: activePolicies.filter((policy) => policy.alertLevel === 'warning').length,
+      exceededCount: activePolicies.filter((policy) => policy.alertLevel === 'exceeded').length,
       pendingApprovalCount: approvals.length,
+      unpricedRunCount: budgetsRepo.uncertainSpend(
+        companyId,
+        'company',
+        companyId,
+        window.startAt,
+        window.endAt,
+      ).unpricedRunCount,
       providerMix: budgetsRepo.providerMix(companyId, window.startAt, window.endAt),
       policySummaries,
     };
@@ -374,209 +229,34 @@ export function createBudgetGovernanceService(
       .map(hydrateApprovalItem);
   }
 
-  function getLatestBudgetResolution(
-    companyId: string,
-    policyId: string,
-    referenceMs: number,
-  ): ApprovalItem | null {
-    const window = currentMonthlyWindow(referenceMs);
-    const resolved = budgetsRepo
-      .listApprovalItemsForSubject(companyId, 'budget-exception', 'budget-policy', policyId)
-      .filter(
-        (row) =>
-          row.status !== 'pending' &&
-          row.createdAt >= window.startAt &&
-          row.createdAt <= window.endAt,
-      );
-    const latest = resolved[0];
-    return latest ? hydrateApprovalItem(latest) : null;
+  /** The routine that pays for this work. What is asked before it and billed after it must agree. */
+  function findRoutineId({ routineId, ticketId, threadId }: BudgetPayer): string | null {
+    if (routineId) return routineId;
+    const paidTicketId = ticketId ?? (threadId ? ticketsRepo.getByThreadId(threadId)?.id : null);
+    if (!paidTicketId) return null;
+    return routinesRepo.getLatestRunByTicketId(paidTicketId)?.routineId ?? null;
   }
 
-  function createBudgetApproval(
-    policy: BudgetPolicySummary,
-    requestedByEmployeeId?: string | null,
-  ): ApprovalItem {
-    const existing = budgetsRepo.findPendingApprovalItem(
-      policy.companyId,
-      'budget-exception',
-      'budget-policy',
-      policy.id,
-    );
-    if (existing) return rowToApprovalItem(existing);
-
-    const payload = {
-      budgetPolicyId: policy.id,
-      scopeKind: policy.scopeKind,
-      scopeRefId: policy.scopeRefId,
-      currentSpendUsd: policy.currentSpendUsd,
-      requireApprovalAboveUsd: policy.approvalSpendUsd,
-      hardCapUsd: policy.hardCapUsd,
-    };
-    const approvalPriority: ApprovalItem['priority'] =
-      policy.alertLevel === 'exceeded' ? 'critical' : 'high';
-    const itemId = budgetsRepo.createApprovalItem({
-      companyId: policy.companyId,
-      kind: 'budget-exception',
-      priority: approvalPriority,
-      requestedByEmployeeId: requestedByEmployeeId ?? null,
-      requestedByOperatorId: null,
-      subjectRefKind: 'budget-policy',
-      subjectRefId: policy.id,
-      summary: `Budget approval required for ${policy.scopeKind} scope ${policy.scopeRefId}.`,
-      payloadJson: JSON.stringify(payload),
-      createdAt: now(),
+  const { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause } =
+    createBudgetAdmission({
+      budgetsRepo,
+      getSummary,
+      hydrateApprovalItem,
+      getEmployeeName: (employeeId) => employeesRepo.getById(employeeId)?.name ?? null,
+      getRuntimeProfileId: (employeeId) =>
+        runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null,
+      findRoutineId,
+      emit,
+      orchestrator,
+      now,
+      logger,
     });
 
-    const item = budgetsRepo
-      .listApprovalItems(policy.companyId, 'budget-exception', 'pending')
-      .find((row) => row.id === itemId);
-    const approval = item
-      ? rowToApprovalItem(item)
-      : {
-          id: itemId,
-          companyId: policy.companyId,
-          kind: 'budget-exception' as const,
-          status: 'pending' as const,
-          priority: approvalPriority,
-          requestedByOperatorId: null,
-          requestedByEmployeeId: requestedByEmployeeId ?? null,
-          subjectRefKind: 'budget-policy' as const,
-          subjectRefId: policy.id,
-          summary: `Budget approval required for ${policy.scopeKind} scope ${policy.scopeRefId}.`,
-          payload,
-          createdAt: now(),
-          resolvedAt: null,
-        };
-
-    emit<BudgetApprovalRequestedPayload>(
-      'budget.approvalRequested',
-      policy.companyId,
-      policy.id,
-      'system',
-      {
-        budgetPolicyId: policy.id,
-        approvalItemId: approval.id,
-        scopeKind: policy.scopeKind,
-        scopeRefId: policy.scopeRefId,
-        currentSpendUsd: Number(policy.currentSpendUsd),
-        requireApprovalAboveUsd: Number(policy.approvalSpendUsd ?? '0'),
-      },
-    );
-
-    return approval;
-  }
-
-  async function pauseCompanyForBudget(policy: BudgetPolicySummary, reason: string): Promise<void> {
-    if (!orchestrator || !policy.autoPause) return;
-    try {
-      await orchestrator.pauseCompany(policy.companyId);
-      emit<BudgetCompanyPausedPayload>(
-        'budget.companyPaused',
-        policy.companyId,
-        policy.id,
-        'system',
-        {
-          budgetPolicyId: policy.id,
-          scopeKind: policy.scopeKind,
-          scopeRefId: policy.scopeRefId,
-          currentSpendUsd: Number(policy.currentSpendUsd),
-          hardCapUsd: Number(policy.hardCapUsd),
-          reason,
-        },
-      );
-    } catch (err) {
-      logger.warn('[budgets] pauseCompany failed', err);
-    }
-  }
-
-  function collectScopePolicies(
-    companyId: string,
-    employeeId?: string | null,
-    routineId?: string | null,
-  ): BudgetPolicy[] {
-    const scopes: Array<{ scopeKind: BudgetScopeKind; scopeRefId: string }> = [
-      { scopeKind: 'company', scopeRefId: companyId },
-    ];
-
-    if (employeeId) {
-      scopes.push({ scopeKind: 'employee', scopeRefId: employeeId });
-      const runtimeProfile = runtimeProfilesService.getProfileForEmployee(employeeId);
-      if (runtimeProfile) {
-        scopes.push({ scopeKind: 'runtime-profile', scopeRefId: runtimeProfile.id });
-      }
-    }
-
-    if (routineId) {
-      scopes.push({ scopeKind: 'routine', scopeRefId: routineId });
-    }
-
-    const policies: BudgetPolicy[] = [];
-    for (const scope of scopes) {
-      const row = budgetsRepo.findPolicy(companyId, scope.scopeKind, scope.scopeRefId);
-      if (row) policies.push(rowToBudgetPolicy(row));
-    }
-    return policies;
-  }
-
-  async function assertExecutionAllowed(
-    input: BudgetAdmissionInput,
-  ): Promise<BudgetAdmissionResult> {
-    const referenceMs = now();
-    const policies = collectScopePolicies(input.companyId, input.employeeId, input.routineId)
-      .filter((policy) => policy.enabled)
-      .map((policy) => getSummary(policy, referenceMs));
-
-    const exceeded = policies.find((policy) => policy.alertLevel === 'exceeded');
-    if (exceeded) {
-      await pauseCompanyForBudget(exceeded, `${input.executionKind} admission blocked at hard cap`);
-      return {
-        allowed: false,
-        policy: exceeded,
-        reason: `Budget cap reached for ${exceeded.scopeKind} scope ${exceeded.scopeRefId}.`,
-        approvalItem: exceeded.approvalSpendUsd
-          ? createBudgetApproval(exceeded, input.employeeId)
-          : null,
-      };
-    }
-
-    const approvalRequired = policies.find((policy) => policy.alertLevel === 'approval-required');
-    if (approvalRequired) {
-      const latestResolution = getLatestBudgetResolution(
-        approvalRequired.companyId,
-        approvalRequired.id,
-        referenceMs,
-      );
-      if (latestResolution?.status === 'approved') {
-        return {
-          allowed: true,
-          policy: approvalRequired,
-          reason: null,
-          approvalItem: latestResolution,
-        };
-      }
-      if (latestResolution?.status === 'denied' || latestResolution?.status === 'dismissed') {
-        return {
-          allowed: false,
-          policy: approvalRequired,
-          reason: `Budget approval ${latestResolution.status} for ${approvalRequired.scopeKind} scope ${approvalRequired.scopeRefId}.`,
-          approvalItem: latestResolution,
-        };
-      }
-      const approvalItem = createBudgetApproval(approvalRequired, input.employeeId);
-      return {
-        allowed: false,
-        policy: approvalRequired,
-        reason: `Budget approval required for ${approvalRequired.scopeKind} scope ${approvalRequired.scopeRefId}.`,
-        approvalItem,
-      };
-    }
-
-    return {
-      allowed: true,
-      policy: null,
-      reason: null,
-      approvalItem: null,
-    };
+  /** A changed budget may lift a pause or call for one. The change itself is already saved. */
+  function followPolicyChange(companyId: string): void {
+    void reevaluateCompanyPause(companyId).catch((err) => {
+      logger.warn('[budgets] could not match the pause to the changed budget', err);
+    });
   }
 
   async function evaluatePolicyThresholds(
@@ -593,7 +273,8 @@ export function createBudgetGovernanceService(
     const approvalSpend = summary.approvalSpendUsd ? Number(summary.approvalSpendUsd) : null;
     const hardCapSpend = Number(summary.hardCapUsd);
 
-    if (previousSpend < warningSpend && currentSpend >= warningSpend) {
+    const reached = (line: number) => previousSpend < line && currentSpend >= line;
+    if (reached(warningSpend)) {
       emit<BudgetWarningPayload>('budget.warning', policy.companyId, policy.id, 'system', {
         budgetPolicyId: policy.id,
         scopeKind: policy.scopeKind,
@@ -604,11 +285,11 @@ export function createBudgetGovernanceService(
       });
     }
 
-    if (approvalSpend !== null && previousSpend < approvalSpend && currentSpend >= approvalSpend) {
-      createBudgetApproval(summary, requestedByEmployeeId);
+    if (approvalSpend !== null && (reached(approvalSpend) || reached(hardCapSpend))) {
+      requestApproval(summary, requestedByEmployeeId);
     }
 
-    if (previousSpend < hardCapSpend && currentSpend >= hardCapSpend) {
+    if (reached(hardCapSpend)) {
       emit<BudgetExceededPayload>('budget.exceeded', policy.companyId, policy.id, 'system', {
         budgetPolicyId: policy.id,
         scopeKind: policy.scopeKind,
@@ -616,44 +297,28 @@ export function createBudgetGovernanceService(
         currentSpendUsd: currentSpend,
         hardCapUsd: hardCapSpend,
       });
-      await pauseCompanyForBudget(summary, 'budget hard cap exceeded after run completion');
+      await reevaluateCompanyPause(policy.companyId);
     }
   }
 
   async function recordRunSpend(runId: string): Promise<void> {
     const run = runsRepo.getById(runId);
-    // Skip in-flight runs only — `runs.costUsd` is not yet final until the
-    // orchestrator writes status `success | error | cancelled`.
-    //
-    // Cancelled runs ARE recorded when `runs.costUsd > 0`. The agentic loop
-    // accumulates `state.costUsd` across every iteration's `step.telemetry.costUsd`
-    // (agentic-loop-service.ts:772), so a stop fired mid-loop persists real
-    // pre-cancel cost onto the runs row in `finishRun()`. Skipping the ledger
-    // entry on cancel left `SUM(runs.costUsd) > SUM(budget_ledger.amountUsd)`
-    // — the budget reconciliation blind spot the audit named at this line.
-    // The `amountUsd <= 0` guard below handles legitimate zero-cost cancels
-    // without a spurious ledger entry. Same path also captures error/timeout
-    // runs that accumulated cost before the error-finalize.
-    //
-    // Audit 2026-05-07 H8 — `budget-governance-service.ts:625`. See the
-    // companion call-site change in `agentic-loop-service.ts` (the same
-    // audit row removed the parallel `runStatus !== 'cancelled'` filter so
-    // the function — not the caller — owns the "is this run recordable?"
-    // decision).
+    // A running run has no final cost yet. A cancelled or failed one does: it was
+    // billed too, and leaving it out would make the ledger disagree with the runs.
     if (!run || run.status === 'running') return;
-    const amountUsd = Number(run.costUsd);
-    if (!Number.isFinite(amountUsd) || amountUsd <= 0) return;
+    const costStatus = run.costStatus as CostStatus;
+    const recordedUsd = Number(run.costUsd);
+    const amountUsd = Number.isFinite(recordedUsd) ? Math.max(0, recordedUsd) : 0;
+    // A run without a price is entered at 0, so the budget can say what it leaves out.
+    if (amountUsd === 0 && costStatus !== 'unknown') return;
 
     const employee = employeesRepo.getById(run.employeeId);
     if (!employee) return;
 
     const runtimeProfileId =
       runtimeProfilesService.getProfileForEmployee(run.employeeId)?.id ?? null;
-    const ticket = run.threadId ? ticketsRepo.getByThreadId(run.threadId) : null;
-    const routineId = ticket
-      ? (routinesRepo.getLatestRunByTicketId(ticket.id)?.routineId ?? null)
-      : null;
     const companyId = employee.companyId;
+    const routineId = findRoutineId({ companyId, threadId: run.threadId });
 
     const scopes: Array<{ scopeKind: BudgetScopeKind; scopeRefId: string }> = [
       { scopeKind: 'company', scopeRefId: companyId },
@@ -689,6 +354,7 @@ export function createBudgetGovernanceService(
         provider: run.provider,
         model: run.model,
         amountUsd: formatUsd(amountUsd),
+        costStatus,
         occurredAt,
       });
       if (policy) {
@@ -738,6 +404,7 @@ export function createBudgetGovernanceService(
             autoPause: policy.autoPause,
           },
         );
+        followPolicyChange(policy.companyId);
       }
       return policyId;
     },
@@ -779,6 +446,7 @@ export function createBudgetGovernanceService(
             autoPause: after.autoPause,
           },
         );
+        followPolicyChange(after.companyId);
       }
     },
 
@@ -799,6 +467,7 @@ export function createBudgetGovernanceService(
           scopeRefId: policy.scopeRefId,
         },
       );
+      followPolicyChange(policy.companyId);
     },
 
     listLedgerEntries(input: ListBudgetLedgerEntriesInput): BudgetLedgerEntry[] {
@@ -808,6 +477,8 @@ export function createBudgetGovernanceService(
     getOverview,
     listApprovalItems,
     assertExecutionAllowed,
+    isCapReached,
     recordRunSpend,
+    reevaluateCompanyPause,
   };
 }

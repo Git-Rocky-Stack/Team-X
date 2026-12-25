@@ -1,0 +1,403 @@
+/**
+ * Decides whether budgets let work start, asks for approval where a policy wants
+ * one, and pauses or resumes a workspace to match its budgets.
+ */
+
+import type {
+  ActorKind,
+  ApprovalItem,
+  BudgetApprovalExpiredPayload,
+  BudgetApprovalRequestedPayload,
+  BudgetCompanyPausedPayload,
+  BudgetPolicy,
+  BudgetPolicySummary,
+  BudgetScopeKind,
+  EventType,
+} from '@team-x/shared-types';
+
+import { parseRecord } from '../db/json-columns.js';
+import type { ApprovalItemRow, BudgetsRepo } from '../db/repos/budgets.js';
+
+import { currentMonthlyWindow, rowToBudgetPolicy } from './budget-records.js';
+
+/** Whose budgets a piece of work counts against. */
+export interface BudgetPayer {
+  companyId: string;
+  employeeId?: string | null;
+  routineId?: string | null;
+  /** The ticket or the conversation of the work. A routine pays for the tickets it opened. */
+  ticketId?: string | null;
+  threadId?: string | null;
+}
+
+export interface BudgetAdmissionInput extends BudgetPayer {
+  executionKind: 'routine' | 'agentic' | 'copilot';
+}
+
+export interface BudgetAdmissionResult {
+  allowed: boolean;
+  policy: BudgetPolicySummary | null;
+  /** Why the work may not start, in words for the person. Null when it may. */
+  reason: string | null;
+  approvalItem: ApprovalItem | null;
+}
+
+export interface BudgetOrchestrator {
+  /**
+   * Resolves once no new work starts. It must not wait for running turns to end:
+   * a runtime turn checks its budget while it runs, and would wait for itself.
+   */
+  pauseCompany(companyId: string): Promise<void>;
+  /** Lifts the budget pause only; a meeting or a person may still hold the workspace. */
+  resumeCompany?(companyId: string): void;
+  isPausedForBudget?(companyId: string): boolean;
+  /** Looks again at turns that wait for a budget decision. */
+  retryHeldTurns?(): void;
+}
+
+export interface BudgetAdmissionDeps {
+  budgetsRepo: BudgetsRepo;
+  getSummary(policy: BudgetPolicy, referenceMs: number): BudgetPolicySummary;
+  hydrateApprovalItem(row: ApprovalItemRow): ApprovalItem;
+  getEmployeeName(employeeId: string): string | null;
+  getRuntimeProfileId(employeeId: string): string | null;
+  findRoutineId(payer: BudgetPayer): string | null;
+  emit<T>(
+    type: EventType,
+    companyId: string,
+    actorId: string,
+    actorKind: ActorKind,
+    payload: T,
+  ): void;
+  orchestrator?: BudgetOrchestrator;
+  now(): number;
+  logger: { warn(msg: string, err?: unknown): void };
+}
+
+const ALLOWED: BudgetAdmissionResult = {
+  allowed: true,
+  policy: null,
+  reason: null,
+  approvalItem: null,
+};
+
+/** Dollars for a sentence: whole cents, with more digits for a smaller amount. */
+function spokenUsd(value: string): string {
+  const amount = Number(value);
+  return `$${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`;
+}
+
+/** Whether the spend is past the approval line or the cap. */
+const hasReachedLine = ({ alertLevel }: BudgetPolicySummary) =>
+  alertLevel === 'exceeded' || alertLevel === 'approval-required';
+
+/** How the budget a request was made for compares with the budget as it stands. */
+function compareRequest(row: ApprovalItemRow, policy: BudgetPolicySummary) {
+  const asked = parseRecord(row.payloadJson);
+  const hardCap = Number(asked?.hardCapUsd);
+  return {
+    sameCap: hardCap === Number(policy.hardCapUsd),
+    sameLine: Number(asked?.requireApprovalAboveUsd) === Number(policy.approvalSpendUsd),
+    wasAtCap: Number(asked?.currentSpendUsd) >= hardCap,
+  };
+}
+
+/**
+ * Whether a decision is about the line the policy has reached now. At the cap
+ * that is this cap. Below it, it is the approval line; a refusal also ends when
+ * the cap changes, because raising the budget is what a refusal asks for.
+ */
+function isDecisionOnLine(row: ApprovalItemRow, policy: BudgetPolicySummary): boolean {
+  const { sameCap, sameLine, wasAtCap } = compareRequest(row, policy);
+  if (policy.alertLevel === 'exceeded') return sameCap && wasAtCap;
+  return sameLine && (sameCap || row.status === 'approved');
+}
+
+/** Whether a waiting request shows the budget as it stands. */
+function isUpToDate(row: ApprovalItemRow, policy: BudgetPolicySummary): boolean {
+  const { sameCap, sameLine, wasAtCap } = compareRequest(row, policy);
+  return sameCap && sameLine && (wasAtCap || policy.alertLevel !== 'exceeded');
+}
+
+export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
+  const { budgetsRepo, getSummary, hydrateApprovalItem, emit, orchestrator, now, logger } = deps;
+
+  function nameBudget(policy: BudgetPolicy): string {
+    switch (policy.scopeKind) {
+      case 'company':
+        return 'the workspace budget';
+      case 'employee':
+        return `${deps.getEmployeeName(policy.scopeRefId) ?? 'this employee'}'s budget`;
+      case 'runtime-profile':
+        return "this runtime profile's budget";
+      case 'routine':
+        return "this routine's budget";
+    }
+  }
+
+  function describeSpend(policy: BudgetPolicySummary): string {
+    return `${spokenUsd(policy.currentSpendUsd)} of ${spokenUsd(policy.hardCapUsd)} this month`;
+  }
+
+  /**
+   * The person's last decision this month about the line the policy has now
+   * reached. A budget that never asks has none: its cap is final.
+   */
+  function findDecision(policy: BudgetPolicySummary, referenceMs: number): ApprovalItem | null {
+    if (!policy.approvalSpendUsd) return null;
+    const { startAt, endAt } = currentMonthlyWindow(referenceMs);
+    const decided = budgetsRepo
+      .listApprovalItemsForSubject(policy.companyId, 'budget-exception', 'budget-policy', policy.id)
+      .find(
+        (row) =>
+          row.status !== 'pending' &&
+          row.status !== 'expired' &&
+          row.createdAt >= startAt &&
+          row.createdAt <= endAt &&
+          isDecisionOnLine(row, policy),
+      );
+    return decided ? hydrateApprovalItem(decided) : null;
+  }
+
+  /** Closes a request nobody decided, because there is nothing left to decide. It stays as history. */
+  function expireRequest(row: ApprovalItemRow): void {
+    budgetsRepo.resolveApprovalItem({ itemId: row.id, status: 'expired' });
+    emit<BudgetApprovalExpiredPayload>(
+      'budget.approvalExpired',
+      row.companyId,
+      row.subjectRefId,
+      'system',
+      { budgetPolicyId: row.subjectRefId, approvalItemId: row.id },
+    );
+  }
+
+  /** The request that waits for a decision about this month. An earlier month's expires. */
+  function findWaitingRequest(policy: BudgetPolicySummary): ApprovalItemRow | null {
+    const { startAt } = currentMonthlyWindow(now());
+    const rows = budgetsRepo.listApprovalItemsForSubject(
+      policy.companyId,
+      'budget-exception',
+      'budget-policy',
+      policy.id,
+      'pending',
+    );
+    for (const row of rows) if (row.createdAt < startAt) expireRequest(row);
+    return rows.find((row) => row.createdAt >= startAt) ?? null;
+  }
+
+  /**
+   * Asks for approval once per line reached. When the terms have changed since,
+   * the old request expires and a new one is made. It must not change under its
+   * id: a click on what the person still sees would then allow something else.
+   */
+  function requestApproval(
+    policy: BudgetPolicySummary,
+    requestedByEmployeeId?: string | null,
+  ): ApprovalItem {
+    const atCap = policy.alertLevel === 'exceeded';
+    const details = {
+      priority: atCap ? ('critical' as const) : ('high' as const),
+      summary: `Budget approval required for ${nameBudget(policy)}.`,
+      payloadJson: JSON.stringify({
+        budgetPolicyId: policy.id,
+        scopeKind: policy.scopeKind,
+        scopeRefId: policy.scopeRefId,
+        currentSpendUsd: policy.currentSpendUsd,
+        requireApprovalAboveUsd: policy.approvalSpendUsd,
+        hardCapUsd: policy.hardCapUsd,
+      }),
+    };
+
+    const waiting = findWaitingRequest(policy);
+    if (waiting && isUpToDate(waiting, policy)) return hydrateApprovalItem(waiting);
+
+    if (waiting) expireRequest(waiting);
+    const itemId = budgetsRepo.createApprovalItem({
+      companyId: policy.companyId,
+      kind: 'budget-exception',
+      requestedByEmployeeId: requestedByEmployeeId ?? waiting?.requestedByEmployeeId ?? null,
+      requestedByOperatorId: null,
+      subjectRefKind: 'budget-policy',
+      subjectRefId: policy.id,
+      createdAt: now(),
+      ...details,
+    });
+
+    emit<BudgetApprovalRequestedPayload>(
+      'budget.approvalRequested',
+      policy.companyId,
+      policy.id,
+      'system',
+      {
+        budgetPolicyId: policy.id,
+        approvalItemId: itemId,
+        scopeKind: policy.scopeKind,
+        scopeRefId: policy.scopeRefId,
+        currentSpendUsd: Number(policy.currentSpendUsd),
+        requireApprovalAboveUsd: Number(policy.approvalSpendUsd ?? '0'),
+      },
+    );
+
+    const item = budgetsRepo.getApprovalItemById(itemId);
+    if (!item) throw new Error(`[budgets] approval item disappeared: ${itemId}`);
+    return hydrateApprovalItem(item);
+  }
+
+  async function pauseCompany(policy: BudgetPolicySummary, reason: string): Promise<void> {
+    if (!orchestrator || orchestrator.isPausedForBudget?.(policy.companyId)) return;
+    try {
+      await orchestrator.pauseCompany(policy.companyId);
+    } catch (err) {
+      logger.warn('[budgets] pauseCompany failed', err);
+      return;
+    }
+    emit<BudgetCompanyPausedPayload>(
+      'budget.companyPaused',
+      policy.companyId,
+      policy.id,
+      'system',
+      {
+        budgetPolicyId: policy.id,
+        scopeKind: policy.scopeKind,
+        scopeRefId: policy.scopeRefId,
+        currentSpendUsd: Number(policy.currentSpendUsd),
+        hardCapUsd: Number(policy.hardCapUsd),
+        reason,
+      },
+    );
+  }
+
+  /**
+   * Leaves one request for each budget that needs a decision now, and none for
+   * any other. A paused workspace starts no turn that could ask, so the pause
+   * must not come without the request that ends it.
+   */
+  function matchRequests(companyId: string, undecided: readonly BudgetPolicySummary[]): void {
+    const asking = new Set(undecided.map((policy) => policy.id));
+    for (const row of budgetsRepo.listApprovalItems(companyId, 'budget-exception', 'pending')) {
+      if (!asking.has(row.subjectRefId)) expireRequest(row);
+    }
+    for (const policy of undecided) requestApproval(policy);
+  }
+
+  /**
+   * Makes the budget pause and the waiting requests match the budgets as they
+   * stand, and gives turns that waited for a decision another look. Called at
+   * start-up and whenever a budget, an approval or the month changes.
+   */
+  async function reevaluateCompanyPause(companyId: string): Promise<void> {
+    const referenceMs = now();
+    const reached = budgetsRepo
+      .listPoliciesByCompany(companyId)
+      .map(rowToBudgetPolicy)
+      .filter((policy) => policy.enabled)
+      .map((policy) => getSummary(policy, referenceMs))
+      .filter(hasReachedLine)
+      .map((policy) => ({ policy, decision: findDecision(policy, referenceMs) }));
+
+    matchRequests(
+      companyId,
+      reached
+        .filter(({ policy, decision }) => policy.approvalSpendUsd && !decision)
+        .map(({ policy }) => policy),
+    );
+
+    // At its cap, set to pause, and not approved past it.
+    const pausing = reached.find(
+      ({ policy, decision }) =>
+        policy.autoPause && policy.alertLevel === 'exceeded' && decision?.status !== 'approved',
+    )?.policy;
+    if (pausing) await pauseCompany(pausing, `${nameBudget(pausing)} is used up`);
+    else orchestrator?.resumeCompany?.(companyId);
+    orchestrator?.retryHeldTurns?.();
+  }
+
+  function collectPolicies(payer: BudgetPayer): BudgetPolicy[] {
+    const { companyId, employeeId } = payer;
+    const scopes: Array<[BudgetScopeKind, string | null | undefined]> = [
+      ['company', companyId],
+      ['employee', employeeId],
+      ['runtime-profile', employeeId ? deps.getRuntimeProfileId(employeeId) : null],
+      ['routine', deps.findRoutineId(payer)],
+    ];
+    return scopes.flatMap(([scopeKind, scopeRefId]) => {
+      const row = scopeRefId ? budgetsRepo.findPolicy(companyId, scopeKind, scopeRefId) : null;
+      return row?.enabled ? [rowToBudgetPolicy(row)] : [];
+    });
+  }
+
+  /** The verdict of a policy that has reached its approval line or its cap. */
+  async function judge(
+    policy: BudgetPolicySummary,
+    input: BudgetAdmissionInput,
+    referenceMs: number,
+  ): Promise<BudgetAdmissionResult> {
+    const decision = findDecision(policy, referenceMs);
+    if (decision?.status === 'approved') {
+      return { allowed: true, policy, reason: null, approvalItem: decision };
+    }
+
+    const budget = nameBudget(policy);
+    const atCap = policy.alertLevel === 'exceeded';
+    if (atCap && policy.autoPause) await pauseCompany(policy, `${budget} is used up`);
+
+    if (decision) {
+      const verb = decision.status === 'denied' ? 'denied' : 'dismissed';
+      return {
+        allowed: false,
+        policy,
+        reason: `You ${verb} more spending on ${budget} this month. Raise the budget in Autonomy, Budgets to let work go on.`,
+        approvalItem: decision,
+      };
+    }
+    if (atCap && !policy.approvalSpendUsd) {
+      return {
+        allowed: false,
+        policy,
+        reason: `Budget cap reached: ${budget} has used ${describeSpend(policy)}. Raise it in Autonomy, Budgets to let work go on.`,
+        approvalItem: null,
+      };
+    }
+    return {
+      allowed: false,
+      policy,
+      reason: `Budget approval required: ${budget} has used ${describeSpend(policy)}. Decide in Autonomy, Approvals.`,
+      approvalItem: requestApproval(policy, input.employeeId),
+    };
+  }
+
+  async function assertExecutionAllowed(
+    input: BudgetAdmissionInput,
+  ): Promise<BudgetAdmissionResult> {
+    const referenceMs = now();
+    const summaries = collectPolicies(input).map((policy) => getSummary(policy, referenceMs));
+    const reached = [
+      ...summaries.filter((policy) => policy.alertLevel === 'exceeded'),
+      ...summaries.filter((policy) => policy.alertLevel === 'approval-required'),
+    ];
+
+    let verdict = ALLOWED;
+    for (const policy of reached) {
+      verdict = await judge(policy, input, referenceMs);
+      if (!verdict.allowed) return verdict;
+    }
+    return verdict;
+  }
+
+  /**
+   * Whether a cap holds this work back, for helper calls. Unlike
+   * `assertExecutionAllowed` it only looks: it never pauses or asks.
+   */
+  function isCapReached(payer: BudgetPayer): boolean {
+    const referenceMs = now();
+    return collectPolicies(payer)
+      .map((policy) => getSummary(policy, referenceMs))
+      .some(
+        (policy) =>
+          policy.alertLevel === 'exceeded' &&
+          findDecision(policy, referenceMs)?.status !== 'approved',
+      );
+  }
+
+  return { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause };
+}

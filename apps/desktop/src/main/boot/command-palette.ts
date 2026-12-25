@@ -16,8 +16,9 @@ import { ipcMain } from 'electron';
 
 import { buildCommandHandlers } from '../ipc/command-handlers.js';
 import type { createIpcHandlers } from '../ipc/handlers.js';
-import type { AgenticLoopService } from '../services/agentic-loop-service.js';
-import { type CommandService, createCommandService } from '../services/command-service.js';
+import type { AgenticLoopService } from '../services/agentic-loop-types.js';
+import { createCommandService } from '../services/command-service.js';
+import type { CommandService } from '../services/command-types.js';
 import {
   createClassifierCompleteFor,
   createPaletteIntentClassifier,
@@ -80,10 +81,8 @@ export function buildCommandPalette(deps: CommandPaletteDeps) {
           findSystemAgent: (companyId) =>
             employeesRepo.findSystemByRoleId(companyId, SYSTEM_AGENT_ROLE_ID),
           resolveProvider,
-          // Read-only: getOverview neither pauses nor files approvals.
-          isBudgetBlocked: (companyId) =>
-            (runtime.budgetGovernanceServiceInstance?.getOverview(companyId).exceededCount ?? 0) >
-            0,
+          isBudgetBlocked: (payer) =>
+            runtime.budgetGovernanceServiceInstance?.isCapReached(payer) ?? false,
           // Each classification is a model call: record it and its spend.
           accounting: {
             runsRepo,
@@ -173,24 +172,16 @@ export function bootCommandService(deps: CommandServiceDeps): CommandService {
       employeesList: (req) => ipcHandlers.employeesList(req),
       employeesCreate: (req) => ipcHandlers.employeesCreate(req),
       employeesFire: (req) => ipcHandlers.employeesFire(req),
-      // Track 3 — wire the natural-language `promote` command. The
-      // IPC handler has shipped (`employees.promote`, register.ts:687)
-      // and is exercised by `employees-promote-handlers.test.ts`, but
-      // the CommandService dispatcher slot was never connected, so
-      // typing "promote Alice to CTO" in the palette emitted
-      // `handler_error`. The IPC handler takes `{ employeeId, newRoleId }`
-      // and returns the full promotion record; the dispatcher wants
-      // `{ employeeId, roleId, newLevel }` → `Promise<void>`. We adapt
-      // at the boundary: forward `roleId` as `newRoleId`, ignore the
-      // classifier-supplied `newLevel` (the IPC handler derives the
-      // level from the role spec — passing it here would be redundant
-      // and create a divergence risk between classifier output and the
-      // role-loader's source of truth), and discard the response.
+      // The handler derives the level from the role, so the level the classifier heard is dropped.
       employeesPromote: async (req) => {
         await ipcHandlers.employeesPromote({
           employeeId: req.employeeId,
           newRoleId: req.roleId,
         });
+      },
+      ticketTitle: async (ticketId, companyId) => {
+        const ticket = await ipcHandlers.ticketsGet({ ticketId });
+        return ticket.companyId === companyId ? ticket.title : null;
       },
       ticketsAssign: (req) =>
         ipcHandlers.ticketsAssign({ ticketId: req.ticketId, assigneeId: req.assigneeId }),

@@ -1,6 +1,6 @@
 # Team-X API Endpoints
 
-**Version:** 3.4.0 (released 2026-07-11; plus unreleased work on `main`)  
+**Version:** 3.6.0 (released 2026-12-23)  
 **Protocol:** Electron IPC (invoke/handle + event streaming)
 
 ## Overview
@@ -62,6 +62,7 @@ interface CompaniesDeleteRequest {
 
 | Channel | Request | Response |
 |---------|---------|----------|
+| `roles.list` | None | `RoleSummary[]` |
 | `employees.list` | `{ companyId: string }` | `Employee[]` |
 | `employees.create` | `{ companyId: string; roleId: string; name: string }` | `Employee` |
 | `employees.fire` | `{ employeeId: string }` | — |
@@ -198,7 +199,8 @@ interface EmployeesSetManagerRequest {
 |---------|---------|----------|
 | `chat.send` | `{ threadId: string; employeeId: string; content: string }` | `{ messageId: string }` |
 | `chat.list` | `{ threadId: string }` | `Message[]` |
-| `chat.stop` | `{ threadId: string }` | — |
+| `chat.stop` | `{ threadId: string }` | `{ stopped: boolean; isEnding: boolean }` |
+| `chat.getPending` | `{ threadId: string }` | `{ isReplying: boolean; waiting: { messageId: string; heldBecause: string \| null }[] }` |
 | `chat.resolveThread` | `{ employeeId: string }` | `Thread` |
 | `chat.listThreads` | `{ companyId: string }` | `Thread[]` |
 
@@ -242,6 +244,8 @@ interface EmployeesSetManagerRequest {
 | `authority.delete` | `{ grantId: string }` | — |
 | `authority.reviewRequest` | `ReviewAuthorityRequestRequest` | — |
 | `authority.getEffective` | `GetEffectiveAuthorityRequest` | `EffectiveAuthority` |
+
+`authority.create` with `{ scopeKind: 'company', resourceKind: 'capability', resourceId: 'shell.ceo', permission: 'deny' }` keeps the shell from the company's CEO. Delete the grant to give it back. The id is exported as `CEO_SHELL_CAPABILITY` from `@team-x/shared-types`.
 
 ### Goals
 
@@ -304,8 +308,8 @@ type MeetingMode = 'round-robin' | 'chair-directed' | 'freeform';
 | `settings.setExtensions` | `ExtensionsSettings` | — |
 | `settings.getMemory` | — | `MemorySettings` |
 | `settings.setMemory` | `MemorySettings` | — |
-| `settings.getRagConfig` | — | `RagConfig` |
-| `settings.setRagConfig` | `RagConfig` | — |
+| `settings.getRagConfig` | — | `SettingsGetRagConfigResponse` |
+| `settings.setRagConfig` | `SettingsSetRagConfigRequest` | — |
 | `settings.getAgentic` | — | `AgenticSettings` |
 | `settings.setAgentic` | `AgenticSettings` | — |
 | `settings.getPlanner` | — | `PlannerSettings` |
@@ -447,7 +451,7 @@ Read-only planning. Nothing here opens a listener, and no remote transport exist
 
 ### Local GGUF (Models tab — Library / Discover / Endpoints / Runtime)
 
-36 channels across six families, registered in `apps/desktop/src/main/ipc/local-gguf-*-handlers.ts`
+37 channels across six families, registered in `apps/desktop/src/main/ipc/local-gguf-*-handlers.ts`
 with contracts in `packages/shared-types/src/local-gguf.ts`. The renderer's **Models** tab
 (`apps/desktop/src/renderer/src/features/models/`) drives all of them. A GGUF model is not yet an
 agent provider (`ProviderKind` has no GGUF member) — Ollama remains the local agent-provider path.
@@ -456,7 +460,7 @@ agent provider (`ProviderKind` has no GGUF member) — Ollama remains the local 
 |--------|----------|---------|
 | `localGguf.runtime.*` | `settings`, `setSettings`, `gpuInventory`, `reprobeGpu`, `binariesVersion` | Runtime settings, GPU probe (CUDA / ROCm / Vulkan / Metal / CPU), llama.cpp binary info |
 | `localGguf.pool.*` | `load`, `unload`, `status`, `setMaxConcurrent` | LRU model pool load/swap and status |
-| `localGguf.library.*` | `list`, `get`, `addFile`, `addFolder`, `listFolders`, `scanFolder`, `removeFolder`, `removeModel`, `listBySourceType`, `setSystemPrompt`, `setChatTemplate`, `setAdvancedParams`, `resetAdvanced` (13) | Model library, watch folders, GGUF metadata, per-model system prompt / chat template / params + auto-tune |
+| `localGguf.library.*` | `list`, `get`, `addFile`, `addFolder`, `listFolders`, `scanFolder`, `removeFolder`, `removeModel`, `listBySourceType`, `setSystemPrompt`, `setChatTemplate`, `getAdvancedParams`, `setAdvancedParams`, `resetAdvanced` (14) | Model library, watch folders, GGUF metadata, per-model system prompt / chat template / params + auto-tune |
 | `localGguf.hf.*` | `search`, `modelCard`, `startDownload`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `activeDownloads` | Hugging Face hub search and resumable downloads. Only `.gguf` files, into an absolute folder that already exists; one transfer per destination file |
 | `localGguf.endpoint.*` | `list`, `add`, `update`, `remove`, `test` | Networked (LAN) GGUF endpoints. Bare and `.local` hostnames are resolved via DNS and every address must be loopback / RFC1918 / link-local / ULA; probes do not follow redirects |
 | `localGguf.benchmark.*` | `run`, `history` | Throughput / TTFT / VRAM benchmarking |
@@ -572,4 +576,4 @@ Common error types:
 
 ---
 
-*Last updated: 2026-10-07*
+*Last updated: 2026-12-23*

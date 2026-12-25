@@ -62,6 +62,8 @@ import type {
 } from '@team-x/shared-types';
 import { COPILOT_CATEGORIES, COPILOT_CATEGORY_WEIGHTS_DEFAULT } from '@team-x/shared-types';
 
+import { HUMAN_USER_ID } from '../db/human-user.js';
+
 // ---------------------------------------------------------------------------
 // Dependency shapes — structurally narrow so tests pass plain fakes
 // ---------------------------------------------------------------------------
@@ -237,14 +239,6 @@ const DISMISSAL_FEEDBACK_WINDOW_DAYS = 7;
 const DISMISSAL_FEEDBACK_WINDOW_MS = DISMISSAL_FEEDBACK_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
 /**
- * Hard-coded actor id for bus events fired by dismissal. The human
- * user is the actor from the product's perspective — matches the
- * convention M30's `command.executed` event uses when Rocky runs a
- * destructive intent from the palette.
- */
-const HUMAN_ACTOR_ID = 'rocky';
-
-/**
  * H14 (audit 2026-05-07): hard-coded actor id for `copilot.weights.changed`
  * events emitted by the auto-apply feedback loop. The mutation is
  * caused by the LOOP, not by a direct user click, so the audit row
@@ -279,7 +273,7 @@ function toWire(row: CopilotInsightHandlerRow): CopilotInsight {
   };
 }
 
-export function buildCopilotFeedbackSuggestion(args: {
+function buildCopilotFeedbackSuggestion(args: {
   category: CopilotCategory;
   dismissalsInWindow: number;
   currentWeight: number;
@@ -484,7 +478,7 @@ export function buildCopilotHandlers(deps: CopilotHandlersDeps): CopilotHandlers
       deps.bus.emit<CopilotDismissedPayload>({
         type: 'copilot.dismissed',
         companyId: existing.companyId,
-        actorId: HUMAN_ACTOR_ID,
+        actorId: HUMAN_USER_ID,
         actorKind: 'user',
         payload,
       });

@@ -169,9 +169,9 @@ test.describe('Team-X smoke', () => {
     // --- 1. App shell renders --------------------------------------------
     await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
     log('Strategia-X visible ✓');
-    await expect(window.getByText('Phase 6', { exact: true })).toBeVisible();
+    await expect(window.locator('[data-app-version]')).toBeVisible();
     log('Phase 6 badge visible ✓');
-    // M34 Copilot UI toolbar Sparkles button — stable-selector anchor per
+    // M34 top-bar Copilot key — stable-selector anchor per
     // M35 T9 regression-guard convention (see
     // apps/desktop/src/e2e-regression-guards.test.ts). Anchors the
     // data-* attribute contract without duplicating copilot-ui.spec
@@ -225,11 +225,9 @@ test.describe('Team-X smoke', () => {
     // The reply also surfaces on the Mission Control dashboard event
     // stream once persisted, so `getByText(...)` matches in both the
     // chat drawer (the assertion target) and the dashboard event card.
-    // Scope to the drawer's labelled container — `<drawer aria-label="Iris
-    // Kovač">` per `chat-drawer.tsx` — to pin the assertion on the chat
-    // bubble specifically.
+    // Scope to the drawer to pin the assertion on the chat message.
     await expect(
-      window.getByLabel('Iris Kovač', { exact: true }).getByText(TEST_MODE_REPLY, { exact: true }),
+      window.getByRole('dialog').getByText(TEST_MODE_REPLY, { exact: true }),
     ).toBeVisible({
       timeout: 20_000,
     });

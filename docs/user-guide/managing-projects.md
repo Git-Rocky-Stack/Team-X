@@ -8,23 +8,23 @@ Goals are company-level objectives that give your AI organization purpose.
 
 ### Creating a Goal
 
-1. Navigate to the **Projects** tab
-2. Switch to the **Goals** subtab
+1. Open **Projects** in the left rail
+2. Switch to the **Goals** tab
 3. Click **Create Goal**
-4. Enter a name (e.g., "Launch MVP by Q3") and description
-5. Optionally set a **Target Date** so the goal appears on the schedule calendar
-6. Click **Create**
+4. Enter a title (e.g., "Launch MVP by Q3") and description
+5. Optionally set a **Target date** so the goal appears on the schedule calendar
+6. Click **Create Goal**
 
 ### Tracking Progress
 
-Each goal displays a progress bar calculated from its linked projects. As projects complete, the goal's progress advances automatically.
+Each goal shows a progress meter: the share of its projects that are completed. As projects complete, the goal's progress advances automatically.
 
 ### Goal Detail Panel
 
-Click on a goal to open its detail panel showing:
-- Goal description and metadata
-- Linked projects with their individual progress
-- Overall completion percentage
+Click a goal to open it in a drawer on the right:
+- Description, status and target date
+- Linked projects
+- Overall progress
 
 ## Projects
 
@@ -32,14 +32,14 @@ Projects are scoped initiatives linked to a goal, with a project lead and connec
 
 ### Creating a Project
 
-1. In the **Projects** tab, click **Create Project**
+1. In **Projects**, on the **Board** tab, click **Create Project**
 2. Fill in:
-   - **Name**: a descriptive project title
+   - **Title**: a descriptive project name
    - **Description**: scope and context
    - **Goal**: link to a parent goal (optional)
    - **Lead**: assign a project lead from your employees
-   - **Target Date**: optional deadline that appears on the schedule calendar
-3. Click **Create**
+   - **Target date**: optional deadline that appears on the schedule calendar
+3. Click **Create Project**
 
 ### The Projects Kanban
 
@@ -52,13 +52,13 @@ Projects are displayed as cards in a kanban-style board with 4 columns:
 | Completed | Work completed |
 | Archived | Removed from active execution without deleting history |
 
-Drag project cards between columns to update their status.
+Drag project cards between columns to update their status. In a window narrower than 1280 pixels, the board shows two columns by two.
 
 ### Linking Tickets
 
-1. Open a project detail panel
-2. Use **Link Ticket** to connect existing tickets to the project
-3. Linked tickets appear in the project detail and contribute to progress tracking
+1. Click a project to open it
+2. Under **Tickets**, choose an existing ticket from **Add a ticket**
+3. Linked tickets appear in the project and count toward **Finished tickets**
 
 ## Tickets
 
@@ -66,21 +66,21 @@ Tickets are the atomic unit of work in Team-X. Agents pick up tickets, work on t
 
 ### Creating a Ticket
 
-1. Navigate to the **Tickets** tab
+1. Open **Tickets** in the left rail
 2. Click **Create Ticket**
 3. Fill in:
    - **Title**: concise description of the task
    - **Description**: detailed requirements and context
    - **Priority**: Low, Medium, High, or Critical
    - **Assignee**: optionally assign to an employee immediately
-   - **Due Date**: optional deadline that appears on the schedule calendar
-4. Click **Create**
+   - **Due date**: optional deadline that appears on the schedule calendar
+4. Click **Create Ticket**
 
 ### Due Dates and Schedule Visibility
 
 Tickets, projects, and goals can all carry dates:
 
-- Ticket **Due Date** becomes a read-only **Ticket due** entry in the Schedule subtab.
+- Ticket **Due Date** becomes a read-only **Ticket due** entry in the Schedule tab.
 - Project **Target Date** becomes a read-only **Project target** milestone.
 - Goal **Target Date** becomes a read-only **Goal target** milestone.
 
@@ -93,11 +93,11 @@ Tickets live on a 4-column kanban board:
 | Column | Status |
 |--------|--------|
 | Open | New, unassigned or waiting to start |
-| In Progress | Agent is actively working |
+| In progress | Agent is actively working |
 | Blocked | Agent hit a dependency or needs input |
 | Done | Work completed |
 
-Drag tickets between columns to manually update status. Agents also update status automatically as they work.
+Drag tickets between columns, or open a ticket and change **Status**. In a window narrower than 1280 pixels, the board shows two columns by two. Agents also update status automatically as they work.
 
 ### Automatic Agent Assignment
 
@@ -109,10 +109,10 @@ When you assign a ticket to an employee, Team-X:
 
 ### Ticket Participants
 
-Ticket assignment is the owner signal, but participants are the collaboration set. Use the **Participants** section in the ticket detail panel to add or remove employees from an existing ticket thread.
+Ticket assignment is the owner signal, but participants are the collaboration set. Use the **People** section of an open ticket to add or remove employees from an existing ticket thread.
 
 - Adding a participant creates the ticket thread if needed, adds the employee to the thread membership, posts a system note, and wakes that employee into the ticket context.
-- Removing a participant removes that employee from the ticket thread. If the removed employee was the current assignee, Team-X clears the assignee and reopens the ticket unless it was already done.
+- Removing a participant removes that employee from the ticket thread. If the removed employee was the current assignee, Team-X clears the assignee and reopens the ticket unless it was already done. The employee stays off the ticket until you add them again or give them the ticket.
 - System employees are excluded from participant membership; ticket participants must be regular employees in the same company.
 - Participant changes emit `ticket.participantAdded` and `ticket.participantRemoved` events so the UI, audit trail, and ticket caches stay current.
 
@@ -120,13 +120,13 @@ Use this instead of managing durable tasking only from chat. If Iris, Carolyn, o
 
 ### Ticket Detail Panel
 
-Click on a ticket to see:
-- Full description and metadata
-- Discussion thread (messages from you and the agent)
-- Ticket participants, including owner and collaborators
-- Attached files (from the vault)
-- Ticket memory digest and checkpoint access when the ticket has a thread
-- Priority and status
+Click a ticket to open it in a drawer on the right:
+- Description, priority and due date
+- **Status** and **Assignee**, which you can change here
+- **People**: owner and collaborators
+- **Files** attached from the vault
+- **Discussion** (messages from you and the agents)
+- Ticket memory, when the ticket has a thread
 
 ### File Deliverables
 
@@ -136,26 +136,24 @@ When vault storage is available, generated files are copied into **Files**, tagg
 
 ### Adding Comments
 
-Type in the ticket detail panel's composer to add a comment. Press **Enter** to send, or **Shift+Enter** for a new line.
+Type in the **Add a comment** field at the bottom of the ticket. Press **Ctrl/Cmd+Enter** or click **Comment** to send. **Enter** starts a new line.
 
 When a human comments on a ticket, Team-X wakes every employee participant and historical employee author on that ticket thread. That matters for multi-agent ticket work: the wake signal is not limited to the last two people who spoke.
 
 ### Ticket Threads From Chat
 
-Open **Threads** from the left rail to inspect direct messages, agent conversations, Copilot transcripts, and ticket threads. Ticket rows are marked with a ticket badge.
-
-When you click a ticket thread from the thread roster, Team-X opens the ticket detail as a preview panel on the left side of the drawer while the thread queue remains visible on the right. Closing the preview returns you to the same thread list position instead of forcing you to navigate back through the menu.
+Open **Threads** at the bottom of the Team rail, or **Chat** in the left rail, to read direct messages, agent conversations, Copilot transcripts, and ticket threads. Ticket threads are listed under **Tickets**. Click one in the Threads drawer to preview the ticket without losing your place in the list.
 
 ## Schedule Calendar
 
-The **Schedule** subtab under Projects gives operators one calendar for time-bound work. It combines source deadlines with manual scheduled items:
+The **Schedule** tab under Projects gives operators one calendar for time-bound work. It combines source deadlines with manual scheduled items:
 
 - Source deadlines: ticket due dates, project target dates, and goal target dates.
-- Manual entries: tasks, deadlines, milestones, and reminders created with **Add**.
+- Manual entries: tasks, deadlines, milestones, and reminders created with **Schedule Work**.
 - Optional assignment: assign a manual schedule item to an employee when Team-X should queue a future agent wakeup.
 - Optional links: connect a manual schedule item to a ticket, project, or goal so the calendar item keeps its business context.
 
-The calendar includes a 7-day view, an agenda list, and summary counters for **Today**, **Overdue**, **Next 14 days**, and **Agent wakes**. Manual items can be completed or deleted directly from the calendar. Derived ticket, project, and goal entries stay read-only because their source record owns the date.
+The calendar shows one week, with **Overdue** entries above it and entries **After this week** below it. Manual items can be edited, marked done or deleted from the entry itself. Derived ticket, project, and goal entries stay read-only because their source record owns the date.
 
 ## Workflow Example
 
@@ -167,11 +165,11 @@ Here's a typical workflow:
    - "Design auth database schema" assigned to the Senior Database Engineer
    - "Implement JWT token service" assigned to the Senior Backend Engineer
    - "Build login/signup UI" assigned to the Senior Frontend Developer
-4. **Set due dates and target dates** so deadlines show on the Schedule subtab
+4. **Set due dates and target dates** so deadlines show on the Schedule tab
 5. **Schedule follow-ups** for future checks, reminders, or agent wakeups
 6. **Watch the agents work** via the Dashboard stream and timeline views
 7. **Add participants** when more than one employee should wake on the ticket discussion
 8. **Review and iterate** by commenting on tickets
-9. **Track progress** via the goal's progress bar as tickets move to Done
+9. **Track progress** on the goal's meter as projects are completed
 
 The Scheduling and Calendar guide covers the full calendar operating model in more detail.

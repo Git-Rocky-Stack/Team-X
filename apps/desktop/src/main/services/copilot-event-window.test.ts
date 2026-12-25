@@ -6,7 +6,7 @@ import type { EventRow } from '../db/repos/events.js';
 import {
   type CopilotEventWindowBus,
   type CopilotEventWindowEventsRepo,
-  __TEST_INTERNALS__,
+  MAX_EVENTS_PER_COMPANY,
   createCopilotEventWindow,
 } from './copilot-event-window.js';
 
@@ -67,7 +67,7 @@ describe('CopilotEventWindow — bounds', () => {
     const win = createCopilotEventWindow({ bus, eventsRepo });
     win.start();
 
-    const MAX = __TEST_INTERNALS__.MAX_EVENTS_PER_COMPANY;
+    const MAX = MAX_EVENTS_PER_COMPANY;
     for (let i = 0; i < MAX - 1; i++) {
       bus.emit(makeEvent({ id: `e-${i}`, createdAt: i + 1 }));
     }
@@ -80,7 +80,7 @@ describe('CopilotEventWindow — bounds', () => {
     const win = createCopilotEventWindow({ bus, eventsRepo });
     win.start();
 
-    const MAX = __TEST_INTERNALS__.MAX_EVENTS_PER_COMPANY;
+    const MAX = MAX_EVENTS_PER_COMPANY;
     for (let i = 0; i < MAX; i++) {
       bus.emit(makeEvent({ id: `e-${i}`, createdAt: i + 1 }));
     }
@@ -93,7 +93,7 @@ describe('CopilotEventWindow — bounds', () => {
     const win = createCopilotEventWindow({ bus, eventsRepo });
     win.start();
 
-    const MAX = __TEST_INTERNALS__.MAX_EVENTS_PER_COMPANY;
+    const MAX = MAX_EVENTS_PER_COMPANY;
     for (let i = 0; i < MAX + 5; i++) {
       bus.emit(makeEvent({ id: `e-${i}`, createdAt: i + 1 }));
     }
@@ -152,7 +152,7 @@ describe('CopilotEventWindow — warm-start hydration', () => {
     expect(eventsRepo.listByCompany).toHaveBeenCalledWith(
       'co-1',
       undefined,
-      __TEST_INTERNALS__.MAX_EVENTS_PER_COMPANY,
+      MAX_EVENTS_PER_COMPANY,
     );
   });
 

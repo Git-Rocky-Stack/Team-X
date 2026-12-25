@@ -2,23 +2,25 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { validateCompanyPackage } from '@team-x/shared-types';
+import { type PaperclipImportBridgePreview, validateCompanyPackage } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  loadPaperclipExportFolder,
-  previewPaperclipImportBridge,
-} from '../services/paperclip-import-bridge.js';
+import { loadPaperclipExportFolder } from '../services/paperclip-export-folder.js';
+import { previewPaperclipImportBridge } from '../services/paperclip-import-bridge.js';
 
 import { type PaperclipHandlersDeps, buildPaperclipHandlers } from './paperclip-handlers.js';
 
-function makePreview(overrides: Record<string, unknown> = {}) {
+/** What the real bridge makes of the smallest export. */
+const ACME_PREVIEW = previewPaperclipImportBridge(
+  { company: { id: 'pc-acme', name: 'Acme' } },
+  { sourceAppVersion: '3.4.0' },
+);
+
+function makePreview(
+  overrides: Partial<PaperclipImportBridgePreview> = {},
+): PaperclipImportBridgePreview {
   return {
-    packageData: { manifest: { mode: 'workspace-export' }, company: { name: 'Acme' } },
-    importPreview: { manifest: { mode: 'workspace-export' }, conflicts: [] },
-    warnings: [],
-    unsupportedAdapters: [],
-    missingSecretRefs: [],
+    ...ACME_PREVIEW,
     counts: {
       agents: 3,
       runtimeProfiles: 2,
@@ -36,8 +38,11 @@ function makeDeps(overrides: Partial<PaperclipHandlersDeps> = {}): PaperclipHand
     loadExportFolder: vi.fn(async () => ({ sourcePath: 'D:/export', agents: [] })),
     previewBridge: vi.fn(() => makePreview()),
     appVersion: '3.4.0',
+    showSaveDialog: vi.fn(async () => ({ canceled: true })),
+    writeFile: vi.fn(async () => undefined),
+    defaultSaveDir: 'D:/portability',
     ...overrides,
-  } as PaperclipHandlersDeps;
+  };
 }
 
 describe('paperclip.preview', () => {
@@ -145,7 +150,7 @@ describe('paperclip.savePackage', () => {
     const deps = makeDeps({
       previewBridge: vi.fn(() =>
         makePreview({
-          importPreview: { suggestedSlug: 'acme-ops', manifest: { mode: 'workspace-export' } },
+          importPreview: { ...ACME_PREVIEW.importPreview, suggestedSlug: 'acme-ops' },
         }),
       ),
       showSaveDialog,

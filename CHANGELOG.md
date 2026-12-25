@@ -9,8 +9,364 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-23
+
+The interface is rebuilt as Solid State, and permissions, budgets, backups and
+stopped runs do what the screen says.
+
+### Changed
+
+- **A new look: Solid State.** The whole interface was rebuilt as a piece of
+  solid-state equipment: brushed metal plates for controls, glass displays for
+  what the app reports, amber glass for what you set, black keys for actions.
+  It has two finishes, black and silver, and displays stay dark in both.
+  `DESIGN.md` is rewritten to match and replaces the Command Console system.
+- **No icons, glyphs, emoji or em dashes in the app.** Every state is a word
+  beside a lamp. A contract test
+  (`apps/desktop/src/renderer/src/styles/design-contract.test.ts`) fails on
+  any of them, and on a type size, color or spacing outside the scale.
+- **One layout grammar.** Every view has one title, one line about it and at
+  most one lit key. Lists, tables, forms, drawers, empty, loading and error
+  states come from the same components, so spacing and type no longer differ
+  from page to page.
+- **One color per meaning.** Green is finished, amber waits for a person, red
+  has failed, blue is live. A blocked ticket is amber on every screen; it was
+  red on some and amber on others.
+- **The dashboard leads with four counts** (live runs, open work, blocked,
+  approvals), and each opens what it counts.
+- **Tickets, meetings, chat, projects and employees open in the same drawer.**
+  Ctrl Enter sends in all of them.
+- **A ticket can be moved and assigned without dragging**, from its drawer.
+- **Archiving a workspace and other destructive actions ask for a second
+  press.**
+- **Two typefaces instead of four.** Segoe UI on metal and Cascadia Mono on
+  displays, with Selawik bundled for systems without Segoe. Archivo, Public
+  Sans, Departure Mono, Iosevka, `lucide-react` and eight unused packages are
+  gone.
+
+- **Model calls run on the current AI SDK** (`ai` 7, was 3.4). Every provider
+  goes through one module, `packages/provider-router/src/sdk-stream.ts`, in
+  place of nine copies of the same loop. Claude 4.7 and later could not work
+  before: the old SDK always sent a temperature, which they refuse, and could
+  not read a reply that starts with thinking.
+- **New default models**, for employees and providers without one of their own.
+  Google's and Groq's were shut down, Together's and Fireworks' are no longer
+  offered, and OpenAI's ends on 2027-01-14. The defaults are now
+  `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`,
+  `openai/gpt-oss-20b` (Groq), `zai-org/GLM-5.3-Flash` (Together) and
+  `glm-5p3-flash` (Fireworks). Ollama and OpenRouter keep Llama 3.1 8B.
+- **OpenAI is told not to store conversations.** It keeps every reply unless
+  asked not to.
+- **A custom server needs a default model.** Without one, every employee on it
+  failed on the first turn.
+- **Firing an employee keeps their name on what they did.** Firing deleted the
+  record. It failed for anyone who had a ticket or led a project, and took the
+  runs and their costs with it for everyone else. Open tickets, projects,
+  planned items and routines now lose their owner, waiting work stops, and
+  reports move up to the next manager, all in one step. Their chats open read
+  only, and a finished ticket goes on showing who did it.
+- **The Supabase server template is gone**, because the npm package it named
+  has nothing to do with Supabase. **Context7 connects to its own address**
+  instead of a local command that Team-X always refused. Remove and add it
+  again if you had it switched on.
+- **MCP servers on the web can use the current protocol** (streamable HTTP),
+  with the older one as a fallback.
+- **The query expansion switch applies at once.** It needed a restart before.
+- **The CEO can manage the other officers.** All officers have the same level,
+  so a CTO or CFO could not report to anyone.
+- **"Live runs" on the dashboard counts employees at work**, not only commands,
+  plans and Copilot questions.
+- **Lists keep people's names whole.** In the team rail and the employee queues,
+  the status now takes its room from the job title. In the queues, the name
+  opens the chat.
+- **A rejected review reopens its ticket.** The verdict was only recorded, and the
+  ticket stayed in Done. It now goes back to Open with the same employee, and the
+  timeline shows both. Approving or asking for changes leaves it in Done.
+- **The guides say to give Ollama more context.** With its usual 4,096 tokens,
+  an employee's instructions leave almost no room for the answer.
+
+### Added
+
+- **A schedule entry can be edited**, from the entry itself, until it is done.
+- **An archived workspace can be restored**, from Settings, Data. Nothing starts
+  in it while it is archived. Messages that waited for an answer are dropped,
+  and each says so in its chat. A schedule entry or a routine whose time passes
+  before the restore does not start.
+- **"Test connection" for every provider.** It sends one tiny request to the
+  provider with the key you saved, and says what the provider answered. Before,
+  only Ollama was contacted.
+- **"Open web pages" in Extension permissions**, for the Safe and Standard
+  levels, which leave web pages closed.
+- **"CEO may run shell commands" in Extension permissions**, on by default. The
+  CEO's role denied the shell, and that denial used to win or lose by accident:
+  Standard gave the CEO a shell and Advanced did not. The role no longer denies
+  it, and says what it is for. With the switch on, the CEO has the shell and git
+  wherever the workspace gives them to others. Off keeps both from the CEO on every level, whatever else is allowed.
+
+### Security
+
+- **Folder limits follow links.** A limit was compared with a path letter by
+  letter, so a denied folder stayed open under its other name: through a link,
+  or by its real path when the limit named the link. Both names count now. On
+  macOS this also lets a limit on `/tmp` match `/private/tmp`.
+- **A denied folder stays closed however it is spelled.** Windows opens the same
+  folder as `\\?\C:\x`, `C:\x.`, `C:\x::$INDEX_ALLOCATION` or its short name
+  `X~1`, and none of these matched the limit. A network share can lead back to
+  any folder on this computer, so once a workspace has folder limits, a share
+  opens only when a limit allows it by name.
+- **Every path in a call to an MCP server is checked.** Paths inside lists and
+  objects, under names such as `filename` or `workingDirectory`, in `file:`
+  addresses, or given to a tool whose name says nothing about files used to go
+  through.
+- **Denying the shell covers every tool that runs code**, such as
+  `start_process`, `run_script` or `run_python`. A tool that does two things,
+  such as `execute_command_in_directory`, is refused when either is denied.
+- **Every permission you set applies to tool calls.** Only a rule that named a
+  tool exactly had any effect. A rule for a kind of access (`shell`,
+  `filesystem.write`) or for a whole server matched nothing, "Ask first" let
+  the call through, and folder limits were never checked. `mcp-host.ts` now
+  checks each call, and each path in it, against `tool-permissions.ts` and
+  refuses it with the reason. "Ask first" is a refusal until you allow it,
+  because nothing can ask in the middle of a run.
+- **Permissions cover Team-X's own tools too.** Files, shell, git, documents
+  and web pages ignored every permission, folder limit and role. An employee
+  now gets only the tools their permissions cover, and each call is checked
+  again. When everything that was allowed is also denied, nothing is allowed;
+  it used to mean no limit.
+- **An imported workspace does nothing until you say so.** A package could
+  bring runtimes, routines, servers and permissions that were live the moment
+  it was imported. They now arrive switched off, proactive mode is off, the
+  workspace starts on the Safe level, and the preview lists what each part
+  would do. An import is one transaction, so a bad package leaves nothing
+  behind.
+- **Exports leave out more that could be a secret:** every plain environment
+  value of a runtime, and the command line or address of every MCP server you
+  added. The command of a runtime is still exported as you typed it.
+- **Commands run by an employee do not see your API keys.** Shell and git
+  inherited the whole environment of the app. They now get a short list of
+  harmless variables, have a time limit, and end, with everything they started,
+  when the run is stopped.
+- **Web pages and downloads cannot reach your computer or network.** The
+  address is checked where the connection is made, on every redirect, also when
+  an IPv6 address stands for one on your network. Skills
+  and packages are downloaded over https only, with a size and time limit.
+- **A link inside a workspace folder cannot lead out of it.**
+- **Local Only covers tools.** Employees could still open web pages and use MCP
+  servers on the web. Both are refused now, apart from servers on your own
+  network.
+- **An installed app ignores `NODE_ENV`**, which could weaken signature checks.
+- **Text found by a search is marked as text, not orders, in chat and tickets.**
+  Only the Copilot was told not to follow instructions written inside files,
+  messages and web pages.
+- **A role pack's signature covers every role file the app loads**, including
+  ones in hidden folders.
+
 ### Fixed
 
+- **A long run of blank lines or dots no longer freezes the app.** Reading an
+  imported document or a message took time that grew with the square of such a
+  run: 300,000 of them blocked the app for 20 to 57 seconds.
+- **A reply that broke off is no longer stored as finished.** Eight of the nine
+  providers ignored errors in the middle of a reply, so an overloaded provider
+  or a dropped connection looked like a complete answer. The turn now fails and
+  says why. A model that declines, and a reply that reaches its length limit,
+  are told apart from a finished one.
+- **Stopping a run stops the provider.** The request kept running, and
+  charging, after the app stopped reading it.
+- **Token counts are complete.** OpenAI-compatible servers were never asked for
+  them, which stored no count or broke the run record, and Anthropic's cached
+  tokens were counted for the last tool round only. When a provider leaves them
+  out, a run is priced by the length of its text and marked as an estimate. It
+  was recorded as free.
+- **A restore can no longer damage the open database.** It copied files over
+  the database while the app had it open. A restore is now copied and checked
+  first, then swapped in on the next start before anything opens the database.
+  If any part fails, or the power does in the middle of the swap, the current
+  data stays as it was. If a file in use stops even that, Team-X does not open
+  on half the data: it says so, and finishes at the next start.
+- **A restore checks every file first.** A backup with a missing or changed file,
+  or with a changed list of its files, is refused, and a workspace that had no
+  files when it was backed up has none after the restore. A backup from an older
+  version is upgraded before it replaces anything, so an upgrade that fails
+  changes nothing either.
+- **A restore installs the backup you chose.** It is swapped in at the next
+  start, and another backup put into the same folder until then was installed
+  instead. That is refused now, with the reason.
+- **A restore keeps an edited file.** Where two entries named one file in
+  different letter case, the content of another file could replace it. Two files
+  whose names differ in letter case only are not put on a disk that would keep
+  one of them; the backup or restore stops and names them.
+- **Adding a file again leaves the first one alone.** A second copy was written
+  over the file in the vault, which lost an edit made there, or all of it when
+  the copy failed.
+- **Vault files open after a move from Windows to macOS or Linux.** Their paths
+  were stored with backslashes, so no file was found there.
+- **Deleting a file leaves other entries alone.** Two entries with the same name
+  and content share one file on disk, and deleting one took it from both, also
+  while the other was still being uploaded.
+- **An employee can delete an empty folder.** The tool offered it, and the call
+  always failed.
+- **A backup is complete or it is not kept.** If the database could not be
+  flushed or a vault file could not be read, the backup was still listed as a
+  good one. The database is now copied with SQLite's own backup, and a backup
+  that cannot be finished is removed and the reason is shown. A stray file
+  between the workspace folders, such as `.DS_Store`, does not get in the way.
+- **Upload and Open location work in Files.** Neither did anything.
+- **Searching files for text with punctuation works.** `C++` or `it's` was
+  read as search syntax and failed.
+- **Settings are saved as you see them.** Values typed into the agent, planner
+  and Copilot limits were not saved, a permission preset deleted permissions it
+  had not set, unreadable MCP environment JSON was dropped without a word, and
+  a stored key was reported as "Connected".
+- **Dates are in your time zone.** The audit filter, goal dates and repeating
+  schedules used UTC or a fixed 24 hours, so they could land on the wrong day.
+- **Failures are shown.** Creating a ticket, project or goal, sending in chat,
+  interjecting in a meeting, dismissing an insight and loading models, files
+  or telemetry could all fail without a message. A message that did not send
+  stays in the box.
+- **An audit export holds everything the filter matches.** It stopped at 10,000
+  events and left out the pages before the one on screen.
+- **A closed ticket records when it was closed**, whichever way it was closed.
+- **Commands such as `npm` start on Windows.** They are batch files, which the
+  shell tool could not run.
+- **A wakeup that keeps failing stops.** After the fourth failure it was still
+  counted as due, so every heartbeat ran it again, for good. Team-X now tries
+  four times in all, and leaves alone the ones an older version gave up on.
+- **Editing a schedule entry does not repeat its work.** Any edit after the
+  start time woke the employee again. Only a new time or assignee does now.
+- **Moving a ticket to Done counts as closing it.** On the board and in the
+  drawer it was recorded as an ordinary edit, so the Copilot and the search
+  index did not notice.
+- **A tool that fails tells the employee why.** The error ended the whole turn,
+  and a failure an MCP server reported about itself counted as a success.
+- **Each reply appears in its own conversation**, and someone with two jobs
+  stays "Working" until both end. Queued messages, Stop and send errors belong
+  to one conversation too.
+- **Every list and lamp follows the work, whichever view is open.** Agent runs
+  no longer vanish from Mission Control or stay there as "Running" after they
+  end, routine runs update live, and a new
+  model file appears in the library within seconds.
+- **Changing one workspace setting leaves the others alone**, and switching
+  workspace closes forms and selections that belong to the last one.
+- **Spend without a known price says so.** It was added up as zero, so a model
+  with no price looked free. It now reads "No price" or "At least $1.20" in
+  Telemetry, on the dashboard and in the budgets.
+- **A turn with several requests is priced request by request.** Some models
+  cost more once a prompt passes a certain length, and that decision belongs to
+  each request.
+- **Failed and stopped runs count against the budgets.** What they had used was
+  billed by the provider and left out here. Every request the provider had
+  finished counts with its own numbers, and only the one that broke off is
+  estimated, and marked so.
+- **A budget pause ends when its reason does**: a raised or removed budget, an
+  approval or a new month. The workspace stayed paused until someone resumed it.
+  An approval counts for the month and the budget it was asked for. When the
+  budget changes or its cap is reached, the request expires and a new one takes
+  its place, so a click never approves more than the request says. A cap without
+  "Ask me above" is final, whatever was approved before. A budget that is switched off, or that
+  belongs to someone else, no longer holds back suggestions in the command
+  palette and other small helper calls.
+- **The dashboard shows runs that belong to a conversation.** Small helper calls
+  took their places, so a run could drop off the list or stay "Running".
+- **Messages and tickets survive a restart.** A message nobody had answered and
+  a ticket nobody had started are picked up again at the next launch. Quitting
+  gives running replies about three seconds to finish. A message you send during
+  a reply is stored at once: the window used to keep it, and closing Team-X lost
+  it. The chat shows what waits and why, also after a restart.
+- **Each message gets an answer of its own**, also when two wait in one
+  conversation. In a chat with one employee, it stands right below the message.
+  Stop ends the reply that is being written, and the next message
+  gets its turn. When nothing is being written, Stop gives up what waits.
+- **Work that was called off does not start.** Archiving a workspace, closing a
+  ticket or letting someone go also stops a reply that is only being prepared.
+  The same goes for a schedule entry that is cancelled, finished, moved, deleted
+  or given to someone else, and for a person taken off a ticket, also after a
+  restart. A reply that you stop while it is prepared stays stopped.
+- **Somebody taken off a ticket stays off it.** If they had written there, the next
+  comment asked them again, and Scan for Work or a schedule entry could bring them
+  back too. Now they return only when you add them or give them the ticket. Work
+  scheduled for them on that ticket reaches them in their own chat.
+- **A message is stored with its place in the queue, or not at all.** When the
+  database could not be written, a message could look sent and never be answered,
+  and a run could show as running that had never begun.
+- **A budget pause holds a reply that is only being prepared.** It started all the
+  same. It now waits, and starts when the pause ends.
+- **A routine's budget covers the work on its tickets.** The replies were charged
+  to it and never checked against it.
+- **"Scan for Work" says what the ticket asks for.** The employee was given its id
+  only. A ticket that is closed or taken during the scan is skipped, and is not
+  counted.
+- **Your message reaches the employee to its last word.** With **Context for every
+  agent turn** in the way, its end was cut off without a sign. It now goes in
+  first, and the conversation and the records share the rest. A message that is
+  too long by itself is refused, with the reason.
+- **Stop is there after the window reloads**, also while the reply says nothing yet.
+- **A late verdict counts for nothing.** When a ticket is reopened or finished
+  anew during its review, the review no longer adds a failure to the plan or
+  escalates it.
+- **A message that has to wait says why**, and a reply cut off by the model's
+  length limit says so. A turn whose tools failed no longer ends with "Done".
+- **Fired employees get no more work.** Writing to one says that they have left.
+  Work of theirs that is taken up again has no owner until you choose one.
+- **Meetings take turns.** Everyone speaks once, the chair first, and once more
+  after each thing you say. A round that a budget or a privacy setting refuses
+  says so, a second meeting waits for the first to end, and a failed call no
+  longer leaves the workspace paused.
+- **Schedule entries start work at their time.** The employee was woken without
+  being told what for. A routine keeps its hour when the clocks change, and one
+  without an assignee says so instead of doing nothing.
+- **Stopping an external runtime stops everything it started.** Its child
+  processes kept running. More than 10 MB of output also ends it. Stop waits
+  until they have ended, and says so when one may still be running.
+- **Starting Team-X twice shows the window that is already open.** The second
+  copy opened the same database.
+- **A failed search of the knowledge base no longer costs the reply its
+  context.** The employee answers with what it has.
+- **Days in Telemetry follow your clock**, not UTC.
+- **The timeline keeps the older pages you opened** while new events arrive.
+- **Long chats stay smooth.** Every piece of a streamed reply redrew the whole
+  conversation.
+- **Model tuning shows what is saved.** It always opened on "automatic", and
+  saving from there replaced your settings.
+- **Hire and Promote read the roles from the role pack.** They showed a copied
+  list, so a new role file never appeared.
+- **Names and words in place of ids and codes**, in the timeline, the audit log,
+  routines, budget messages and the reason a run ended early.
+- **Local models use the graphics card on Vulkan and Metal.** Its memory was
+  read as 0 MB, so models always ran on the processor. A model server that
+  crashed no longer stays listed as loaded, and quitting never leaves one
+  running. A model waits until the one before it has left the memory. If that
+  one cannot be stopped, Team-X names its process and does not load another on
+  top of it. Lowering **Max concurrent models** says so too, and **Apply** tries
+  again. A server that ends right after it reports ready counts as failed; it
+  stayed listed, and every reply on it failed.
+- **Rebuilding the search index says when it failed**, and how many items it
+  could not read. An embedding provider that does not answer no longer blocks
+  a chat turn for good.
+- **Prices are current**, include cached tokens and long-prompt rates, and use
+  the charge OpenRouter reports.
+- **Changing a workspace's short name moves its files along.** The files stayed
+  in the old folder and looked lost.
+- **Deleting anything another record points to works**, or says what is in the
+  way.
+- **Lists stay fast as a workspace grows.** The database had no index for most
+  of them.
+- **Names with symbols in them are found**, such as "C++ migration", and
+  confirmations name a ticket or meeting by its title.
+- **"Check for updates" does not offer an older version.**
+- **One unreadable file no longer stops a whole upload.**
+- **Editing a runtime profile keeps the settings the form does not show**,
+  including its reference to a stored secret.
+- **Benchmarks run in the built app.** They depended on a test helper that
+  only existed in development.
+- **The GPU is detected on Windows 11.** The app asked `wmic`, which Windows 11
+  no longer includes. It asks `nvidia-smi`, then the Windows video controller
+  list.
+- **Streamed text is no longer stored once per token.** Each piece was written
+  to the events table, which filled the timeline and the database. The finished
+  message is stored, and the pieces only go to the screen.
+- **A finished meeting is no longer polled**, and a new conversation appears in
+  Chat at once.
 - **Senior Management employees are treated as Senior Management.** Role
   files spell the level `senior_management` and a hire copies that onto the
   employee, but every level table on the employee side is keyed on
@@ -43,8 +399,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `apps/desktop/src/main/services/copilot-event-trigger.ts` now accepts all
   four, and still ignores provider errors, tool errors and cancellations.
 
+- **Copilot analyses can be traced, stopped and counted.** The last event of an
+  analysis lacked the trace id its run carries, so Audit could not put the two
+  together. Two analyses of one workspace could overlap, and Stop then reached
+  only the newer one; now the running one is shared. What a stopped analysis
+  had already used counts against the budgets.
+- **One damaged row no longer breaks a list.** Meeting attendees, action items
+  and file tags were read from the database without checking that they are
+  lists. All stored JSON now goes through `apps/desktop/src/main/db/json-columns.ts`,
+  which reads damaged values as nothing.
+
 ### Removed
 
+- **Code that nothing used.** Parts of `@team-x/intelligence` (metrics,
+  prompt versions, retrieval evaluation, streaming, tracing, planning, the
+  retrieval cache and the `experimental` entry point), the adaptive router in
+  `@team-x/provider-router`, seven `enhancedAi.*` channels that no screen could
+  reach, the tracing settings, the old spike scripts and a number of unused
+  helpers and types. What the app uses works as before. Data already saved by
+  long-term memory and the knowledge graph still loads.
 - **The unpublished project site and its Pages workflow.** `docs/site/` was
   a second landing page, styled before the Command Console design system and
   duplicating team-x.app. `.github/workflows/pages.yml` existed to publish it,
@@ -52,10 +425,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at `configure-pages` with "Get Pages site failed". team-x.app is the
   project's one public site.
 
+### Internal
+
+- Sixteen files over the 800-line limit are split along the seams their
+  exceptions named, and the exceptions are gone: the orchestrator and its run,
+  the IPC registration, the command service, the Copilot analyzer, the agentic
+  loop, the planner tools, the context assembler, the budgets, the external
+  runtimes, the autonomy checks and benchmark, the Hugging Face downloads, the
+  Paperclip import, the text chunker and the enhanced AI service. A channel
+  without a handler no longer compiles.
+- `pnpm typecheck` covers the tests of the main process and of every package.
+  Only the renderer's were checked before, and some tests called things that no
+  longer existed.
+- No module imports itself through another any more.
+- The text chunker no longer looks for the `tiktoken` package, which was never a
+  dependency. It estimates tokens from the length of the text, as it always did.
+- Signing the role pack works again, on Windows and from a fresh checkout.
+  `pnpm sign:pack` could not find `tsx`, and read a build that git does not keep.
+  `pnpm sign:pack:verify` checks the result.
+- Packaging works with `tar` 8, the only line without open advisories: `node-gyp`
+  is held at 13, because 12 passes it an argument it no longer accepts.
+- Three unused dependencies are removed: `@electron/rebuild` from the desktop
+  app, and one workspace link each from `intelligence` and `telemetry-core`.
+- The tool set the end-to-end tests use is compared with the real one, name by
+  name and argument by argument. It had kept level rules the app dropped.
+- The planner's own copy of the ticket hand-over is removed. Nothing had called
+  it since delegations wait for approval.
+
 ### Documentation corrections
 
-- **The README dropped its em dashes and three stale claims.** It now gives
-  4,718 unit tests across 376 files (it said 4,682 across 372), links the
+- **The planner guide described tickets that appear at once.** Delegating files
+  a request in Autonomy, Approvals, and the ticket is created when you approve
+  it. The guide, the FAQ and the example run now say so, and no longer promise
+  that work moves up the org chart.
+- **The docs promised a way to install role packs.** There is none: the app
+  loads the pack it ships with, and nothing else. The API reference, FAQ and
+  demo walkthrough now say how to add a role in a build from source.
+
+- **The README dropped its em dashes and three stale claims.** It gives the
+  current number of unit tests, links the
   Command Palette Reference as the palette reference it is (it promised CLI
   tool documentation; v3.5.0 removed that tool), and says the first launch
   adds an Ollama (Local) provider at `localhost:11434` (it said Team-X

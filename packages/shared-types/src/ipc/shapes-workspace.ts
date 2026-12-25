@@ -4,13 +4,10 @@
  * routines, budgets, approvals, artifacts, memory, employees and chat.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { ApprovalDecisionStatus, ApprovalItemKind, ApprovalItemStatus } from '../approvals.js';
+import type { BudgetPolicyPeriod, BudgetScopeKind } from '../budgets.js';
 import type {
-  ApprovalDecisionStatus,
-  ApprovalItemKind,
-  ApprovalItemStatus,
   AutonomyBenchmarkScenarioId,
-  BudgetPolicyPeriod,
-  BudgetScopeKind,
   CompanyImportPreview,
   CompanyPackageManifest,
   CompanyPackageMode,
@@ -42,6 +39,11 @@ import type {
  * we would rather repeat the cleanup than silently skip it on a retry.
  */
 export interface ArchiveCompanyRequest {
+  companyId: string;
+}
+
+/** `companies.restore` request. Does nothing when the workspace is not archived. */
+export interface RestoreCompanyRequest {
   companyId: string;
 }
 
@@ -105,8 +107,7 @@ export interface CompaniesCreateResponse {
  *     matching `/^[a-z0-9][a-z0-9-]{0,62}$/`, settings plain-object,
  *     icon/theme string).
  *   - Refuses archived companies via `assertCompanyActive` so an
- *     archived company cannot be mutated back to a live-looking row
- *     without a reactivation path shipping first.
+ *     archived company is only changed through `companies.restore`.
  *   - Surfaces SQL UNIQUE on slug collisions as a friendlier
  *     `slug "X" is already in use` message (mirrors `companies.create`).
  *
@@ -119,6 +120,7 @@ export interface CompaniesUpdateRequest {
   companyId: string;
   name?: string;
   slug?: string;
+  /** Merged into the stored settings key by key. A key set to null is removed. */
   settings?: Record<string, unknown>;
   icon?: string | null;
   theme?: string;
@@ -191,8 +193,18 @@ export interface InstallCompanyTemplateResponse {
   template: CompanyTemplateSummary;
 }
 
+/** One role someone can be hired into or promoted to. */
+export interface RoleSummary {
+  id: string;
+  name: string;
+  /** Spelled the way `Employee.level` is. */
+  level: string;
+}
+
 export interface ListEmployeesRequest {
   companyId: string;
+  /** Also return people who were fired, with status `fired`. Default false. */
+  includeFired?: boolean;
 }
 
 export interface ListOperatorsRequest {
@@ -534,12 +546,35 @@ export interface StopChatRequest {
 
 export interface StopChatResponse {
   stopped: boolean;
+  /** A reply was being written. An event says when it has ended; for what only waited none comes. */
+  isEnding: boolean;
+}
+
+export interface PendingRepliesRequest {
+  threadId: string;
+}
+
+/** A message that an employee was asked to answer and has not begun with. */
+export interface WaitingMessage {
+  messageId: string;
+  /** What it waits for, for the person to read. Null when it is simply not its turn yet. */
+  heldBecause: string | null;
+}
+
+/** What is on its way in a thread. A window that has just opened missed the events that say so. */
+export interface PendingReplies {
+  /** A reply is being written, though it may not have said anything yet. */
+  isReplying: boolean;
+  /** Oldest first. */
+  waiting: WaitingMessage[];
 }
 
 export interface HireEmployeeRequest {
   companyId: string;
   roleId: string;
   name: string;
+  /** Who the new employee reports to. The reporting-line rules of `employees.setManager` apply. */
+  managerId?: string | null;
 }
 
 export interface HireEmployeeResponse {
@@ -547,10 +582,8 @@ export interface HireEmployeeResponse {
 }
 
 /**
- * Request payload for `employees.fire` — the destructive removal
- * operation triggered through the command palette. The handler
- * rejects unknown ids so callers cannot fire an already-deleted
- * employee silently.
+ * Request payload for `employees.fire`. The handler rejects unknown ids and
+ * people who were fired before.
  */
 export interface FireEmployeeRequest {
   employeeId: string;

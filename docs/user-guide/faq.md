@@ -72,7 +72,7 @@ If you run agents on local **Ollama** models, there is no provider bill at all; 
 
 ### What does a typical run actually cost?
 
-Cost is a function of (provider × model × tokens used), nothing else. The Telemetry tab in the app shows per-ticket, per-employee, and per-provider cost in real time, computed from the live `@team-x/telemetry-core` pricing table.
+Cost is a function of (provider × model × tokens used), nothing else. The Telemetry tab in the app shows cost per employee, per provider, and per model, computed from the live `@team-x/telemetry-core` pricing table.
 
 Rough order-of-magnitude (check your provider's pricing page for current rates):
 
@@ -88,11 +88,11 @@ Token counts dominate cost more than the choice of model: a 200-message thread o
 
 ### How do I control spend?
 
-Team-X has **budget governance** built in (and as of v3.1.0, per-employee monthly token caps via H7 in the audit campaign):
+Team-X has **budget governance** built in:
 
-1. **Monthly workspace budget cap**: Settings → Runtime → Budget. Work pauses when exceeded.
-2. **Per-employee token caps**: Set a monthly token ceiling on any employee (officer/management/IC alike).
-3. **Approval gates on write-side runs**: Task Planner decompositions, role promotions, and ticket creates pass through an amber confirmation gate in the Command Palette.
+1. **Monthly budget caps**: Autonomy → Budgets → **Create Budget**. A cap can apply to the company, an employee, a runtime, or a routine.
+2. **Warnings and approvals**: Each budget can warn you at a percentage of the cap and ask for approval above an amount.
+3. **Confirmation on write-side runs**: Task Planner decompositions and role promotions ask you to confirm in the Command Palette first.
 4. **Provider/model selection**: Filter agents by privacy tier (Local / Open-Source Cloud / Proprietary Cloud) to keep cost classes consistent.
 5. **Routine scheduling**: Slow down automated work that doesn't need to run every 5 minutes.
 
@@ -126,7 +126,7 @@ What leaves your machine is exactly what you send to whichever LLM provider you 
 ### Where is my data stored?
 
 - **On your device:** workspace data, tickets, configurations, and deliverables are stored locally, metadata in a SQLite database and files as blobs in a filesystem vault.
-- **Backups are local archives:** the built-in backup writes a signed archive (SQLite database plus vault files plus a manifest) to a location you pick. Team-X hosts no remote backup and syncs nothing to any server, because there is no Team-X server to sync to.
+- **Backups are local archives:** the built-in backup copies the database and the vault files into a dated folder on this machine. Team-X hosts no remote backup and syncs nothing to any server, because there is no Team-X server to sync to.
 - **LLM providers:** only the conversation context needed for a given turn is sent to whichever provider you have configured. Team-X itself stores nothing off your machine.
 
 ### Can I use Team-X offline?
@@ -185,9 +185,15 @@ Employees are AI agents with **curated roles**: specialized personas with skills
 Yes, at two levels:
 
 - **Per employee:** adjust the name, preferred provider, runtime profile, and personality on any hire.
-- **Custom role packs:** roles are plain Markdown files with YAML frontmatter, so you can author or import your own role packs alongside the curated Strategia pack. Custom roles are available to every user; there is no paid tier and no gate on them.
+- **Your own roles:** roles are plain Markdown files with YAML frontmatter. The app cannot import them yet, so adding one takes a build from source; see [Adding a role](../developer-guide/api-reference.md#adding-a-role).
 
-The curated role pack is a starting point, not a ceiling.
+### Can the CEO run shell commands?
+
+Yes, unless you turn it off. The CEO has the shell and git with no permission level chosen, and on **Standard** and **Advanced**. On **Safe** nobody has them.
+
+To take them away, open **Settings → Extensions → Extension permissions** and turn off **CEO may run shell commands**. It applies to this workspace, from the CEO's next turn, and no other permission brings the shell back until you turn it on again. Everyone else keeps what they have.
+
+---
 
 ### Can employees collaborate?
 
@@ -217,12 +223,13 @@ Yes! Employees can:
 
 ### Can I fire an employee?
 
-Yes. Navigate to **Employees → [Employee Name] → Fire Employee**.
+Yes. Open **Org**, click the employee, click **Fire**, and type the name to confirm.
 
 **What happens when you fire an employee:**
 - Employee removed from workspace roster
-- No longer assigned to new tickets
-- Past work remains in tickets and audit trail
+- Open tickets, projects and planned items lose their owner, and waiting work stops
+- Past work, conversations and costs keep their name
+- Writing in one of their conversations tells you that they have left
 - Can rehire same role (with new name) anytime
 
 **Fired employees do not affect:** Completed tickets, artifacts, or deliverables.
@@ -240,16 +247,15 @@ A ticket is a **work unit** assigned to one or more employees. Each ticket has:
 - **Assignee:** Primary employee responsible
 - **Participants:** Additional employees collaborating
 - **Priority:** Low, Medium, High, Critical
-- **Dependencies:** Other tickets that must complete first
 - **Status:** Open, In Progress, Blocked, Done
 
 ### How do I create a ticket?
 
 **Three ways to create tickets:**
 
-1. **Manual:** Tickets → New Ticket → Fill form
+1. **Manual:** Tickets → **Create Ticket** → Fill form
 2. **Command Palette:** `Ctrl+K` / `Cmd+K` → "Create a ticket for..."
-3. **Task Planner:** "Decompose this project into tickets" → Auto-generates ticket structure
+3. **Task Planner:** "Decompose this project into tickets" → Proposes the tickets and who should take them
 
 ### What is the Task Planner?
 
@@ -259,7 +265,7 @@ The Task Planner is an AI-powered tool that **decomposes large projects into tic
 ```
 You: "Build a React dashboard with user authentication"
 
-Task Planner creates:
+Task Planner proposes, and each ticket is created when you approve it:
 ├── #1: Design dashboard mockups (Designer)
 ├── #2: Set up React project (Full Stack Engineer)
 ├── #3: Implement authentication (Backend Engineer)
@@ -268,34 +274,12 @@ Task Planner creates:
 └── #6: Deploy to production (DevOps Engineer)
 ```
 
-### How do ticket dependencies work?
-
-**Dependencies control ticket order:** A ticket cannot start until its dependencies complete.
-
-**Example:**
-```
-#3: Implement authentication
-  └── blocks ──> #4: Build dashboard components
-                  └── blocks ──> #5: Write tests
-```
-
-In this example:
-- #4 cannot start until #3 is Done
-- #5 cannot start until #4 is Done
-
-**Visualizing dependencies:**
-- **Mission Control → Tickets:** Shows dependency graph
-- **Ticket detail view:** Lists "Blocked by" and "Blocking" tickets
-
 ### Can I cancel a running agent?
 
-Yes. From the Agent Runs Panel:
+Yes, in two places:
 
-1. Find the active run
-2. Click **"Cancel"**
-3. Choose cancellation scope:
-   - **Stop after current tool:** Let current action finish
-   - **Stop immediately:** Terminate immediately (may leave incomplete state)
+- **A command palette run:** Click **Stop** in the palette
+- **An employee's reply:** Click **Stop** in the chat with that employee. The next message you sent then gets its turn. When nothing is being written, **Stop** gives up the messages that wait
 
 **Partial work is preserved:** Artifacts created before cancellation remain.
 
@@ -353,7 +337,7 @@ To stay resilient, keep more than one provider configured:
 2. If the chosen provider is down, the run reports the error rather than continuing on a different one.
 3. Retry the run, or switch that employee to another configured provider, and it proceeds normally.
 
-Configure and enable your providers in **Settings > AI Providers**; a local Ollama provider makes a good always-available backstop.
+Configure and enable your providers in **Settings > Providers**; a local Ollama provider makes a good always-available backstop.
 
 ---
 
@@ -391,7 +375,7 @@ Cost reporting (token spend per employee, per ticket, per workspace) is per-work
 
 ### Can I share a workspace with another operator?
 
-Yes. Workspace portability + shared-operator support shipped in v3.0.0. The UI lives under **Settings → Portability** (not "Collaborators"). Each workspace runs in one of three **sharing postures**:
+Yes. Workspace portability + shared-operator support shipped in v3.0.0. The settings are under **Settings → Data → Sharing**; operators and invites are in **Autonomy → Access**. Each workspace runs in one of three **sharing postures**:
 
 | Posture | What it does | Status |
 |---|---|---|
@@ -424,9 +408,7 @@ The defaults are produced by `membershipCapabilitiesForRole()` in `operator-acce
 
 1. **Check system requirements:** Windows 10+, macOS 11+, or supported Linux
 2. **Restart the application:** Close and reopen Team-X
-3. **Clear cache:** Settings → Advanced → Clear Application Cache
-4. **Check for updates:** Help → Check for Updates
-5. **Reinstall:** Download latest installer from website
+3. **Reinstall:** Download the latest installer from the [releases page](https://github.com/Git-Rocky-Stack/Team-X/releases)
 
 **Still not working?** Contact support with logs:
 - Windows: `%APPDATA%/Team-X/logs`
@@ -479,13 +461,12 @@ terminal output and your `lsb_release -a`.
 
 1. **Wait:** Some tasks legitimately take time (large code generation, data analysis)
 2. **Check provider status:** Anthropic/OpenAI status pages
-3. **Cancel run:** Agent Runs Panel → [Cancel] → Choose scope
+3. **Stop the run:** Click **Stop** in the palette, or in the employee's chat
 4. **Review logs:** Agent run log shows where it got stuck
 5. **Retry with different provider:** Sometimes provider-specific issues
 
 **Prevent future stuck runs:**
-- Set **timeout policies** in Autonomy → Runtimes
-- Enable **automatic cancellation** after X minutes
+- Set **Seconds per run** in Settings → Agents → Run limits
 - Keep a second provider configured (a local Ollama backstop works well) so you can switch a stuck employee over
 
 ### Files not saving. What do I do?
@@ -507,9 +488,9 @@ terminal output and your `lsb_release -a`.
 **Troubleshooting provider connections:**
 
 1. **Check internet connection:** Ensure you're online
-2. **Check API keys:** Settings → Providers → Verify API keys
+2. **Check API keys:** Settings → Providers → **Configure** → **Test connection** asks the provider for an answer and shows its reason when it refuses
 3. **Check provider status:** Anthropic/OpenAI status pages
-4. **Retry connection:** Settings → Providers → Test Connection
+4. **Test Ollama:** Settings → Providers → **Configure** → **Test connection**
 5. **Switch providers:** Temporarily use backup provider
 
 **Common error messages:**
@@ -585,21 +566,17 @@ Team-X is local-first: there is no account, no login, no email, and no remote se
 
 ### How do I back up my workspace?
 
-Use the built-in backup tool:
+Open **Settings**, **Data** and press **Create backup**. Team-X copies the database and every vault file into a dated folder. It does not make backups on its own, so make one before an update or an import, and keep a copy off this machine.
 
-1. Open **Settings → Data → Create Backup**
-2. Team-X writes a signed archive (SQLite DB + vault files + manifest) to disk
-3. Save the archive anywhere: external drive, a synced folder of your choice, or an encrypted bundle
+To restore, press **Restore** next to a backup in the same list, then **Replace and restart**. To move to another machine, see [Backup and Restore](./backup-and-restore.md#move-to-another-machine).
 
-To restore on a new machine: install Team-X, then **Settings → Data → Restore from Backup** and point at the archive. Manifest validation catches tampering or corruption.
-
-Backups can also be deleted from the same panel (v3.0.0 added a per-row delete button with a path-traversal-safe guard).
+You can delete backups from the same list.
 
 ### Can I export my data without using a backup?
 
 Yes, backups are the primary path because they round-trip cleanly, but you can also:
 
-- **Files → Export All Artifacts** for everything employees have produced (original file formats preserved)
+- Export the workspace from **Settings → Data → Export**
 - Manually copy the workspace database from your OS-specific Team-X data directory
 - Use the file vault directly: vault files are stored as plain SHA256-verified blobs on disk
 
@@ -642,4 +619,4 @@ Have an idea for improving Team-X? We'd love to hear it:
 
 ---
 
-*Last updated: 2026-07-12*
+*Last updated: 2026-12-23*

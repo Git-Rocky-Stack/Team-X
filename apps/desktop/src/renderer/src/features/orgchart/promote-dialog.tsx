@@ -1,112 +1,82 @@
 import type { Employee } from '@team-x/shared-types';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 
-import { Button } from '@/components/ui/button.js';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormDialog } from '@/components/ui/form-dialog.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { RoleOptions } from '@/features/hire/role-options.js';
 import { useRoles } from '@/hooks/use-roles.js';
+import { employeeLevelLabel } from '@/lib/employee-labels.js';
 
 interface PromoteDialogProps {
   employee: Employee | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Reports its own failure through `error`; never rejects. */
   onPromote: (employeeId: string, roleId: string) => Promise<void>;
   error?: string | null;
 }
 
-export function PromoteDialog({
+export function PromoteDialog({ employee, open, ...props }: PromoteDialogProps) {
+  return employee && open ? <PromoteForm employee={employee} {...props} /> : null;
+}
+
+function PromoteForm({
   employee,
-  open,
   onOpenChange,
   onPromote,
   error,
-}: PromoteDialogProps) {
-  const { roles, rolesByLevel } = useRoles();
-  const [roleId, setRoleId] = useState(employee?.roleId ?? '');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+}: Omit<PromoteDialogProps, 'employee' | 'open'> & { employee: Employee }) {
+  const { roles } = useRoles();
+  const [roleId, setRoleId] = useState(employee.roleId);
+  const [pending, setPending] = useState(false);
+  const role = roles.find((option) => option.id === roleId);
+  const unchanged = roleId === employee.roleId;
 
-  useEffect(
-    function resetSelectedRole() {
-      setRoleId(employee?.roleId ?? roles[0]?.id ?? '');
-    },
-    [employee?.roleId, roles],
-  );
-
-  const selectedRole = useMemo(
-    () => roles.find((role) => role.id === roleId) ?? null,
-    [roleId, roles],
-  );
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!employee || roleId.length === 0) return;
-    setIsSubmitting(true);
+  async function submit() {
+    setPending(true);
     try {
       await onPromote(employee.id, roleId);
     } finally {
-      setIsSubmitting(false);
+      setPending(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg" data-promote-dialog="">
-        <DialogHeader>
-          <DialogTitle>Promote employee</DialogTitle>
-          <DialogDescription>Choose the role this employee should hold next.</DialogDescription>
-        </DialogHeader>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <label className="block text-body-strong text-foreground" htmlFor="promote-role">
-            New role
-          </label>
-          <select
+    <FormDialog
+      open
+      onOpenChange={onOpenChange}
+      title="Promote employee"
+      description={`Choose the role ${employee.name} holds next. Their title follows the role.`}
+      submitLabel="Confirm promote"
+      pendingLabel="Promoting…"
+      pending={pending}
+      canSubmit={role !== undefined && !unchanged}
+      onSubmit={submit}
+      error={error}
+      className="max-w-md"
+    >
+      <div data-promote-dialog="">
+        <Field
+          label="New role"
+          htmlFor="promote-role"
+          hint={
+            unchanged || !role
+              ? `Now ${employee.title}. Choose a different role.`
+              : `Moves from ${employee.title} to ${role.name}, listed under ${employeeLevelLabel(role.level)}.`
+          }
+        >
+          <NativeSelect
             id="promote-role"
-            className="well-input w-full px-3 py-2"
             value={roleId}
             onChange={(event) => setRoleId(event.target.value)}
             data-promote-role-select=""
           >
-            {Array.from(rolesByLevel.entries()).map(([level, levelRoles]) => (
-              <optgroup key={level} label={level}>
-                {levelRoles.map((role) => (
-                  <option key={role.id} value={role.id}>
-                    {role.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-
-          {selectedRole ? (
-            <p className="text-caption text-muted-foreground">
-              {selectedRole.name} moves this row to {selectedRole.level}.
-            </p>
-          ) : null}
-
-          {error ? <p className="text-body text-led-nogo">{error}</p> : null}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                !employee || roleId.length === 0 || roleId === employee.roleId || isSubmitting
-              }
-            >
-              Confirm promote
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            {role ? null : <option value={roleId}>{employee.title}</option>}
+            <RoleOptions roles={roles} />
+          </NativeSelect>
+        </Field>
+      </div>
+    </FormDialog>
   );
 }

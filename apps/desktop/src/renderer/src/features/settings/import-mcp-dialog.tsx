@@ -1,16 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
-import { Tag } from '@/components/console/index.js';
+import { type McpServerDraft, buildMcpConfig } from './mcp-config.js';
+
+import { Lamp } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormDialog } from '@/components/ui/form-dialog.js';
+import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import {
   useAddMcpServer,
@@ -18,373 +16,266 @@ import {
   useMcpTemplates,
   useTestMcpConnection,
 } from '@/hooks/use-extensions.js';
-import { requireString } from '@/lib/required.js';
+import { errorMessage } from '@/lib/errors.js';
+import { plural } from '@/lib/format.js';
 
 interface ImportMcpDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  companyId: string | null;
+  companyId: string;
 }
 
-const selectClass = 'well-input flex h-10 w-full px-3 py-2 text-body';
-
-type ImportMode = 'template' | 'manual';
+const EMPTY_FORM = {
+  mode: 'template' as 'template' | 'manual',
+  templateId: '',
+  name: '',
+  transport: 'stdio' as 'stdio' | 'sse',
+  command: '',
+  args: '',
+  env: '',
+  url: '',
+};
 
 export function ImportMcpDialog({ open, onOpenChange, companyId }: ImportMcpDialogProps) {
   const templatesQuery = useMcpTemplates(companyId);
-  const addMcpServer = useAddMcpServer(companyId);
+  const addServer = useAddMcpServer(companyId);
   const installTemplate = useInstallMcpTemplate(companyId);
-  const testConnection = useTestMcpConnection();
-  const [mode, setMode] = useState<ImportMode>('template');
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
-  const [name, setName] = useState('');
-  const [transport, setTransport] = useState<'stdio' | 'sse'>('stdio');
-  const [command, setCommand] = useState('');
-  const [argsText, setArgsText] = useState('');
-  const [envText, setEnvText] = useState('{}');
-  const [url, setUrl] = useState('');
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [configError, setConfigError] = useState<unknown>(null);
 
   const templates = templatesQuery.data ?? [];
-  const selectedTemplate =
-    templates.find((template) => template.id === selectedTemplateId) ?? templates[0] ?? null;
+  const template = templates.find((entry) => entry.id === form.templateId) ?? templates[0];
+  const manual = form.mode === 'manual';
+  const connectable = (form.transport === 'sse' ? form.url : form.command).trim().length > 0;
 
-  const configJson = useMemo(() => {
-    if (transport === 'sse') {
-      return JSON.stringify({ url: url.trim() });
-    }
-    let env: Record<string, string> | undefined;
-    try {
-      const parsed = JSON.parse(envText.trim() || '{}');
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        env = Object.fromEntries(
-          Object.entries(parsed).filter(
-            (entry): entry is [string, string] =>
-              typeof entry[0] === 'string' && typeof entry[1] === 'string',
-          ),
-        );
-      }
-    } catch {
-      env = undefined;
-    }
-    return JSON.stringify({
-      command: command.trim(),
-      args: argsText
-        .split(/\r?\n|,/)
-        .map((value) => value.trim())
-        .filter(Boolean),
-      env,
-    });
-  }, [argsText, command, envText, transport, url]);
-
-  function resetForm() {
-    setMode('template');
-    setSelectedTemplateId('');
-    setName('');
-    setTransport('stdio');
-    setCommand('');
-    setArgsText('');
-    setEnvText('{}');
-    setUrl('');
-    testConnection.reset();
-    addMcpServer.reset();
-    installTemplate.reset();
+  function update(changes: Partial<typeof EMPTY_FORM>) {
+    setForm((current) => ({ ...current, ...changes }));
+    setConfigError(null);
   }
 
-  function canSubmit(): boolean {
-    if (!companyId) return false;
-    if (mode === 'template') {
-      return Boolean(selectedTemplate && !selectedTemplate.installed);
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      setForm(EMPTY_FORM);
+      setConfigError(null);
+      addServer.reset();
+      installTemplate.reset();
     }
-    if (!name.trim()) return false;
-    if (transport === 'sse') return url.trim().length > 0;
-    return command.trim().length > 0;
+    onOpenChange(next);
   }
 
-  async function handleTest() {
-    if (!canSubmit() || mode !== 'manual') return;
-    try {
-      await testConnection.mutateAsync({
-        transport,
-        configJson,
-      });
-    } catch {
-      // Mutation state drives the inline error copy.
+  function handleSubmit() {
+    const done = { onSuccess: () => handleOpenChange(false) };
+    if (!manual) {
+      if (template) installTemplate.mutate({ companyId, templateId: template.id }, done);
+      return;
     }
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!canSubmit()) return;
-    const requiredCompanyId = requireString(companyId, 'companyId');
     try {
-      if (mode === 'template' && selectedTemplate) {
-        await installTemplate.mutateAsync({
-          companyId: requiredCompanyId,
-          templateId: selectedTemplate.id,
-        });
-      } else {
-        await addMcpServer.mutateAsync({
-          companyId: requiredCompanyId,
-          name: name.trim(),
-          transport,
-          configJson,
-        });
-      }
-      resetForm();
-      onOpenChange(false);
-    } catch {
-      // Mutation state drives the inline error copy.
+      const configJson = buildMcpConfig(form);
+      addServer.mutate(
+        { companyId, name: form.name.trim(), transport: form.transport, configJson },
+        done,
+      );
+    } catch (error) {
+      setConfigError(error);
     }
   }
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) resetForm();
-        onOpenChange(nextOpen);
-      }}
+      onOpenChange={handleOpenChange}
+      title="Add MCP server"
+      description="Gives employees in this workspace the tools the server offers."
+      submitLabel="Add server"
+      pendingLabel="Adding…"
+      pending={addServer.isPending || installTemplate.isPending}
+      canSubmit={
+        manual
+          ? form.name.trim().length > 0 && connectable
+          : Boolean(template && !template.installed)
+      }
+      onSubmit={handleSubmit}
+      error={manual ? (configError ?? addServer.error) : installTemplate.error}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Import MCP</DialogTitle>
-          <DialogDescription>
-            Install a built-in MCP template or register a workspace-scoped stdio/SSE server.
-          </DialogDescription>
-        </DialogHeader>
+      <Field label="Start from" htmlFor="mcp-import-mode">
+        <NativeSelect
+          id="mcp-import-mode"
+          value={form.mode}
+          onChange={(event) => update({ mode: event.target.value as typeof form.mode })}
+        >
+          <option value="template">A built-in template</option>
+          <option value="manual">My own server</option>
+        </NativeSelect>
+      </Field>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="mcp-import-mode" className="text-label text-muted-foreground">
-              Source
-            </label>
-            <select
-              id="mcp-import-mode"
-              value={mode}
-              onChange={(event) => setMode(event.target.value as ImportMode)}
-              className={selectClass}
+      {manual ? (
+        <ManualFields form={form} update={update} connectable={connectable} />
+      ) : (
+        <>
+          <Field
+            label="Template"
+            htmlFor="mcp-template"
+            hint={
+              template
+                ? template.installed
+                  ? 'Already added to this workspace.'
+                  : `Uses ${plural(template.requestedCapabilities.length, 'capability', 'capabilities')}. Source: ${template.sourceRef}`
+                : undefined
+            }
+          >
+            <NativeSelect
+              id="mcp-template"
+              value={template?.id ?? ''}
+              onChange={(event) => update({ templateId: event.target.value })}
+              disabled={templates.length === 0}
             >
-              <option value="template">Built-in Template</option>
-              <option value="manual">Manual Entry</option>
-            </select>
-          </div>
-
-          {mode === 'template' ? (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label htmlFor="mcp-template" className="text-label text-muted-foreground">
-                  Template
-                </label>
-                <select
-                  id="mcp-template"
-                  value={selectedTemplate?.id ?? ''}
-                  onChange={(event) => setSelectedTemplateId(event.target.value)}
-                  className={selectClass}
-                  disabled={templatesQuery.isLoading || templates.length === 0}
-                >
-                  {templates.length === 0 ? (
-                    <option value="">No templates available</option>
-                  ) : (
-                    templates.map((template) => (
-                      <option key={template.id} value={template.id}>
-                        {template.name} ({template.transport})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              {templatesQuery.isLoading ? (
-                <p className="text-body text-muted-foreground">Loading built-in templates...</p>
-              ) : templatesQuery.isError ? (
-                <p className="text-body text-[var(--led-nogo)]">
-                  Failed to load built-in MCP templates.
-                </p>
-              ) : selectedTemplate ? (
-                <div className="rounded-inset border border-[var(--hairline)] px-3 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-body-strong text-foreground">
-                        {selectedTemplate.name}
-                      </div>
-                      <div className="text-body-sm text-muted-foreground">
-                        {selectedTemplate.sourceRef}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Tag>{selectedTemplate.transport}</Tag>
-                      {selectedTemplate.installed && <Tag>Installed</Tag>}
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2 text-caption text-muted-foreground">
-                    <span>{selectedTemplate.requestedCapabilities.length} capabilities</span>
-                    <span>{selectedTemplate.lastHealth ?? 'not yet connected'}</span>
-                  </div>
-                  <p className="mt-3 text-caption text-muted-foreground">
-                    Built-in templates are copied into the current workspace as real MCP rows, so
-                    you can enable, disable, and remove them independently afterward.
-                  </p>
-                </div>
+              {templates.length === 0 ? (
+                <option value="">
+                  {templatesQuery.isLoading ? 'Loading templates' : 'No templates available'}
+                </option>
               ) : (
-                <p className="text-body text-muted-foreground">
-                  Choose a built-in template to review its runtime shape before installing it.
-                </p>
+                templates.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))
               )}
-            </div>
-          ) : (
-            <>
-              <div className="space-y-1.5">
-                <label htmlFor="mcp-name" className="text-label text-muted-foreground">
-                  Server Name
-                </label>
-                <Input
-                  id="mcp-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Filesystem MCP"
-                />
-              </div>
+            </NativeSelect>
+          </Field>
+          {templatesQuery.isError ? (
+            <FormError
+              error={`Templates could not be loaded. ${errorMessage(templatesQuery.error)}`}
+            />
+          ) : null}
+        </>
+      )}
+    </FormDialog>
+  );
+}
 
-              <div className="space-y-1.5">
-                <label htmlFor="mcp-transport" className="text-label text-muted-foreground">
-                  Transport
-                </label>
-                <select
-                  id="mcp-transport"
-                  value={transport}
-                  onChange={(event) => setTransport(event.target.value as 'stdio' | 'sse')}
-                  className={selectClass}
-                >
-                  <option value="stdio">stdio</option>
-                  <option value="sse">sse</option>
-                </select>
-              </div>
+interface ManualFieldsProps {
+  form: McpServerDraft & { name: string };
+  update: (changes: Partial<McpServerDraft & { name: string }>) => void;
+  connectable: boolean;
+}
 
-              {transport === 'stdio' ? (
-                <>
-                  <div className="space-y-1.5">
-                    <label htmlFor="mcp-command" className="text-label text-muted-foreground">
-                      Command
-                    </label>
-                    <Input
-                      id="mcp-command"
-                      value={command}
-                      onChange={(event) => setCommand(event.target.value)}
-                      placeholder="npx"
-                      className="text-code"
-                    />
-                  </div>
+function ManualFields({ form, update, connectable }: ManualFieldsProps) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Name" htmlFor="mcp-name">
+          <Input
+            id="mcp-name"
+            value={form.name}
+            onChange={(event) => update({ name: event.target.value })}
+            placeholder="Project files"
+          />
+        </Field>
+        <Field label="Runs" htmlFor="mcp-transport">
+          <NativeSelect
+            id="mcp-transport"
+            value={form.transport}
+            onChange={(event) =>
+              update({ transport: event.target.value as McpServerDraft['transport'] })
+            }
+          >
+            <option value="stdio">On this machine</option>
+            <option value="sse">At an address</option>
+          </NativeSelect>
+        </Field>
+      </div>
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="mcp-args" className="text-label text-muted-foreground">
-                      Args
-                    </label>
-                    <Textarea
-                      id="mcp-args"
-                      value={argsText}
-                      onChange={(event) => setArgsText(event.target.value)}
-                      placeholder="-y,@modelcontextprotocol/server-filesystem,C:\\Projects"
-                      className="min-h-20 text-code"
-                    />
-                    <p className="text-caption text-muted-foreground">
-                      Enter one arg per line or use commas.
-                    </p>
-                  </div>
+      {form.transport === 'stdio' ? (
+        <>
+          <Field
+            label="Command"
+            htmlFor="mcp-command"
+            hint="The full path of a program listed in mcp-allowlist.json."
+          >
+            <Input
+              id="mcp-command"
+              value={form.command}
+              onChange={(event) => update({ command: event.target.value })}
+              placeholder={'C:\\Program Files\\nodejs\\node.exe'}
+              spellCheck={false}
+            />
+          </Field>
+          <Field label="Arguments" htmlFor="mcp-args" hint="One per line, or separated by commas.">
+            <Textarea
+              id="mcp-args"
+              rows={3}
+              value={form.args}
+              onChange={(event) => update({ args: event.target.value })}
+              placeholder={'C:\\Servers\\files\\index.js\nC:\\Projects'}
+              spellCheck={false}
+            />
+          </Field>
+          <Field label="Environment" htmlFor="mcp-env" hint="Optional. Variables as JSON.">
+            <Textarea
+              id="mcp-env"
+              rows={2}
+              value={form.env}
+              onChange={(event) => update({ env: event.target.value })}
+              placeholder={'{"API_TOKEN": "value"}'}
+              spellCheck={false}
+            />
+          </Field>
+        </>
+      ) : (
+        <Field label="Address" htmlFor="mcp-url">
+          <Input
+            id="mcp-url"
+            value={form.url}
+            onChange={(event) => update({ url: event.target.value })}
+            placeholder="https://example.com/sse"
+            spellCheck={false}
+          />
+        </Field>
+      )}
+      <ConnectionTest draft={form} disabled={!connectable} />
+    </>
+  );
+}
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="mcp-env" className="text-label text-muted-foreground">
-                      Environment JSON
-                    </label>
-                    <Textarea
-                      id="mcp-env"
-                      value={envText}
-                      onChange={(event) => setEnvText(event.target.value)}
-                      className="min-h-24 text-code"
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="space-y-1.5">
-                  <label htmlFor="mcp-url" className="text-label text-muted-foreground">
-                    SSE URL
-                  </label>
-                  <Input
-                    id="mcp-url"
-                    value={url}
-                    onChange={(event) => setUrl(event.target.value)}
-                    placeholder="https://example.com/sse"
-                    className="text-code"
-                  />
-                </div>
-              )}
-            </>
-          )}
+/** Tries the connection as typed. The result is dropped once anything changes. */
+function ConnectionTest({ draft, disabled }: { draft: McpServerDraft; disabled: boolean }) {
+  const test = useTestMcpConnection();
+  const [tested, setTested] = useState<McpServerDraft | null>(null);
+  const [configError, setConfigError] = useState<unknown>(null);
+  const current = tested === draft;
+  const result = current ? test.data : undefined;
+  const failure = current
+    ? (configError ??
+      test.error ??
+      (result && !result.ok ? (result.error ?? 'The server did not answer.') : null))
+    : null;
 
-          {mode === 'manual' && testConnection.isSuccess && testConnection.data.ok && (
-            <p className="text-body text-[var(--led-go)]">
-              Connection ok. Detected {testConnection.data.toolCount ?? 0} tool(s).
-            </p>
-          )}
-          {mode === 'manual' && testConnection.isError && (
-            <p className="text-body text-[var(--led-nogo)]">Failed to test MCP connection.</p>
-          )}
-          {mode === 'manual' && testConnection.isSuccess && testConnection.data.ok === false && (
-            <p className="text-body text-[var(--led-nogo)]">
-              {testConnection.data.error ?? 'MCP connection test failed.'}
-            </p>
-          )}
-          {mode === 'template' && selectedTemplate?.installed && (
-            <p className="text-body text-muted-foreground">
-              This template is already installed in the current workspace.
-            </p>
-          )}
-          {mode === 'manual' && addMcpServer.isError && (
-            <p className="text-body text-[var(--led-nogo)]">
-              Failed to import the MCP server. Check the transport settings and try again.
-            </p>
-          )}
-          {mode === 'template' && installTemplate.isError && (
-            <p className="text-body text-[var(--led-nogo)]">
-              Failed to install the selected template into this workspace.
-            </p>
-          )}
+  function runTest() {
+    setTested(draft);
+    setConfigError(null);
+    test.reset();
+    try {
+      test.mutate({ transport: draft.transport, configJson: buildMcpConfig(draft) });
+    } catch (error) {
+      setConfigError(error);
+    }
+  }
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            {mode === 'manual' && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleTest}
-                disabled={!canSubmit() || testConnection.isPending || addMcpServer.isPending}
-              >
-                {testConnection.isPending ? 'Testing...' : 'Test Connection'}
-              </Button>
-            )}
-            <Button
-              type="submit"
-              disabled={
-                !canSubmit() ||
-                addMcpServer.isPending ||
-                installTemplate.isPending ||
-                templatesQuery.isLoading
-              }
-            >
-              {mode === 'template'
-                ? installTemplate.isPending
-                  ? 'Installing...'
-                  : selectedTemplate?.installed
-                    ? 'Installed'
-                    : 'Install Template'
-                : addMcpServer.isPending
-                  ? 'Importing...'
-                  : 'Import MCP'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+  return (
+    <div className="flex items-center gap-3">
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        onClick={runTest}
+        disabled={disabled || test.isPending}
+      >
+        {test.isPending ? 'Testing…' : 'Test connection'}
+      </Button>
+      {result?.ok ? (
+        <Lamp label={`Connected, ${plural(result.toolCount ?? 0, 'tool')}`} tone="go" />
+      ) : null}
+      <FormError error={failure} />
+    </div>
   );
 }

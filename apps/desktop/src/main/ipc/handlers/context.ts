@@ -12,12 +12,13 @@ import type {
   TicketPriority,
 } from '@team-x/shared-types';
 
-import type { EmployeeRow } from '../../db/repos/employees.js';
+import { type EmployeeRow, FIRED_STATUS } from '../../db/repos/employees.js';
 import type { TicketRow } from '../../db/repos/tickets.js';
+import { announceTicketStatus } from '../../services/announce-ticket-status.js';
 
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID, type IpcHandlerDeps } from './deps.js';
-import { rowToScheduleItem, schedulePriorityWeight } from './mappers.js';
+import { assertEmployed, rowToScheduleItem, schedulePriorityWeight } from './mappers.js';
 
 /**
  * State every handler module shares: the injected dependencies plus the
@@ -36,9 +37,15 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     scheduleItemsRepo,
     agentWakeupRequestsRepo,
     orchestrator,
+    vaultService,
     bus,
   } = deps;
 
+  /**
+   * Tells the rest of the app, and the audit log, about a change the user made.
+   * Call it after the write: the change is saved by then, so a listener that
+   * fails is logged and never turns a finished change into an error.
+   */
   function emitUserAuditEvent<T>(
     type: EventType,
     companyId: string,
@@ -148,6 +155,20 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     return threadId;
   }
 
+  /** Call it after a change of the status, with the ticket as it was before. */
+  function announceStatus(before: TicketRow): void {
+    announceTicketStatus(
+      {
+        ticketsRepo,
+        employeesRepo,
+        messagesRepo,
+        emit: (type: 'ticket.closed' | 'ticket.reopened', payload: object) =>
+          emitUserAuditEvent(type, before.companyId, payload),
+      },
+      before,
+    );
+  }
+
   function ensureTicketMember(
     threadId: string,
     memberId: string,
@@ -190,7 +211,8 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         if (member.memberKind === 'employee') employeeIds.add(member.memberId);
       }
       for (const message of messagesRepo.listByThread(threadId)) {
-        if (message.authorKind === 'employee') employeeIds.add(message.authorId);
+        if (message.authorKind !== 'employee') continue;
+        if (!ticketsRepo.wasRemoved(ticket.id, message.authorId)) employeeIds.add(message.authorId);
       }
     }
 
@@ -214,7 +236,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
   }): void {
     const excluded = args.excludeEmployeeIds ?? new Set<string>();
     for (const employee of listTicketParticipantRows(args.ticket, args.threadId)) {
-      if (excluded.has(employee.id)) continue;
+      if (excluded.has(employee.id) || employee.status === FIRED_STATUS) continue;
       orchestrator
         .enqueueChat({
           threadId: args.threadId,
@@ -230,38 +252,30 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     }
   }
 
-  function validateScheduleLinkage(
+  /** Every row a request points at must exist in the workspace it is for. */
+  function validateLinks(
     companyId: string,
     links: {
       ticketId?: string | null;
       projectId?: string | null;
       goalId?: string | null;
-      assigneeId?: string | null;
+      employeeId?: string | null;
+      fileId?: string | null;
     },
+    channel: string,
   ): void {
-    if (links.ticketId) {
-      const ticket = ticketsRepo.getById(links.ticketId);
-      if (!ticket || ticket.companyId !== companyId) {
-        throw new Error(`[ipc] schedule: ticket not found in company: ${links.ticketId}`);
-      }
-    }
-    if (links.projectId) {
-      const project = projectsRepo.getById(links.projectId);
-      if (!project || project.companyId !== companyId) {
-        throw new Error(`[ipc] schedule: project not found in company: ${links.projectId}`);
-      }
-    }
-    if (links.goalId) {
-      const goal = goalsRepo.getById(links.goalId);
-      if (!goal || goal.companyId !== companyId) {
-        throw new Error(`[ipc] schedule: goal not found in company: ${links.goalId}`);
-      }
-    }
-    if (links.assigneeId) {
-      const employee = employeesRepo.getById(links.assigneeId);
-      if (!employee || employee.companyId !== companyId || employee.isSystem) {
-        throw new Error(`[ipc] schedule: assignee not found in company: ${links.assigneeId}`);
-      }
+    const assertHere = (row: { companyId: string } | null, what: string) => {
+      if (row?.companyId === companyId) return;
+      throw new Error(`[ipc] ${channel}: the ${what} was not found in this workspace`);
+    };
+    if (links.ticketId) assertHere(ticketsRepo.getById(links.ticketId), 'ticket');
+    if (links.projectId) assertHere(projectsRepo.getById(links.projectId), 'project');
+    if (links.goalId) assertHere(goalsRepo.getById(links.goalId), 'goal');
+    if (links.fileId) assertHere(vaultService.get(links.fileId), 'file');
+    if (links.employeeId) {
+      const employee = employeesRepo.getById(links.employeeId);
+      assertHere(employee?.isSystem ? null : employee, 'employee');
+      if (employee) assertEmployed(employee, channel);
     }
   }
 
@@ -298,6 +312,11 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     }
   }
 
+  function hasWaitingWakeup(wakeupRequestId: string | null): boolean {
+    if (!wakeupRequestId) return false;
+    return agentWakeupRequestsRepo?.getById(wakeupRequestId)?.status === 'pending';
+  }
+
   function attachWakeupIfNeeded(itemId: string): string | null {
     const row = scheduleItemsRepo.getById(itemId);
     if (!row) return null;
@@ -318,7 +337,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         (ticket): ScheduleItem => ({
           id: `ticket-due-${ticket.id}`,
           companyId,
-          title: `Ticket due: ${ticket.title}`,
+          title: ticket.title,
           description: ticket.description,
           kind: 'deadline',
           status: ticket.status === 'done' ? 'completed' : 'scheduled',
@@ -348,7 +367,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         (project): ScheduleItem => ({
           id: `project-target-${project.id}`,
           companyId,
-          title: `Project target: ${project.title}`,
+          title: project.title,
           description: project.description,
           kind: 'milestone',
           status:
@@ -381,7 +400,7 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         (goal): ScheduleItem => ({
           id: `goal-target-${goal.id}`,
           companyId,
-          title: `Goal target: ${goal.title}`,
+          title: goal.title,
           description: goal.description,
           kind: 'milestone',
           status:
@@ -416,15 +435,17 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     handlers,
     emitUserAuditEvent,
     emitApprovalReviewAudit,
+    announceStatus,
     ensureTicketThread,
     ensureTicketMember,
     validateTicketParticipant,
     listTicketParticipantRows,
     enqueueTicketParticipantWakeups,
-    validateScheduleLinkage,
+    validateLinks,
     maybeQueueScheduleWakeup,
     cancelScheduleWakeup,
     attachWakeupIfNeeded,
+    hasWaitingWakeup,
     buildDerivedScheduleItems,
   };
 }

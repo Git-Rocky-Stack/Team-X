@@ -1,48 +1,16 @@
-import { Grid3X3, LayoutGrid, Radio, ScrollText, Terminal } from 'lucide-react';
-import type { ComponentType } from 'react';
-
-import { cn } from '@/lib/utils.js';
+import { type SubTab, SubTabs } from '@/components/console/index.js';
 import { type DashboardSubview, useAppStore } from '@/store/app-store.js';
 
-interface SubtabDef {
-  label: string;
-  icon: ComponentType<{ className?: string }>;
-  subview: DashboardSubview;
-}
-
-const SUBTABS: SubtabDef[] = [
-  { label: 'Mission Control', icon: LayoutGrid, subview: 'cards' },
-  { label: 'Timeline', icon: ScrollText, subview: 'timeline' },
-  { label: 'Stream', icon: Radio, subview: 'stream' },
-  { label: 'Floor', icon: Grid3X3, subview: 'floor' },
-  { label: 'Commands', icon: Terminal, subview: 'commands' },
+const SUBTABS: readonly SubTab<DashboardSubview>[] = [
+  { value: 'cards', label: 'Mission Control' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'stream', label: 'Stream' },
+  { value: 'floor', label: 'Floor' },
+  { value: 'commands', label: 'Commands' },
 ];
 
 export function DashboardSubtabs() {
-  const activeSubview = useAppStore((s) => s.dashboardSubview);
+  const subview = useAppStore((s) => s.dashboardSubview);
   const setSubview = useAppStore((s) => s.setDashboardSubview);
-
-  return (
-    <div className="flex items-center gap-1 border-b border-[var(--hairline)] px-4 py-2">
-      {SUBTABS.map((tab) => {
-        const isActive = tab.subview === activeSubview;
-        const Icon = tab.icon;
-        return (
-          <button
-            type="button"
-            key={tab.subview}
-            onClick={() => setSubview(tab.subview)}
-            aria-current={isActive ? 'page' : undefined}
-            className={cn(
-              'nav-tile flex items-center gap-1.5 px-3.5 py-1.5 text-button-sm',
-              isActive && 'nav-tile-active',
-            )}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+  return <SubTabs label="Dashboard views" tabs={SUBTABS} value={subview} onChange={setSubview} />;
 }

@@ -8,7 +8,6 @@ const currentDirname = dirname(fileURLToPath(import.meta.url));
 const APP_PATH = join(currentDirname, '..', '..', 'App.tsx');
 const STORE_PATH = join(currentDirname, '..', '..', 'store', 'app-store.ts');
 const SIDENAV_PATH = join(currentDirname, '..', '..', 'app', 'sidenav.tsx');
-const TOP_BAR_PATH = join(currentDirname, '..', '..', 'app', 'top-bar.tsx');
 const HOOK_PATH = join(currentDirname, '..', '..', 'hooks', 'use-operators.ts');
 const CLOUD_HOOK_PATH = join(currentDirname, '..', '..', 'hooks', 'use-cloud-link.ts');
 const RUNTIME_HOOK_PATH = join(currentDirname, '..', '..', 'hooks', 'use-runtime-profiles.ts');
@@ -57,12 +56,10 @@ const BUDGETS_PANEL_PATH = join(currentDirname, 'budgets-panel.tsx');
 const APPROVALS_PANEL_PATH = join(currentDirname, 'approvals-panel.tsx');
 const ARTIFACTS_PANEL_PATH = join(currentDirname, 'artifacts-panel.tsx');
 const MEMORY_PANEL_PATH = join(currentDirname, 'memory-panel.tsx');
-const MEMORY_FORMATTERS_PATH = join(currentDirname, '..', 'memory', 'memory-formatters.ts');
 
 const appSrc = readFileSync(APP_PATH, 'utf8');
 const storeSrc = readFileSync(STORE_PATH, 'utf8');
 const sidenavSrc = readFileSync(SIDENAV_PATH, 'utf8');
-const topBarSrc = readFileSync(TOP_BAR_PATH, 'utf8');
 const hookSrc = readFileSync(HOOK_PATH, 'utf8');
 const cloudHookSrc = readFileSync(CLOUD_HOOK_PATH, 'utf8');
 const runtimeHookSrc = readFileSync(RUNTIME_HOOK_PATH, 'utf8');
@@ -87,7 +84,12 @@ const budgetsPanelSrc = readFileSync(BUDGETS_PANEL_PATH, 'utf8');
 const approvalsPanelSrc = readFileSync(APPROVALS_PANEL_PATH, 'utf8');
 const artifactsPanelSrc = readFileSync(ARTIFACTS_PANEL_PATH, 'utf8');
 const memoryPanelSrc = readFileSync(MEMORY_PANEL_PATH, 'utf8');
-const memoryFormattersSrc = readFileSync(MEMORY_FORMATTERS_PATH, 'utf8');
+const read = (file: string) => readFileSync(join(currentDirname, file), 'utf8');
+const accessPanelSrc = read('access-panel.tsx');
+const invitesPanelSrc = read('invites-panel.tsx');
+const inviteFormSrc = read('invite-form-dialog.tsx');
+const cloudLinkPanelSrc = read('cloud-link-panel.tsx');
+const sharingPanelSrc = read('sharing-panel.tsx');
 
 describe('Autonomy shell wiring', () => {
   it('adds autonomy as a top-level app destination', () => {
@@ -98,12 +100,7 @@ describe('Autonomy shell wiring', () => {
   });
 
   it('exposes the new autonomy entry in the navigation shell', () => {
-    expect(sidenavSrc).toContain('data-autonomy-nav=""');
-    expect(sidenavSrc).toContain("setActiveView('autonomy')");
-    expect(sidenavSrc).toContain(
-      'Runtimes, routines, budgets, approvals, artifacts, and operator access.',
-    );
-    expect(topBarSrc).toContain("{ label: 'Autonomy', icon: Workflow, view: 'autonomy' },");
+    expect(sidenavSrc).toContain("{ label: 'Autonomy', view: 'autonomy' }");
   });
 
   it('adds a company-scoped operators hook and autonomy shell content', () => {
@@ -121,37 +118,35 @@ describe('Autonomy shell wiring', () => {
     expect(storeSrc).toContain('setAutonomySubview: (subview: AutonomySubview) => void;');
     expect(storeSrc).toContain('setAutonomyMemoryThreadId: (threadId: string | null) => void;');
     expect(storeSrc).toContain('openAutonomyMemory: (threadId: string | null) => void;');
-    expect(viewSrc).toContain(
-      'const activeSubview = useAppStore((state) => state.autonomySubview);',
-    );
-    expect(viewSrc).toContain(
-      'const setActiveSubview = useAppStore((state) => state.setAutonomySubview);',
-    );
+    expect(viewSrc).toContain('useAppStore((state) => state.autonomySubview)');
+    expect(viewSrc).toContain('useAppStore((state) => state.setAutonomySubview)');
     expect(viewSrc).toContain('AUTONOMY_SUBVIEWS');
-    expect(viewSrc).toContain("{ value: 'benchmarks', label: 'Benchmarks', icon: Gauge }");
-    expect(viewSrc).toContain("{ value: 'improvement', label: 'Improve', icon: BrainCircuit }");
+    expect(viewSrc).toContain("{ value: 'benchmarks', label: 'Bench' }");
+    expect(viewSrc).toContain("{ value: 'improvement', label: 'Improve' }");
     expect(viewSrc).toContain('data-autonomy-view=""');
-    expect(viewSrc).toContain('data-autonomy-subview={subview.value}');
-    expect(viewSrc).toContain('Operator Control Plane');
-    expect(viewSrc).toContain('zero-login by default');
-    expect(viewSrc).toContain('const sharingReadinessQuery = useSharingReadiness(companyId);');
-    expect(viewSrc).toContain('const cloudLinkQuery = useCloudWorkspaceLink(companyId);');
-    expect(viewSrc).toContain('const invitesQuery = useOperatorInvites(companyId);');
-    expect(viewSrc).toContain('data-cloud-link-card=""');
-    expect(viewSrc).toContain('Link Workspace');
-    expect(viewSrc).toContain('Unlink Workspace');
-    expect(viewSrc).toContain('Reconnect');
-    expect(viewSrc).toContain('data-operator-invites=""');
-    expect(viewSrc).toContain('data-operator-invite-compose=""');
-    expect(viewSrc).toContain('data-operator-invite={invite.id}');
-    expect(viewSrc).toContain('Queue Operator Invite');
-    expect(viewSrc).toContain('Create invite');
-    expect(viewSrc).toContain('Accept locally');
-    expect(viewSrc).toContain('hosted invite');
-    expect(viewSrc).toContain('hosted membership');
-    expect(viewSrc).toContain('Pending invites');
-    expect(viewSrc).toContain("onClick={() => openSettingsSection('portability')}");
-    expect(viewSrc).toContain('Open portability');
+    expect(viewSrc).toContain('data-autonomy-subview={subview}');
+    expect(viewSrc).toContain('<AccessPanel companyId={companyId} />');
+    expect(accessPanelSrc).toContain('<InvitesPanel companyId={companyId} />');
+    expect(accessPanelSrc).toContain('<SharingPanel companyId={companyId} />');
+    expect(accessPanelSrc).toContain('<CloudLinkPanel companyId={companyId} />');
+    expect(accessPanelSrc).toContain('Invite Operator');
+    expect(sharingPanelSrc).toContain('useSharingReadiness(companyId)');
+    expect(sharingPanelSrc).toContain("onClick={() => openSettingsSection('portability')}");
+    expect(sharingPanelSrc).toContain('Open Portability');
+    expect(cloudLinkPanelSrc).toContain('useCloudWorkspaceLink(companyId)');
+    expect(cloudLinkPanelSrc).toContain('data-cloud-link-card=""');
+    expect(cloudLinkPanelSrc).toContain('MaturityBadge feature="cloudWorkspaceLink"');
+    expect(cloudLinkPanelSrc).toContain('Link Workspace');
+    expect(cloudLinkPanelSrc).toContain("'Unlink'");
+    expect(cloudLinkPanelSrc).toContain("'Reconnect'");
+    expect(invitesPanelSrc).toContain('useOperatorInvites(companyId)');
+    expect(invitesPanelSrc).toContain('data-operator-invites=""');
+    expect(invitesPanelSrc).toContain('data-operator-invite={invite.id}');
+    expect(invitesPanelSrc).toContain('MaturityBadge feature="operatorInvites"');
+    expect(invitesPanelSrc).toContain("'Accept Here'");
+    expect(invitesPanelSrc).toContain('label="Revoke"');
+    expect(inviteFormSrc).toContain('useCreateOperatorInvite(companyId)');
+    expect(inviteFormSrc).toContain('submitLabel="Create Invite"');
     expect(viewSrc).toContain(
       "import { RuntimeProfilesPanel } from './runtime-profiles-panel.js';",
     );
@@ -170,12 +165,13 @@ describe('Autonomy shell wiring', () => {
     expect(viewSrc).toContain('<AgentImprovementPanel companyId={companyId} />');
     expect(viewSrc).toContain('<RuntimeOperationsPanel companyId={companyId} />');
     expect(viewSrc).toContain('<RuntimeProfilesPanel companyId={companyId} />');
+    expect(viewSrc).toContain('<RuntimeBindingsPanel companyId={companyId} />');
     expect(viewSrc).toContain("import { RoutinesPanel } from './routines-panel.js';");
     expect(viewSrc).toContain('<RoutinesPanel companyId={companyId} />');
     expect(viewSrc).toContain("import { BudgetsPanel } from './budgets-panel.js';");
     expect(viewSrc).toContain('<BudgetsPanel companyId={companyId} company={company} />');
     expect(viewSrc).toContain("import { ApprovalsPanel } from './approvals-panel.js';");
-    expect(viewSrc).toContain('<ApprovalsPanel companyId={companyId} />');
+    expect(viewSrc).toContain('<ApprovalsPanel companyId={companyId} company={company} />');
     expect(viewSrc).toContain("import { ArtifactsPanel } from './artifacts-panel.js';");
     expect(viewSrc).toContain('<ArtifactsPanel companyId={companyId} />');
     expect(viewSrc).toContain("import { MemoryPanel } from './memory-panel.js';");
@@ -222,30 +218,29 @@ describe('Autonomy shell wiring', () => {
     expect(agentImprovementHookSrc).toContain('autonomyClient.agentImprovement.list');
     expect(agentImprovementHookSrc).toContain('autonomyClient.agentImprovement.run');
     expect(agentImprovementPanelSrc).toContain('data-agent-improvement-panel=""');
-    expect(agentImprovementPanelSrc).toContain('Run Improvement Loop');
-    expect(agentImprovementPanelSrc).toContain('Self-improvement tickets');
+    expect(agentImprovementPanelSrc).toContain('scan.mutate()');
+    expect(agentImprovementPanelSrc).toContain('Scan Now');
+    expect(agentImprovementPanelSrc).toContain('error={scan.error}');
     expect(autonomyDoctorPanelSrc).toContain('data-autonomy-doctor-panel=""');
     expect(autonomyDoctorPanelSrc).toContain('data-autonomy-doctor-check={check.id}');
     expect(autonomyDoctorPanelSrc).toContain('data-autonomy-doctor-finding={finding.id}');
-    expect(autonomyDoctorPanelSrc).toContain('Autonomy Doctor');
+    expect(autonomyDoctorPanelSrc).toContain('doctor.refetch()');
     expect(runtimeOperationsPanelSrc).toContain('data-runtime-operations-panel=""');
     expect(runtimeOperationsPanelSrc).toContain('data-runtime-session={session.id}');
     expect(runtimeOperationsPanelSrc).toContain('data-runtime-checkout={checkout.id}');
-    expect(runtimeOperationsPanelSrc).toContain('Heartbeat');
-    expect(runtimeOperationsPanelSrc).toContain('budget hard-stops');
-    expect(runtimePanelSrc).toContain('Create Runtime Profile');
-    expect(runtimePanelSrc).toContain('Employee Bindings');
-    expect(runtimePanelSrc).toContain('No explicit runtime profile');
+    expect(runtimeOperationsPanelSrc).toContain('session.lastHeartbeatAt');
+    expect(runtimePanelSrc).toContain('Create Runtime');
     expect(runtimePanelSrc).toContain('data-runtime-profiles-panel=""');
     expect(runtimePanelSrc).toContain('data-runtime-profile-card={profile.id}');
-    expect(runtimePanelSrc).toContain('data-runtime-adapter-diagnostics={profile.id}');
-    expect(runtimePanelSrc).toContain('Adapter Diagnostics');
-    expect(runtimePanelSrc).toContain('Secret Refs');
-    expect(runtimePanelSrc).toContain('data-runtime-employee-binding={employee.id}');
-    expect(runtimePanelSrc).toContain('lastHealthStatus');
-    expect(runtimePanelSrc).toContain(
-      'Team-X Internal, Bash Launcher, and HTTP Adapter are execution-backed now.',
-    );
+    const bindingsSrc = read('runtime-bindings-panel.tsx');
+    expect(bindingsSrc).toContain('useBindEmployeeRuntimeProfile(');
+    expect(bindingsSrc).toContain('data-runtime-employee-binding={employee.id}');
+    expect(bindingsSrc).toContain('Workspace default');
+    const runtimeDetailSrc = read('runtime-profile-detail.tsx');
+    expect(runtimeDetailSrc).toContain('data-runtime-adapter-diagnostics={profile.id}');
+    expect(runtimeDetailSrc).toContain('data-runtime-validation-result={profile.id}');
+    expect(runtimeDetailSrc).toContain('lastHealthMessage');
+    expect(read('runtime-profile-facts.ts')).toContain('lastHealthStatus');
   });
 
   it('adds an autonomy benchmark hook and operator-facing benchmark panel', () => {
@@ -258,12 +253,12 @@ describe('Autonomy shell wiring', () => {
     expect(autonomyBenchmarkPanelSrc).toContain('Run Benchmark');
     expect(autonomyBenchmarkPanelSrc).toContain('data-autonomy-benchmark-runtime={kind}');
     expect(autonomyBenchmarkPanelSrc).toContain('data-autonomy-benchmark-scenario={scenarioId}');
-    expect(autonomyBenchmarkPanelSrc).toContain('data-autonomy-benchmark-summary=""');
-    expect(autonomyBenchmarkPanelSrc).toContain('data-autonomy-benchmark-results=""');
-    expect(autonomyBenchmarkPanelSrc).toContain(
-      'data-autonomy-benchmark-result={result.scenarioId}',
-    );
-    expect(autonomyBenchmarkPanelSrc).toContain('control-plane-simulated');
+    const resultsSrc = read('benchmark-results.tsx');
+    expect(resultsSrc).toContain('data-autonomy-benchmark-summary=""');
+    expect(resultsSrc).toContain('data-autonomy-benchmark-results=""');
+    expect(resultsSrc).toContain('data-autonomy-benchmark-result={result.scenarioId}');
+    // Nothing real runs, and the panel has to say so next to the button.
+    expect(autonomyBenchmarkPanelSrc).toContain('Simulated, so nothing is charged');
   });
 
   it('adds routine hooks and a routine panel with cadence and run history', () => {
@@ -281,12 +276,11 @@ describe('Autonomy shell wiring', () => {
     expect(routinesHookSrc).toContain('autonomyClient.routines.update');
     expect(routinesHookSrc).toContain('autonomyClient.routines.runNow');
     expect(routinesPanelSrc).toContain('Create Routine');
-    expect(routinesPanelSrc).toContain('Recent Routine Runs');
-    expect(routinesPanelSrc).toContain('Recurring Routines create visible work.');
+    expect(routinesPanelSrc).toContain('Recent runs');
     expect(routinesPanelSrc).toContain('data-routines-panel=""');
     expect(routinesPanelSrc).toContain('data-routine-card={routine.id}');
-    expect(routinesPanelSrc).toContain('data-routine-run={run.id}');
-    expect(routinesPanelSrc).toContain('Run Now');
+    expect(read('routine-runs.tsx')).toContain('data-routine-run={run.id}');
+    expect(read('routine-detail.tsx')).toContain('Run Now');
   });
 
   it('adds budget hooks and a budget panel with policy, ledger, and approval surfaces', () => {
@@ -294,27 +288,23 @@ describe('Autonomy shell wiring', () => {
       "import { autonomyClient } from '@/features/autonomy/autonomy-client.js';",
     );
     expect(budgetsHookSrc).toContain("queryKey: ['budgets', 'overview', companyId]");
-    expect(budgetsHookSrc).toContain("queryKey: ['budgets', 'policies', companyId]");
     expect(budgetsHookSrc).toContain(
       "queryKey: ['budgets', 'ledger', companyId, scopeKind ?? null, scopeRefId ?? null, limit]",
     );
     expect(budgetsHookSrc).toContain(
       "autonomyClient.budgets.getOverview(requireString(companyId, 'companyId'))",
     );
-    expect(budgetsHookSrc).toContain(
-      "autonomyClient.budgets.listPolicies(requireString(companyId, 'companyId'))",
-    );
     expect(budgetsHookSrc).toContain('autonomyClient.budgets.createPolicy');
     expect(budgetsHookSrc).toContain('autonomyClient.budgets.updatePolicy');
     expect(budgetsHookSrc).toContain('autonomyClient.budgets.deletePolicy');
-    expect(budgetsPanelSrc).toContain('Create Budget Policy');
-    expect(budgetsPanelSrc).toContain('Recent Spend Ledger');
-    expect(budgetsPanelSrc).toContain('Pending Budget Approvals');
-    expect(budgetsPanelSrc).toContain('Provider Mix');
+    expect(budgetsPanelSrc).toContain('Create Budget');
+    expect(budgetsPanelSrc).toContain('Charges');
+    expect(budgetsPanelSrc).toContain('Waiting for approval');
+    expect(budgetsPanelSrc).toContain('providerMix.map(');
     expect(budgetsPanelSrc).toContain('data-budgets-panel=""');
     expect(budgetsPanelSrc).toContain('data-budget-policy={policy.id}');
     expect(budgetsPanelSrc).toContain('data-budget-ledger={entry.id}');
-    expect(budgetsPanelSrc).toContain('data-budget-approval={approval.id}');
+    expect(budgetsPanelSrc).toContain('data-budget-approval={item.id}');
   });
 
   it('adds approval hooks and a unified approvals panel with decision controls', () => {
@@ -326,12 +316,12 @@ describe('Autonomy shell wiring', () => {
     );
     expect(approvalsHookSrc).toContain('autonomyClient.approvals.list');
     expect(approvalsHookSrc).toContain('autonomyClient.approvals.review');
-    expect(approvalsPanelSrc).toContain('Unified Approval Queue');
     expect(approvalsPanelSrc).toContain('data-approvals-panel=""');
     expect(approvalsPanelSrc).toContain('data-approval-card={item.id}');
-    expect(approvalsPanelSrc).toContain('Approve');
-    expect(approvalsPanelSrc).toContain('Deny');
-    expect(approvalsPanelSrc).toContain('Latest rationale:');
+    const approvalDetailSrc = read('approval-detail.tsx');
+    expect(approvalDetailSrc).toContain('Approve');
+    expect(approvalDetailSrc).toContain('Deny');
+    expect(approvalDetailSrc).toContain('latestDecision');
   });
 
   it('adds artifact hooks and a real artifacts panel with preview and jump actions', () => {
@@ -340,16 +330,12 @@ describe('Autonomy shell wiring', () => {
     );
     expect(artifactsHookSrc).toContain("queryKey: ['artifacts', companyId, limit]");
     expect(artifactsHookSrc).toContain('autonomyClient.artifacts.list');
-    expect(artifactsHookSrc).toContain("event.type !== 'routine.runCompleted'");
-    expect(artifactsHookSrc).toContain("event.type !== 'approval.reviewed'");
-    expect(artifactsHookSrc).toContain("event.type !== 'vault.file_created'");
     expect(artifactsPanelSrc).toContain('data-artifacts-panel=""');
     expect(artifactsPanelSrc).toContain('data-artifact-card={artifact.id}');
-    expect(artifactsPanelSrc).toContain('Hide preview');
-    expect(artifactsPanelSrc).toContain('Open ticket');
-    expect(artifactsPanelSrc).toContain('Open files');
-    expect(viewSrc).toContain('Open approvals');
-    expect(viewSrc).toContain('Open budgets');
+    const artifactDetailSrc = read('artifact-detail.tsx');
+    expect(artifactDetailSrc).toContain('previewFacts(artifact.preview)');
+    expect(artifactDetailSrc).toContain('Open Ticket');
+    expect(artifactDetailSrc).toContain('Open Files');
   });
 
   it('adds memory hooks and a thread-focused memory panel', () => {
@@ -370,22 +356,16 @@ describe('Autonomy shell wiring', () => {
     expect(memoryHookSrc).toContain('autonomyClient.memory.listRunCheckpoints');
     expect(memoryHookSrc).toContain('autonomyClient.memory.packThreadContext');
     expect(memoryPanelSrc).toContain('data-memory-panel=""');
-    expect(memoryPanelSrc).toContain(
-      'const selectedThreadId = useAppStore((state) => state.autonomyMemoryThreadId);',
-    );
-    expect(memoryPanelSrc).toContain(
-      'const setSelectedThreadId = useAppStore((state) => state.setAutonomyMemoryThreadId);',
-    );
+    expect(memoryPanelSrc).toContain('state.autonomyMemoryThreadId');
+    expect(memoryPanelSrc).toContain('state.setAutonomyMemoryThreadId');
     expect(memoryPanelSrc).toContain('data-memory-thread-select=""');
-    expect(memoryPanelSrc).toContain('Refresh memory');
-    expect(memoryPanelSrc).toContain('Open chat');
-    expect(memoryPanelSrc).toContain('Thread Memory');
-    expect(memoryPanelSrc).toContain('Packed Context');
-    expect(memoryPanelSrc).toContain('Run Checkpoints');
-    expect(memoryPanelSrc).toContain('data-memory-checkpoint={checkpoint.id}');
-    expect(memoryPanelSrc).toContain('data-memory-dropped-block={drop.blockId}');
-    expect(memoryPanelSrc).toContain('resumeOriginLabel');
-    expect(memoryPanelSrc).toContain('resumeOriginHint');
-    expect(memoryFormattersSrc).toContain('Resumed from');
+    expect(memoryPanelSrc).toContain("invalidateQueries({ queryKey: ['memory'] })");
+    expect(memoryPanelSrc).toContain('Open Chat');
+    expect(memoryPanelSrc).toContain('<MemoryDigest ');
+    const checkpointsSrc = read('memory-checkpoints.tsx');
+    expect(checkpointsSrc).toContain('data-memory-checkpoint={checkpoint.id}');
+    expect(checkpointsSrc).toContain('resumeOrigin.checkpointKind');
+    expect(checkpointsSrc).toContain('Picked up after');
+    expect(read('memory-context.tsx')).toContain('data-memory-dropped-block={drop.blockId}');
   });
 });

@@ -1,8 +1,9 @@
 import type { AuthorityGrant } from '@team-x/shared-types';
 import { and, eq, isNull } from 'drizzle-orm';
+import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
-import type { getDb } from '../client.js';
+import type { Schema } from '../client.js';
 import {
   authorityGrants,
   authorityRequests,
@@ -11,7 +12,7 @@ import {
   skillAssignments,
 } from '../schema.js';
 
-type DB = ReturnType<typeof getDb>;
+type ExtensionsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
 export type ExtensionRow = typeof extensions.$inferSelect;
 export type SkillAssignmentRow = typeof skillAssignments.$inferSelect;
@@ -93,7 +94,10 @@ export interface ReviewAuthorityRequestInput {
   reviewedAt?: number | null;
 }
 
-function listExtensionIdsForCompany(db: DB, companyId: string): Set<string> {
+function listExtensionIdsForCompany<TRunResult>(
+  db: ExtensionsDb<TRunResult>,
+  companyId: string,
+): Set<string> {
   const rows = db
     .select({ id: extensions.id })
     .from(extensions)
@@ -105,7 +109,10 @@ function listExtensionIdsForCompany(db: DB, companyId: string): Set<string> {
   return new Set(rows.map((row) => row.id));
 }
 
-function listEmployeeIdsForCompany(db: DB, companyId: string): Set<string> {
+function listEmployeeIdsForCompany<TRunResult>(
+  db: ExtensionsDb<TRunResult>,
+  companyId: string,
+): Set<string> {
   return new Set(
     db
       .select({ id: employees.id })
@@ -116,7 +123,7 @@ function listEmployeeIdsForCompany(db: DB, companyId: string): Set<string> {
   );
 }
 
-export function createExtensionsRepo(db: DB) {
+export function createExtensionsRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   return {
     create(input: CreateExtensionInput): string {
       const id = nanoid();
@@ -216,7 +223,7 @@ export function createExtensionsRepo(db: DB) {
 
 export type ExtensionsRepo = ReturnType<typeof createExtensionsRepo>;
 
-export function createSkillAssignmentsRepo(db: DB) {
+export function createSkillAssignmentsRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   // Named so sibling calls resolve lexically instead of through the receiver:
   // `this.x()` breaks the moment a method is destructured or passed as a
   // callback, which is a trap this object literal has no reason to carry.
@@ -310,7 +317,27 @@ export function createSkillAssignmentsRepo(db: DB) {
 
 export type SkillAssignmentsRepo = ReturnType<typeof createSkillAssignmentsRepo>;
 
-export function createAuthorityRepo(db: DB) {
+export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
+  function insertGrant(
+    on: Pick<ExtensionsDb<TRunResult>, 'insert'>,
+    input: CreateAuthorityGrantInput,
+  ) {
+    const now = Date.now();
+    const row = {
+      id: nanoid(),
+      scopeKind: input.scopeKind,
+      scopeId: input.scopeId,
+      resourceKind: input.resourceKind,
+      resourceId: input.resourceId,
+      permission: input.permission,
+      metadataJson: input.metadataJson ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    on.insert(authorityGrants).values(row).run();
+    return row;
+  }
+
   function toAuthorityGrantRow(row: typeof authorityGrants.$inferSelect): AuthorityGrantRow {
     return {
       ...row,
@@ -325,22 +352,39 @@ export function createAuthorityRepo(db: DB) {
   // callback, which is a trap this object literal has no reason to carry.
   const impl = {
     createGrant(input: CreateAuthorityGrantInput): string {
-      const id = nanoid();
-      const now = Date.now();
-      db.insert(authorityGrants)
-        .values({
-          id,
-          scopeKind: input.scopeKind,
-          scopeId: input.scopeId,
-          resourceKind: input.resourceKind,
-          resourceId: input.resourceId,
-          permission: input.permission,
-          metadataJson: input.metadataJson ?? null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      return id;
+      return insertGrant(db, input).id;
+    },
+
+    /**
+     * Takes grants away and adds others in one step: when a write fails, all of
+     * the old ones still apply. Returns the rows that were really removed and
+     * added; one that was gone, or there already, is in neither.
+     */
+    changeGrants({ remove, add }: { remove: string[]; add: CreateAuthorityGrantInput[] }): {
+      removed: AuthorityGrantRow[];
+      added: AuthorityGrantRow[];
+    } {
+      return db.transaction((tx) => {
+        const removed = remove.flatMap((id) =>
+          tx.delete(authorityGrants).where(eq(authorityGrants.id, id)).returning().all(),
+        );
+        const added = add.flatMap((input) => {
+          const sameGrant = and(
+            eq(authorityGrants.scopeKind, input.scopeKind),
+            eq(authorityGrants.scopeId, input.scopeId),
+            eq(authorityGrants.resourceKind, input.resourceKind),
+            eq(authorityGrants.resourceId, input.resourceId),
+            eq(authorityGrants.permission, input.permission),
+          );
+          return tx.select().from(authorityGrants).where(sameGrant).get()
+            ? []
+            : [insertGrant(tx, input)];
+        });
+        return {
+          removed: removed.map(toAuthorityGrantRow),
+          added: added.map(toAuthorityGrantRow),
+        };
+      });
     },
 
     getGrantById(id: string): AuthorityGrantRow | null {

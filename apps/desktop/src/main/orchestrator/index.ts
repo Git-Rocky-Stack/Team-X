@@ -1,1723 +1,239 @@
 /**
- * Orchestrator facade — the single public surface the IPC layer talks to.
+ * The orchestrator: decides which employee works when.
  *
- * Composes:
+ * Turns wait in one queue. A turn starts when its conversation is free, its
+ * workspace is neither paused nor archived, its budgets allow it, and both the
+ * app and its provider have a free slot. Only this module knows all of that, so
+ * the queue lives here. What a turn does is in `run-turn.ts`, what a conversation
+ * keeps between turns in `thread-memory.ts`, and the contract in `contracts.ts`.
  *
- *   - the event bus (T28) for dashboard fan-out,
- *   - the in-module dispatcher below (`pending` + `scheduleDispatch`) for
- *     concurrency-capped FIFO dispatch,
- *   - `runAgent` (T30) for the actual LLM turn.
- *
- * The dispatcher is defined here rather than in a standalone queue module.
- * It is not a generic semaphore: admission depends on per-thread, per-provider
- * and per-company in-flight accounting plus budget admission, all of which
- * read state that lives in this closure. A previous standalone
- * `orchestrator/queue.ts` duplicated only the generic slot/pause/drain half,
- * was never imported by this file, and was deleted as an orphan.
- *
- * Everything above this file (IPC handlers in T33, preload bridge in T34,
- * the renderer) consumes only the `Orchestrator` interface below. Nothing
- * above reaches into the event bus or the dispatcher directly — the facade is
- * the invariant boundary.
- *
- * Design decisions worth pinning:
- *
- * 1. All per-turn lookups happen INSIDE the queued task, not at
- *    `enqueueChat` call time. That keeps the pause/drain semantics of
- *    the dispatcher clean: a paused orchestrator genuinely does nothing,
- *    including no disk reads and no provider picks. It also means
- *    enqueueChat returns immediately and never waits on disk I/O.
- *
- * 2. `resolveSystemPrompt` and `resolveProvider` are injected async
- *    callbacks, not inlined logic. The composition root (`main/index.ts`)
- *    supplies the real ones: the role loader + installed-skills bundle +
- *    execution policy for the prompt, and the runtime-profile provider
- *    service (provider registry + keychain secrets) for the provider.
- *    Keeping them as injection points means this module and its tests
- *    stay deterministic and have zero dependency on the filesystem or
- *    the keychain.
- *
- * 3. Repos are narrowed to structural interfaces rather than importing
- *    the full `createXRepo` return types. Same rationale as
- *    `EventsRepoLike` on the event bus: avoids leaking
- *    `BaseSQLiteDatabase` generics into the orchestrator layer, and
- *    lets tests hand-roll fakes when needed.
- *
- * 4. `shutdown` is a latch. Once called, `enqueueChat` rejects
- *    synchronously on subsequent calls — no silent drop, no half-state.
- *    The latch flips BEFORE draining so any work enqueued during the
- *    drain window is rejected cleanly.
- *
- * 5. Phase 1 history mapping assumes DM threads (one user + one
- *    employee). `author_kind === 'employee'` maps to `assistant` role
- *    in the provider stream. Phase 2 multi-employee meetings will
- *    need richer mapping (e.g. name-prefixed assistant turns); that's
- *    a meeting-primitive concern, not a Phase 1 one.
+ * Three rules to keep:
+ *   - Everything about a turn is looked up when it starts, not when it is
+ *     queued, so a turn that waited sees the world as it is then. What rules it
+ *     out, or makes it wait, is looked at once more right before its run opens.
+ *   - `shutdown` refuses new turns before it waits for the running ones.
+ *   - A queued turn is also a row, until it starts or is given up, and the row
+ *     goes first: whoever gives a turn up can rely on it. What the app closes on
+ *     keeps its row, and the next start queues it again (`boot/queued-turns.ts`).
+ *     A meeting's turn has none: a meeting ends.
  */
 
-import type { ProviderStreamFn, StreamMessage } from '@team-x/provider-router';
 import type {
-  AuthorKind,
-  RunCheckpointResumableKind,
-  RunCheckpointResumeOrigin,
-} from '@team-x/shared-types';
-import {
-  MEMORY_TARGET_TOKEN_BUDGET_OPTIONS,
-  RUN_CHECKPOINT_RESUMABLE_KINDS,
+  PauseReason,
+  WaitingMessage,
+  WorkHoldReason,
+  WorkQueuedPayload,
 } from '@team-x/shared-types';
 
-import type { CompanyRow } from '../db/repos/companies.js';
-import type { EmployeeRow } from '../db/repos/employees.js';
-import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
-import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
-import type { GetOrCreateEmployeeDmThreadInput, ThreadRow } from '../db/repos/threads.js';
+import type { MessageRow } from '../db/repos/messages.js';
+import { findStaff } from '../services/staff.js';
 
+import type { EnqueueAgentReplyFn } from './built-in-tools.js';
+import { createColleagueAssignment } from './colleague-assignment.js';
+import { createCompanyPauses } from './company-pauses.js';
+import type {
+  BuildOrchestratorOptions,
+  CalledOff,
+  EnqueueAgentReplyArgs,
+  EnqueueChatArgs,
+  MeetingTurnArgs,
+  Orchestrator,
+  ResolvedProvider,
+  UpdateConcurrencyArgs,
+} from './contracts.js';
 import {
-  type EnqueueAgentReplyFn,
-  type MaterializeColleagueAssignmentInput,
-  buildBuiltInTools,
-} from './built-in-tools.js';
-import type { EventBus } from './event-bus.js';
-import { type CostCalculator, runAgent } from './run-agent.js';
+  DROPPED_BY_ARCHIVE_MESSAGE,
+  NOT_SAVED_MESSAGE,
+  describeCallOff,
+  describeDeparture,
+  describeHold,
+  describePause,
+} from './held-turns.js';
+import { type TurnTask, createTurnRunner } from './run-turn.js';
+import { createThreadMemory } from './thread-memory.js';
+import { AppClosingError, TurnStoppedError } from './turn-abort.js';
+import { latestResumeOrigin, messageAbove } from './turn-context.js';
+import { createTurnRelevance } from './turn-relevance.js';
+import { createTurnSlots } from './turn-slots.js';
 import { markWorkFailureReported } from './work-failure-reports.js';
 
-// ---------------------------------------------------------------------------
-// Repo shapes
-// ---------------------------------------------------------------------------
+export type * from './contracts.js';
 
-const HUMAN_USER_ID = 'rocky';
-
-/**
- * Narrowed repo interfaces. Each one declares exactly the methods the
- * orchestrator actually uses. The real `createXRepo(db)` return values
- * satisfy these via structural typing with no casts required.
- */
-export interface OrchestratorMessagesRepo {
-  append(input: AppendMessageInput): string;
-  updateContent(id: string, content: string): void;
-  listByThread(threadId: string): MessageRow[];
+interface PendingTask extends TurnTask {
+  /** What the turn waits for, once that was announced. */
+  heldFor?: WorkHoldReason;
+  onStarted?: () => void;
+  resolve: () => void;
+  reject: (reason: unknown) => void;
 }
 
-export interface OrchestratorRunsRepo {
-  start(input: StartRunInput): string;
-  finish(id: string, input: FinishRunInput): void;
+/** A turn that may start now, and what it starts with. */
+interface ReadyTurn {
+  task: PendingTask;
+  companyId: string;
+  provider: ResolvedProvider;
 }
 
-export interface OrchestratorEmployeesRepo {
-  getById(id: string): EmployeeRow | null;
-  listByCompany(companyId: string): EmployeeRow[];
-}
+const SHUTDOWN_GRACE_MS = 3_000;
+/** An aborted turn only has to write its last rows. */
+const SHUTDOWN_ABORT_WAIT_MS = 5_000;
 
-export interface OrchestratorCompaniesRepo {
-  getById(id: string): CompanyRow | null;
-  setStatus(id: string, status: string): void;
-}
-
-export interface OrchestratorThreadsRepo {
-  getById(id: string): ThreadRow | null;
-  create(input: { companyId: string; kind: 'ticket'; createdBy: string; subject?: string }): string;
-  addMember(input: {
-    threadId: string;
-    memberId: string;
-    memberKind: 'user' | 'employee';
-    roleInThread?: string;
-  }): void;
-  listMembers(threadId: string): Array<{
-    threadId: string;
-    memberId: string;
-    memberKind: string;
-    roleInThread: string | null;
-  }>;
-  getOrCreateEmployeeDmThread(input: GetOrCreateEmployeeDmThreadInput): string;
-  updateLastMessageAt(threadId: string, timestamp: number): void;
-}
-
-export interface OrchestratorTicketsRepo {
-  create(input: {
-    companyId: string;
-    title: string;
-    description?: string;
-    priority?: string;
-    status?: string;
-    assigneeId?: string | null;
-    reporterId: string;
-    reporterKind?: string;
-    labelsJson?: string;
-    dependenciesJson?: string;
-    slaHours?: number | null;
-    dueAt?: number | null;
-    threadId?: string | null;
-    closedAt?: number | null;
-  }): string;
-  getById(id: string): {
-    id: string;
-    companyId: string;
-    title: string;
-    description: string;
-    assigneeId: string | null;
-    threadId: string | null;
-  } | null;
-  getByThreadId(threadId: string): {
-    id: string;
-    companyId: string;
-    assigneeId: string | null;
-  } | null;
-  assign(id: string, assigneeId: string): void;
-  setThreadId(id: string, threadId: string): void;
-}
-
-// ---------------------------------------------------------------------------
-// Injection contracts
-// ---------------------------------------------------------------------------
-
-/**
- * Resolver that turns an employee + company pair into a rendered system
- * prompt. The production implementation (wired in `main/index.ts`):
- *
- *   1. Renders the employee's `role.md` via the role loader
- *      (`roleLoader.resolveSystemPrompt` — role-pack lookup, parse, and
- *      company template-var substitution),
- *   2. Appends the employee's installed skills bundle when non-empty,
- *   3. Appends the execution policy (`appendExecutionPolicy`).
- *
- * Returning a pre-rendered string keeps `runAgent` free of disk and
- * role-pack concerns.
- */
-export type ResolveSystemPrompt = (args: {
-  employee: EmployeeRow;
-  company: CompanyRow;
-  threadId: string;
-}) => Promise<string>;
-
-/**
- * Resolver that picks a provider + model for a given employee. Production
- * wires the runtime-profile provider service (`main/index.ts`): an enabled
- * runtime profile bound to the employee wins, otherwise the provider
- * factory resolves the employee's configured provider from the registry,
- * applying the privacy-tier rule and loading API keys from the keychain.
- * Test mode wires a canned stream; unit tests inject a stub async generator.
- */
-export type ResolveProvider = (employee: EmployeeRow) => Promise<{
-  providerName: string;
-  providerKind?: string;
-  model: string;
-  stream: ProviderStreamFn;
-}>;
-
-/**
- * Resolver that builds AI SDK tools for an agent turn. The real
- * implementation converts MCP tools (filtered by the employee's
- * tools_allowed/denied) into AI SDK `CoreTool` objects with `execute`
- * callbacks wired to `McpHost.callTool()`.
- *
- * `getRunId` is a getter the caller uses inside execute callbacks to
- * retrieve the runId that `runAgent` creates at the start of the turn.
- * It's a getter (not a value) because tool definitions are built
- * before runAgent creates the run row.
- *
- * Returns null when no tools are available for this employee/company.
- */
-export type ResolveTools = (args: {
-  employee: EmployeeRow;
-  company: CompanyRow;
-  getRunId: () => string;
-}) => Promise<{ tools: Record<string, unknown>; maxSteps: number } | null>;
-
-/**
- * Resolve the host directory that execution tools should expose to an
- * employee. Returning null preserves the per-employee Team-X runtime
- * workspace fallback.
- */
-export type ResolveExecutionWorkspace = (args: {
-  employee: EmployeeRow;
-  company: CompanyRow;
-}) => string | null | undefined;
-
-// ---------------------------------------------------------------------------
-// Public Orchestrator interface
-// ---------------------------------------------------------------------------
-
-export interface EnqueueChatArgs {
-  threadId: string;
-  employeeId: string;
-  /**
-   * The id of the user message that just triggered this turn. The
-   * orchestrator does NOT re-insert it — the IPC handler already did
-   * that before calling enqueueChat (see T33). This field exists so
-   * downstream consumers (work.failed payloads, future retry logic)
-   * can correlate a failed turn back to the triggering user message.
-   */
-  userMessageId: string;
-}
-
-export interface EnqueueAgentReplyArgs {
-  threadId: string;
-  employeeId: string;
-  /** The id of the agent message that triggered this reply. */
-  triggerMessageId: string;
-}
-
-export interface Orchestrator {
-  /**
-   * Queue a chat turn for the given employee. Returns a Promise that
-   * resolves when the turn has fully completed (assistant message
-   * persisted, runs row closed, `work.completed` emitted), or rejects
-   * if the provider errors out, a lookup fails, or the orchestrator is
-   * in shutdown.
-   */
-  enqueueChat(args: EnqueueChatArgs): Promise<void>;
-
-  /**
-   * Queue an agent-initiated reply turn. Used by the built-in
-   * `send_message_to_colleague` tool: after agent A sends a message
-   * to agent B, the orchestrator enqueues a turn for B on the same
-   * thread. The history mapping is role-relative: B's own messages
-   * map to `assistant`, all other messages map to `user`.
-   */
-  enqueueAgentReply(args: EnqueueAgentReplyArgs): Promise<void>;
-
-  /** Best-effort cancel for the active turn on a thread. */
-  stopThread(threadId: string): boolean;
-
-  /** Stop dispatching new work. In-flight turns continue to completion. */
-  pause(): void;
-
-  /** Resume dispatching. */
-  resume(): void;
-
-  /**
-   * Pause dispatch for a single company — used by the meeting primitive.
-   * Sets company.status to 'meeting' in the DB and blocks new work for
-   * that company. In-flight turns for the company continue to completion.
-   * Returns a Promise that resolves when all in-flight work for the
-   * company has drained.
-   */
-  pauseCompany(companyId: string): Promise<void>;
-
-  /**
-   * Resume dispatch for a previously paused company. Sets company.status
-   * back to 'running' in the DB and allows new work to proceed.
-   * No-op if the company is not paused.
-   */
-  resumeCompany(companyId: string): void;
-
-  /** Whether a specific company is currently paused (in a meeting). */
-  isCompanyPaused(companyId: string): boolean;
-
-  /**
-   * Gracefully stop: pause the queue, await every in-flight turn, then
-   * reject any subsequent `enqueueChat` calls. Safe to call multiple
-   * times — second and later calls return the same drain promise.
-   */
-  shutdown(): Promise<void>;
-
-  /** Apply updated runtime concurrency settings to future dispatches. */
-  updateConcurrency(args: UpdateConcurrencyArgs): void;
-
-  /**
-   * Escape hatch for main-process wiring that wants to subscribe to the
-   * bus (for forwarding events to the renderer). Tests use this directly
-   * too.
-   */
-  readonly bus: EventBus;
-}
-
-export interface UpdateConcurrencyArgs {
-  slots?: number;
-  providerCaps?: Record<string, number>;
-}
-
-// ---------------------------------------------------------------------------
-// Builder
-// ---------------------------------------------------------------------------
-
-export interface BuildOrchestratorOptions {
-  bus: EventBus;
-  messagesRepo: OrchestratorMessagesRepo;
-  runsRepo: OrchestratorRunsRepo;
-  budgetGovernance?: {
-    assertExecutionAllowed?(input: {
-      companyId: string;
-      employeeId?: string | null;
-      routineId?: string | null;
-      executionKind: 'routine' | 'agentic' | 'copilot';
-    }): Promise<{
-      allowed: boolean;
-      policy: { id: string } | null;
-      reason: string | null;
-      approvalItem: {
-        id: string;
-        status: 'pending' | 'approved' | 'denied' | 'dismissed';
-      } | null;
-    }>;
-    recordRunSpend(runId: string): Promise<void>;
-  };
-  employeesRepo: OrchestratorEmployeesRepo;
-  companiesRepo: OrchestratorCompaniesRepo;
-  threadsRepo: OrchestratorThreadsRepo;
-  ticketsRepo?: OrchestratorTicketsRepo;
-  calcCost: CostCalculator;
-  resolveSystemPrompt: ResolveSystemPrompt;
-  resolveProvider: ResolveProvider;
-  /** Optional — when absent, agents have no tool access. */
-  resolveTools?: ResolveTools;
-  resolveExecutionWorkspace?: ResolveExecutionWorkspace;
-  vaultService?: {
-    store(
-      companyId: string,
-      sourcePath: string,
-      uploadedBy: string,
-      tags?: string[],
-      uploadedByKind?: 'user' | 'employee' | 'system',
-    ): Promise<string>;
-  };
-  contextAssemblerService?: {
-    assembleThreadContext(input: {
-      companyId: string;
-      threadId: string;
-      employeeId?: string | null;
-      recentTurnLimit?: number;
-    }): Promise<{
-      companyId: string;
-      threadId: string;
-      generatedAt: number;
-      recentTurns: Array<{
-        messageId: string | null;
-        role: 'system' | 'user' | 'assistant';
-        authorId: string;
-        authorKind: AuthorKind;
-        content: string;
-        createdAt: number;
-        estimatedTokens: number;
-      }>;
-      blocks: Array<{
-        id: string;
-        kind:
-          | 'ticket'
-          | 'digest'
-          | 'checkpoint'
-          | 'project'
-          | 'goal'
-          | 'approval'
-          | 'company'
-          | 'routine'
-          | 'artifact'
-          | 'retrieval';
-        priority: 'critical' | 'high' | 'medium' | 'low';
-        title: string;
-        body: string;
-        estimatedTokens: number;
-        sourceRefId: string | null;
-        sourceLabel: string | null;
-        metadata: Record<string, unknown>;
-      }>;
-      retrievalQueries: string[];
-    }>;
-  };
-  contextPackerService?: {
-    packContext(input: {
-      context: Awaited<
-        ReturnType<
-          NonNullable<BuildOrchestratorOptions['contextAssemblerService']>['assembleThreadContext']
-        >
-      >;
-      targetTokenBudget?: number;
-    }): {
-      companyId: string;
-      threadId: string;
-      generatedAt: number;
-      targetTokenBudget: number;
-      usedTokens: number;
-      recentTurnTokens: number;
-      blockTokens: number;
-      retrievalTokens: number;
-      packedTurns: Array<{
-        messageId: string | null;
-        role: 'system' | 'user' | 'assistant';
-        authorId: string;
-        authorKind: AuthorKind;
-        content: string;
-        createdAt: number;
-        estimatedTokens: number;
-        truncated: boolean;
-      }>;
-      systemAddendum: string;
-      includedBlocks: Array<{
-        id: string;
-        kind:
-          | 'ticket'
-          | 'digest'
-          | 'checkpoint'
-          | 'project'
-          | 'goal'
-          | 'approval'
-          | 'company'
-          | 'routine'
-          | 'artifact'
-          | 'retrieval';
-        priority: 'critical' | 'high' | 'medium' | 'low';
-        title: string;
-        body: string;
-        estimatedTokens: number;
-        sourceRefId: string | null;
-        sourceLabel: string | null;
-        metadata: Record<string, unknown>;
-        renderedText: string;
-        tokenCount: number;
-        truncated: boolean;
-      }>;
-      droppedBlocks: Array<{
-        blockId: string;
-        kind:
-          | 'ticket'
-          | 'digest'
-          | 'checkpoint'
-          | 'project'
-          | 'goal'
-          | 'approval'
-          | 'company'
-          | 'routine'
-          | 'artifact'
-          | 'retrieval';
-        priority: 'critical' | 'high' | 'medium' | 'low';
-        estimatedTokens: number;
-        reason: 'budget' | 'category-cap';
-      }>;
-      retrievalQueries: string[];
-      resumeOrigin: RunCheckpointResumeOrigin | null;
-    };
-  };
-  threadDigestService?: {
-    getLatest(input: { companyId: string; threadId: string }): {
-      pinnedFacts: Array<{ id: string; fact: string; sourceMessageId: string | null }>;
-    } | null;
-    shouldRefresh(input: {
-      companyId: string;
-      threadId: string;
-      refreshThreshold?: number;
-    }): boolean;
-    upsertDigest(input: {
-      companyId: string;
-      threadId: string;
-      summary: string;
-      pinnedFacts?: Array<{ id: string; fact: string; sourceMessageId: string | null }>;
-      lastSummarizedMessageId?: string | null;
-      estimatedTokens?: number;
-      freshness?: 'fresh' | 'stale' | 'degraded';
-    }): unknown;
-  };
-  runCheckpointService?: {
-    getLatest(input: { companyId: string; threadId: string }): {
-      id: string;
-      checkpointKind: RunCheckpointResumableKind | 'manual' | 'completion' | 'routine-completed';
-      createdAt: number;
-    } | null;
-    createCheckpoint(input: {
-      companyId: string;
-      threadId: string;
-      runId?: string | null;
-      employeeId?: string | null;
-      checkpointKind:
-        | 'manual'
-        | 'completion'
-        | 'stopped'
-        | 'timeout'
-        | 'approval-blocked'
-        | 'budget-blocked'
-        | 'routine-completed';
-      objective?: string | null;
-      progressSummary: string;
-      blockers?: Array<{
-        kind:
-          | 'approval'
-          | 'budget'
-          | 'authority'
-          | 'provider'
-          | 'dependency'
-          | 'operator'
-          | 'other';
-        refId: string | null;
-        summary: string;
-      }>;
-      nextAction?: string | null;
-      activeArtifactRefs?: string[];
-      unresolvedApprovalRefs?: string[];
-      resumeOrigin?: RunCheckpointResumeOrigin | null;
-      createdAt?: number;
-    }): unknown;
-  };
-  /** Static pack budget; superseded per turn by `getContextMemorySettings`. */
-  contextTargetTokenBudget?: number;
-  /** Static recent-turn window; superseded per turn by `getContextMemorySettings`. */
-  contextRecentTurnLimit?: number;
-  /**
-   * Settings → Memory snapshot, read at the start of every turn's context
-   * preparation so a change applies to the next turn without a restart.
-   * The composition root maps `settingsRepo.getMemory()` here. A field the
-   * getter omits falls back to the static option above, then to the
-   * assembler/packer defaults.
-   */
-  getContextMemorySettings?: () => {
-    targetTokenBudget?: number;
-    recentTurnLimit?: number;
-  };
-  /**
-   * Concurrent dispatch cap. The composition root passes the
-   * `orchestrator_slots` setting (defaulting to the hardware-derived
-   * runtime strategy); `updateConcurrency` applies later changes.
-   */
-  slots: number;
-  /** Optional per-provider-kind concurrent dispatch caps. */
-  providerCaps?: Record<string, number>;
-  /** Optional clock injection for tests. Passed through to runAgent. */
-  now?: () => number;
-  runTimeoutMs?: number;
-  runIdleTimeoutMs?: number;
-  /** Electron userData path — used by execution tools for workspace isolation. */
-  userDataDir?: string;
-}
-
-/** Map a DB message's author kind to the provider-facing stream role. */
-function authorKindToStreamRole(kind: AuthorKind): StreamMessage['role'] {
-  switch (kind) {
-    case 'user':
-      return 'user';
-    case 'employee':
-      return 'assistant';
-    case 'system':
-      return 'system';
+/** Whether `work` settled within `ms`. */
+async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeUp = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true as const), timeUp]);
+  } finally {
+    clearTimeout(timer);
   }
-}
-
-const PROVIDER_EMPTY_ASSISTANT_TEXT =
-  "I couldn't complete that reply. Provider returned no assistant text.";
-
-function shouldIncludeInHistory(row: MessageRow): boolean {
-  const trimmed = row.content.trim();
-  if (trimmed.length === 0) {
-    return false;
-  }
-  if (row.authorKind !== 'user' && trimmed === PROVIDER_EMPTY_ASSISTANT_TEXT) {
-    return false;
-  }
-  return true;
-}
-
-function mapHistory(rows: MessageRow[]): StreamMessage[] {
-  return rows.filter(shouldIncludeInHistory).map((row) => ({
-    role: authorKindToStreamRole(row.authorKind as AuthorKind),
-    content: row.content,
-  }));
-}
-
-/**
- * Role-relative history mapping for agent↔agent threads. The
- * responding employee's messages map to `assistant`; all other
- * messages map to `user`. This gives each agent the correct
- * first-person perspective regardless of who initiated.
- */
-function mapAgentHistory(rows: MessageRow[], respondingEmployeeId: string): StreamMessage[] {
-  return rows.filter(shouldIncludeInHistory).map((row) => ({
-    role: row.authorId === respondingEmployeeId ? ('assistant' as const) : ('user' as const),
-    content: row.content,
-  }));
-}
-
-function clipText(value: string, maxLength = 220): string {
-  const normalized = value.replace(/\s+/g, ' ').trim();
-  if (normalized.length <= maxLength) return normalized;
-  return `${normalized.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
-}
-
-function packedTurnToStreamMessage(
-  turn: {
-    role: 'system' | 'user' | 'assistant';
-    authorId: string;
-    authorKind: AuthorKind;
-    content: string;
-  },
-  respondingEmployeeId?: string,
-): StreamMessage {
-  if (!respondingEmployeeId) {
-    return {
-      role: turn.role,
-      content: turn.content,
-    };
-  }
-  if (turn.role === 'system') {
-    return {
-      role: 'system',
-      content: turn.content,
-    };
-  }
-  if (turn.authorKind === 'employee') {
-    return {
-      role: turn.authorId === respondingEmployeeId ? 'assistant' : 'user',
-      content: turn.content,
-    };
-  }
-  return {
-    role: 'user',
-    content: turn.content,
-  };
-}
-
-function appendPackedContext(system: string, addendum: string): string {
-  const trimmedAddendum = addendum.trim();
-  if (trimmedAddendum.length === 0) return system;
-  return `${system}\n\n## Runtime Context\nUse this section as verified workspace state for this turn. When it includes project, goal, ticket, or approval blocks, answer from those records instead of saying you cannot access that area.\n\n${trimmedAddendum}`;
-}
-
-function deriveObjectiveFromRows(rows: MessageRow[], respondingEmployeeId?: string): string | null {
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const row = rows[index];
-    if (!row || !shouldIncludeInHistory(row)) continue;
-    if (!respondingEmployeeId) {
-      if (row.authorKind === 'user') return clipText(row.content);
-      continue;
-    }
-    if (row.authorId !== respondingEmployeeId) {
-      return clipText(row.content);
-    }
-  }
-  return null;
-}
-
-function summarizeCheckpointCompletion(
-  promptTokens: number,
-  completionTokens: number,
-  latencyMs: number,
-  resumeOrigin?: RunCheckpointResumeOrigin | null,
-): string {
-  const resumePhrase = resumeOriginPhrase(resumeOrigin);
-  const prefix = resumePhrase ? `Completed reply ${resumePhrase}` : 'Completed reply';
-  return `${prefix} using ${promptTokens} prompt tokens and ${completionTokens} completion tokens in ${latencyMs} ms.`;
-}
-
-function summarizeDigest(
-  rows: MessageRow[],
-  respondingEmployeeId: string,
-  threadSubject: string | null,
-): string {
-  const latestExternal = deriveObjectiveFromRows(rows, respondingEmployeeId);
-  let latestResponse: string | null = null;
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const row = rows[index];
-    if (!row || !shouldIncludeInHistory(row)) continue;
-    if (row.authorId === respondingEmployeeId && row.authorKind === 'employee') {
-      latestResponse = clipText(row.content);
-      break;
-    }
-  }
-
-  const lines: string[] = [];
-  if (threadSubject && threadSubject.trim().length > 0) {
-    lines.push(`Thread focus: ${threadSubject.trim()}`);
-  }
-  if (latestExternal) {
-    lines.push(`Latest request: ${latestExternal}`);
-  }
-  if (latestResponse) {
-    lines.push(`Latest response: ${latestResponse}`);
-  }
-  if (lines.length === 0) {
-    lines.push('Thread state refreshed after a completed run.');
-  }
-  return lines.join('\n');
-}
-
-function collectPackedRefs(
-  packed: {
-    includedBlocks: Array<{ kind: string; sourceRefId: string | null }>;
-  } | null,
-  kind: 'approval' | 'artifact',
-): string[] {
-  if (!packed) return [];
-  const refs = new Set<string>();
-  for (const block of packed.includedBlocks) {
-    if (block.kind !== kind || !block.sourceRefId) continue;
-    refs.add(block.sourceRefId);
-  }
-  return [...refs];
-}
-
-function estimateMessageTokens(messages: StreamMessage[]): number {
-  let total = 0;
-  for (const message of messages) {
-    const content =
-      typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '');
-    total += Math.max(1, Math.ceil(content.length / 4));
-  }
-  return total;
-}
-
-function isResumableCheckpointKind(kind: string): kind is RunCheckpointResumableKind {
-  return RUN_CHECKPOINT_RESUMABLE_KINDS.includes(kind as RunCheckpointResumableKind);
-}
-
-function checkpointKindLabel(kind: RunCheckpointResumableKind): string {
-  if (kind === 'approval-blocked') return 'approval-blocked';
-  if (kind === 'budget-blocked') return 'budget-blocked';
-  return kind;
-}
-
-function resumeOriginPhrase(
-  resumeOrigin: RunCheckpointResumeOrigin | null | undefined,
-): string | null {
-  if (!resumeOrigin) return null;
-  return `after resuming from the ${checkpointKindLabel(resumeOrigin.checkpointKind)} checkpoint`;
-}
-
-function latestResumeOrigin(
-  runCheckpointService:
-    | {
-        getLatest(input: { companyId: string; threadId: string }): {
-          id: string;
-          checkpointKind:
-            | RunCheckpointResumableKind
-            | 'manual'
-            | 'completion'
-            | 'routine-completed';
-          createdAt: number;
-        } | null;
-      }
-    | undefined,
-  companyId: string,
-  threadId: string,
-): RunCheckpointResumeOrigin | null {
-  if (!runCheckpointService) return null;
-  const latest = runCheckpointService.getLatest({ companyId, threadId });
-  if (!latest || !isResumableCheckpointKind(latest.checkpointKind)) return null;
-  return {
-    checkpointId: latest.id,
-    checkpointKind: latest.checkpointKind,
-    createdAt: latest.createdAt,
-  };
-}
-
-class ContextPreparationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ContextPreparationError';
-  }
-}
-
-function classifyCheckpointFailure(
-  err: unknown,
-  aborted: boolean,
-  resumeOrigin?: RunCheckpointResumeOrigin | null,
-): {
-  checkpointKind: 'stopped' | 'timeout';
-  progressSummary: string;
-  blockers: Array<{
-    kind: 'provider' | 'other';
-    refId: string | null;
-    summary: string;
-  }>;
-  nextAction: string | null;
-} | null {
-  const message = err instanceof Error ? err.message : String(err);
-  const resumePhrase = resumeOriginPhrase(resumeOrigin);
-  if (aborted || /aborted|canceled/i.test(message)) {
-    return {
-      checkpointKind: 'stopped',
-      progressSummary: resumePhrase
-        ? `Run stopped ${resumePhrase} before the reply completed.`
-        : 'Run stopped before the reply completed.',
-      blockers: [],
-      nextAction: 'Resume from the latest checkpoint when ready.',
-    };
-  }
-  if (/timed out|stalled/i.test(message)) {
-    return {
-      checkpointKind: 'timeout',
-      progressSummary: resumePhrase
-        ? `Run timed out ${resumePhrase} before the reply completed.`
-        : 'Run timed out before the reply completed.',
-      blockers: [
-        {
-          kind: 'provider',
-          refId: null,
-          summary: message,
-        },
-      ],
-      nextAction: 'Retry the run from the latest checkpoint.',
-    };
-  }
-  return null;
-}
-
-function normalizePositiveInt(value: number, fallback = 1): number {
-  if (!Number.isFinite(value)) return fallback;
-  const rounded = Math.round(value);
-  return rounded < 1 ? 1 : rounded;
-}
-
-function normalizeProviderCaps(
-  providerCaps: Record<string, number> | undefined,
-): Record<string, number> {
-  if (!providerCaps) return {};
-  const normalized: Record<string, number> = {};
-  for (const [kind, cap] of Object.entries(providerCaps)) {
-    normalized[kind] = normalizePositiveInt(cap, 1);
-  }
-  return normalized;
 }
 
 export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator {
   const {
     bus,
     messagesRepo,
-    runsRepo,
     budgetGovernance,
     employeesRepo,
     companiesRepo,
     threadsRepo,
-    ticketsRepo,
-    calcCost,
-    resolveSystemPrompt,
+    turnRequestsRepo,
+    runInTransaction,
     resolveProvider,
-    resolveTools,
-    resolveExecutionWorkspace,
-    vaultService,
-    contextAssemblerService,
-    contextPackerService,
-    threadDigestService,
     runCheckpointService,
-    contextTargetTokenBudget,
-    contextRecentTurnLimit,
-    getContextMemorySettings,
-    slots,
-    providerCaps,
-    now,
-    runTimeoutMs,
-    runIdleTimeoutMs,
-    userDataDir,
+    shutdownGraceMs = SHUTDOWN_GRACE_MS,
   } = opts;
 
-  interface ResolvedProvider {
-    providerName: string;
-    providerKind?: string;
-    model: string;
-    stream: ProviderStreamFn;
-  }
-
-  interface PendingTaskBase {
-    threadId: string;
-    employeeId: string;
-    resolve: () => void;
-    reject: (reason: unknown) => void;
-  }
-
-  interface PendingChatTask extends PendingTaskBase {
-    kind: 'chat';
-    userMessageId: string;
-  }
-
-  interface PendingAgentReplyTask extends PendingTaskBase {
-    kind: 'agent-reply';
-    triggerMessageId: string;
-  }
-
-  type PendingTask = PendingChatTask | PendingAgentReplyTask;
-
-  let currentSlots = normalizePositiveInt(slots, 1);
-  let currentProviderCaps = normalizeProviderCaps(providerCaps);
   let paused = false;
   let dispatching = false;
   let dispatchRequested = false;
-  let activeCount = 0;
   let shuttingDown = false;
   let shutdownPromise: Promise<void> | null = null;
 
   const pending: PendingTask[] = [];
-  const drainWaiters: Array<() => void> = [];
-  const activeByProviderKind = new Map<string, number>();
-  const activeByThread = new Set<string>();
-  const activeControllersByThread = new Map<string, AbortController>();
+  /** Out of the queue, but their runs have not started: their prompt is being prepared. */
+  const preparing = new Map<PendingTask, AbortController>();
+  /** The threads with an open run. */
+  const replying = new Set<string>();
+  const slots = createTurnSlots(opts);
 
-  // Per-company pause tracking for the meeting primitive.
-  const pausedCompanies = new Set<string>();
-  const companyGates = new Map<string, { resolve: () => void; promise: Promise<void> }>();
-  const companyInFlight = new Map<string, number>();
-  const companyDrainWaiters = new Map<string, Array<() => void>>();
+  const pauses = createCompanyPauses({
+    bus,
+    setStatus: (companyId, status) => companiesRepo.setStatus(companyId, status),
+    onChange: (companyId) => {
+      announcePausedTurns(companyId);
+      scheduleDispatch();
+    },
+  });
 
-  async function prepareExecutionContext(args: {
-    companyId: string;
-    threadId: string;
-    employeeId: string;
-    system: string;
-    rawRows: MessageRow[];
-    rawHistory: StreamMessage[];
-    mode: 'chat' | 'agent-reply';
-  }): Promise<{
-    system: string;
-    messages: StreamMessage[];
-    packedContext: {
-      usedTokens: number;
-      includedBlocks: Array<{ kind: string; sourceRefId: string | null }>;
-      resumeOrigin: RunCheckpointResumeOrigin | null;
-    } | null;
-  }> {
-    if (!contextAssemblerService || !contextPackerService) {
-      return {
-        system: args.system,
-        messages: args.rawHistory,
-        packedContext: null,
-      };
+  const enqueueAgentReply: EnqueueAgentReplyFn = ({ threadId, employeeId, triggerMessageId }) =>
+    enqueuePending({ kind: 'agent-reply', threadId, employeeId, messageId: triggerMessageId });
+
+  const isNeeded = createTurnRelevance(opts);
+  const memory = createThreadMemory(opts);
+  const runTurn = createTurnRunner({
+    ...opts,
+    memory,
+    readConversation,
+    isWithinBudget: async (task, companyId) => (await askBudgets(task, companyId)).allowed,
+    whyNotNow,
+    enqueueAgentReply,
+    materializeColleagueAssignment: createColleagueAssignment(opts),
+  });
+
+  function readConversation({ threadId, employeeId, messageId }: TurnTask): MessageRow[] {
+    const waiting = pending.filter(
+      (task) =>
+        task.threadId === threadId &&
+        task.employeeId === employeeId &&
+        task.messageId !== messageId,
+    );
+    const isWaiting = new Set(waiting.map((task) => task.messageId));
+    return messagesRepo.listByThread(threadId).filter((row) => !isWaiting.has(row.id));
+  }
+
+  /** Why somebody who is not on the staff does not answer. */
+  function absenceOf(employeeId: string): Error {
+    const employee = employeesRepo.getById(employeeId);
+    if (employee) return new Error(describeDeparture(employee.name));
+    return new Error(`orchestrator: employee not found: ${employeeId}`);
+  }
+
+  /** What keeps a prepared turn from starting. The queue then says so, and holds or refuses it. */
+  function whyNotNow(task: TurnTask): 'held' | 'not-needed' | null {
+    // Started now, it would be cut off. Its request stays for the next start.
+    if (shuttingDown) throw new AppClosingError();
+    const companyId = threadsRepo.getById(task.threadId)?.companyId;
+    if (companyId && isArchived(companyId)) {
+      leaveEmptyReply(task);
+      throw new Error(DROPPED_BY_ARCHIVE_MESSAGE);
     }
-
-    // Read per turn — Settings → Memory changes apply to the next turn.
-    const memorySettings = getContextMemorySettings?.() ?? {};
-    const effectiveContextTargetTokenBudget =
-      memorySettings.targetTokenBudget ??
-      contextTargetTokenBudget ??
-      MEMORY_TARGET_TOKEN_BUDGET_OPTIONS[1];
-    const effectiveRecentTurnLimit = memorySettings.recentTurnLimit ?? contextRecentTurnLimit;
-
-    try {
-      const assembled = await contextAssemblerService.assembleThreadContext({
-        companyId: args.companyId,
-        threadId: args.threadId,
-        employeeId: args.employeeId,
-        recentTurnLimit: effectiveRecentTurnLimit,
-      });
-      const packed = contextPackerService.packContext({
-        context: assembled,
-        targetTokenBudget: effectiveContextTargetTokenBudget,
-      });
-      return {
-        system: appendPackedContext(args.system, packed.systemAddendum),
-        messages: packed.packedTurns.map((turn) =>
-          packedTurnToStreamMessage(
-            turn,
-            args.mode === 'agent-reply' ? args.employeeId : undefined,
-          ),
-        ),
-        packedContext: {
-          usedTokens: packed.usedTokens,
-          includedBlocks: packed.includedBlocks.map((block) => ({
-            kind: block.kind,
-            sourceRefId: block.sourceRefId,
-          })),
-          resumeOrigin: packed.resumeOrigin,
-        },
-      };
-    } catch (err) {
-      const rawHistoryTokens = estimateMessageTokens(args.rawHistory);
-      if (rawHistoryTokens > effectiveContextTargetTokenBudget) {
-        throw new ContextPreparationError(
-          `[orchestrator] minimum viable packed context could not be assembled and raw history requires about ${rawHistoryTokens} tokens, exceeding the ${effectiveContextTargetTokenBudget}-token target`,
-        );
-      }
-      console.warn('[orchestrator] context packing failed, falling back to raw history:', err);
-      return {
-        system: args.system,
-        messages: args.rawHistory,
-        packedContext: null,
-      };
-    }
+    if (!findStaff(employeesRepo, task.employeeId)) throw absenceOf(task.employeeId);
+    if (!isNeeded(task)) return 'not-needed';
+    return companyId && pausesOf(task, companyId).length > 0 ? 'held' : null;
   }
 
-  function recordRunCheckpoint(args: {
-    companyId: string;
-    threadId: string;
-    employeeId: string;
-    respondingEmployeeId: string;
-    rows: MessageRow[];
-    packedContext: {
-      includedBlocks: Array<{ kind: string; sourceRefId: string | null }>;
-      resumeOrigin: RunCheckpointResumeOrigin | null;
-    } | null;
-    runId?: string | null;
-    checkpointKind: 'completion' | 'stopped' | 'timeout' | 'approval-blocked' | 'budget-blocked';
-    progressSummary: string;
-    blockers?: Array<{
-      kind: 'approval' | 'budget' | 'authority' | 'provider' | 'dependency' | 'operator' | 'other';
-      refId: string | null;
-      summary: string;
-    }>;
-    nextAction?: string | null;
-    activeArtifactRefs?: string[];
-    unresolvedApprovalRefs?: string[];
-    resumeOrigin?: RunCheckpointResumeOrigin | null;
-  }): void {
-    if (!runCheckpointService) return;
-    try {
-      const activeArtifactRefs = new Set(args.activeArtifactRefs ?? []);
-      for (const ref of collectPackedRefs(args.packedContext, 'artifact')) {
-        activeArtifactRefs.add(ref);
-      }
-      const unresolvedApprovalRefs = new Set(args.unresolvedApprovalRefs ?? []);
-      for (const ref of collectPackedRefs(args.packedContext, 'approval')) {
-        unresolvedApprovalRefs.add(ref);
-      }
-      runCheckpointService.createCheckpoint({
-        companyId: args.companyId,
-        threadId: args.threadId,
-        runId: args.runId ?? null,
-        employeeId: args.employeeId,
-        checkpointKind: args.checkpointKind,
-        objective: deriveObjectiveFromRows(args.rows, args.respondingEmployeeId),
-        progressSummary: args.progressSummary,
-        blockers: args.blockers ?? [],
-        nextAction: args.nextAction ?? null,
-        activeArtifactRefs: [...activeArtifactRefs],
-        unresolvedApprovalRefs: [...unresolvedApprovalRefs],
-        resumeOrigin: args.resumeOrigin ?? args.packedContext?.resumeOrigin ?? null,
-        createdAt: now?.() ?? Date.now(),
-      });
-    } catch (err) {
-      console.warn('[orchestrator] failed to persist run checkpoint:', err);
-    }
-  }
-
-  function refreshThreadDigest(args: {
-    companyId: string;
-    threadId: string;
-    respondingEmployeeId: string;
-    threadSubject: string | null;
-    rows: MessageRow[];
-    packedContext: {
-      usedTokens: number;
-    } | null;
-  }): void {
-    if (!threadDigestService) return;
-    try {
-      const latest = threadDigestService.getLatest({
-        companyId: args.companyId,
-        threadId: args.threadId,
-      });
-      if (
-        latest &&
-        !threadDigestService.shouldRefresh({ companyId: args.companyId, threadId: args.threadId })
-      ) {
-        return;
-      }
-      threadDigestService.upsertDigest({
-        companyId: args.companyId,
-        threadId: args.threadId,
-        summary: summarizeDigest(args.rows, args.respondingEmployeeId, args.threadSubject),
-        pinnedFacts: latest?.pinnedFacts ?? [],
-        lastSummarizedMessageId: args.rows.at(-1)?.id ?? null,
-        estimatedTokens: args.packedContext?.usedTokens ?? 0,
-        freshness: 'fresh',
-      });
-    } catch (err) {
-      console.warn('[orchestrator] failed to refresh thread digest:', err);
-    }
-  }
-
-  function incrementCompanyInFlight(companyId: string): void {
-    companyInFlight.set(companyId, (companyInFlight.get(companyId) ?? 0) + 1);
-  }
-
-  function decrementCompanyInFlight(companyId: string): void {
-    const count = (companyInFlight.get(companyId) ?? 1) - 1;
-    if (count <= 0) {
-      companyInFlight.delete(companyId);
-      const waiters = companyDrainWaiters.get(companyId);
-      if (waiters) {
-        for (const resolve of waiters) resolve();
-        companyDrainWaiters.delete(companyId);
-      }
-    } else {
-      companyInFlight.set(companyId, count);
-    }
-  }
-
-  function waitForCompanyDrain(companyId: string): Promise<void> {
-    if ((companyInFlight.get(companyId) ?? 0) === 0) {
-      return Promise.resolve();
-    }
-    return new Promise<void>((resolve) => {
-      const waiters = companyDrainWaiters.get(companyId) ?? [];
-      waiters.push(resolve);
-      companyDrainWaiters.set(companyId, waiters);
-    });
-  }
-
-  async function waitIfCompanyPaused(companyId: string): Promise<void> {
-    const gate = companyGates.get(companyId);
-    if (gate && pausedCompanies.has(companyId)) {
-      await gate.promise;
-    }
-  }
-
-  function resolveCurrentTicketId(args: {
-    thread: ThreadRow;
-    companyId: string;
-    employeeId: string;
-  }): string | null {
-    if (args.thread.kind !== 'ticket' || !ticketsRepo) return null;
-    const ticket = ticketsRepo.getByThreadId(args.thread.id);
-    if (!ticket || ticket.companyId !== args.companyId) return null;
-    if (ticket.assigneeId === args.employeeId) return ticket.id;
-    const isTicketParticipant = threadsRepo
-      .listMembers(args.thread.id)
-      .some((member) => member.memberKind === 'employee' && member.memberId === args.employeeId);
-    if (!isTicketParticipant) return null;
-    return ticket.id;
-  }
-
-  function notifyDrainIfIdle(): void {
-    if (activeCount === 0 && drainWaiters.length > 0) {
-      const waiters = drainWaiters.splice(0, drainWaiters.length);
-      for (const resolve of waiters) resolve();
-    }
-  }
-
-  function getProviderCap(providerKind: string | undefined): number {
-    if (!providerKind) return Number.POSITIVE_INFINITY;
-    const configured = currentProviderCaps[providerKind];
-    return configured === undefined
-      ? Number.POSITIVE_INFINITY
-      : normalizePositiveInt(configured, 1);
-  }
-
-  async function assertTurnBudgetAllowed(args: {
-    companyId: string;
-    threadId: string;
-    employeeId: string;
-    respondingEmployeeId: string;
-    rows: MessageRow[];
-  }): Promise<void> {
-    if (!budgetGovernance?.assertExecutionAllowed) return;
-
-    const admission = await budgetGovernance.assertExecutionAllowed({
-      companyId: args.companyId,
-      employeeId: args.employeeId,
+  async function askBudgets({ employeeId, threadId }: TurnTask, companyId: string) {
+    const admission = await budgetGovernance?.assertExecutionAllowed?.({
+      companyId,
+      employeeId,
+      threadId,
       executionKind: 'agentic',
     });
-    if (admission.allowed) return;
+    return admission ?? ({ allowed: true } as const);
+  }
 
-    const pendingApproval = admission.approvalItem?.status === 'pending';
+  /**
+   * Whether budgets let this turn start. One that needs a decision, or whose
+   * workspace was just paused, stays queued; one that is refused outright fails.
+   */
+  async function admitByBudget(task: PendingTask, companyId: string): Promise<boolean> {
+    const admission = await askBudgets(task, companyId);
+    if (admission.allowed) return true;
+    if (!pending.includes(task)) return false;
+    if (task.meetingPrompt !== undefined) {
+      refuse(task, companyId, new Error(admission.reason ?? 'A budget does not allow it.'));
+      return false;
+    }
+
+    const approval = admission.approvalItem?.status === 'pending' ? admission.approvalItem : null;
+    if (!approval && pauses.reasonsFor(companyId).length > 0) return false;
+    if (approval && task.heldFor === 'budget-approval') return false;
+
     const reason =
       admission.reason ??
-      (pendingApproval
+      (approval
         ? 'Execution is waiting on budget approval before the run can start.'
         : 'Execution is blocked by budget policy before the run can start.');
-
-    recordRunCheckpoint({
-      companyId: args.companyId,
-      threadId: args.threadId,
-      employeeId: args.employeeId,
-      respondingEmployeeId: args.respondingEmployeeId,
-      rows: args.rows,
+    memory.recordRunCheckpoint({
+      companyId,
+      threadId: task.threadId,
+      employeeId: task.employeeId,
+      rows: readConversation(task),
       packedContext: null,
-      checkpointKind: pendingApproval ? 'approval-blocked' : 'budget-blocked',
-      progressSummary: pendingApproval
+      checkpointKind: approval ? 'approval-blocked' : 'budget-blocked',
+      progressSummary: approval
         ? 'Run could not start because budget approval is still pending.'
         : 'Run could not start because budget policy blocked execution.',
       blockers: [
         {
-          kind: pendingApproval ? 'approval' : 'budget',
-          refId: pendingApproval
-            ? (admission.approvalItem?.id ?? null)
-            : (admission.policy?.id ?? admission.approvalItem?.id ?? null),
+          kind: approval ? 'approval' : 'budget',
+          refId: approval?.id ?? admission.policy?.id ?? admission.approvalItem?.id ?? null,
           summary: reason,
         },
       ],
-      nextAction: pendingApproval
-        ? 'Review the pending budget approval, then retry from the latest checkpoint.'
+      nextAction: approval
+        ? 'Review the pending budget approval. The run starts once it is approved.'
         : 'Adjust the budget policy or approval state, then retry from the latest checkpoint.',
-      unresolvedApprovalRefs:
-        pendingApproval && admission.approvalItem ? [admission.approvalItem.id] : [],
-      resumeOrigin: latestResumeOrigin(runCheckpointService, args.companyId, args.threadId),
+      unresolvedApprovalRefs: approval ? [approval.id] : [],
+      resumeOrigin: latestResumeOrigin(runCheckpointService, companyId, task.threadId),
     });
 
-    throw new Error(reason);
-  }
-
-  function buildExecutionDeps(employee: EmployeeRow, company: CompanyRow) {
-    if (!userDataDir) return undefined;
-    const workspaceRoot = resolveExecutionWorkspace?.({ employee, company }) ?? null;
-    return {
-      userDataDir,
-      companySlug: company.slug,
-      companyId: company.id,
-      employeeId: employee.id,
-      ...(vaultService ? { vault: vaultService } : {}),
-      ...(workspaceRoot ? { workspaceRoot } : {}),
-    };
-  }
-
-  function ensureThreadMember(args: {
-    threadId: string;
-    memberId: string;
-    memberKind: 'user' | 'employee';
-  }): void {
-    const alreadyMember = threadsRepo
-      .listMembers(args.threadId)
-      .some((member) => member.memberId === args.memberId && member.memberKind === args.memberKind);
-    if (alreadyMember) return;
-    threadsRepo.addMember({
-      threadId: args.threadId,
-      memberId: args.memberId,
-      memberKind: args.memberKind,
-    });
-  }
-
-  async function materializeColleagueAssignment(
-    args: MaterializeColleagueAssignmentInput,
-  ): Promise<{ ticketId: string; ticketThreadId: string; triggerMessageId: string } | null> {
-    if (!ticketsRepo) return null;
-
-    const sender = employeesRepo.getById(args.senderEmployeeId);
-    const recipient = employeesRepo.getById(args.recipientEmployeeId);
-    if (!sender || sender.companyId !== args.companyId) {
-      throw new Error(`sender "${args.senderEmployeeId}" is not available in this company`);
-    }
-    if (!recipient || recipient.companyId !== args.companyId) {
-      throw new Error(`recipient "${args.recipientEmployeeId}" is not available in this company`);
-    }
-
-    const ticketId = ticketsRepo.create({
-      companyId: args.companyId,
-      title: args.ticketTitle,
-      description: `Delegated from ${sender.name} to ${recipient.name} via agent-to-agent chat.\n\n${args.message.trim()}`,
-      priority: args.priority,
-      assigneeId: recipient.id,
-      reporterId: sender.id,
-      reporterKind: 'employee',
-      labelsJson: JSON.stringify(args.labels),
-    });
-
-    ticketsRepo.assign(ticketId, recipient.id);
-
-    const ticket = ticketsRepo.getById(ticketId);
-    if (!ticket || ticket.companyId !== args.companyId) {
-      throw new Error(`created ticket "${ticketId}" could not be verified`);
-    }
-
-    let ticketThreadId = ticket.threadId;
-    if (!ticketThreadId) {
-      ticketThreadId = threadsRepo.create({
-        companyId: args.companyId,
-        kind: 'ticket',
-        subject: ticket.title,
-        createdBy: sender.id,
-      });
-      ticketsRepo.setThreadId(ticketId, ticketThreadId);
-    }
-
-    ensureThreadMember({ threadId: ticketThreadId, memberId: HUMAN_USER_ID, memberKind: 'user' });
-    ensureThreadMember({ threadId: ticketThreadId, memberId: sender.id, memberKind: 'employee' });
-    ensureThreadMember({
-      threadId: ticketThreadId,
-      memberId: recipient.id,
-      memberKind: 'employee',
-    });
-
-    const materializedAt = now?.() ?? Date.now();
-    const triggerMessageId = messagesRepo.append({
-      threadId: ticketThreadId,
-      authorId: sender.id,
-      authorKind: 'employee',
-      isAgentInitiated: true,
-      content: `Delegated by ${sender.name}: **${ticket.title}**\n\n${args.message.trim()}\n\nBegin work from this ticket. Reply with your assessment, concrete next action, blockers, and expected handoff.`,
-    });
-    threadsRepo.updateLastMessageAt(ticketThreadId, materializedAt);
-
-    try {
-      bus.emit({
-        type: 'ticket.created',
-        companyId: args.companyId,
-        actorId: sender.id,
-        actorKind: 'employee',
-        payload: {
-          ticketId,
-          companyId: args.companyId,
-          title: ticket.title,
-          assigneeId: recipient.id,
-          createdAt: materializedAt,
-        },
-      });
-    } catch {
-      // Durable ticket exists; event fan-out is best-effort at this boundary.
-    }
-
-    try {
-      bus.emit({
-        type: 'ticket.assigned',
-        companyId: args.companyId,
-        actorId: sender.id,
-        actorKind: 'employee',
-        payload: {
-          ticketId,
-          companyId: args.companyId,
-          assigneeId: recipient.id,
-          previousAssigneeId: null,
-          threadId: ticketThreadId,
-          assignedAt: materializedAt,
-        },
-      });
-    } catch {
-      // Durable assignment exists; event fan-out is best-effort at this boundary.
-    }
-
-    try {
-      bus.emit({
-        type: 'task.delegated',
-        companyId: args.companyId,
-        actorId: sender.id,
-        actorKind: 'employee',
-        payload: {
-          ticketId,
-          planId: `agent-message:${args.dmMessageId}`,
-          assigneeId: recipient.id,
-          assigneeName: recipient.name,
-          parentProjectId: null,
-          threadId: ticketThreadId,
-          sourceThreadId: args.dmThreadId,
-          sourceMessageId: args.dmMessageId,
-          executionQueued: true,
-          fallbackUsed: false,
-          attemptCount: 1,
-        },
-      });
-    } catch {
-      // Durable ticket exists; event fan-out is best-effort at this boundary.
-    }
-
-    return { ticketId, ticketThreadId, triggerMessageId };
-  }
-
-  async function runTurn(
-    args: EnqueueChatArgs,
-    provider: ResolvedProvider,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const thread = threadsRepo.getById(args.threadId);
-    if (!thread) {
-      throw new Error(`orchestrator: thread not found: ${args.threadId}`);
-    }
-
-    await waitIfCompanyPaused(thread.companyId);
-
-    const employee = employeesRepo.getById(args.employeeId);
-    if (!employee) {
-      throw new Error(`orchestrator: employee not found: ${args.employeeId}`);
-    }
-    if (employee.companyId !== thread.companyId) {
-      throw new Error(
-        `orchestrator: employee ${args.employeeId} does not belong to ` +
-          `thread ${args.threadId}'s company`,
-      );
-    }
-
-    const company = companiesRepo.getById(thread.companyId);
-    if (!company) {
-      throw new Error(`orchestrator: company not found: ${thread.companyId}`);
-    }
-
-    let currentRunId = '';
-    const getRunId = () => currentRunId;
-
-    const [baseSystem, toolConfig] = await Promise.all([
-      resolveSystemPrompt({ employee, company, threadId: args.threadId }),
-      resolveTools ? resolveTools({ employee, company, getRunId }) : Promise.resolve(null),
-    ]);
-
-    const historyRows = messagesRepo.listByThread(args.threadId);
-    const rawHistory = mapHistory(historyRows);
-    const executionContext = await prepareExecutionContext({
-      companyId: company.id,
-      threadId: args.threadId,
-      employeeId: args.employeeId,
-      system: baseSystem,
-      rawRows: historyRows,
-      rawHistory,
-      mode: 'chat',
-    });
-    const currentTicketId = resolveCurrentTicketId({
-      thread,
-      companyId: company.id,
-      employeeId: args.employeeId,
-    });
-    const builtInSpecs = buildBuiltInTools(
-      {
-        bus,
-        employees: employeesRepo,
-        messages: messagesRepo,
-        threads: threadsRepo,
-        enqueueAgentReply: enqueueAgentReplyInternal,
-        materializeColleagueAssignment,
-        execution: buildExecutionDeps(employee, company),
-      },
-      args.employeeId,
-      company.id,
-    );
-
-    let finalTools: Record<string, unknown> | undefined;
-    let finalMaxSteps = 1;
-
-    const { buildProviderTools } = await import('@team-x/provider-router');
-    const builtInToolsRecord = buildProviderTools(builtInSpecs);
-    if (toolConfig) {
-      finalTools = { ...builtInToolsRecord, ...toolConfig.tools };
-      finalMaxSteps = toolConfig.maxSteps;
-    } else if (builtInSpecs.length > 0) {
-      finalTools = builtInToolsRecord;
-      finalMaxSteps = 5;
-    }
-
-    await runAgent(
-      {
-        bus,
-        messages: messagesRepo,
-        runs: runsRepo,
-        budgetGovernance,
-        calcCost,
-        now,
-      },
-      {
-        companyId: company.id,
-        threadId: args.threadId,
-        employeeId: args.employeeId,
-        system: executionContext.system,
-        messages: executionContext.messages,
-        provider: provider.stream,
-        providerName: provider.providerName,
-        model: provider.model,
-        currentTicketId,
-        signal,
-        timeoutMs: runTimeoutMs,
-        idleTimeoutMs: runIdleTimeoutMs,
-        ...(finalTools
-          ? {
-              tools: finalTools,
-              maxSteps: finalMaxSteps,
-              onRunCreated: (runId: string) => {
-                currentRunId = runId;
-              },
-            }
-          : {}),
-      },
-    )
-      .then((result) => {
-        threadsRepo.updateLastMessageAt(args.threadId, now?.() ?? Date.now());
-        const finalRows = messagesRepo.listByThread(args.threadId);
-        recordRunCheckpoint({
-          companyId: company.id,
-          threadId: args.threadId,
-          employeeId: args.employeeId,
-          respondingEmployeeId: args.employeeId,
-          rows: finalRows,
-          packedContext: executionContext.packedContext,
-          runId: result.runId,
-          checkpointKind: 'completion',
-          progressSummary: summarizeCheckpointCompletion(
-            result.promptTokens,
-            result.completionTokens,
-            result.latencyMs,
-            executionContext.packedContext?.resumeOrigin,
-          ),
-        });
-        refreshThreadDigest({
-          companyId: company.id,
-          threadId: args.threadId,
-          respondingEmployeeId: args.employeeId,
-          threadSubject: thread.subject,
-          rows: finalRows,
-          packedContext: executionContext.packedContext,
-        });
-      })
-      .catch((err) => {
-        threadsRepo.updateLastMessageAt(args.threadId, now?.() ?? Date.now());
-        const failure = classifyCheckpointFailure(
-          err,
-          signal.aborted,
-          executionContext.packedContext?.resumeOrigin,
-        );
-        if (failure) {
-          recordRunCheckpoint({
-            companyId: company.id,
-            threadId: args.threadId,
-            employeeId: args.employeeId,
-            respondingEmployeeId: args.employeeId,
-            rows: messagesRepo.listByThread(args.threadId),
-            packedContext: executionContext.packedContext,
-            runId: currentRunId || null,
-            checkpointKind: failure.checkpointKind,
-            progressSummary: failure.progressSummary,
-            blockers: failure.blockers,
-            nextAction: failure.nextAction,
-          });
-        }
-        throw err;
-      });
-  }
-
-  async function runAgentReplyTurn(
-    args: EnqueueAgentReplyArgs,
-    provider: ResolvedProvider,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const thread = threadsRepo.getById(args.threadId);
-    if (!thread) {
-      throw new Error(`orchestrator: thread not found: ${args.threadId}`);
-    }
-
-    await waitIfCompanyPaused(thread.companyId);
-
-    const employee = employeesRepo.getById(args.employeeId);
-    if (!employee) {
-      throw new Error(`orchestrator: employee not found: ${args.employeeId}`);
-    }
-    if (employee.companyId !== thread.companyId) {
-      throw new Error(
-        `orchestrator: employee ${args.employeeId} does not belong to ` +
-          `thread ${args.threadId}'s company`,
-      );
-    }
-
-    const company = companiesRepo.getById(thread.companyId);
-    if (!company) {
-      throw new Error(`orchestrator: company not found: ${thread.companyId}`);
-    }
-
-    let currentRunId = '';
-    const getRunId = () => currentRunId;
-
-    const [baseSystem, toolConfig] = await Promise.all([
-      resolveSystemPrompt({ employee, company, threadId: args.threadId }),
-      resolveTools ? resolveTools({ employee, company, getRunId }) : Promise.resolve(null),
-    ]);
-
-    const historyRows = messagesRepo.listByThread(args.threadId);
-    const rawHistory = mapAgentHistory(historyRows, args.employeeId);
-    const executionContext = await prepareExecutionContext({
-      companyId: company.id,
-      threadId: args.threadId,
-      employeeId: args.employeeId,
-      system: baseSystem,
-      rawRows: historyRows,
-      rawHistory,
-      mode: 'agent-reply',
-    });
-    const currentTicketId = resolveCurrentTicketId({
-      thread,
-      companyId: company.id,
-      employeeId: args.employeeId,
-    });
-    const builtInSpecs = buildBuiltInTools(
-      {
-        bus,
-        employees: employeesRepo,
-        messages: messagesRepo,
-        threads: threadsRepo,
-        enqueueAgentReply: enqueueAgentReplyInternal,
-        materializeColleagueAssignment,
-        execution: buildExecutionDeps(employee, company),
-      },
-      args.employeeId,
-      company.id,
-    );
-
-    const { buildProviderTools } = await import('@team-x/provider-router');
-    const builtInToolsRecord = buildProviderTools(builtInSpecs);
-
-    let finalTools: Record<string, unknown> | undefined;
-    let finalMaxSteps = 1;
-
-    if (toolConfig) {
-      finalTools = { ...builtInToolsRecord, ...toolConfig.tools };
-      finalMaxSteps = toolConfig.maxSteps;
-    } else if (builtInSpecs.length > 0) {
-      finalTools = builtInToolsRecord;
-      finalMaxSteps = 5;
-    }
-
-    await runAgent(
-      {
-        bus,
-        messages: messagesRepo,
-        runs: runsRepo,
-        budgetGovernance,
-        calcCost,
-        now,
-      },
-      {
-        companyId: company.id,
-        threadId: args.threadId,
-        employeeId: args.employeeId,
-        system: executionContext.system,
-        messages: executionContext.messages,
-        provider: provider.stream,
-        providerName: provider.providerName,
-        model: provider.model,
-        currentTicketId,
-        signal,
-        timeoutMs: runTimeoutMs,
-        idleTimeoutMs: runIdleTimeoutMs,
-        ...(finalTools
-          ? {
-              tools: finalTools,
-              maxSteps: finalMaxSteps,
-              onRunCreated: (runId: string) => {
-                currentRunId = runId;
-              },
-            }
-          : {}),
-      },
-    )
-      .then((result) => {
-        threadsRepo.updateLastMessageAt(args.threadId, now?.() ?? Date.now());
-        const finalRows = messagesRepo.listByThread(args.threadId);
-        recordRunCheckpoint({
-          companyId: company.id,
-          threadId: args.threadId,
-          employeeId: args.employeeId,
-          respondingEmployeeId: args.employeeId,
-          rows: finalRows,
-          packedContext: executionContext.packedContext,
-          runId: result.runId,
-          checkpointKind: 'completion',
-          progressSummary: summarizeCheckpointCompletion(
-            result.promptTokens,
-            result.completionTokens,
-            result.latencyMs,
-            executionContext.packedContext?.resumeOrigin,
-          ),
-        });
-        refreshThreadDigest({
-          companyId: company.id,
-          threadId: args.threadId,
-          respondingEmployeeId: args.employeeId,
-          threadSubject: thread.subject,
-          rows: finalRows,
-          packedContext: executionContext.packedContext,
-        });
-      })
-      .catch((err) => {
-        threadsRepo.updateLastMessageAt(args.threadId, now?.() ?? Date.now());
-        const failure = classifyCheckpointFailure(
-          err,
-          signal.aborted,
-          executionContext.packedContext?.resumeOrigin,
-        );
-        if (failure) {
-          recordRunCheckpoint({
-            companyId: company.id,
-            threadId: args.threadId,
-            employeeId: args.employeeId,
-            respondingEmployeeId: args.employeeId,
-            rows: messagesRepo.listByThread(args.threadId),
-            packedContext: executionContext.packedContext,
-            runId: currentRunId || null,
-            checkpointKind: failure.checkpointKind,
-            progressSummary: failure.progressSummary,
-            blockers: failure.blockers,
-            nextAction: failure.nextAction,
-          });
-        }
-        throw err;
-      });
-  }
-
-  function settleTask(task: PendingTask, err: unknown): void {
-    task.reject(err);
+    if (approval) hold(task, companyId, 'budget-approval');
+    else refuse(task, companyId, new Error(reason));
+    return false;
   }
 
   /**
@@ -1726,7 +242,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
    * otherwise only logs the rejection, so the employee would just never
    * answer. Best-effort: the caller still receives the error.
    */
-  function reportRefusedTurn(task: PendingTask, companyId: string, err: unknown): void {
+  function reportRefusedTurn(task: TurnTask, companyId: string, err: unknown): void {
     try {
       bus.emit({
         type: 'work.failed',
@@ -1736,7 +252,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         payload: {
           threadId: task.threadId,
           employeeId: task.employeeId,
-          messageId: task.kind === 'chat' ? task.userMessageId : task.triggerMessageId,
+          messageId: task.messageId,
           error: err instanceof Error ? err.message : String(err),
         },
       });
@@ -1750,98 +266,304 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  function cancelPendingTasksForThread(threadId: string): boolean {
-    let canceled = false;
-    for (let i = pending.length - 1; i >= 0; i--) {
-      const task = pending[i];
-      if (!task || task.threadId !== threadId) continue;
-      pending.splice(i, 1);
-      canceled = true;
-      task.reject(new Error('Run canceled by user'));
-    }
-    return canceled;
+  function remember(task: TurnTask): void {
+    if (task.meetingPrompt === undefined) turnRequestsRepo.add(task);
   }
 
-  async function selectNextDispatchable(): Promise<{
-    task: PendingTask;
-    companyId: string;
-    provider: ResolvedProvider;
-  } | null> {
-    for (let i = 0; i < pending.length; i++) {
-      const task = pending[i];
-      if (!task) continue;
-      if (activeByThread.has(task.threadId)) continue;
+  /** The turn started, or never will. */
+  function forget(task: TurnTask): void {
+    if (task.meetingPrompt === undefined) turnRequestsRepo.remove(task);
+  }
+
+  /** `forget` for a turn that has failed already: the next start then asks for it once more. */
+  function tryToForget(task: TurnTask): void {
+    try {
+      forget(task);
+    } catch (err) {
+      console.error(
+        `[orchestrator] a turn that failed stays queued for the next start, thread=${task.threadId}:`,
+        err,
+      );
+    }
+  }
+
+  /** Takes a turn out of the queue. False when it is no longer in it. */
+  function dequeue(task: PendingTask): boolean {
+    const index = pending.indexOf(task);
+    if (index !== -1) pending.splice(index, 1);
+    return index !== -1;
+  }
+
+  /** Takes a turn out of the queue and tells its caller why. */
+  function drop(task: PendingTask, err: unknown): void {
+    if (!dequeue(task)) return;
+    if (!(err instanceof AppClosingError)) tryToForget(task);
+    task.reject(err);
+  }
+
+  /** Drops a turn that may not start, and tells the person. */
+  function refuse(task: PendingTask, companyId: string, err: unknown): void {
+    if (!pending.includes(task)) return;
+    reportRefusedTurn(task, companyId, err);
+    drop(task, err);
+  }
+
+  const nameOf = (employeeId: string) => employeesRepo.getById(employeeId)?.name ?? 'The employee';
+
+  /** Keeps a turn queued and tells the person what it waits for, once per reason. */
+  function hold(task: PendingTask, companyId: string, holdReason: WorkHoldReason): void {
+    if (task.heldFor === holdReason) return;
+    task.heldFor = holdReason;
+    const { threadId, employeeId, messageId } = task;
+    try {
+      bus.emit<WorkQueuedPayload>({
+        type: 'work.queued',
+        companyId,
+        actorId: 'orchestrator',
+        actorKind: 'orchestrator',
+        payload: {
+          threadId,
+          employeeId,
+          messageId,
+          holdReason,
+          message: describeHold(holdReason, nameOf(employeeId)),
+        },
+      });
+    } catch (err) {
+      console.error(`[orchestrator] failed to announce a held turn for thread=${threadId}:`, err);
+    }
+  }
+
+  /** Why this turn may not start now. A turn in a meeting is what the meeting pause makes room for. */
+  function pausesOf(task: TurnTask, companyId: string): PauseReason[] {
+    const reasons = pauses.reasonsFor(companyId);
+    return task.meetingPrompt === undefined
+      ? reasons
+      : reasons.filter((reason) => reason !== 'meeting');
+  }
+
+  /** Tells every queued turn of this company what the pause means for it. */
+  function announcePausedTurns(companyId: string): void {
+    const [reason] = pauses.reasonsFor(companyId);
+    for (const task of pending) {
+      if (task.meetingPrompt !== undefined) continue;
+      if (threadsRepo.getById(task.threadId)?.companyId !== companyId) continue;
+      if (reason) hold(task, companyId, reason);
+      else task.heldFor = undefined;
+    }
+  }
+
+  /** What a stopped run leaves, for a turn that never had one. */
+  function leaveEmptyReply(task: TurnTask): void {
+    if (task.meetingPrompt !== undefined) return;
+    messagesRepo.append({
+      threadId: task.threadId,
+      authorId: task.employeeId,
+      authorKind: 'employee',
+      content: '',
+      parentId: messageAbove(threadsRepo.getById(task.threadId), task),
+    });
+  }
+
+  /** The turns that have no run yet: what is being prepared, then what waits. */
+  const waitingTurns = () => [...preparing.keys(), ...pending];
+
+  /** Takes a turn out of the queue. What was being prepared for it can start nothing any more. */
+  function withdraw(task: PendingTask, reason: Error): void {
+    dequeue(task);
+    const preparation = preparing.get(task);
+    preparing.delete(task);
+    preparation?.abort(reason);
+  }
+
+  /** Gives up a turn that has no run yet. It is stored first: if that fails, the turn still waits. */
+  function giveUp(task: PendingTask, reason: Error): void {
+    runInTransaction(() => {
+      forget(task);
+      leaveEmptyReply(task);
+    });
+    withdraw(task, reason);
+    task.reject(reason);
+  }
+
+  /** Nobody pressed Stop on these, so the person is told, and nothing goes on waiting for them. */
+  function dropForArchive(companyId: string, task: PendingTask): void {
+    if (task.meetingPrompt !== undefined) {
+      giveUp(task, new TurnStoppedError());
+      return;
+    }
+    const reason = new Error(DROPPED_BY_ARCHIVE_MESSAGE);
+    giveUp(task, reason);
+    reportRefusedTurn(task, companyId, reason);
+  }
+
+  /**
+   * Ends a turn that nobody needs any more. That is no failure, so its caller hears
+   * of none. Where the request alone would read as if it still held, a note follows it.
+   */
+  function letGo(task: PendingTask): void {
+    const { threadId } = task;
+    const noteId = runInTransaction(() => {
+      forget(task);
+      if (!task.source) return null;
+      return messagesRepo.append({
+        threadId,
+        authorId: 'system',
+        authorKind: 'system',
+        content: describeCallOff(nameOf(task.employeeId)),
+        parentId: messageAbove(threadsRepo.getById(threadId), task),
+      });
+    });
+    withdraw(task, new TurnStoppedError());
+    task.resolve();
+    const companyId = threadsRepo.getById(threadId)?.companyId;
+    if (!noteId || !companyId) return;
+    try {
+      bus.emit({
+        type: 'message.persisted',
+        companyId,
+        actorId: 'orchestrator',
+        actorKind: 'orchestrator',
+        payload: { threadId, messageId: noteId },
+      });
+    } catch (err) {
+      console.error(`[orchestrator] a note could not be announced for thread=${threadId}:`, err);
+    }
+  }
+
+  const isArchived = (companyId: string) => companiesRepo.getById(companyId)?.status === 'archived';
+
+  /** What cannot be stored now is tried again when the queue is next looked at. */
+  function tryToEnd(task: PendingTask, end: () => void): void {
+    try {
+      end();
+    } catch (err) {
+      console.error(
+        `[orchestrator] a queued turn could not be ended, thread=${task.threadId}:`,
+        err,
+      );
+    }
+  }
+
+  async function selectNextDispatchable(): Promise<ReadyTurn | null> {
+    // A copy, because the queue changes while this waits: turns arrive and are stopped.
+    for (const task of [...pending]) {
+      if (!pending.includes(task) || slots.controllerOf(task.threadId)) continue;
 
       const thread = threadsRepo.getById(task.threadId);
       if (!thread) {
-        pending.splice(i, 1);
-        settleTask(task, new Error(`orchestrator: thread not found: ${task.threadId}`));
-        i--;
+        drop(task, new Error(`orchestrator: thread not found: ${task.threadId}`));
         continue;
       }
-      if (pausedCompanies.has(thread.companyId)) continue;
+      const { companyId } = thread;
+      if (isArchived(companyId)) {
+        if (task.meetingPrompt !== undefined) {
+          refuse(task, companyId, new Error('This workspace is archived.'));
+        } else tryToEnd(task, () => dropForArchive(companyId, task));
+        continue;
+      }
+      if (!isNeeded(task)) {
+        tryToEnd(task, () => letGo(task));
+        continue;
+      }
+      const [pauseReason] = pausesOf(task, companyId);
+      if (pauseReason && task.meetingPrompt !== undefined) {
+        refuse(task, companyId, new Error(describePause(pauseReason)));
+      }
+      if (pauseReason) continue;
 
-      const employee = employeesRepo.getById(task.employeeId);
+      const employee = findStaff(employeesRepo, task.employeeId);
       if (!employee) {
-        pending.splice(i, 1);
-        settleTask(task, new Error(`orchestrator: employee not found: ${task.employeeId}`));
-        i--;
+        refuse(task, companyId, absenceOf(task.employeeId));
         continue;
       }
-      if (employee.companyId !== thread.companyId) {
-        pending.splice(i, 1);
-        settleTask(
+      if (employee.companyId !== companyId) {
+        drop(
           task,
           new Error(
             `orchestrator: employee ${task.employeeId} does not belong to ` +
               `thread ${task.threadId}'s company`,
           ),
         );
-        i--;
-        continue;
-      }
-
-      try {
-        await assertTurnBudgetAllowed({
-          companyId: thread.companyId,
-          threadId: task.threadId,
-          employeeId: task.employeeId,
-          respondingEmployeeId: task.employeeId,
-          rows: messagesRepo.listByThread(task.threadId),
-        });
-      } catch (err) {
-        pending.splice(i, 1);
-        settleTask(task, err);
-        i--;
         continue;
       }
 
       let provider: ResolvedProvider;
       try {
+        if (!(await admitByBudget(task, companyId))) continue;
         provider = await resolveProvider(employee);
       } catch (err) {
-        pending.splice(i, 1);
-        reportRefusedTurn(task, thread.companyId, err);
-        settleTask(task, err);
-        i--;
+        refuse(task, companyId, err);
         continue;
       }
 
       if (shuttingDown) return null;
-      if (activeByThread.has(task.threadId) || pausedCompanies.has(thread.companyId)) continue;
-      if (provider.providerKind) {
-        const inFlightForKind = activeByProviderKind.get(provider.providerKind) ?? 0;
-        if (inFlightForKind >= getProviderCap(provider.providerKind)) {
-          continue;
-        }
-      }
+      // Looked at again: the budget and the provider took a while.
+      if (slots.controllerOf(task.threadId) || pausesOf(task, companyId).length > 0) continue;
+      if (isArchived(companyId)) continue;
+      if (!slots.hasRoomFor(provider.providerKind)) continue;
 
-      const pendingIndex = pending.indexOf(task);
-      if (pendingIndex === -1) continue;
-      pending.splice(pendingIndex, 1);
-      return { task, companyId: thread.companyId, provider };
+      if (!dequeue(task)) continue;
+      task.heldFor = undefined;
+      return { task, companyId, provider };
     }
     return null;
+  }
+
+  /** Runs a turn in a slot of its own, and frees the slot when it is over or given up. */
+  async function start({ task, companyId, provider }: ReadyTurn): Promise<void> {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const freeSlot = slots.take(task.threadId, provider.providerKind, controller);
+    pauses.turnStarted(companyId);
+    preparing.set(task, controller);
+
+    let isOpen = false;
+    // A run ends itself when it is aborted. A preparation may never end, and nothing waits for it.
+    const abandoned = new Promise<never>((_resolve, reject) => {
+      const abandon = () => {
+        if (!isOpen) reject(signal.reason);
+      };
+      signal.addEventListener('abort', abandon, { once: true });
+    });
+    try {
+      const outcome = await Promise.race([
+        runTurn(task, provider, signal, {
+          onCreated: () => forget(task),
+          onOpened: () => {
+            isOpen = true;
+            preparing.delete(task);
+            replying.add(task.threadId);
+            task.onStarted?.();
+          },
+          onClosed: () => replying.delete(task.threadId),
+        }),
+        abandoned,
+      ]);
+      if (outcome === 'ran') task.resolve();
+      else if (outcome === 'not-needed') letGo(task);
+      else holdAgain(task, companyId);
+    } catch (err) {
+      // `runAgent` reports the failure of a run. Before there is one, nobody else does.
+      if (preparing.delete(task) && !(err instanceof AppClosingError)) {
+        reportRefusedTurn(task, companyId, err);
+        if (!shuttingDown) tryToForget(task);
+      }
+      task.reject(err);
+    } finally {
+      replying.delete(task.threadId);
+      freeSlot();
+      pauses.turnFinished(companyId);
+      scheduleDispatch();
+    }
+  }
+
+  /** Back to the front of the queue, which then says what the turn waits for, or refuses it. */
+  function holdAgain(task: PendingTask, companyId: string): void {
+    preparing.delete(task);
+    pending.unshift(task);
+    const [pauseReason] = pausesOf(task, companyId);
+    if (pauseReason && task.meetingPrompt === undefined) hold(task, companyId, pauseReason);
   }
 
   function scheduleDispatch(): void {
@@ -1849,96 +571,66 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       if (dispatching && !paused && !shuttingDown) {
         dispatchRequested = true;
       }
-      notifyDrainIfIdle();
       return;
     }
     dispatching = true;
     void (async () => {
       try {
-        while (!paused && !shuttingDown && activeCount < currentSlots) {
+        while (!paused && !shuttingDown && slots.hasRoom()) {
           const next = await selectNextDispatchable();
           if (!next) break;
-          if (paused || shuttingDown || activeCount >= currentSlots) {
+          if (paused || shuttingDown || !slots.hasRoom()) {
             pending.unshift(next.task);
             break;
           }
-
-          const controller = new AbortController();
-          activeCount++;
-          activeByThread.add(next.task.threadId);
-          activeControllersByThread.set(next.task.threadId, controller);
-          if (next.provider.providerKind) {
-            activeByProviderKind.set(
-              next.provider.providerKind,
-              (activeByProviderKind.get(next.provider.providerKind) ?? 0) + 1,
-            );
-          }
-          incrementCompanyInFlight(next.companyId);
-
-          const runPromise =
-            next.task.kind === 'chat'
-              ? runTurn(next.task, next.provider, controller.signal)
-              : runAgentReplyTurn(next.task, next.provider, controller.signal);
-
-          runPromise.then(next.task.resolve, next.task.reject).finally(() => {
-            activeCount--;
-            activeByThread.delete(next.task.threadId);
-            if (activeControllersByThread.get(next.task.threadId) === controller) {
-              activeControllersByThread.delete(next.task.threadId);
-            }
-            if (next.provider.providerKind) {
-              const remaining = (activeByProviderKind.get(next.provider.providerKind) ?? 1) - 1;
-              if (remaining <= 0) {
-                activeByProviderKind.delete(next.provider.providerKind);
-              } else {
-                activeByProviderKind.set(next.provider.providerKind, remaining);
-              }
-            }
-            decrementCompanyInFlight(next.companyId);
-            notifyDrainIfIdle();
-            scheduleDispatch();
-          });
+          void start(next);
         }
       } finally {
         dispatching = false;
-        if (
-          dispatchRequested &&
-          !paused &&
-          !shuttingDown &&
-          activeCount < currentSlots &&
-          pending.length > 0
-        ) {
-          dispatchRequested = false;
-          scheduleDispatch();
-        } else {
-          dispatchRequested = false;
-          notifyDrainIfIdle();
-        }
+        const goesOn = dispatchRequested && slots.hasRoom() && pending.length > 0;
+        dispatchRequested = false;
+        if (goesOn) scheduleDispatch();
       }
     })();
   }
 
-  function enqueuePending(task: PendingTask): Promise<void> {
+  /** Lets running turns finish for a moment, then ends them: quitting must not wait for a long answer. */
+  async function endRunningTurns(): Promise<void> {
+    if (slots.taken === 0) return;
+    const idle = slots.idle();
+    if (await settlesWithin(idle, shutdownGraceMs)) return;
+    for (const controller of slots.controllers()) controller.abort(new AppClosingError());
+    if (!(await settlesWithin(idle, SHUTDOWN_ABORT_WAIT_MS))) {
+      console.warn(`[orchestrator] ${slots.taken} turn(s) did not end before the app closed`);
+    }
+  }
+
+  async function enqueuePending(task: Omit<PendingTask, 'resolve' | 'reject'>): Promise<void> {
+    const companyId = threadsRepo.getById(task.threadId)?.companyId;
+    if (!companyId) throw new Error(`orchestrator: thread not found: ${task.threadId}`);
+    if (!employeesRepo.getById(task.employeeId)) throw absenceOf(task.employeeId);
+    try {
+      remember(task);
+    } catch (cause) {
+      // Taken on all the same, it would be lost without a word when the app closes.
+      const err = new Error(NOT_SAVED_MESSAGE, { cause });
+      reportRefusedTurn(task, companyId, err);
+      throw err;
+    }
+    // A turn that is still ending may hand work to a colleague, who then starts next time.
     if (shuttingDown) {
-      return Promise.reject(
-        new Error('orchestrator: cannot enqueue — orchestrator is shutting down'),
-      );
+      throw new AppClosingError('orchestrator: cannot enqueue — orchestrator is shutting down');
     }
     return new Promise<void>((resolve, reject) => {
-      pending.push({ ...task, resolve, reject });
+      const queued: PendingTask = { ...task, resolve, reject };
+      pending.push(queued);
+      const [pauseReason] = pauses.reasonsFor(companyId);
+      if (pauseReason && task.meetingPrompt === undefined) {
+        hold(queued, companyId, pauseReason);
+      }
       scheduleDispatch();
     });
   }
-
-  const enqueueAgentReplyInternal: EnqueueAgentReplyFn = (args) =>
-    enqueuePending({
-      kind: 'agent-reply',
-      threadId: args.threadId,
-      employeeId: args.employeeId,
-      triggerMessageId: args.triggerMessageId,
-      resolve: () => undefined,
-      reject: () => undefined,
-    });
 
   return {
     enqueueChat(args: EnqueueChatArgs): Promise<void> {
@@ -1946,28 +638,56 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         kind: 'chat',
         threadId: args.threadId,
         employeeId: args.employeeId,
-        userMessageId: args.userMessageId,
-        resolve: () => undefined,
-        reject: () => undefined,
+        messageId: args.userMessageId,
+        source: args.source,
+        onStarted: args.onStarted,
       });
     },
 
     enqueueAgentReply(args: EnqueueAgentReplyArgs): Promise<void> {
-      return enqueueAgentReplyInternal(args);
+      return enqueueAgentReply(args);
+    },
+
+    runMeetingTurn({ threadId, employeeId, messageId, prompt }: MeetingTurnArgs): Promise<void> {
+      return enqueuePending({
+        kind: 'agent-reply',
+        threadId,
+        employeeId,
+        messageId,
+        meetingPrompt: prompt,
+      });
     },
 
     stopThread(threadId: string): boolean {
-      let stopped = false;
-      const controller = activeControllersByThread.get(threadId);
-      if (controller && !controller.signal.aborted) {
+      const starting = [...preparing.keys()].find((task) => task.threadId === threadId);
+      if (starting) {
+        giveUp(starting, new TurnStoppedError());
+        return true;
+      }
+      const controller = slots.controllerOf(threadId);
+      if (controller) {
+        const isRunning = !controller.signal.aborted;
         controller.abort();
-        stopped = true;
+        return isRunning;
       }
-      if (cancelPendingTasksForThread(threadId)) {
-        stopped = true;
-        scheduleDispatch();
-      }
-      return stopped;
+      const waiting = pending.filter((task) => task.threadId === threadId);
+      for (const task of waiting) giveUp(task, new TurnStoppedError());
+      return waiting.length > 0;
+    },
+
+    isReplying: (threadId) => replying.has(threadId),
+
+    listWaiting(threadId: string): WaitingMessage[] {
+      return (
+        waitingTurns()
+          .filter((task) => task.threadId === threadId && task.meetingPrompt === undefined)
+          // Ruled out already, although the queue has not come to them yet.
+          .filter((task) => findStaff(employeesRepo, task.employeeId) && isNeeded(task))
+          .map(({ messageId, employeeId, heldFor }) => ({
+            messageId,
+            heldBecause: heldFor ? describeHold(heldFor, nameOf(employeeId)) : null,
+          }))
+      );
     },
 
     pause(): void {
@@ -1980,70 +700,55 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       scheduleDispatch();
     },
 
-    async pauseCompany(companyId: string): Promise<void> {
-      if (pausedCompanies.has(companyId)) return;
-      pausedCompanies.add(companyId);
-      companiesRepo.setStatus(companyId, 'meeting');
-
-      let gateResolve: () => void = () => {
-        /* replaced synchronously by the Promise executor below */
-      };
-      const gatePromise = new Promise<void>((resolve) => {
-        gateResolve = resolve;
-      });
-      companyGates.set(companyId, { resolve: gateResolve, promise: gatePromise });
-
-      await waitForCompanyDrain(companyId);
+    pauseCompany(companyId: string, reason: PauseReason = 'meeting'): Promise<void> {
+      pauses.pause(companyId, reason);
+      return pauses.drained(companyId);
     },
 
-    resumeCompany(companyId: string): void {
-      if (!pausedCompanies.has(companyId)) return;
-      pausedCompanies.delete(companyId);
-      companiesRepo.setStatus(companyId, 'running');
+    resumeCompany(companyId: string, reason: PauseReason = 'meeting'): void {
+      pauses.resume(companyId, reason);
+    },
 
-      const gate = companyGates.get(companyId);
-      if (gate) {
-        gate.resolve();
-        companyGates.delete(companyId);
+    isCompanyPaused(companyId: string, reason?: PauseReason): boolean {
+      const reasons = pauses.reasonsFor(companyId);
+      return reason ? reasons.includes(reason) : reasons.length > 0;
+    },
+
+    restoreCompanyPause(companyId: string, reasons: readonly PauseReason[]): void {
+      pauses.restore(companyId, reasons);
+    },
+
+    retryHeldTurns: scheduleDispatch,
+
+    dropQueuedTurns(companyId: string): void {
+      for (const task of waitingTurns()) {
+        if (threadsRepo.getById(task.threadId)?.companyId !== companyId) continue;
+        dropForArchive(companyId, task);
       }
-      scheduleDispatch();
     },
 
-    isCompanyPaused(companyId: string): boolean {
-      return pausedCompanies.has(companyId);
+    callOff(what: CalledOff): void {
+      const isFor = (task: PendingTask) =>
+        'scheduleItemId' in what
+          ? task.source?.kind === 'schedule' && task.source.scheduleItemId === what.scheduleItemId
+          : task.threadId === what.threadId && task.employeeId === what.employeeId;
+      for (const task of waitingTurns()) if (isFor(task)) letGo(task);
     },
 
     shutdown(): Promise<void> {
       if (shutdownPromise) return shutdownPromise;
       shuttingDown = true;
       paused = true;
-      const err = new Error('orchestrator: pending work canceled by shutdown');
-      while (pending.length > 0) {
-        const task = pending.shift();
-        if (task) task.reject(err);
+      for (const task of [...pending]) {
+        drop(task, new AppClosingError());
       }
-      shutdownPromise =
-        activeCount === 0
-          ? Promise.resolve()
-          : new Promise<void>((resolve) => {
-              drainWaiters.push(resolve);
-            });
+      shutdownPromise = endRunningTurns();
       return shutdownPromise;
     },
 
     updateConcurrency(args: UpdateConcurrencyArgs): void {
-      if (args.slots !== undefined) {
-        currentSlots = normalizePositiveInt(args.slots, currentSlots);
-      }
-      if (args.providerCaps !== undefined) {
-        currentProviderCaps = {
-          ...currentProviderCaps,
-          ...normalizeProviderCaps(args.providerCaps),
-        };
-      }
-      if (!paused && !shuttingDown) {
-        scheduleDispatch();
-      }
+      slots.resize(args);
+      if (!paused && !shuttingDown) scheduleDispatch();
     },
 
     get bus() {
@@ -2054,10 +759,3 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
 
 // Proactive dispatcher helper for proactive work execution
 export { createProactiveDispatcher } from './proactive-dispatch.js';
-export type {
-  EnqueueProactiveArgs,
-  ProactiveDispatcher,
-  ProactiveDispatcherDeps,
-  ProactiveEnqueueResult,
-} from './proactive-dispatch.js';
-export { isWorkFailureReported } from './work-failure-reports.js';

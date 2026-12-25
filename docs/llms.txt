@@ -8,7 +8,7 @@
 
 **Project:** Team-X
 **Description:** AI-powered workforce desktop application
-**Version:** 3.5.0 (released 2026-10-08)
+**Version:** 3.6.0 (released 2026-12-23)
 **Repository:** https://github.com/Git-Rocky-Stack/Team-X
 **Documentation:** https://github.com/Git-Rocky-Stack/Team-X/tree/main/docs
 
@@ -69,7 +69,7 @@ docs/
 │   ├── keyboard-shortcuts.md                 # Power user shortcuts
 │   ├── accessibility-guide.md                # WCAG compliance
 │   ├── migration-guide.md                   # Platform migration
-│   └── cli-reference.md                      # CLI and Command Palette
+│   └── cli-reference.md                      # Command reference (no CLI)
 ├── developer-guide/
 │   └── api-reference.md                     # Architecture, MCP, role packs, internal IPC
 └── README.md                                 # Project overview
@@ -196,5 +196,5 @@ MIT License — See LICENSE file for details
 
 ## Version
 
-Documentation Version: 3.5.0
-Last Updated: 2026-10-07
+Documentation Version: 3.6.0
+Last Updated: 2026-12-23

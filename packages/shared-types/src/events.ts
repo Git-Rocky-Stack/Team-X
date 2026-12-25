@@ -40,6 +40,7 @@ export const EVENT_TYPES = [
   'work.queued',
   'work.started',
   'token.delta',
+  'thread.created',
   'message.persisted',
   'message.agent_to_agent',
   'work.completed',
@@ -81,6 +82,9 @@ export const EVENT_TYPES = [
   'copilot.weights.changed',
   // Company lifecycle
   'company.archived',
+  'company.restored',
+  'company.paused',
+  'company.resumed',
   'company.created',
   'company.updated',
   'company.deleted',
@@ -116,6 +120,7 @@ export const EVENT_TYPES = [
   'budget.warning',
   'budget.exceeded',
   'budget.approvalRequested',
+  'budget.approvalExpired',
   'budget.companyPaused',
   'approval.reviewed',
   // Ticket lifecycle
@@ -195,15 +200,6 @@ export interface WorkStartedPayload {
   employeeId: string;
   provider: string;
   model: string;
-}
-
-export interface WorkCompletedPayload {
-  threadId: string;
-  messageId: string;
-  promptTokens: number;
-  completionTokens: number;
-  latencyMs: number;
-  costUsd: number;
 }
 
 export interface ToolCalledPayload {
@@ -554,11 +550,7 @@ export interface TaskDelegationPendingPayload {
   assigneeScore: number;
 }
 
-/**
- * Emitted when an operator denies a pending delegation in the inbox.
- * The pending row is closed; no ticket was created. Includes the
- * operator id and optional rationale so the audit log records the why.
- */
+/** Emitted when an operator denies a pending delegation in the inbox. No ticket was created. */
 export interface TaskDelegationRejectedPayload {
   pendingDelegationId: string;
   planId: string;
@@ -589,6 +581,8 @@ export interface ReviewCompletedPayload {
   summary: string;
   planId: string | null;
   escalated: boolean;
+  /** The ticket was reopened or finished anew meanwhile, so the verdict counts for nothing. */
+  superseded?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -700,19 +694,12 @@ export interface CopilotWeightsChangedPayload {
 // ---------------------------------------------------------------------------
 // Company lifecycle event payloads
 //
-// `company.archived` (M33 T3 follow-up F3) — emitted by `companies.archive`
-// AFTER the row is flipped to `status = 'archived'`. The handler has already
-// called `CopilotAnalyzerService.stop(companyId)` + `CopilotEventWindow.clear(
-// companyId)` BEFORE the row update, so subscribers can treat the company as
-// fully quiesced on the copilot side.
+// `company.archived` is emitted by `companies.archive` after the row flips to
+// `status = 'archived'`. The Copilot analyzer, its event window and the routine
+// scheduler are already quiet by then.
 //
-// `company.created` (Phase 5.6 M-C step b — restores Cluster A multi-company
-// CRUD per audit row 10.12) — emitted by `companies.create` AFTER the row
-// inserts AND the system-employee bootstrap (`ensureSystemAgent` +
-// `ensureSystemCopilot`) returns successfully. The two pseudo-employees
-// always exist by the time this event fires, mirroring the seed-flow
-// invariant from `seedIfEmpty`. Architectural invariant #11 — IPC channels
-// that mutate state must emit a bus event so renderer caches invalidate.
+// `company.created` is emitted by `companies.create` after the row and both
+// system employees (`system-agent`, `system-copilot`) exist.
 // ---------------------------------------------------------------------------
 
 export interface CompanyArchivedPayload {
@@ -720,6 +707,13 @@ export interface CompanyArchivedPayload {
   companyId: string;
   /** Wall-clock timestamp in ms when the archive handler wrote the row. */
   archivedAt: number;
+}
+
+/** `company.restored`: emitted by `companies.restore` once the workspace is live again. */
+export interface CompanyRestoredPayload {
+  companyId: string;
+  /** Wall-clock timestamp in ms when the row was written. */
+  restoredAt: number;
 }
 
 export interface CompanyCreatedPayload {
@@ -885,59 +879,6 @@ export interface RoutineRunFailedPayload {
   nextRunAt: number | null;
 }
 
-export interface BudgetPolicyCreatedPayload {
-  budgetPolicyId: string;
-  scopeKind: string;
-  scopeRefId: string;
-  hardCapUsd: number;
-  warningThresholdPct: number;
-  requireApprovalAboveUsd: number | null;
-  autoPause: boolean;
-}
-
-export interface BudgetPolicyUpdatedPayload extends BudgetPolicyCreatedPayload {}
-
-export interface BudgetPolicyDeletedPayload {
-  budgetPolicyId: string;
-  scopeKind: string;
-  scopeRefId: string;
-}
-
-export interface BudgetWarningPayload {
-  budgetPolicyId: string;
-  scopeKind: string;
-  scopeRefId: string;
-  currentSpendUsd: number;
-  hardCapUsd: number;
-  warningThresholdPct: number;
-}
-
-export interface BudgetExceededPayload {
-  budgetPolicyId: string;
-  scopeKind: string;
-  scopeRefId: string;
-  currentSpendUsd: number;
-  hardCapUsd: number;
-}
-
-export interface BudgetApprovalRequestedPayload {
-  budgetPolicyId: string;
-  approvalItemId: string;
-  scopeKind: string;
-  scopeRefId: string;
-  currentSpendUsd: number;
-  requireApprovalAboveUsd: number;
-}
-
-export interface BudgetCompanyPausedPayload {
-  budgetPolicyId: string;
-  scopeKind: string;
-  scopeRefId: string;
-  currentSpendUsd: number;
-  hardCapUsd: number;
-  reason: string;
-}
-
 export interface ApprovalReviewedPayload {
   approvalKind: string;
   approvalRefId: string;
@@ -1074,12 +1015,7 @@ export interface EmployeeFiredPayload {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket lifecycle event payloads (Phase 5.6 M-C step f — main-side
-// Invariant #11 completeness hardening)
-//
-// Closes the FOLLOWUP-P1 gap surfaced by `docs/qa/2026-04-18-ground-zero-
-// audit.md` §3.1. The renderer-side hooks (`useTicketEventSync` from commit
-// 30b1520) were wired awaiting these emits; now the main side matches.
+// Ticket lifecycle event payloads
 //
 // Six events, one per state-mutating ticket IPC channel (`tickets.create`,
 // `tickets.update`, `tickets.assign`, `tickets.close`, `tickets.reopen`,

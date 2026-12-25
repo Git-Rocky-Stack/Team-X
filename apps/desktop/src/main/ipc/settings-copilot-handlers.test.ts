@@ -291,7 +291,7 @@ describe('settings.setCopilot IPC handler', () => {
       getCopilot: vi.fn(() => makeCopilotSnapshot()),
       setCopilot,
     } as unknown as IpcHandlerDeps['settingsRepo'];
-    const copilotAnalyzerService = { restart };
+    const copilotAnalyzerService = { start: vi.fn(), stop: vi.fn(), restart };
     const handlers = createIpcHandlers(makeDeps({ settingsRepo, copilotAnalyzerService }));
 
     const req: SettingsSetCopilotRequest = {

@@ -1,17 +1,16 @@
 {
   "name": "@team-x/local-gguf-runtime",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./errors": "./src/errors.ts",
     "./gpu-probe/parsers": "./src/gpu-probe/parsers.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run"
   },
   "dependencies": {
@@ -21,6 +20,6 @@
   "devDependencies": {
     "memfs": "^4",
     "typescript": "5.5.4",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

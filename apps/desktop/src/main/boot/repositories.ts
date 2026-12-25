@@ -8,6 +8,7 @@
  */
 
 import type { PrivacyTier } from '@team-x/shared-types';
+import { app } from 'electron';
 
 import type { TeamXDb } from '../db/client.js';
 import { createArtifactsRepo } from '../db/repos/artifacts.js';
@@ -42,9 +43,12 @@ import { createThreadDigestsRepo } from '../db/repos/thread-digests.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketAttachmentsRepo } from '../db/repos/ticket-attachments.js';
 import { createTicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { createVaultRepo } from '../db/repos/vault.js';
 import { createAuthorityResolverService } from '../services/authority-resolver-service.js';
 import { createExtensionsRegistryService } from '../services/extensions-registry-service.js';
+
+import { priceKnowledge } from './cost.js';
 
 export type Repositories = ReturnType<typeof createRepositories>;
 
@@ -59,7 +63,8 @@ export function createRepositories(db: TeamXDb) {
   const budgetsRepo = createBudgetsRepo(db);
   const threadsRepo = createThreadsRepo(db);
   const messagesRepo = createMessagesRepo(db);
-  const runsRepo = createRunsRepo(db);
+  const turnRequestsRepo = createTurnRequestsRepo(db);
+  const runsRepo = createRunsRepo(db, priceKnowledge);
   const eventsRepo = createEventsRepo(db);
   const auditRepo = createAuditRepo(db);
   const artifactsRepo = createArtifactsRepo(db);
@@ -70,6 +75,11 @@ export function createRepositories(db: TeamXDb) {
   const authorityResolver = createAuthorityResolverService({
     employeesRepo,
     authorityRepo,
+    knownFolders: {
+      documents: app.getPath('documents'),
+      desktop: app.getPath('desktop'),
+      downloads: app.getPath('downloads'),
+    },
   });
   const extensionsRegistry = createExtensionsRegistryService({
     extensionsRepo,
@@ -105,7 +115,11 @@ export function createRepositories(db: TeamXDb) {
   // copilot-insights.ts §listStale comment block for rationale).
   const copilotInsightsRepo = createCopilotInsightsRepo(db);
 
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  const runInTransaction = <T>(work: () => T): T => db.transaction(work);
+
   return {
+    runInTransaction,
     companiesRepo,
     employeesRepo,
     operatorsRepo,
@@ -116,6 +130,7 @@ export function createRepositories(db: TeamXDb) {
     budgetsRepo,
     threadsRepo,
     messagesRepo,
+    turnRequestsRepo,
     runsRepo,
     eventsRepo,
     auditRepo,

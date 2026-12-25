@@ -1,7 +1,7 @@
 /**
  * React Query hooks for the Command palette IPC surface (Phase 5 — M30).
  *
- * Exposes four hooks that wrap `window.teamx.command.*` via the shared
+ * Exposes three hooks that wrap `window.teamx.command.*` via the shared
  * `ipc` module (never reaches for `window.teamx` directly):
  *
  *   - `useCommandParse()`     — useMutation over `command.parse`.
@@ -13,11 +13,6 @@
  *                               Returns newest-first; the palette reads
  *                               `history[i]` directly when the user
  *                               presses ↑ from an empty input.
- *   - `useCommandSuggest()`   — debounced-partial-match useQuery. The
- *                               main process answers from a static
- *                               suggestion table (no LLM call), so this
- *                               is safe to fire on every keystroke once
- *                               the text is short (≤ 40 chars).
  *
  * Every hook is a thin wrapper — business logic lives in the main
  * process CommandService. The renderer's only job is to surface state
@@ -28,12 +23,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CommandHistoryRequest,
   CommandParseRequest,
-  CommandSuggestRequest,
   IpcCommandHistoryEntry,
   IpcExecuteRequest,
   IpcExecuteResult,
   IpcParseResult,
-  IpcSuggestItem,
 } from '@team-x/shared-types';
 
 import { ipc } from '@/lib/ipc.js';
@@ -85,23 +78,5 @@ export function useCommandHistory(companyId: string | null, limit = 20) {
     },
     enabled: !!companyId,
     staleTime: 15_000,
-  });
-}
-
-/**
- * Static suggestion matches for a partial input. The main process
- * answers from a local table (no LLM call) so this query is cheap
- * enough to fire on every debounced keystroke.
- */
-export function useCommandSuggest(partial: string, companyId: string | null, currentView?: string) {
-  return useQuery<IpcSuggestItem[]>({
-    queryKey: ['command-suggest', companyId, partial, currentView],
-    queryFn: () => {
-      if (!companyId || partial.trim().length === 0) return Promise.resolve([]);
-      const req: CommandSuggestRequest = { partial, companyId, currentView };
-      return ipc.command.suggest(req);
-    },
-    enabled: !!companyId && partial.trim().length > 0,
-    staleTime: 5_000,
   });
 }

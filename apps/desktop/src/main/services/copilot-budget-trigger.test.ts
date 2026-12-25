@@ -30,12 +30,12 @@ import { createEventsRepo } from '../db/repos/events.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 
+import { createAgenticLoopService } from './agentic-loop-service.js';
 import {
   type AgenticLoopBudgets,
   type AgenticLoopService,
   budgetsFromAgenticSettings,
-  createAgenticLoopService,
-} from './agentic-loop-service.js';
+} from './agentic-loop-types.js';
 import { createCopilotEventTrigger } from './copilot-event-trigger.js';
 
 const COMPANY_ID = 'co-budget';

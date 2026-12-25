@@ -2,8 +2,76 @@
 
 Release notes for Team-X, newest first. The full technical record, including every internal fix, is in the [Changelog](../../CHANGELOG.md).
 
+- [v3.6.0 (2026-12-23)](#v360-2026-12-23)
 - [v3.5.0 (2026-10-08)](#v350-2026-10-08)
 - [v3.4.0 (2026-07-11)](#v340-2026-07-11)
+
+---
+
+## v3.6.0 (2026-12-23)
+
+> Download the installers from the [v3.6.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.6.0). The work landed in [pull request #49](https://github.com/Git-Rocky-Stack/Team-X/pull/49).
+
+This release has two halves: a new interface called **Solid State**, and an app that keeps its word about permissions, budgets, backups and stopped runs.
+
+### Highlights
+
+- **Every screen is new.**
+- **Every permission you set applies, to every tool.**
+- **You decide whether the CEO may run shell commands.**
+- **A rejected review reopens its ticket.**
+- **Current Claude models work, and a reply that breaks off is reported.**
+- **A restore can no longer damage your data.**
+
+### Solid State
+
+- **One instrument.** Brushed metal plates hold the controls, dark glass shows what the app reports, amber glass holds what you set, and black keys are actions. Choose a black or a silver finish; displays stay dark in both.
+- **Words, not icons.** Every state is a word beside a lamp. Green is finished, amber waits for a person, red has failed, blue is live, on every screen.
+- **One layout.** Every view has one title, one line about it and at most one lit key. Tickets, meetings, chat, projects and employees open in the same drawer, and Ctrl Enter sends in all of them.
+- **The dashboard leads with four counts**: live runs, open work, blocked and approvals. Each opens what it counts.
+- **Less dragging.** A ticket can be moved and assigned from its drawer, and a schedule entry can be edited until it is done.
+
+### Permissions you can rely on
+
+- **They cover every tool.** Before, only a rule that named one tool exactly had any effect. Permissions, folder limits and role limits now apply to MCP servers and to Team-X's own files, shell, git, document and web tools, and a refusal says why.
+- **CEO may run shell commands** is a switch in **Settings → Extensions → Extension permissions**. It is on in every workspace. Turned off, no other permission gives the CEO the shell. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
+- **Open web pages** allows web pages on the Safe and Standard levels, which leave them closed.
+- **Folder limits follow links and other spellings**, so a blocked folder cannot be reached under another name. Once a workspace has folder limits, a network share opens only when a limit allows it by name.
+- **An imported workspace does nothing until you say so.** Its runtimes, routines, servers and permissions arrive switched off, and the preview lists what each part would do.
+- **Local Only covers web pages and MCP servers on the web**, apart from servers on your own network.
+- **Commands run by an employee do not see your API keys.**
+
+### Work and people
+
+- **A rejected review reopens its ticket**, back to Open with the same employee. Before, the verdict was recorded and the ticket stayed in Done.
+- **Firing an employee keeps their history.** Their runs, costs and conversations stay under their name. Open work loses its owner, and their reports move up to the next manager.
+- **Work survives a restart.** An unanswered message and a ticket nobody had started are picked up at the next launch. A message you send while someone is still writing is stored at once and answered next, and the chat shows what waits and why.
+- **What you call off does not start.** A reply you stop, a schedule entry you cancel or move, and a ticket you take someone off no longer start work that was already waiting. Someone you take off a ticket stays off it until you add them or give them the ticket.
+- **Your message arrives whole.** One that is longer than **Context for every agent turn** allows is refused with a reason. Its end used to be cut off.
+- **Meetings take turns.** Everyone speaks once, the chair first, and once more after each thing you say.
+- **An archived workspace can be restored**, from **Settings → Data**. Messages that waited for an answer when you archived it are dropped, and schedule entries and routines whose time has passed do not start.
+
+### Models and costs
+
+- **Claude 4.7 and later work.** They could not run at all before.
+- **New default models**, for providers and employees without one of their own. Several old defaults were shut down by their providers.
+- **"Test connection" for every provider** says what the provider answered.
+- **A reply that breaks off is an error**, not a finished answer, and **Stop** also stops the provider. It waits for the programs a run started, and says so if one may still be running.
+- **Spend without a known price says so** instead of showing zero, and failed and stopped runs count against the budgets. An approval counts for the month it was asked for, and never for more than the request says. A cap without **Ask me above** is final.
+- **Local models use the graphics card on Vulkan and Metal.** They always ran on the processor before. A model server that cannot be stopped keeps its place, so no second one is loaded on top of it.
+
+### Backups
+
+- **A restore checks every file first**, then swaps everything in at the next start. If anything fails, your current data stays as it was. A backup made on Windows can also be restored on macOS or Linux.
+- **A backup that cannot be completed is not kept**, and the reason is shown.
+
+### Upgrade notes
+
+- **An employee may be refused a tool they used before**, because the permission you set is now applied. "Ask first" is a refusal until you allow it. Check **Settings → Extensions → Extension permissions**.
+- **A custom server needs a default model.** Set one in **Settings → Providers**.
+- **Context7 connects to its own address.** If you had it switched on, remove it and add it again. The Supabase server template is gone, because the package it named has nothing to do with Supabase.
+- **"Test connection" sends one tiny request**, which the provider may bill.
+- **Database migrations.** `0038` to `0040` run automatically on first launch.
 
 ---
 
@@ -39,7 +107,7 @@ In v3.4.0, **Settings → Privacy** drew an "allowed" badge next to each provide
 - **Memory survives a restart.** Long-term memory and the knowledge graph are now saved. Each Copilot exchange adds to what Team-X remembers about your company.
 - **Every Enhanced AI switch works:**
   - **Query Expansion** now changes what retrieval finds.
-  - **Semantic Chunking** now shapes the search index the app actually uses. Use Settings → Retrieval → Rebuild to re-chunk existing content.
+  - **Semantic Chunking** now shapes the search index the app actually uses. Use Settings → Providers → Search index → Rebuild to re-chunk existing content.
   - **Long-Term Memory** and **Knowledge Graph** decide whether facts and related entities are included in Copilot answers.
   - **Tracing** now honours its sample rate.
   - Streaming Responses, Multi-Turn Planning, Max Tokens and Temperature are removed, because nothing could apply them.
@@ -87,7 +155,7 @@ The local GGUF engine was finished and given a home:
 
 ### Preview features are labelled
 
-Linking a workspace to a hosted service, operator invites and cloud identity are previews: today they only reserve identifiers on your computer. They now carry a **Preview · local only** label. A reserved link no longer shows a green "Linked" lamp or a made-up last-sync time, and no text claims that invites are sent.
+Linking a workspace to a hosted service, operator invites and cloud identity are previews: today they only reserve identifiers on your computer. They now carry a **Preview, local only** label. A reserved link no longer shows a green "Linked" lamp or a made-up last-sync time, and no text claims that invites are sent.
 
 ### Linux AppImage
 
@@ -100,7 +168,7 @@ Linking a workspace to a hosted service, operator invites and cloud identity are
 ### Upgrade notes
 
 - **If you set Privacy to Local Only or Open-Source Cloud** while employees used cloud providers, those employees will now stop with a clear refusal instead of quietly using the cloud. Move them to an allowed provider or raise the tier. The Privacy panel lists who is affected.
-- **Semantic Chunking now applies to the search index.** New content is chunked by structure. Run Settings → Retrieval → Rebuild once to re-chunk what is already indexed.
+- **Semantic Chunking now applies to the search index.** New content is chunked by structure. Run Settings → Providers → Search index → Rebuild once to re-chunk what is already indexed.
 - **A first company without its starter employees.** If your first launch of an earlier version failed and the second worked, that company was created without its Chief Executive Officer and Senior Fullstack Engineer. Add them from the Hire dialog.
 - **Database migration.** Migration `0037` adds storage for long-term memory and the knowledge graph. It runs automatically on first launch.
 

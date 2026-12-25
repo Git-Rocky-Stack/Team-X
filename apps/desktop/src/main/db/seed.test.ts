@@ -139,7 +139,7 @@ describe('seedIfEmpty', () => {
       const denied = JSON.parse(ceo?.toolsDeniedJson ?? '[]') as string[];
       expect(allowed).toContain('browse');
       expect(allowed).toContain('email');
-      expect(denied).toContain('shell');
+      expect(denied).not.toContain('shell');
       expect(denied).toContain('filesystem_write');
     });
   });

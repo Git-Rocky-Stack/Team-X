@@ -38,7 +38,6 @@ import { pickStrategy } from '../../services/runtime-strategy.js';
 
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
-import { HUMAN_USER_ID } from './deps.js';
 import {
   assertTelemetryRecentRunsLimit,
   assertTelemetryRunKind,
@@ -86,7 +85,7 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
     providersService,
     settingsRepo,
     copilotAnalyzerService,
-    bus,
+    emitUserAuditEvent,
     getHardwareProfile,
   } = ctx;
   return {
@@ -379,8 +378,6 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
         semanticChunkingEnabled: settingsRepo.get<boolean>('semantic_chunking_enabled', true),
         longTermMemoryEnabled: settingsRepo.get<boolean>('long_term_memory_enabled', true),
         knowledgeGraphEnabled: settingsRepo.get<boolean>('knowledge_graph_enabled', true),
-        tracingEnabled: settingsRepo.get<boolean>('tracing_enabled', false),
-        tracingSampleRate: settingsRepo.get<number>('tracing_sample_rate', 0.1),
       };
     },
 
@@ -428,22 +425,6 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
           );
         }
         settingsRepo.set('knowledge_graph_enabled', req.knowledgeGraphEnabled);
-      }
-      if (req.tracingEnabled !== undefined) {
-        if (typeof req.tracingEnabled !== 'boolean') {
-          throw new Error('[ipc] settings.setEnhancedAiConfig: tracingEnabled must be boolean');
-        }
-        settingsRepo.set('tracing_enabled', req.tracingEnabled);
-      }
-      if (req.tracingSampleRate !== undefined) {
-        if (
-          !Number.isFinite(req.tracingSampleRate) ||
-          req.tracingSampleRate < 0 ||
-          req.tracingSampleRate > 1
-        ) {
-          throw new Error('[ipc] settings.setEnhancedAiConfig: tracingSampleRate must be 0..1');
-        }
-        settingsRepo.set('tracing_sample_rate', req.tracingSampleRate);
       }
     },
 
@@ -516,27 +497,11 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
       const changedKeys = COPILOT_CATEGORIES.filter(
         (category) => before[category] !== result.weights[category],
       );
-      if (bus) {
-        try {
-          bus.emit<CopilotWeightsChangedPayload>({
-            type: 'copilot.weights.changed',
-            companyId: req.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              weights: result.weights,
-              changedKeys,
-              changedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error('[ipc] settings.setCopilotWeights: bus emit failed (weights saved):', err);
-        }
-      } else {
-        console.warn(
-          '[ipc] settings.setCopilotWeights: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent<CopilotWeightsChangedPayload>('copilot.weights.changed', req.companyId, {
+        weights: result.weights,
+        changedKeys,
+        changedAt: Date.now(),
+      });
       return result;
     },
 

@@ -1,35 +1,45 @@
+/** What the app knows about prices: whose work is free, whose price is unknown, and what a call costs. */
+
 import { calcCostUsd } from '@team-x/telemetry-core';
 
-import type { CostCalculator } from '../orchestrator/run-agent.js';
+import type { CostCalculator } from '../orchestrator/turn-bill.js';
+import { getProvidersService } from '../services/providers.js';
 
-/**
- * Wrap `telemetry-core`'s `calcCostUsd` into the orchestrator's
- * `CostCalculator` shape. The orchestrator API uses
- * `(provider, model, tokens) -> string` so all storage stays decimal-safe;
- * `calcCostUsd` returns a number, so we format here at the boundary.
- * Six decimal places is enough for sub-cent precision on the smallest
- * Phase 1 model (claude-haiku at $0.001/1k input).
- *
- * C3 (audit 2026-05-07): when the Anthropic adapter has prompt caching
- * enabled, the `usage` chunk carries `cachedInputTokens` (cache read)
- * and `cacheWriteTokens` (cache creation) alongside the fresh input
- * count. We thread both into `calcCostUsd` via its object form so the
- * read tokens get the discounted rate and the write tokens get the
- * premium rate. Non-Anthropic / non-cached calls leave them undefined
- * and the calculator falls back to the legacy fresh-only formula.
- */
-export const calcCost: CostCalculator = ({
-  model,
-  promptTokens,
-  completionTokens,
-  cachedInputTokens,
-  cacheWriteTokens,
-}) => {
-  const result = calcCostUsd(model, {
-    promptTokens,
-    completionTokens,
-    ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-  });
-  return result.usd.toFixed(6);
-};
+/** Providers without a row that marks them local: the seeded Ollama, GGUF models and test mode. */
+const FREE_PROVIDER_ID = /^(?:ollama|local-gguf|test-mode)/;
+
+/** By the provider id and model stored on a run. */
+export interface PriceKnowledge {
+  isFree(provider: string): boolean;
+  isPriceKnown(provider: string, model: string): boolean;
+}
+
+export function createPriceKnowledge(
+  isLocalProvider: (providerId: string) => boolean,
+): PriceKnowledge {
+  const isFree = (provider: string) => FREE_PROVIDER_ID.test(provider) || isLocalProvider(provider);
+  return {
+    isFree,
+    isPriceKnown: (provider, model) =>
+      isFree(provider) ||
+      // An external runtime stores its profile name as the model and reports no price.
+      (!provider.startsWith('runtime:') && calcCostUsd(model, 0, 0).known),
+  };
+}
+
+/** Asks for the provider each time, so one added or changed later counts. */
+export const priceKnowledge = createPriceKnowledge(
+  (providerId) => getProvidersService().get(providerId)?.privacyTier === 'local',
+);
+
+export function createCallPricing({ isPriceKnown, isFree }: PriceKnowledge): CostCalculator {
+  return ({ provider, model, costUsd, ...usage }) => {
+    if (costUsd !== undefined) return costUsd.toFixed(6);
+    // A free provider may serve a model that has a price elsewhere.
+    if (isFree(provider) || !isPriceKnown(provider, model)) return '0.000000';
+    return calcCostUsd(model, usage).usd.toFixed(6);
+  };
+}
+
+/** The cost of one call in US dollars, as the decimal string that is stored. */
+export const calcCost: CostCalculator = createCallPricing(priceKnowledge);

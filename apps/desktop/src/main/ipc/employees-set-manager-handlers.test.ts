@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompanyRow, UpdateCompanyInput } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { OrgEdgeRow } from '../db/repos/orgchart.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+import { makeCompanyRow, makeEmployeeRow } from '../test-utils/rows.js';
 
 import type {
   IpcCompaniesRepo,
@@ -66,8 +68,8 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
   create(): string {
     throw new Error('FakeEmployeesRepo.create: unused by setManager tests');
   }
-  delete(): void {
-    throw new Error('FakeEmployeesRepo.delete: unused by setManager tests');
+  fire(): void {
+    throw new Error('FakeEmployeesRepo.fire: unused by setManager tests');
   }
   promote(): void {
     throw new Error('FakeEmployeesRepo.promote: unused by setManager tests');
@@ -167,6 +169,9 @@ class FakeCompaniesRepo implements IpcCompaniesRepo {
     const row = this.rows.find((r) => r.id === id);
     if (row) (row as { status: string }).status = 'archived';
   }
+  restore(_id: string): void {
+    throw new Error('unused here');
+  }
 
   // IpcCompaniesRepo was widened in Phase 5.6 M-C step e with update +
   // delete. This suite does not exercise those code paths; stubs throw
@@ -221,20 +226,6 @@ function makeBusMock() {
 
 const COMPANY_ID = 'co-1';
 
-function makeCompanyRow(overrides: Partial<CompanyRow> & { id: string }): CompanyRow {
-  return {
-    id: overrides.id,
-    name: 'Strategia-X',
-    slug: 'strategia-x',
-    createdAt: 1_700_000_000_000,
-    settingsJson: '{}',
-    icon: null,
-    theme: 'dark',
-    status: 'running',
-    ...overrides,
-  } as CompanyRow;
-}
-
 /**
  * Default fixture employees both sit at IC level. Cycle / scope tests
  * that don't care about level inversion can use this default. Tests
@@ -247,34 +238,13 @@ function makeCompanyRow(overrides: Partial<CompanyRow> & { id: string }): Compan
  * happy-path tests working, the manager defaults to a more senior
  * level when seeded under id 'mgr' or 'mgr-old' / 'mgr-new'.
  */
-function makeEmployeeRow(overrides: Partial<EmployeeRow> & { id: string }): EmployeeRow {
+function makeStaffRow(overrides: Partial<EmployeeRow> & { id: string }): EmployeeRow {
   // Heuristic: seed 'mgr*' ids at officer level so happy-path tests
   // pass the inversion guard. Tests that need explicit level shape
   // pass `level` via overrides.
-  const defaultLevel = /^mgr/i.test(overrides.id) ? 'officer' : 'ic';
-  return {
-    id: overrides.id,
-    companyId: COMPANY_ID,
-    rolePackId: 'strategia-official',
-    roleId: 'senior-fullstack-engineer',
-    roleMdSha: 'a'.repeat(64),
-    level: defaultLevel,
-    name: 'Employee',
-    title: 'Senior Fullstack Engineer',
-    status: 'idle',
-    modelPref: null,
-    providerPref: null,
-    toolsAllowedJson: '[]',
-    toolsDeniedJson: '[]',
-    avatar: null,
-    isSystem: false,
-    createdAt: 1_700_000_000_000,
-    ...overrides,
-  } as EmployeeRow;
+  const level = /^mgr/i.test(overrides.id) ? 'officer' : 'ic';
+  return makeEmployeeRow({ level, ...overrides });
 }
-
-// biome-ignore lint/suspicious/noExplicitAny: test fake for unused deps
-const noop: any = null;
 
 interface Fixture {
   companies: FakeCompaniesRepo;
@@ -292,34 +262,14 @@ function buildFixture(opts?: { omitBus?: boolean; companyStatus?: string }): Fix
   const employees = new FakeEmployeesRepo();
   const orgEdges = new FakeOrgEdgesRepo();
   const bus = makeBusMock();
-  const handlers = createIpcHandlers({
-    companiesRepo: companies,
-    employeesRepo: employees,
-    threadsRepo: noop as never,
-    messagesRepo: noop as never,
-    ticketsRepo: noop as never,
-    ticketAttachmentsRepo: noop as never,
-    goalsRepo: noop as never,
-    projectsRepo: noop as never,
-    meetingsRepo: noop as never,
-    orgEdgesRepo: orgEdges,
-    runsRepo: noop as never,
-    eventsRepo: noop as never,
-    orchestrator: noop as never,
-    meetingService: noop as never,
-    roleLookup: noop as never,
-    mcpHost: noop as never,
-    mcpServersRepo: noop as never,
-    providersService: noop as never,
-    secretsStore: noop as never,
-    settingsRepo: noop as never,
-    vaultService: noop as never,
-    backupService: noop as never,
-    auditRepo: noop as never,
-    updaterService: noop as never,
-    bus: opts?.omitBus ? undefined : bus.bus,
-    getHardwareProfile: () => ({}) as never,
-  });
+  const handlers = createIpcHandlers(
+    makeHandlerDeps({
+      companiesRepo: companies,
+      employeesRepo: employees,
+      orgEdgesRepo: orgEdges,
+      bus: opts?.omitBus ? undefined : bus.bus,
+    }),
+  );
   return { companies, employees, orgEdges, bus, handlers };
 }
 
@@ -334,8 +284,8 @@ describe('IPC: employees.setManager — happy path (upsert)', () => {
   });
 
   it('inserts a new edge when no prior manager edge exists', async () => {
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
 
     await fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' });
 
@@ -357,9 +307,9 @@ describe('IPC: employees.setManager — happy path (upsert)', () => {
   });
 
   it('upserts when an existing edge is reassigned', async () => {
-    fx.employees.put(makeEmployeeRow({ id: 'mgr-old' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr-new' }));
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr-old' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr-new' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     fx.orgEdges.put({
       id: 'e1',
       companyId: COMPANY_ID,
@@ -382,8 +332,8 @@ describe('IPC: employees.setManager — happy path (upsert)', () => {
 describe('IPC: employees.setManager — happy path (detach)', () => {
   it('clears the edge when managerId is null and emits with managerId: null', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'mgr-old' }));
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr-old' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     fx.orgEdges.put({
       id: 'e1',
       companyId: COMPANY_ID,
@@ -406,7 +356,7 @@ describe('IPC: employees.setManager — happy path (detach)', () => {
 
   it('detach is a no-op against an already-root employee but still emits', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     await fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: null });
     expect(fx.orgEdges.removeByReportCalls).toEqual(['rpt']);
     expect(fx.bus.emitted).toHaveLength(1);
@@ -486,7 +436,7 @@ describe('IPC: employees.setManager — input validation', () => {
 describe('IPC: employees.setManager — defensive guards', () => {
   it('throws when the report employee does not exist', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'ghost', managerId: 'mgr' }),
     ).rejects.toThrow(/employee not found: ghost/);
@@ -496,8 +446,8 @@ describe('IPC: employees.setManager — defensive guards', () => {
 
   it('throws when the report is a framework-internal employee', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'sys', isSystem: true }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'sys', isSystem: true }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'sys', managerId: 'mgr' }),
     ).rejects.toThrow(/framework-internal/);
@@ -506,7 +456,7 @@ describe('IPC: employees.setManager — defensive guards', () => {
 
   it('throws self-edge attempts (managerId === employeeId)', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'rpt' }),
     ).rejects.toThrow(/self-edges/);
@@ -515,7 +465,7 @@ describe('IPC: employees.setManager — defensive guards', () => {
 
   it('throws when the manager does not exist (upsert path)', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'ghost-mgr' }),
     ).rejects.toThrow(/manager not found: ghost-mgr/);
@@ -523,8 +473,8 @@ describe('IPC: employees.setManager — defensive guards', () => {
 
   it('throws when the manager is a framework-internal employee', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'sys-mgr', isSystem: true }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'sys-mgr', isSystem: true }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'sys-mgr' }),
     ).rejects.toThrow(/framework-internal/);
@@ -533,8 +483,8 @@ describe('IPC: employees.setManager — defensive guards', () => {
 
   it('throws when manager and report belong to different companies', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt', companyId: 'co-1' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr', companyId: 'co-2' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt', companyId: 'co-1' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr', companyId: 'co-2' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
     ).rejects.toThrow(/share a company/);
@@ -545,16 +495,15 @@ describe('IPC: employees.setManager — defensive guards', () => {
     // BUG-003 + BUG-004 hardening: the handler no longer pre-checks
     // wouldCycle; the repo's setManager throws with a `[org-edges]
     // setManager: would create cycle` prefix and the handler catches +
-    // rewraps to surface the friendlier `would create reporting cycle`
-    // message. The fake's `shouldThrowCycleOnSetManager` flag drives
+    // rewraps to say who already reports to whom. The fake's `shouldThrowCycleOnSetManager` flag drives
     // the throw path.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     fx.orgEdges.shouldThrowCycleOnSetManager = true;
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
-    ).rejects.toThrow(/would create reporting cycle/);
+    ).rejects.toThrow(/already reports to .+, directly or through someone else/);
     // setManager IS invoked (the repo is what throws now); previously
     // the handler-side pre-check short-circuited before the repo call.
     // No bus event because the throw cascades out of the handler.
@@ -567,8 +516,8 @@ describe('IPC: employees.setManager — defensive guards', () => {
     // handler does NOT mask the error — caller sees the raw repo
     // failure. Pin the contract.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     const originalSetManager = fx.orgEdges.setManager.bind(fx.orgEdges);
     fx.orgEdges.setManager = () => {
       // Drive a non-cycle error path.
@@ -606,8 +555,8 @@ describe('IPC: employees.setManager — bus emit tolerance (invariant #11)', () 
 
   it('logs + swallows a bus.emit throw without failing the IPC (durable write succeeded)', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     fx.bus.setNextEmitThrow(new Error('bus on fire'));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
@@ -621,8 +570,8 @@ describe('IPC: employees.setManager — bus emit tolerance (invariant #11)', () 
     process.env.NODE_ENV = 'development';
     try {
       const fx = buildFixture({ omitBus: true });
-      fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-      fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+      fx.employees.put(makeStaffRow({ id: 'rpt' }));
+      fx.employees.put(makeStaffRow({ id: 'mgr' }));
       await expect(
         fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
       ).resolves.toBeUndefined();
@@ -641,29 +590,29 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
   it('rejects when manager and report are at the same level', async () => {
     const fx = buildFixture();
     // Two ICs — same rank → reject.
-    fx.employees.put(makeEmployeeRow({ id: 'rpt', level: 'ic' }));
-    fx.employees.put(makeEmployeeRow({ id: 'peer', level: 'ic' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt', level: 'ic' }));
+    fx.employees.put(makeStaffRow({ id: 'peer', level: 'ic' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'peer' }),
-    ).rejects.toThrow(/level inversion — manager \(ic\) must be at a strictly more senior level/);
+    ).rejects.toThrow(/is not senior enough to manage/);
     expect(fx.orgEdges.setManagerCalls).toEqual([]);
     expect(fx.bus.emitted).toEqual([]);
   });
 
   it('rejects when manager is at a more JUNIOR level than the report (true inversion)', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'officer', level: 'officer' }));
-    fx.employees.put(makeEmployeeRow({ id: 'ic-mgr', level: 'ic' }));
+    fx.employees.put(makeStaffRow({ id: 'officer', level: 'officer' }));
+    fx.employees.put(makeStaffRow({ id: 'ic-mgr', level: 'ic' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'officer', managerId: 'ic-mgr' }),
-    ).rejects.toThrow(/level inversion/);
+    ).rejects.toThrow(/is not senior enough to manage/);
     expect(fx.orgEdges.setManagerCalls).toEqual([]);
   });
 
   it('accepts when manager is strictly more senior than the report', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt', level: 'ic' }));
-    fx.employees.put(makeEmployeeRow({ id: 'lead', level: 'lead' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt', level: 'ic' }));
+    fx.employees.put(makeStaffRow({ id: 'lead', level: 'lead' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'lead' }),
     ).resolves.toBeUndefined();
@@ -673,19 +622,45 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
   it('accepts officer-managed-by-officer is rejected (same rank)', async () => {
     // Two officers at same rank — strict rule rejects same-level too.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'ceo', level: 'officer' }));
-    fx.employees.put(makeEmployeeRow({ id: 'cfo', level: 'officer' }));
+    fx.employees.put(makeStaffRow({ id: 'ceo', level: 'officer' }));
+    fx.employees.put(makeStaffRow({ id: 'cfo', level: 'officer' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'ceo', managerId: 'cfo' }),
-    ).rejects.toThrow(/level inversion/);
+    ).rejects.toThrow(/is not senior enough to manage/);
+  });
+
+  it('lets the CEO manage the other officers, and no officer manage the CEO', async () => {
+    const fx = buildFixture();
+    fx.employees.put(
+      makeStaffRow({ id: 'ceo', level: 'officer', roleId: 'chief-executive-officer' }),
+    );
+    fx.employees.put(
+      makeStaffRow({ id: 'cto', level: 'officer', roleId: 'chief-technology-officer' }),
+    );
+    await expect(
+      fx.handlers.employeesSetManager({ employeeId: 'cto', managerId: 'ceo' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      fx.handlers.employeesSetManager({ employeeId: 'ceo', managerId: 'cto' }),
+    ).rejects.toThrow(/is not senior enough to manage/);
+  });
+
+  it('does not let one CEO manage another', async () => {
+    const fx = buildFixture();
+    for (const id of ['ceo-1', 'ceo-2']) {
+      fx.employees.put(makeStaffRow({ id, level: 'officer', roleId: 'chief-executive-officer' }));
+    }
+    await expect(
+      fx.handlers.employeesSetManager({ employeeId: 'ceo-1', managerId: 'ceo-2' }),
+    ).rejects.toThrow(/is not senior enough to manage/);
   });
 
   it('normalizes case-and-whitespace differences (Senior Management = senior-management)', async () => {
     // Verify the getLevelRank normalizer handles role-pack shapes that
     // ship with capitalized level frontmatter.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt', level: 'IC' }));
-    fx.employees.put(makeEmployeeRow({ id: 'sm', level: 'Senior Management' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt', level: 'IC' }));
+    fx.employees.put(makeStaffRow({ id: 'sm', level: 'Senior Management' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'sm' }),
     ).resolves.toBeUndefined();
@@ -703,8 +678,8 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
     });
     try {
       const fx = buildFixture();
-      fx.employees.put(makeEmployeeRow({ id: 'rpt', level: 'mystery-tier' }));
-      fx.employees.put(makeEmployeeRow({ id: 'mgr', level: 'officer' }));
+      fx.employees.put(makeStaffRow({ id: 'rpt', level: 'mystery-tier' }));
+      fx.employees.put(makeStaffRow({ id: 'mgr', level: 'officer' }));
       await expect(
         fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
       ).resolves.toBeUndefined();
@@ -720,7 +695,7 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
     // Detach has no manager to compare to. Even if the report's level
     // would otherwise fail the guard, detach succeeds.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt', level: 'mystery-tier' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt', level: 'mystery-tier' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: null }),
     ).resolves.toBeUndefined();
@@ -735,8 +710,8 @@ describe('IPC: employees.setManager — level-inversion guard (BUG-001)', () => 
 describe('IPC: employees.setManager — archived-company guard (BUG-002)', () => {
   it('rejects setManager against an archived company (upsert path)', async () => {
     const fx = buildFixture({ companyStatus: 'archived' });
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
     ).rejects.toThrow(/is archived; reactivate before mutating org/);
@@ -746,7 +721,7 @@ describe('IPC: employees.setManager — archived-company guard (BUG-002)', () =>
 
   it('rejects setManager against an archived company (detach path)', async () => {
     const fx = buildFixture({ companyStatus: 'archived' });
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: null }),
     ).rejects.toThrow(/is archived/);
@@ -755,8 +730,8 @@ describe('IPC: employees.setManager — archived-company guard (BUG-002)', () =>
 
   it('rejects setManager when company is missing entirely', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt', companyId: 'co-ghost' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr', companyId: 'co-ghost' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt', companyId: 'co-ghost' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr', companyId: 'co-ghost' }));
     await expect(
       fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' }),
     ).rejects.toThrow(/company not found: co-ghost/);
@@ -774,9 +749,9 @@ describe('IPC: employees.setManager — atomic repo contract (BUG-003 + BUG-004)
     // level (that was the BUG-004 race window). The fake's setManager
     // returns the snapshot; the handler forwards it to the bus.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'mgr-old' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr-new' }));
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr-old' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr-new' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     fx.orgEdges.put({
       id: 'e1',
       companyId: COMPANY_ID,
@@ -794,7 +769,7 @@ describe('IPC: employees.setManager — atomic repo contract (BUG-003 + BUG-004)
 
   it('previousManagerId is null on the detach path when the report was already a root', async () => {
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
     await fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: null });
     expect(fx.bus.emitted[0]?.payload).toMatchObject({
       previousManagerId: null,
@@ -806,8 +781,8 @@ describe('IPC: employees.setManager — atomic repo contract (BUG-003 + BUG-004)
     // Pin the design contract: handler relies on the repo's transaction
     // for cycle safety. wouldCycle is exposed for diagnostic use only.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     const wouldCycleSpy = vi.spyOn(fx.orgEdges, 'wouldCycle');
     await fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' });
     expect(wouldCycleSpy).not.toHaveBeenCalled();
@@ -821,8 +796,8 @@ describe('IPC: employees.setManager — atomic repo contract (BUG-003 + BUG-004)
     // the repo's transaction. Pin that the handler no longer reads
     // separately.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     const getByReportSpy = vi.spyOn(fx.orgEdges, 'getByReport');
     await fx.handlers.employeesSetManager({ employeeId: 'rpt', managerId: 'mgr' });
     expect(getByReportSpy).not.toHaveBeenCalled();
@@ -843,8 +818,8 @@ describe('IPC: employees.setManager — invariant #11 contract pin (BUG-007)', (
     // is the audit trail that the design call was deliberate, so a
     // future "throw on bus failure" refactor breaks this test loud.
     const fx = buildFixture();
-    fx.employees.put(makeEmployeeRow({ id: 'rpt' }));
-    fx.employees.put(makeEmployeeRow({ id: 'mgr' }));
+    fx.employees.put(makeStaffRow({ id: 'rpt' }));
+    fx.employees.put(makeStaffRow({ id: 'mgr' }));
     fx.bus.setNextEmitThrow(new Error('bus crashed'));
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
       /* swallow console output in test */

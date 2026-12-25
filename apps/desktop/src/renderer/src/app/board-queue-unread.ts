@@ -1,43 +1,16 @@
-import type { DashboardEvent, Thread, Ticket } from '@team-x/shared-types';
+import type { Thread, Ticket } from '@team-x/shared-types';
 
 import { notifyBoardQueueReadStateChanged } from './board-queue-read-state-events.js';
 
 /**
- * Shared board-queue unread logic — the single source of truth for "what
- * counts as a board-attention item, and is it unread."
- *
- * Both surfaces that show the count derive it from these functions:
- *   - the BoardMessageQueue panel (`board-message-queue.tsx`)
- *   - the annunciator QUE lamp (`annunciator-rail-data.ts`)
- *
- * Keeping the rules here means the lamp can never silently disagree with the
- * panel. Display-only concerns (titles, descriptions, relative time, the
- * employee-name map) stay in `board-message-queue.tsx`; only the
- * count-bearing rules and the read-state persistence live here.
+ * What belongs in the queue and what in it is unread. The queue panel and the
+ * Queue lamp both count with these, so they cannot disagree.
  */
 
 export const QUEUE_STORAGE_PREFIX = 'teamx.boardQueue.v1';
 export const MAX_VISIBLE_ITEMS = 12;
 
-export const BOARD_QUEUE_EVENT_TYPES = [
-  'message.persisted',
-  'message.agent_to_agent',
-  'work.completed',
-  'work.failed',
-  'ticket.created',
-  'ticket.updated',
-  'ticket.assigned',
-  'ticket.reopened',
-  'ticket.commentAdded',
-  'task.delegated',
-  'task.escalated',
-  'review.requested',
-  'proactive.work_queued',
-] as const;
-
-export const ATTENTION_LABELS = new Set([
-  '@rocky',
-  'rocky',
+const ATTENTION_LABELS = new Set([
   'operator',
   'owner',
   'board',
@@ -64,11 +37,11 @@ export interface BoardQueueUnreadItem {
   timestamp: number;
 }
 
-export function emptyQueueState(): BoardQueueReadState {
+function emptyQueueState(): BoardQueueReadState {
   return { checkedAllBefore: 0, threads: {}, tickets: {} };
 }
 
-export function queueStorageKey(companyId: string): string {
+function queueStorageKey(companyId: string): string {
   return `${QUEUE_STORAGE_PREFIX}.${companyId}`;
 }
 
@@ -101,15 +74,11 @@ export function writeQueueState(companyId: string | null, state: BoardQueueReadS
   try {
     window.localStorage.setItem(queueStorageKey(companyId), JSON.stringify(state));
     // Same-document `storage` events never fire (HTML spec), so broadcast the
-    // change explicitly for same-window subscribers like the annunciator rail.
+    // change explicitly for same-window subscribers like the Queue lamp.
     notifyBoardQueueReadStateChanged(companyId);
   } catch {
     // Read state is convenience-only. A storage failure should never block the cockpit.
   }
-}
-
-export function isBoardQueueEvent(type: DashboardEvent['type']): boolean {
-  return (BOARD_QUEUE_EVENT_TYPES as readonly string[]).includes(type);
 }
 
 export function parseLabels(labelsJson: string): string[] {

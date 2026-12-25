@@ -1,33 +1,38 @@
 import type { Employee } from '@team-x/shared-types';
-import { useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 
 import { EmployeeProfileDialog, type EmployeeProfileSaveInput } from './employee-profile-dialog.js';
 import { FireDialog } from './fire-dialog.js';
 import { OrgChartTree } from './org-chart-tree.js';
 import { PromoteDialog } from './promote-dialog.js';
 
-import { Faceplate, SubviewState } from '@/components/console/index.js';
+import { Notice, ViewHeader, ViewState } from '@/components/console/index.js';
+import { Button } from '@/components/ui/button.js';
 import { useFireEmployee } from '@/hooks/use-fire-employee.js';
-import { useOrgChart, useOrgChartEventSync } from '@/hooks/use-org-chart.js';
+import { useOrgChart } from '@/hooks/use-org-chart.js';
 import { usePromoteEmployee } from '@/hooks/use-promote-employee.js';
-import { ROLE_OPTIONS } from '@/hooks/use-roles.js';
+import { useRoles } from '@/hooks/use-roles.js';
 import { useSetManager } from '@/hooks/use-set-manager.js';
 import { useUpdateEmployee } from '@/hooks/use-update-employee.js';
+import { errorMessage } from '@/lib/errors.js';
 import { useAppStore } from '@/store/app-store.js';
+
+const DESCRIPTION = 'Select a person to act on them, or drag one onto a new manager.';
 
 interface OrgChartViewProps {
   companyId: string | null;
 }
 
 export function OrgChartView({ companyId }: OrgChartViewProps) {
-  useOrgChartEventSync(companyId);
   const { data: orgChart, isLoading, isError, refetch } = useOrgChart(companyId);
   const fireEmployee = useFireEmployee(companyId ?? '');
   const updateEmployee = useUpdateEmployee(companyId ?? '');
   const promoteEmployee = usePromoteEmployee(companyId ?? '');
   const setManager = useSetManager(companyId ?? '');
+  const { roles } = useRoles();
   const setSelectedEmployee = useAppStore((state) => state.setSelectedEmployee);
-  const [toast, setToast] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; failed?: boolean } | null>(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const [profileTarget, setProfileTarget] = useState<Employee | null>(null);
   const [promoteTarget, setPromoteTarget] = useState<Employee | null>(null);
   const [fireTarget, setFireTarget] = useState<Employee | null>(null);
@@ -35,22 +40,21 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
   const [promoteError, setPromoteError] = useState<string | null>(null);
   const [fireError, setFireError] = useState<string | null>(null);
 
-  function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-  }
-
   async function handleSetManager(employeeId: string, managerId: string | null) {
     try {
-      setToast(null);
+      setNotice(null);
       await setManager.mutateAsync({ employeeId, managerId });
-      setToast('Reporting line updated.');
+      setNotice({ message: 'Reporting line updated.' });
     } catch (error) {
-      setToast(`Could not update reporting line. ${errorMessage(error)}`);
+      setNotice({
+        message: `Could not update reporting line. ${errorMessage(error)}`,
+        failed: true,
+      });
     }
   }
 
   async function handlePromote(employeeId: string, roleId: string) {
-    const role = ROLE_OPTIONS.find((option) => option.id === roleId);
+    const role = roles.find((option) => option.id === roleId);
     try {
       setPromoteError(null);
       await promoteEmployee.mutateAsync({
@@ -60,7 +64,7 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
         optimisticTitle: role?.name,
       });
       setPromoteTarget(null);
-      setToast('Employee role updated.');
+      setNotice({ message: 'Employee role updated.' });
     } catch (error) {
       setPromoteError(errorMessage(error));
     }
@@ -70,11 +74,11 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
     const current = orgChart?.employees.find((employee) => employee.id === input.employeeId);
     const currentManagerId =
       orgChart?.edges.find((edge) => edge.reportId === input.employeeId)?.managerId ?? null;
-    const role = ROLE_OPTIONS.find((option) => option.id === input.roleId);
+    const role = roles.find((option) => option.id === input.roleId);
 
     try {
       setProfileError(null);
-      setToast(null);
+      setNotice(null);
       if (current && input.roleId !== current.roleId) {
         await promoteEmployee.mutateAsync({
           employeeId: input.employeeId,
@@ -98,7 +102,7 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
         });
       }
       setProfileTarget(null);
-      setToast('Employee profile updated.');
+      setNotice({ message: 'Employee profile updated.' });
     } catch (error) {
       setProfileError(errorMessage(error));
     }
@@ -109,94 +113,84 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
       setFireError(null);
       await fireEmployee.mutateAsync(employeeId);
       setFireTarget(null);
-      setToast('Employee removed.');
+      setNotice({ message: 'Employee removed.' });
     } catch (error) {
       setFireError(errorMessage(error));
     }
   }
 
-  if (companyId === null) {
-    return (
-      <section
-        className="flex h-full flex-col justify-center px-6"
-        data-org-chart-view=""
-        data-org-chart-state="no-company"
-      >
-        <SubviewState
-          lampLabel="STBY"
-          lampTone="off"
-          title="No workspace selected"
-          description="Choose or create a workspace to view its reporting structure."
-        />
-      </section>
-    );
+  function blockedState(): { state: string; body: ReactNode } | null {
+    if (companyId === null) {
+      return {
+        state: 'no-company',
+        body: (
+          <ViewState
+            state="empty"
+            title="No workspace selected"
+            description="Choose or create a workspace to see who reports to whom."
+          />
+        ),
+      };
+    }
+    if (isLoading) {
+      return {
+        state: 'loading',
+        body: <ViewState state="loading" title="Loading org chart" />,
+      };
+    }
+    if (isError || !orgChart) {
+      return {
+        state: 'error',
+        body: (
+          <ViewState
+            state="error"
+            title="Org chart could not load"
+            action={
+              <Button
+                variant="outline"
+                size="xs"
+                data-org-chart-retry=""
+                onClick={() => void refetch()}
+              >
+                Retry
+              </Button>
+            }
+          />
+        ),
+      };
+    }
+    if (orgChart.employees.length === 0) {
+      return {
+        state: 'empty',
+        body: (
+          <ViewState
+            state="empty"
+            title="No employees yet"
+            description="Hire someone to start the org chart."
+          />
+        ),
+      };
+    }
+    return null;
   }
 
-  if (isLoading) {
+  const blocked = blockedState();
+  if (blocked || companyId === null || !orgChart) {
     return (
       <section
-        className="flex h-full flex-col justify-center px-6"
+        className="rack"
         data-org-chart-view=""
-        data-org-chart-state="loading"
+        data-org-chart-state={blocked?.state ?? 'loading'}
       >
-        <SubviewState lampLabel="STBY" lampTone="hold" title="Loading org chart..." />
-      </section>
-    );
-  }
-
-  if (isError || !orgChart) {
-    return (
-      <section
-        className="flex h-full flex-col justify-center px-6"
-        data-org-chart-view=""
-        data-org-chart-state="error"
-      >
-        <SubviewState
-          lampLabel="NO-GO"
-          lampTone="nogo"
-          title="Org chart could not load"
-          action={
-            <button
-              type="button"
-              className="cap px-3 py-1.5 text-button"
-              data-org-chart-retry=""
-              onClick={() => refetch()}
-            >
-              Retry
-            </button>
-          }
-        />
-      </section>
-    );
-  }
-
-  if (orgChart.employees.length === 0) {
-    return (
-      <section
-        className="flex h-full flex-col justify-center px-6"
-        data-org-chart-view=""
-        data-org-chart-state="empty"
-      >
-        <SubviewState
-          lampLabel="STBY"
-          lampTone="off"
-          title="No employees yet"
-          description="Hire your first role to build the org chart."
-        />
+        <ViewHeader title="Org chart" description={DESCRIPTION} />
+        {blocked?.body}
       </section>
     );
   }
 
   return (
-    <section className="flex h-full flex-col" data-org-chart-view="">
-      <div className="p-4 pb-0 lg:p-6 lg:pb-0">
-        <Faceplate kicker="Org Chart" serial="REPORTING LINES">
-          <h1 className="text-h1 text-foreground">Org chart</h1>
-          <p className="text-caption text-silver-mute">
-            Reporting lines are shown from company roots down.
-          </p>
-        </Faceplate>
-      </div>
+    <section className="rack" data-org-chart-view="">
+      <ViewHeader title="Org chart" description={DESCRIPTION} />
 
       <OrgChartTree
         employees={orgChart.employees}
@@ -218,14 +212,7 @@ export function OrgChartView({ companyId }: OrgChartViewProps) {
         onSetManager={handleSetManager}
       />
 
-      {toast ? (
-        <output
-          className="plate fixed bottom-4 right-4 z-50 max-w-md border border-[var(--hairline)] px-4 py-3 text-body text-foreground"
-          data-org-chart-toast=""
-        >
-          {toast}
-        </output>
-      ) : null}
+      {notice ? <Notice {...notice} onDismiss={dismissNotice} data-org-chart-toast="" /> : null}
 
       <EmployeeProfileDialog
         companyId={companyId}

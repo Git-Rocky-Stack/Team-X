@@ -25,12 +25,14 @@ import { createRunsRepo } from '../db/repos/runs.js';
 import { createThreadDigestsRepo } from '../db/repos/thread-digests.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createRunCheckpointService } from '../services/run-checkpoint-service.js';
 import { createThreadDigestService } from '../services/thread-digest-service.js';
 
 import { createEventBus } from './event-bus.js';
-import type { CostCalculator } from './run-agent.js';
+import type { CostCalculator } from './turn-bill.js';
+import { isWorkFailureReported } from './work-failure-reports.js';
 
 import {
   type Orchestrator,
@@ -38,7 +40,6 @@ import {
   type ResolveSystemPrompt,
   type ResolveTools,
   buildOrchestrator,
-  isWorkFailureReported,
 } from './index.js';
 
 interface Fixture {
@@ -52,6 +53,7 @@ interface Fixture {
   companiesRepo: ReturnType<typeof createCompaniesRepo>;
   threadsRepo: ReturnType<typeof createThreadsRepo>;
   ticketsRepo: ReturnType<typeof createTicketsRepo>;
+  turnRequestsRepo: ReturnType<typeof createTurnRequestsRepo>;
   companyId: string;
   employeeId: string;
   threadId: string;
@@ -134,6 +136,7 @@ async function buildFixture(): Promise<Fixture> {
     companiesRepo,
     threadsRepo,
     ticketsRepo,
+    turnRequestsRepo: createTurnRequestsRepo(ctx.db),
     companyId,
     employeeId,
     threadId,
@@ -196,6 +199,8 @@ function buildDefaultOrchestrator(
     employeesRepo: f.employeesRepo,
     companiesRepo: f.companiesRepo,
     threadsRepo: f.threadsRepo,
+    turnRequestsRepo: f.turnRequestsRepo,
+    runInTransaction: (work) => f.ctx.db.transaction(work),
     ticketsRepo: f.ticketsRepo,
     calcCost: f.calcCost,
     resolveSystemPrompt: defaultResolveSystem,
@@ -322,15 +327,9 @@ describe('buildOrchestrator', () => {
       // -- History mapping: the one existing user message is delivered as role='user' --
       expect(captured.messages).toEqual([{ role: 'user', content: 'hi iris' }]);
 
-      // -- Event sequence --
+      // -- Stored events: the token deltas in between are live only --
       const events = orchestrator.bus.replaySince(0).map((e) => e.type);
-      expect(events).toEqual([
-        'work.started',
-        'token.delta',
-        'token.delta',
-        'token.delta',
-        'work.completed',
-      ]);
+      expect(events).toEqual(['work.started', 'work.completed']);
       // Silence an "unused" lint warning if it crops up.
       void runRows;
     });
@@ -436,7 +435,7 @@ describe('buildOrchestrator', () => {
         authorKind: 'employee',
         content: 'hey rocky, how can i help?',
       });
-      f.messagesRepo.append({
+      const userMessageId = f.messagesRepo.append({
         threadId: f.threadId,
         authorId: 'rocky',
         authorKind: 'user',
@@ -454,7 +453,7 @@ describe('buildOrchestrator', () => {
       await orchestrator.enqueueChat({
         threadId: f.threadId,
         employeeId: f.employeeId,
-        userMessageId: f.userMessageId,
+        userMessageId,
       });
 
       expect(captured.messages).toEqual([
@@ -477,7 +476,7 @@ describe('buildOrchestrator', () => {
         authorKind: 'employee',
         content: '   ',
       });
-      f.messagesRepo.append({
+      const userMessageId = f.messagesRepo.append({
         threadId: f.threadId,
         authorId: 'rocky',
         authorKind: 'user',
@@ -495,7 +494,7 @@ describe('buildOrchestrator', () => {
       await orchestrator.enqueueChat({
         threadId: f.threadId,
         employeeId: f.employeeId,
-        userMessageId: f.userMessageId,
+        userMessageId,
       });
 
       expect(captured.messages).toEqual([
@@ -621,6 +620,7 @@ describe('buildOrchestrator', () => {
           setTimeout(() => reject(new Error('recipient ticket pickup did not run')), 500),
         ),
       ]);
+      await vi.waitFor(() => expect(f.runsRepo.listByEmployee(chaseId)[0]?.status).toBe('success'));
 
       const assignedTickets = f.ticketsRepo.listByAssignee(chaseId);
       expect(assignedTickets).toHaveLength(1);
@@ -1104,7 +1104,7 @@ describe('buildOrchestrator', () => {
         kind: 'dm',
         createdBy: f.employeeId,
       });
-      f.messagesRepo.append({
+      const secondMessageId = f.messagesRepo.append({
         threadId: secondThreadId,
         authorId: 'rocky',
         authorKind: 'user',
@@ -1145,7 +1145,7 @@ describe('buildOrchestrator', () => {
       const p2 = orchestrator.enqueueChat({
         threadId: secondThreadId,
         employeeId: f.employeeId,
-        userMessageId: 'second-user-msg',
+        userMessageId: secondMessageId,
       });
       await Promise.all([p1, p2]);
 
@@ -1290,6 +1290,8 @@ describe('buildOrchestrator', () => {
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
         threadsRepo: f.threadsRepo,
+        turnRequestsRepo: f.turnRequestsRepo,
+        runInTransaction: (work) => f.ctx.db.transaction(work),
         calcCost: f.calcCost,
         resolveSystemPrompt: async () => 'system',
         resolveProvider: async (employee) => {
@@ -1815,39 +1817,38 @@ describe('buildOrchestrator', () => {
       expect(checkpoints[0]?.nextAction).toMatch(/Adjust the budget policy/i);
     });
 
-    it('writes an approval-blocked checkpoint when budget approval is pending', async () => {
+    it('keeps a turn queued while its budget approval is pending, with one checkpoint', async () => {
       const runCheckpointService = createRunCheckpointService({
         runCheckpointsRepo: f.runCheckpointsRepo,
       });
       const seeded = seedResumeCheckpoint(runCheckpointService, f, 'stopped', 8);
+      let approved = false;
       const orchestrator = buildDefaultOrchestrator(f, {
         runCheckpointService,
         budgetGovernance: {
           assertExecutionAllowed: async () => ({
-            allowed: false,
+            allowed: approved,
             policy: { id: 'budget-policy-1' },
             reason: 'Budget approval required for company scope company-1.',
             approvalItem: {
               id: 'approval-1',
-              status: 'pending',
+              status: approved ? 'approved' : 'pending',
             },
           }),
           recordRunSpend: async () => {
             /* no-op stub */
           },
         },
-        resolveProvider: async () => {
-          throw new Error('provider should not run');
-        },
       });
 
-      await expect(
-        orchestrator.enqueueChat({
-          threadId: f.threadId,
-          employeeId: f.employeeId,
-          userMessageId: f.userMessageId,
-        }),
-      ).rejects.toThrow(/Budget approval required/i);
+      const reply = orchestrator.enqueueChat({
+        threadId: f.threadId,
+        employeeId: f.employeeId,
+        userMessageId: f.userMessageId,
+      });
+      await waitForDispatchCycle();
+      orchestrator.retryHeldTurns();
+      await waitForDispatchCycle();
 
       expect(f.systemPromptCalls).toHaveLength(0);
       expect(f.providerCalls).toHaveLength(0);
@@ -1857,6 +1858,10 @@ describe('buildOrchestrator', () => {
         companyId: f.companyId,
         threadId: f.threadId,
       });
+      expect(checkpoints.map((entry) => entry.checkpointKind)).toEqual([
+        'approval-blocked',
+        'stopped',
+      ]);
       expect(checkpoints[0]).toEqual(
         expect.objectContaining({
           checkpointKind: 'approval-blocked',
@@ -1875,6 +1880,11 @@ describe('buildOrchestrator', () => {
         }),
       );
       expect(checkpoints[0]?.nextAction).toMatch(/pending budget approval/i);
+
+      approved = true;
+      orchestrator.retryHeldTurns();
+      await reply;
+      expect(f.runsRepo.listByEmployee(f.employeeId)).toHaveLength(1);
     });
 
     it('writes a timeout checkpoint when the provider stalls mid-turn', async () => {
@@ -2085,6 +2095,7 @@ describe('buildOrchestrator', () => {
           userMessageId: f.userMessageId,
         }),
       ).rejects.toThrow(/thread not found/);
+      expect(f.turnRequestsRepo.list()).toEqual([]);
     });
 
     it('rejects if the employee is missing', async () => {
@@ -2096,6 +2107,7 @@ describe('buildOrchestrator', () => {
           userMessageId: f.userMessageId,
         }),
       ).rejects.toThrow(/employee not found/);
+      expect(f.turnRequestsRepo.list()).toEqual([]);
     });
 
     it('rejects if the employee belongs to a different company than the thread', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { present } from '../../test-utils/present.js';
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
 import { createCompaniesRepo } from './companies.js';
@@ -63,8 +64,8 @@ describe('vault repo', () => {
         uploadedBy: 'rocky',
       });
 
-      const row = vaultRepo.getById(id);
-      expect(JSON.parse(row?.tagsJson)).toEqual(['docs', 'important']);
+      const row = present(vaultRepo.getById(id));
+      expect(JSON.parse(row.tagsJson)).toEqual(['docs', 'important']);
     });
 
     it('defaults tags to empty array', () => {
@@ -116,7 +117,7 @@ describe('vault repo', () => {
       const files = vaultRepo.listByCompany(companyId);
       expect(files).toHaveLength(2);
       // Newest first
-      expect(files[0]?.createdAt).toBeGreaterThanOrEqual(files[1]?.createdAt);
+      expect(files[0]?.createdAt).toBeGreaterThanOrEqual(present(files[1]).createdAt);
     });
 
     it('returns empty array for company with no files', () => {
@@ -171,10 +172,10 @@ describe('vault repo', () => {
         tagsJson: JSON.stringify(['renamed']),
       });
 
-      const row = vaultRepo.getById(id);
-      expect(row?.originalName).toBe('new-name.txt');
-      expect(JSON.parse(row?.tagsJson)).toEqual(['renamed']);
-      expect(row?.updatedAt).toBeGreaterThanOrEqual(row?.createdAt);
+      const row = present(vaultRepo.getById(id));
+      expect(row.originalName).toBe('new-name.txt');
+      expect(JSON.parse(row.tagsJson)).toEqual(['renamed']);
+      expect(row.updatedAt).toBeGreaterThanOrEqual(row.createdAt);
     });
   });
 

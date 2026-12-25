@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react';
 
 import {
   type DashboardAgentRun,
+  MAX_RUNS,
   mergeDashboardAgentRuns,
   projectTelemetryRecentRuns,
   reduceDashboardAgentRuns,
 } from './agent-runs-projections.js';
 
 import { useRecentRuns } from '@/hooks/use-telemetry.js';
+import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
 
 export interface UseDashboardAgentRunsResult {
@@ -20,12 +22,6 @@ export interface UseDashboardAgentRunsResult {
   retry: () => Promise<unknown>;
 }
 
-function agentRunsErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) return error.message;
-  const fallback = String(error);
-  return fallback.length > 0 ? fallback : 'Persisted agent runs could not load for this workspace.';
-}
-
 export function useDashboardAgentRuns(companyId: string | null): UseDashboardAgentRunsResult {
   const [runs, setRuns] = useState<DashboardAgentRun[]>([]);
   const recentRunsQuery = useRecentRuns(
@@ -33,17 +29,10 @@ export function useDashboardAgentRuns(companyId: string | null): UseDashboardAge
       ? {
           companyId,
           kind: 'agentic',
-          limit: 6,
+          limit: MAX_RUNS,
         }
       : null,
   );
-
-  useEffect(() => {
-    if (!recentRunsQuery.data) return;
-    setRuns((previous) =>
-      mergeDashboardAgentRuns(projectTelemetryRecentRuns(recentRunsQuery.data), previous),
-    );
-  }, [recentRunsQuery.data]);
 
   useEffect(() => {
     setRuns([]);
@@ -57,12 +46,20 @@ export function useDashboardAgentRuns(companyId: string | null): UseDashboardAge
     return unsubscribe;
   }, [companyId]);
 
+  // After the effect that empties the list: runs already in the cache arrive in the same pass.
+  useEffect(() => {
+    if (!recentRunsQuery.data) return;
+    setRuns((previous) =>
+      mergeDashboardAgentRuns(projectTelemetryRecentRuns(recentRunsQuery.data), previous),
+    );
+  }, [recentRunsQuery.data]);
+
   return {
     runs,
     isLoading: recentRunsQuery.isLoading && runs.length === 0,
     isError: recentRunsQuery.isError && runs.length === 0,
     hasHistoryWarning: recentRunsQuery.isError && runs.length > 0,
-    errorMessage: recentRunsQuery.isError ? agentRunsErrorMessage(recentRunsQuery.error) : null,
+    errorMessage: recentRunsQuery.isError ? errorMessage(recentRunsQuery.error) : null,
     retry: () => recentRunsQuery.refetch(),
   };
 }

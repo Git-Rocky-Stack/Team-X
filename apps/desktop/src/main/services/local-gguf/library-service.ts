@@ -164,6 +164,7 @@ export interface LibraryService {
   removeModel(id: string): Promise<void>;
   setSystemPrompt(id: string, prompt: string | null): Promise<LocalModel>;
   setChatTemplate(id: string, template: string | null): Promise<LocalModel>;
+  getAdvancedParams(id: string): Promise<AdvancedParams | null>;
   setAdvancedParams(id: string, params: Partial<AdvancedParams>): Promise<AdvancedParams>;
   resetAdvanced(id: string): Promise<AdvancedParams>;
   /**
@@ -530,6 +531,10 @@ export function createLibraryService(deps: LibraryServiceDeps): LibraryService {
 
     async setChatTemplate(id: string, template: string | null): Promise<LocalModel> {
       return deps.models.setChatTemplateOverride(id, template);
+    },
+
+    async getAdvancedParams(id: string): Promise<AdvancedParams | null> {
+      return deps.advancedParams.getByModelId(id);
     },
 
     async setAdvancedParams(id: string, params: Partial<AdvancedParams>): Promise<AdvancedParams> {

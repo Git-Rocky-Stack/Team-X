@@ -23,12 +23,12 @@ const mainIndexSrc = compositionRootSource();
 describe('MCP authority wiring', () => {
   it('resolves effective authority before MCP tool filtering and execution', () => {
     expect(mainIndexSrc).toContain(
-      'const effectiveAuthority = authorityResolver.resolveEmployee(company.id, employee.id);',
+      'const { toolsAllowed, toolsDenied } = authorityResolver.resolveEmployee(',
     );
-    expect(mainIndexSrc).toContain('toolsAllowed = effectiveAuthority.toolsAllowed;');
-    expect(mainIndexSrc).toContain('toolsDenied = effectiveAuthority.toolsDenied;');
     expect(mainIndexSrc).toContain(
-      'failed to resolve effective authority for ${employee.id}; falling back to role defaults',
+      'authorityResolver.isPathAllowed(company.id, employee.id, path)',
     );
+    // A failed lookup stops the turn. It must not widen what the employee may do.
+    expect(mainIndexSrc).not.toContain('falling back to role defaults');
   });
 });

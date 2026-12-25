@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { OrgEdgeRow } from '../db/repos/orgchart.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+import { makeEmployeeRow } from '../test-utils/rows.js';
 
 import type { IpcEmployeesRepo, IpcOrgEdgesRepo } from './handlers.js';
 import { createIpcHandlers } from './handlers.js';
@@ -12,8 +14,8 @@ import { createIpcHandlers } from './handlers.js';
  *
  * Mirrors the focused per-namespace pattern companies-handlers.test.ts
  * established in step b: hand-rolled fakes satisfying the narrow IPC
- * dep surfaces, `noop as never` for every unused dep, no drizzle /
- * sql.js / electron required.
+ * dep surfaces, a failing stand-in for every unused dep, no drizzle /
+ * a failing stand-in for every unused dep.
  *
  * Coverage targets the contract enumerated on the
  * `IpcHandlers.orgchartGet` interface comment:
@@ -67,7 +69,7 @@ class FakeEmployeesRepo implements IpcEmployeesRepo {
     throw new Error('FakeEmployeesRepo.create: unused by orgchart.get tests');
   }
 
-  delete(id: string): void {
+  fire(id: string): void {
     this.rows = this.rows.filter((r) => r.id !== id);
   }
 
@@ -112,43 +114,11 @@ class FakeOrgEdgesRepo implements IpcOrgEdgesRepo {
 
 const COMPANY_ID = 'co-1';
 
-function makeEmployeeRow(overrides: Partial<EmployeeRow> & { id: string }): EmployeeRow {
-  return {
-    id: overrides.id,
-    companyId: COMPANY_ID,
-    rolePackId: 'strategia-official',
-    roleId: 'senior-fullstack-engineer',
-    roleMdSha: 'a'.repeat(64),
-    level: 'IC',
-    name: 'Employee',
-    title: 'Senior Fullstack Engineer',
-    status: 'idle',
-    modelPref: null,
-    providerPref: null,
-    toolsAllowedJson: '[]',
-    toolsDeniedJson: '[]',
-    avatar: null,
-    isSystem: false,
-    createdAt: 1_700_000_000_000,
-    ...overrides,
-  } as EmployeeRow;
-}
-
 function makeEdgeRow(
   overrides: Partial<OrgEdgeRow> & { id: string; managerId: string; reportId: string },
 ): OrgEdgeRow {
-  return {
-    id: overrides.id,
-    companyId: COMPANY_ID,
-    managerId: overrides.managerId,
-    reportId: overrides.reportId,
-    createdAt: 1_700_000_001_000,
-    ...overrides,
-  } as OrgEdgeRow;
+  return { companyId: COMPANY_ID, createdAt: 1_700_000_001_000, ...overrides };
 }
-
-// biome-ignore lint/suspicious/noExplicitAny: test fake for unused deps
-const noop: any = null;
 
 interface Fixture {
   employees: FakeEmployeesRepo;
@@ -159,33 +129,12 @@ interface Fixture {
 function buildFixture(): Fixture {
   const employees = new FakeEmployeesRepo();
   const orgEdges = new FakeOrgEdgesRepo();
-  const handlers = createIpcHandlers({
-    companiesRepo: noop as never,
-    employeesRepo: employees,
-    threadsRepo: noop as never,
-    messagesRepo: noop as never,
-    ticketsRepo: noop as never,
-    ticketAttachmentsRepo: noop as never,
-    goalsRepo: noop as never,
-    projectsRepo: noop as never,
-    meetingsRepo: noop as never,
-    orgEdgesRepo: orgEdges,
-    runsRepo: noop as never,
-    eventsRepo: noop as never,
-    orchestrator: noop as never,
-    meetingService: noop as never,
-    roleLookup: noop as never,
-    mcpHost: noop as never,
-    mcpServersRepo: noop as never,
-    providersService: noop as never,
-    secretsStore: noop as never,
-    settingsRepo: noop as never,
-    vaultService: noop as never,
-    backupService: noop as never,
-    auditRepo: noop as never,
-    updaterService: noop as never,
-    getHardwareProfile: () => ({}) as never,
-  });
+  const handlers = createIpcHandlers(
+    makeHandlerDeps({
+      employeesRepo: employees,
+      orgEdgesRepo: orgEdges,
+    }),
+  );
   return { employees, orgEdges, handlers };
 }
 

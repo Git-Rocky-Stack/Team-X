@@ -20,10 +20,11 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { projectTickets, projects, tickets } from '../schema.js';
+import { pendingDelegations, projectTickets, projects, tickets } from '../schema.js';
+
+import { FINISHED_PROJECT_STATUSES, unlessGone } from './employees.js';
 
 export type ProjectRow = typeof projects.$inferSelect;
-export type ProjectTicketRow = typeof projectTickets.$inferSelect;
 
 export interface CreateProjectInput {
   companyId: string;
@@ -106,7 +107,12 @@ export function createProjectsRepo<TRunResult>(db: ProjectsDb<TRunResult>) {
       const set: Record<string, unknown> = { updatedAt: Date.now() };
       if (input.title !== undefined) set.title = input.title;
       if (input.description !== undefined) set.description = input.description;
-      if (input.status !== undefined) set.status = input.status;
+      if (input.status !== undefined) {
+        set.status = input.status;
+        if (!FINISHED_PROJECT_STATUSES.includes(input.status)) {
+          set.leadId = unlessGone(projects.leadId);
+        }
+      }
       if (input.goalId !== undefined) set.goalId = input.goalId;
       if (input.leadId !== undefined) set.leadId = input.leadId;
       if (input.priority !== undefined) set.priority = input.priority;
@@ -114,10 +120,16 @@ export function createProjectsRepo<TRunResult>(db: ProjectsDb<TRunResult>) {
       db.update(projects).set(set).where(eq(projects.id, id)).run();
     },
 
-    /** Hard-delete a project and its project_tickets links. */
+    /** Hard-delete a project and its ticket links. Tickets and delegations stay. */
     delete(id: string): void {
-      db.delete(projectTickets).where(eq(projectTickets.projectId, id)).run();
-      db.delete(projects).where(eq(projects.id, id)).run();
+      db.transaction((tx) => {
+        tx.delete(projectTickets).where(eq(projectTickets.projectId, id)).run();
+        tx.update(pendingDelegations)
+          .set({ parentProjectId: null })
+          .where(eq(pendingDelegations.parentProjectId, id))
+          .run();
+        tx.delete(projects).where(eq(projects.id, id)).run();
+      });
     },
 
     /**

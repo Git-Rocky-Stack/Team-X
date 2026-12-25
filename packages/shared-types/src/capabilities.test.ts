@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CAPABILITY_CATEGORIES,
   CAPABILITY_CATEGORY_MAP,
   CAPABILITY_LIST,
   type Capability,
-  type CapabilityCategory,
   isCapability,
 } from './capabilities.js';
 
@@ -39,11 +37,11 @@ describe('capability taxonomy', () => {
   });
 
   // -------------------------------------------------------------------------
-  // CAPABILITY_CATEGORIES shape (6-literal union)
+  // Category names (6-literal union)
   // -------------------------------------------------------------------------
 
-  it('CAPABILITY_CATEGORIES contains exactly 6 categories in declaration order', () => {
-    expect(CAPABILITY_CATEGORIES).toEqual([
+  it('has exactly 6 categories, in declaration order', () => {
+    expect(Object.keys(CAPABILITY_CATEGORY_MAP)).toEqual([
       'engineering',
       'product',
       'design',
@@ -92,9 +90,9 @@ describe('capability taxonomy', () => {
   });
 
   it('every capability belongs to exactly one category (no cross-category leakage)', () => {
-    const categoryOf = new Map<string, CapabilityCategory>();
-    for (const category of CAPABILITY_CATEGORIES) {
-      for (const cap of CAPABILITY_CATEGORY_MAP[category]) {
+    const categoryOf = new Map<string, string>();
+    for (const [category, capabilities] of Object.entries(CAPABILITY_CATEGORY_MAP)) {
+      for (const cap of capabilities) {
         expect(
           categoryOf.has(cap),
           `capability "${cap}" appears in both "${categoryOf.get(cap)}" and "${category}"`,

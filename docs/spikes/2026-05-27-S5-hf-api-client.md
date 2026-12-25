@@ -97,7 +97,7 @@ The four risks this spike validates:
 ## Endpoints validated
 
 All four rows below are real measurements from
-[`scripts/spike-S5/hf-probe.mjs`](../../scripts/spike-S5/hf-probe.mjs)
+`scripts/spike-S5/hf-probe.mjs` (removed since; in git history)
 (`node hf-probe.mjs --report`). N=5 sequential samples per endpoint with
 a 250 ms gap between samples so we don't measure the same warm CDN
 socket five times. Full JSON dump at `.spike-s5-cache/report.json` after

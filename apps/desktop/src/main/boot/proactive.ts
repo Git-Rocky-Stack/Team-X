@@ -5,6 +5,7 @@
 
 import { createProactiveDispatcher } from '../orchestrator/index.js';
 import { createProactiveTriggerService } from '../services/proactive-trigger-service.js';
+import { findStaff } from '../services/staff.js';
 
 import type { GovernanceServices } from './governance-services.js';
 import type { PlatformServices } from './platform-services.js';
@@ -83,7 +84,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
     },
     employeesRepo: {
       getById: (id) => {
-        const row = employeesRepo.getById(id);
+        const row = findStaff(employeesRepo, id);
         if (!row) return null;
         return {
           id: row.id,
@@ -111,6 +112,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
         })),
     },
     ticketsRepo: {
+      wasRemoved: ticketsRepo.wasRemoved,
       listByCompany: (cid) =>
         ticketsRepo.listByCompany(cid).map((t) => ({
           id: t.id,
@@ -184,12 +186,10 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
             companyId: input.companyId,
             kind: input.kind as Parameters<typeof threadsRepo.create>[0]['kind'],
             createdBy: input.createdBy,
+            ticketId: input.ticketId,
           }),
-        getById: (id) => {
-          const row = threadsRepo.getById(id);
-          return row ? { companyId: row.companyId, kind: row.kind } : null;
-        },
       },
+      ticketsRepo: { getById: (id) => ticketsRepo.getById(id) },
       messagesRepo: {
         append: (input) =>
           messagesRepo.append({
@@ -201,7 +201,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
       },
       employeesRepo: {
         getById: (id) => {
-          const row = employeesRepo.getById(id);
+          const row = findStaff(employeesRepo, id);
           if (!row) return null;
           return { id: row.id, companyId: row.companyId, isSystem: row.isSystem ?? false };
         },
@@ -209,7 +209,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
       companiesRepo: {
         getById: (id) => {
           const row = companiesRepo.getById(id);
-          return row ? { id: row.id } : null;
+          return row ? { id: row.id, status: row.status } : null;
         },
       },
       bus: {

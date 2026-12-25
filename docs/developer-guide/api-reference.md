@@ -9,7 +9,7 @@
 > The two extension points that **do** ship are documented here:
 >
 > 1. **MCP servers**: give agents new tools, resources, and prompts via the [Model Context Protocol](https://modelcontextprotocol.io).
-> 2. **Role packs**: extend the curated catalog with your own role specifications.
+> 2. **Roles**: add your own role specifications to the bundled pack, in a build from source.
 >
 > If you need the in-app command surface (Cmd+K, agentic loop, copilot), see the user-guide. Team-X ships no command-line tool; `docs/user-guide/cli-reference.md` covers the Command Palette and what that means for automation.
 
@@ -136,7 +136,7 @@ console.error('my-mcp-server up'); // stderr only: stdout is the JSON-RPC channe
 
 ### Registering with Team-X
 
-`Settings → Extensions → Add MCP` → point at the built entrypoint (`dist/index.js`) or a published `npx` command. Per-employee tool allow/deny lists live on the role spec (`tools_allowed` / `tools_denied`).
+Open **Settings → Extensions → MCP servers → Add server**. The **Command** is the full path of a program, such as `C:\Program Files\nodejs\node.exe`, and the first argument the full path of your `dist/index.js`. A bare name such as `node` or `npx` is refused, and so is a program that is not listed in `mcp-allowlist.json` (see [Allow a program](../user-guide/comprehensive-user-guide.md#mcp-servers)). Per-employee tool allow/deny lists live on the role spec (`tools_allowed` / `tools_denied`).
 
 ### MCP best practices
 
@@ -246,14 +246,21 @@ The role markdown body is run through a tiny substitution pass before the system
 | `{{company.name}}` | The company name |
 | `{{company.mission}}` | The company's mission statement |
 
-### Installing your pack
+### Adding a role
 
-`Settings → Extensions → Add Role Pack` → point at the pack directory. Team-X
-validates the YAML against `@team-x/role-schema`, hashes each file (SHA256) for
-integrity, and records the pack in the role catalog.
+Team-X loads one pack, `role-packs/strategia-official`. The app has no way to
+install another one, so your own roles need a build from source:
 
-Signed packs use Ed25519. See `scripts/sign-pack.mjs` and
-`scripts/generate-pack-key.mjs` for the toolchain.
+1. Add a role file under `role-packs/strategia-official/roles/<level>/`.
+2. Run `pnpm dev`. The role is validated against `@team-x/role-schema` and
+   appears in **Hire**. A development build warns that the signature no longer
+   matches, and loads the pack anyway.
+3. To package the app, sign the pack. An installed app refuses a pack whose
+   Ed25519 signature does not match the public key in
+   `apps/desktop/src/main/services/role-loader.ts`. Create your own key with
+   `pnpm sign:pack:keygen`, put its public half there, then run
+   `pnpm sign:pack` after every change to the pack. `pnpm sign:pack:verify`
+   checks the signature against the key in `scripts/verify-pack-end-to-end.mjs`.
 
 ---
 
@@ -264,7 +271,7 @@ with strongly-typed channels declared in `@team-x/shared-types/ipc`. This
 surface is **internal to the app**; it is not exposed over the network and
 should not be treated as a public API.
 
-Channel families — 236 distinct `ipcMain.handle` registrations in `apps/desktop/src/main`; 229 of them are bridged to the renderer by the preload `CHANNELS` table (the 7 `enhancedAi.*` channels are registered but not bridged), plus the one-way `events.dashboard` push:
+Channel families: the main process answers 234 channels, all bridged to the renderer by the preload `CHANNELS` table, plus the one-way `events.dashboard` push:
 
 | Family | Examples |
 |---|---|
@@ -278,12 +285,12 @@ Channel families — 236 distinct `ipcMain.handle` registrations in `apps/deskto
 | `settings.*` / `providers.*` | runtime configuration |
 | `mcp.*` / `extensions.*` | MCP host and pack/skill management |
 | `telemetry.*` | usage analytics |
-| `localGguf.*` | local & networked GGUF: 36 channels across `runtime` / `pool` / `library` / `hf` / `endpoint` / `benchmark`; contracts in `packages/shared-types/src/local-gguf.ts`; driven by the renderer's Models tab |
+| `localGguf.*` | local & networked GGUF: 37 channels across `runtime` / `pool` / `library` / `hf` / `endpoint` / `benchmark`; contracts in `packages/shared-types/src/local-gguf.ts`; driven by the renderer's Models tab |
 | `paperclip.*` | `preview` / `savePackage` — Paperclip export → Team-X package (Portability commits it) |
 | `privateOperator.*` | `plan` / `snapshot` — read-only access decision record; opens no listener |
 
 If you are forking Team-X and need to add an IPC channel, see
-`apps/desktop/src/main/ipc/register.ts` for the registration pattern and
+[IPC Channel Conventions](../../CONTRIBUTING.md#ipc-channel-conventions) for the steps and
 `packages/shared-types/src/ipc/` for the type contracts: request and response
 shapes in `shapes-*.ts`, the channel map in `contract-*.ts`, and the
 `window.teamx` surface in `bridge-*.ts`.

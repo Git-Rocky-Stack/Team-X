@@ -5,9 +5,10 @@ import type {
   RunCheckpointResumeOrigin,
 } from '@team-x/shared-types';
 
+import { parseStringArray } from '../db/json-columns.js';
 import type { RunCheckpointRow, RunCheckpointsRepo } from '../db/repos/run-checkpoints.js';
 
-export const AUTOMATIC_RUN_CHECKPOINT_KINDS: RunCheckpointKind[] = [
+const AUTOMATIC_RUN_CHECKPOINT_KINDS: RunCheckpointKind[] = [
   'completion',
   'stopped',
   'timeout',
@@ -30,18 +31,6 @@ export interface CreateRunCheckpointInput {
   unresolvedApprovalRefs?: string[];
   resumeOrigin?: RunCheckpointResumeOrigin | null;
   createdAt?: number;
-}
-
-function parseJsonArray(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
-    }
-  } catch {
-    // Fall through.
-  }
-  return [];
 }
 
 function parseBlockersJson(raw: string): RunCheckpointBlocker[] {
@@ -110,8 +99,8 @@ function rowToCheckpoint(row: RunCheckpointRow): RunCheckpoint {
     progressSummary: row.progressSummary,
     blockers: parseBlockersJson(row.blockersJson),
     nextAction: row.nextAction,
-    activeArtifactRefs: parseJsonArray(row.activeArtifactRefsJson),
-    unresolvedApprovalRefs: parseJsonArray(row.unresolvedApprovalRefsJson),
+    activeArtifactRefs: parseStringArray(row.activeArtifactRefsJson),
+    unresolvedApprovalRefs: parseStringArray(row.unresolvedApprovalRefsJson),
     resumeOrigin: parseResumeOriginJson(row.resumeOriginJson),
     createdAt: row.createdAt,
   };

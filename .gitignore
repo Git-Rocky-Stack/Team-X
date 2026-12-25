@@ -74,15 +74,6 @@ prebuilds/
 .loki/signals/
 docs/Old.Claude-md-to-4-19-26.txt
 
-# spike caches (Phase 0 spikes write large heads / reports here; only
-# the trimmed fixtures in docs/spikes/S{N}-fixtures/ should be tracked)
-.spike-s1-cache/
-.spike-s2-cache/
-.spike-s3-cache/
-.spike-s4-cache/
-.spike-s4-bin/
-.spike-s5-cache/
-
 # llama.cpp runtime binaries (Option C: runtime-fetch, never committed)
 # Populated by scripts/fetch-llama-binaries.mjs at build/install time.
 apps/desktop/resources/llama-server/

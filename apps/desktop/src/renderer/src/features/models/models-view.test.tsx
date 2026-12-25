@@ -38,6 +38,7 @@ function makeBridge() {
         setSystemPrompt: vi.fn(),
         setChatTemplate: vi.fn(),
         setAdvancedParams: vi.fn(),
+        getAdvancedParams: vi.fn().mockResolvedValue(null),
         resetAdvanced: vi.fn(),
         listBySourceType: vi.fn().mockResolvedValue([]),
       },
@@ -138,7 +139,7 @@ describe('ModelsView — sub-tabs', () => {
 
   it.each([
     ['Discover', /hugging face/i],
-    ['Endpoints', /remote lan servers/i],
+    ['Endpoints', /network endpoints/i],
     ['Runtime', /hardware/i],
   ])('switches to the %s panel', async (tab, heading) => {
     const user = userEvent.setup();

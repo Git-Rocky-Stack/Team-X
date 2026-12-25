@@ -194,11 +194,14 @@ describe('createClassifierCompleteFor — bounds', () => {
     const { stream, calls } = cannedStream('{}');
     const { deps, resolveProvider } = makeDeps({ stream });
 
-    const out = await createClassifierCompleteFor({ ...deps, isBudgetBlocked: () => true })('co-1')(
-      { system: 'S', user: 'U' },
-    );
+    const isBudgetBlocked = vi.fn(() => true);
+    const out = await createClassifierCompleteFor({ ...deps, isBudgetBlocked })('co-1')({
+      system: 'S',
+      user: 'U',
+    });
 
     expect(out).toBe(CLASSIFIER_FALLBACK_REPLY);
+    expect(isBudgetBlocked).toHaveBeenCalledWith({ companyId: 'co-1', employeeId: 'sys-co-1' });
     expect(resolveProvider).not.toHaveBeenCalled();
     expect(calls).toHaveLength(0);
   });

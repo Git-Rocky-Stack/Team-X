@@ -11,7 +11,7 @@ import type {
 } from '@team-x/shared-types';
 import { RUN_CHECKPOINT_RESUMABLE_KINDS } from '@team-x/shared-types';
 
-export const DEFAULT_CONTEXT_TOKEN_BUDGET = 2200;
+const DEFAULT_CONTEXT_TOKEN_BUDGET = 2200;
 
 const DEFAULT_RECENT_TURN_BUDGET_RATIO = 0.42;
 const DEFAULT_RETRIEVAL_BUDGET_RATIO = 0.18;
@@ -50,6 +50,21 @@ const KIND_ORDER: Record<AssembledContextBlock['kind'], number> = {
 export interface PackThreadContextInput {
   context: AssembledThreadContext;
   targetTokenBudget?: number;
+  /**
+   * The message that the model is about to act on. It is packed first and whole:
+   * its last words may be the ones that matter. History and records share the rest.
+   */
+  taskMessageId?: string;
+}
+
+/** The request alone is over the limit. Cut to fit, it could ask for something else. */
+export class TaskTooLongError extends Error {
+  constructor(tokens: number, limit: number) {
+    super(
+      `Not answered, because the message takes up about ${tokens} tokens and Settings, Agents allows ${limit} for a turn. Shorten it, or raise "Context for every agent turn" there.`,
+    );
+    this.name = 'TaskTooLongError';
+  }
 }
 
 export interface ContextPackDecision {
@@ -158,21 +173,35 @@ export function createContextPackerService(deps: ContextPackerServiceDeps = {}) 
   return {
     packContext(input: PackThreadContextInput): PackedThreadContext {
       const targetTokenBudget = clampTokenBudget(input.targetTokenBudget);
-      const recentTurnBudget = Math.min(
-        targetTokenBudget,
-        Math.max(64, Math.round(targetTokenBudget * DEFAULT_RECENT_TURN_BUDGET_RATIO)),
+      const lastTurn = input.context.recentTurns.at(-1);
+      const task =
+        input.taskMessageId !== undefined && lastTurn?.messageId === input.taskMessageId
+          ? lastTurn
+          : undefined;
+      const taskTokens = task ? countTokens(task.content) : 0;
+      if (taskTokens > targetTokenBudget) throw new TaskTooLongError(taskTokens, targetTokenBudget);
+
+      const sharedBudget = targetTokenBudget - taskTokens;
+      const historyBudget = Math.min(
+        sharedBudget,
+        Math.max(64, Math.round(sharedBudget * DEFAULT_RECENT_TURN_BUDGET_RATIO)),
       );
       const retrievalBudget = Math.min(
-        targetTokenBudget,
-        Math.max(48, Math.round(targetTokenBudget * DEFAULT_RETRIEVAL_BUDGET_RATIO)),
+        sharedBudget,
+        Math.max(48, Math.round(sharedBudget * DEFAULT_RETRIEVAL_BUDGET_RATIO)),
       );
 
-      let recentTurnTokens = 0;
+      let recentTurnTokens = taskTokens;
       const packedTurns: PackedContextTurn[] = [];
-      for (let index = input.context.recentTurns.length - 1; index >= 0; index -= 1) {
-        const turn = input.context.recentTurns[index];
+      if (task) {
+        packedTurns.push({ ...task, estimatedTokens: taskTokens, truncated: false });
+        onDecision?.({ scope: 'turn', itemId: input.taskMessageId ?? '', action: 'include' });
+      }
+      const history = task ? input.context.recentTurns.slice(0, -1) : input.context.recentTurns;
+      for (let index = history.length - 1; index >= 0; index -= 1) {
+        const turn = history[index];
         if (!turn) continue;
-        const remaining = recentTurnBudget - recentTurnTokens;
+        const remaining = historyBudget - (recentTurnTokens - taskTokens);
         if (remaining <= 0) break;
         const fitted = fitTurnToBudget(turn, remaining, countTokens);
         if (!fitted) {

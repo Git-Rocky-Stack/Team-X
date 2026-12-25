@@ -52,10 +52,10 @@ describe('INTENT_LABELS', () => {
     // gate behind an explicit confirm. Their labels MUST read with
     // the action verb so a user scanning the audit log sees the
     // gravity at a glance — no euphemisms.
-    expect(INTENT_LABELS.fire_employee).toBe('Fire Employee');
-    expect(INTENT_LABELS.close_ticket).toBe('Close Ticket');
-    expect(INTENT_LABELS.end_meeting).toBe('End Meeting');
-    expect(INTENT_LABELS.promote_employee).toBe('Promote Employee');
+    expect(INTENT_LABELS.fire_employee).toBe('Fire employee');
+    expect(INTENT_LABELS.close_ticket).toBe('Close ticket');
+    expect(INTENT_LABELS.end_meeting).toBe('End meeting');
+    expect(INTENT_LABELS.promote_employee).toBe('Promote employee');
   });
 
   it('every label is unique — no collisions across intents', () => {
@@ -68,24 +68,24 @@ describe('INTENT_LABELS', () => {
     // If a palette snapshot test, E2E spec, or audit dashboard copy
     // diverges from this table, update this test with intent — but
     // NOT silently. Any change in here is a UX-visible change.
-    expect(INTENT_LABELS.hire_employee).toBe('Hire Employee');
-    expect(INTENT_LABELS.assign_ticket).toBe('Assign Ticket');
-    expect(INTENT_LABELS.create_ticket).toBe('Create Ticket');
-    expect(INTENT_LABELS.reopen_ticket).toBe('Reopen Ticket');
-    expect(INTENT_LABELS.create_project).toBe('Create Project');
-    expect(INTENT_LABELS.create_goal).toBe('Create Goal');
-    expect(INTENT_LABELS.call_meeting).toBe('Call Meeting');
-    expect(INTENT_LABELS.check_status).toBe('Check Status');
-    expect(INTENT_LABELS.show_view).toBe('Show View');
-    expect(INTENT_LABELS.search_vault).toBe('Search Vault');
-    expect(INTENT_LABELS.complex_request).toBe('Route to Agent');
+    expect(INTENT_LABELS.hire_employee).toBe('Hire employee');
+    expect(INTENT_LABELS.assign_ticket).toBe('Assign ticket');
+    expect(INTENT_LABELS.create_ticket).toBe('Create ticket');
+    expect(INTENT_LABELS.reopen_ticket).toBe('Reopen ticket');
+    expect(INTENT_LABELS.create_project).toBe('Create project');
+    expect(INTENT_LABELS.create_goal).toBe('Create goal');
+    expect(INTENT_LABELS.call_meeting).toBe('Call meeting');
+    expect(INTENT_LABELS.check_status).toBe('Check status');
+    expect(INTENT_LABELS.show_view).toBe('Show view');
+    expect(INTENT_LABELS.search_vault).toBe('Search vault');
+    expect(INTENT_LABELS.complex_request).toBe('Route to agent');
   });
 });
 
 describe('intentLabel()', () => {
   it('returns the canonical label for a known intent string', () => {
-    expect(intentLabel('hire_employee')).toBe('Hire Employee');
-    expect(intentLabel('fire_employee')).toBe('Fire Employee');
+    expect(intentLabel('hire_employee')).toBe('Hire employee');
+    expect(intentLabel('fire_employee')).toBe('Fire employee');
   });
 
   it('falls back to the raw string for unknown intents', () => {

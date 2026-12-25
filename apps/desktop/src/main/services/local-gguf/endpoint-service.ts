@@ -55,10 +55,16 @@ import type {
   InsertEndpointInput,
   UpdateEndpointConfigInput,
 } from '../../db/repos/local-model-endpoints.js';
-import type { EndpointTestResult } from '../../ipc/local-gguf-endpoint-handlers.js';
 
 import { createLocalNetworkFetch } from './local-network-fetch.js';
 import { nonLocalHostReason } from './local-network.js';
+
+/** Result of a localGguf.endpoint.test reachability probe. */
+export interface EndpointTestResult {
+  reachable: boolean;
+  latencyMs?: number;
+  error?: LocalGgufError;
+}
 
 /** Default probe budget. Long enough for a cold LAN server, short enough to feel live. */
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
@@ -139,10 +145,6 @@ export class EndpointServiceError extends Error {
     this.name = 'EndpointServiceError';
   }
 }
-
-// Host classification lives in ./local-network.ts; re-exported for callers
-// that import it from here.
-export { classifyHost, isLocalNetworkAddress, nonLocalHostReason } from './local-network.js';
 
 /**
  * Parse a candidate endpoint URL and check its scheme.
@@ -281,7 +283,7 @@ export function createEndpointService(deps: EndpointServiceDeps): EndpointServic
             },
           },
           status: 'unreachable',
-          lastError: `HTTP ${response.status} redirect${location ? ` to ${location}` : ''} — endpoints must answer /v1/models directly; redirects are not followed.`,
+          lastError: `HTTP ${response.status} redirect${location ? ` to ${location}` : ''}. Endpoints must answer /v1/models directly: redirects are not followed.`,
         };
       }
 
@@ -297,7 +299,7 @@ export function createEndpointService(deps: EndpointServiceDeps): EndpointServic
             error: { kind: 'endpoint-auth-failed', url: endpoint.baseUrl },
           },
           status: 'auth-failed',
-          lastError: `HTTP ${response.status} — authentication rejected.`,
+          lastError: `HTTP ${response.status}: authentication rejected.`,
         };
       }
 
@@ -312,7 +314,7 @@ export function createEndpointService(deps: EndpointServiceDeps): EndpointServic
           },
         },
         status: 'unreachable',
-        lastError: `HTTP ${response.status} — ${response.statusText || 'request failed'}.`,
+        lastError: `HTTP ${response.status}: ${response.statusText || 'request failed'}.`,
       };
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);

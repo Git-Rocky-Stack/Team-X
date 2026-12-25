@@ -6,34 +6,39 @@
  */
 
 import type { EmbedAdapter } from '../embed.js';
+import { postEmbedRequest, withoutTrailingSlashes } from './embed-request.js';
 
 export interface OllamaEmbedAdapterOptions {
+  /** With or without the `/api` the chat provider's base URL ends in. */
   baseURL?: string;
   model: string;
   dimension: number;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+function embedUrl(baseURL: string): string {
+  const root = withoutTrailingSlashes(baseURL).replace(/\/api$/, '');
+  return `${root}/api/embed`;
 }
 
 export function makeOllamaEmbedAdapter(opts: OllamaEmbedAdapterOptions): EmbedAdapter {
-  const baseURL = opts.baseURL ?? 'http://127.0.0.1:11434';
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const url = embedUrl(opts.baseURL ?? 'http://127.0.0.1:11434');
 
   return {
     model: opts.model,
     dimension: opts.dimension,
     async embed(texts: string[]): Promise<number[][]> {
-      const response = await fetchImpl(`${baseURL}/api/embed`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: opts.model, input: texts }),
-      });
-      if (!response.ok) {
-        const body = await response.text().catch(() => '');
-        throw new Error(`Ollama /api/embed failed: ${response.status} ${body}`);
-      }
-      const json = (await response.json()) as { embeddings?: number[][] };
-      if (!json.embeddings || !Array.isArray(json.embeddings)) {
-        throw new Error('Ollama /api/embed returned no embeddings array');
+      const json = (await postEmbedRequest({
+        service: 'Ollama',
+        url,
+        model: opts.model,
+        texts,
+        fetchImpl: opts.fetchImpl,
+        timeoutMs: opts.timeoutMs,
+      })) as { embeddings?: number[][] };
+      if (!Array.isArray(json.embeddings)) {
+        throw new Error('Ollama returned no embeddings.');
       }
       return json.embeddings;
     },

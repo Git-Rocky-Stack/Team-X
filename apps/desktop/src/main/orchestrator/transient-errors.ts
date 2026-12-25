@@ -44,7 +44,9 @@ const TRANSIENT_NETWORK_CODES = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
 ]);
 
-const FETCH_FAILED_MESSAGE = /^fetch failed$/i;
+/** `fetch` without a code, and the stream adapters when a provider hangs up early. */
+const CONNECTION_LOST_MESSAGE =
+  /^(?:fetch failed|The connection closed before the reply was complete\.)$/i;
 
 const MAX_CAUSE_DEPTH = 5;
 
@@ -240,7 +242,7 @@ export function isTransientFetchFailure(err: unknown): boolean {
     if (!(current instanceof Error)) break;
 
     const message = typeof current.message === 'string' ? current.message.trim() : '';
-    if (FETCH_FAILED_MESSAGE.test(message)) {
+    if (CONNECTION_LOST_MESSAGE.test(message)) {
       return true;
     }
 

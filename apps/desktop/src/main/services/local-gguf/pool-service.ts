@@ -171,7 +171,7 @@ export function createPoolService(deps: PoolServiceDeps): PoolService {
    * The pool's load pipeline. Runs the § 12.3 health check before every load
    * (per spec: "smoke-tests the active backend before each model load").
    */
-  async function loadModel(modelId: string): Promise<ServerHandle> {
+  async function loadModel(modelId: string, signal: AbortSignal): Promise<ServerHandle> {
     const row = deps.models.getById(modelId);
     if (!row) {
       throw new Error(`[pool-service] model not found: ${modelId}`);
@@ -224,6 +224,7 @@ export function createPoolService(deps: PoolServiceDeps): PoolService {
       flashAttention: tuned.flashAttention,
       mmap: tuned.mmap,
       mlock: tuned.mlock,
+      signal,
     });
   }
 
@@ -251,8 +252,12 @@ export function createPoolService(deps: PoolServiceDeps): PoolService {
   }
 
   async function setMaxConcurrent(n: number): Promise<void> {
-    await pool.setMaxConcurrent(n);
-    deps.settings.setMaxConcurrent(n);
+    try {
+      await pool.setMaxConcurrent(n);
+    } finally {
+      // The limit holds also when a server over it could not be stopped, so the next start keeps it.
+      if (pool.getStatus().maxConcurrent === Math.floor(n)) deps.settings.setMaxConcurrent(n);
+    }
   }
 
   async function shutdownAll(): Promise<void> {

@@ -1,0 +1,6 @@
+/** Rejects a missing setting when the adapter is built, before a run is opened. */
+export function requireText(adapter: string, name: string, value: unknown): void {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`[provider-router/${adapter}] ${name} is required and must be non-empty`);
+  }
+}

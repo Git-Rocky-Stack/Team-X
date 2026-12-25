@@ -67,8 +67,8 @@ git config --global tag.gpgSign true
 Add the same public key to GitHub as a **Signing key** (Settings → SSH and GPG keys). Then tag the release:
 
 ```bash
-git tag -s v3.5.0 -m "Team-X v3.5.0"
-git push origin v3.5.0
+git tag -s v3.6.0 -m "Team-X v3.6.0"
+git push origin v3.6.0
 ```
 
 Run the release workflow's dry run (Actions → Release → Run workflow) before you tag; see [Release Signing](release-signing.md).

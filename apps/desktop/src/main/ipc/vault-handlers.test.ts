@@ -1,6 +1,8 @@
 import type { VaultFile, VaultSearchResult } from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
+
 import type { IpcVaultService } from './handlers.js';
 import { createIpcHandlers } from './handlers.js';
 
@@ -45,36 +47,18 @@ function makeMockVaultService(): IpcVaultService {
     list: vi.fn().mockReturnValue([mockFile]),
     get: vi.fn().mockReturnValue(mockFile),
     stats: vi.fn().mockReturnValue({ fileCount: 1, totalBytes: 1024 }),
+    moveWorkspaceFolder: vi.fn().mockResolvedValue(undefined),
+    removeWorkspaceFolder: vi.fn().mockResolvedValue(undefined),
   };
 }
 
-// We build handlers with a minimal deps object that only fills the
-// vault-related slots. The non-vault handlers are never invoked in these
-// tests so we can safely use `as any` stubs.
-function buildTestHandlers(vaultService: IpcVaultService) {
-  const noop = {} as Record<string, unknown>;
-  return createIpcHandlers({
-    companiesRepo: noop as never,
-    employeesRepo: noop as never,
-    threadsRepo: noop as never,
-    messagesRepo: noop as never,
-    ticketsRepo: noop as never,
-    goalsRepo: noop as never,
-    projectsRepo: noop as never,
-    meetingsRepo: noop as never,
-    runsRepo: noop as never,
-    eventsRepo: noop as never,
-    orchestrator: noop as never,
-    meetingService: noop as never,
-    roleLookup: noop as never,
-    mcpHost: noop as never,
-    mcpServersRepo: noop as never,
-    providersService: noop as never,
-    secretsStore: noop as never,
-    settingsRepo: noop as never,
-    vaultService,
-    getHardwareProfile: () => ({ cpuCores: 4, ramGb: 16, gpuName: null, gpuVramGb: null }),
-  });
+function buildTestHandlers(vaultService: IpcVaultService, revealInFolder = vi.fn()) {
+  return createIpcHandlers(
+    makeHandlerDeps({
+      vaultService,
+      revealInFolder,
+    }),
+  );
 }
 
 describe('vault IPC handlers', () => {
@@ -128,6 +112,32 @@ describe('vault IPC handlers', () => {
 
     it('throws on empty fileId', async () => {
       await expect(handlers.vaultDownload({ fileId: '' })).rejects.toThrow('fileId is required');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // vault.reveal
+  // -------------------------------------------------------------------------
+
+  describe('vaultReveal', () => {
+    it('reveals the path the vault resolves, not one the caller supplies', async () => {
+      const revealInFolder = vi.fn();
+      await buildTestHandlers(vaultService, revealInFolder).vaultReveal({ fileId: 'file-1' });
+      expect(vaultService.retrieve).toHaveBeenCalledWith('file-1');
+      expect(revealInFolder).toHaveBeenCalledWith('/tmp/vault/abc_readme.md');
+    });
+
+    it('reveals nothing when the file is gone', async () => {
+      const revealInFolder = vi.fn();
+      vi.mocked(vaultService.retrieve).mockRejectedValue(new Error('file not found'));
+      await expect(
+        buildTestHandlers(vaultService, revealInFolder).vaultReveal({ fileId: 'file-9' }),
+      ).rejects.toThrow('file not found');
+      expect(revealInFolder).not.toHaveBeenCalled();
+    });
+
+    it('throws on empty fileId', async () => {
+      await expect(handlers.vaultReveal({ fileId: '' })).rejects.toThrow('fileId is required');
     });
   });
 

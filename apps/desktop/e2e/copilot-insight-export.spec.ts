@@ -7,12 +7,13 @@
  *   3. Force a copilot analyzer tick so at least one active insight exists.
  *   4. Open the sidebar, select the insight's category filter, and export JSON.
  *   5. Switch export scope to all companies and export CSV.
- *   6. Verify success status copy and that the sidebar remains open.
+ *   6. Verify success status copy, that each file is shown in its folder, and
+ *      that the sidebar remains open.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -23,7 +24,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, recordRevealedFiles } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -139,6 +140,7 @@ test.describe('Team-X Phase 6 — M40 copilot insight export', () => {
     expect(companyId).toBeTruthy();
 
     const category = await forceInsight(companyId);
+    const revealedFiles = await recordRevealedFiles(app);
 
     await window.locator('[data-copilot-toolbar-toggle]').click();
     const sidebar = window.locator('[data-copilot-sidebar-root]');
@@ -155,6 +157,10 @@ test.describe('Team-X Phase 6 — M40 copilot insight export', () => {
     await sidebar.locator('[data-copilot-export-scope="all"]').click();
     await sidebar.locator('[data-copilot-export-format="csv"]').click();
     await expectExportStatus('csv');
+
+    const revealed = await revealedFiles();
+    expect(revealed.map((path) => extname(path))).toEqual(['.json', '.csv']);
+    expect(revealed.every((path) => existsSync(path))).toBe(true);
 
     await expect(sidebar).toBeVisible();
   });

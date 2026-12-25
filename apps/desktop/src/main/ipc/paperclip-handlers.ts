@@ -26,8 +26,8 @@ import { join } from 'node:path';
 
 import type { PaperclipSavePackageResponse } from '@team-x/shared-types';
 
+import type { PaperclipExportBundle } from '../services/paperclip-export-folder.js';
 import type {
-  PaperclipExportBundle,
   PaperclipImportBridgeOptions,
   PaperclipImportBridgePreview,
 } from '../services/paperclip-import-bridge.js';
@@ -87,7 +87,7 @@ export function buildPaperclipHandlers(deps: PaperclipHandlersDeps): PaperclipHa
       // which directory the operator picked, and "no such file or directory"
       // with no path is the least actionable error in the app.
       const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`[ipc] ${channel}: could not read "${folderPath}" — ${detail}`);
+      throw new Error(`[ipc] ${channel}: could not read "${folderPath}": ${detail}`);
     }
 
     return deps.previewBridge(bundle, { sourceAppVersion: deps.appVersion });

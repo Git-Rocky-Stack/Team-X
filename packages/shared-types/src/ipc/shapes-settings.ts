@@ -342,8 +342,7 @@ export interface SettingsSetRagConfigRequest {
 
 /**
  * Full Enhanced AI configuration snapshot, pulled from the `ai_*`
- * keys in the settings repo. Includes LLM provider config and feature
- * toggles for Phase 2 & 3 capabilities.
+ * keys in the settings repo: the provider and model, and the switches.
  */
 export interface SettingsGetEnhancedAiConfigResponse {
   /** LLM provider id for completion calls. 'auto' lets the resolver pick. */
@@ -359,10 +358,6 @@ export interface SettingsGetEnhancedAiConfigResponse {
   longTermMemoryEnabled: boolean;
   /** Enable knowledge graph for cross-thread entity relationships. */
   knowledgeGraphEnabled: boolean;
-  /** Enable distributed tracing for observability. */
-  tracingEnabled: boolean;
-  /** Sample rate for tracing (0.0–1.0). */
-  tracingSampleRate: number;
 }
 
 /**
@@ -377,6 +372,4 @@ export interface SettingsSetEnhancedAiConfigRequest {
   semanticChunkingEnabled?: boolean;
   longTermMemoryEnabled?: boolean;
   knowledgeGraphEnabled?: boolean;
-  tracingEnabled?: boolean;
-  tracingSampleRate?: number;
 }

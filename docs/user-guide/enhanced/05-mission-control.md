@@ -21,7 +21,7 @@ Mission Control is designed for **daily operations**, not configuration or gover
 
 ## Accessing Mission Control
 
-Click **Dashboard** in the top navigation. Mission Control is the default view.
+Click **Dashboard** in the left rail. Mission Control is the default view.
 
 **Keyboard shortcut:** Press `Cmd/Ctrl+K` to open the command palette, then run `/show dashboard` to jump directly to Mission Control.
 
@@ -31,25 +31,19 @@ Click **Dashboard** in the top navigation. Mission Control is the default view.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Hero Metrics Row                                                   │
-│  ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐           │
-│  │Live  │ │Ext.  │ │Work  │ │Queue │ │Block │ │Today │           │
-│  │Runs  │ │Runtim│ │Active│ │Press.│ │Work  │ │Cost  │           │
-│  └──────┘ └──────┘ └──────┘ └──────┘ └──────┘ └──────┘           │
+│  Metrics row                                                        │
+│  Live runs | Open work | Blocked | Approvals                        │
 ├─────────────────────────────────────────────────────────────────────┤
-│  ┌─────────────────────┐  ┌──────────────────────────────────┐    │
-│  │   Agent Runs Panel  │  │    Employee Queues Panel        │    │
-│  │                     │  │                                  │    │
-│  │  • Running loops    │  │  ┌────────────────────────────┐ │    │
-│  │  • Completed runs    │  │  │ CEO (Idle)    ████░░░░░    │ │    │
-│  │  • Failed runs       │  │  │ SWE (Live)    ░░░███░░░    │ │    │
-│  │  • Status, steps,   │  │  │ PM (Blocked)  ████░░██░    │ │    │
-│  │    tokens, cost     │  │  └────────────────────────────┘ │    │
-│  │                     │  │                                  │    │
-│  └─────────────────────┘  └──────────────────────────────────┘    │
+│  Employee queues                     │  Agent runs                  │
+│  Employee      Open Active Block Done│  Label, phase, steps,        │
+│  CEO              4      0     0    2│  tokens, cost, duration      │
+│  SWE  Working     0      3     0    1│  Running / Done / Failed     │
 ├─────────────────────────────────────────────────────────────────────┤
-│  Secondary Panels (collapsible)                                     │
-│  • Copilot Insights  • Recent Commands  • Telemetry Snapshot       │
+│  External runtimes                                                  │
+├─────────────────────────────────────────────────────────────────────┤
+│  Copilot insights                    │  Recent commands             │
+├─────────────────────────────────────────────────────────────────────┤
+│  Proactive controls                  │  Telemetry, all time         │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -57,39 +51,39 @@ Click **Dashboard** in the top navigation. Mission Control is the default view.
 
 ## Hero Metrics Row
 
-The top row shows six live metrics. These update in real-time as work progresses.
+The top row shows four live metrics. They update as work progresses. Click a metric to open the view behind it.
 
 ### Metric Breakdown
 
 | Metric | What It Shows | Healthy Range | When to Worry |
 |--------|--------------|---------------|---------------|
-| **Live Runs** | Agentic loops currently in progress (command-palette, task-planner, copilot-ask) | 0-5 for small orgs | Sustained >10 indicates heavy concurrent work |
-| **External Runtimes** | Active runtime sessions (Bash, HTTP, VS Code, Cursor) + heartbeat state | Matches your configured profiles | Red heartbeat = session stalled or disconnected |
-| **Workforce Active** | Employees currently processing work (thinking, streaming, tool-calling) | 20-50% of hired staff | 0% with open queue = provider or config issue |
-| **Queue Pressure** | Total open + in-progress tickets across all employees | < 5x employee count | Sustained >10x = hire more or reassign |
-| **Blocked Work** | Tickets in blocked status awaiting resolution | < 10% of active tickets | Rising blockage = dependency or authority issue |
-| **Today Cost** | Token spend for current calendar day (resets at midnight) | Within daily budget | Approach 80% of budget = review spend rate |
+| **Live runs** | Agentic loops currently in progress (command-palette, task-planner, copilot-ask) | 0-5 for small orgs | Sustained >10 indicates heavy concurrent work |
+| **Open work** | Unfinished tickets across all employees | < 5x employee count | Sustained >10x = hire more or reassign |
+| **Blocked** | Tickets in blocked status awaiting resolution | < 10% of active tickets | Rising blockage = dependency or authority issue |
+| **Approvals** | Approvals waiting on you, or the number of budget alerts | 0 | Anything above 0 is waiting for a decision |
+
+Three related numbers are elsewhere. **Working**, at the top of the Team rail, counts employees who are busy right now. The **External runtimes** panel lists runtime sessions. **Today**, in the top bar, is today's spend; click it to open Telemetry.
 
 ### Reading the Metrics Together
 
 **Scenario 1: Healthy Execution**
 ```
-Live Runs: 2  |  External Runtimes: 0  |  Workforce Active: 3/8
-Queue Pressure: 12  |  Blocked Work: 0  |  Today Cost: $0.47
+Live runs: 2  | Team rail: Working 3 of 8
+Open work: 12  |  Blocked: 0  |  Today: $0.47
 ```
 → Work is flowing, no blockages, cost is reasonable. No action needed.
 
 **Scenario 2: Queue Saturation**
 ```
-Live Runs: 0  |  External Runtimes: 0  |  Workforce Active: 1/8
-Queue Pressure: 47  |  Blocked Work: 12  |  Today Cost: $0.12
+Live runs: 0  | Team rail: Working 1 of 8
+Open work: 47  |  Blocked: 12  |  Today: $0.12
 ```
 → Employees stuck, queue not moving. Check: (1) Provider enabled? (2) Blocked tickets clearing? (3) Employee status errors?
 
 **Scenario 3: Spend Spike**
 ```
-Live Runs: 8  |  External Runtimes: 3  |  Workforce Active: 7/8
-Queue Pressure: 23  |  Blocked Work: 2  |  Today Cost: $14.82
+Live runs: 8  | Team rail: Working 7 of 8
+Open work: 23  |  Blocked: 2  |  Today: $14.82
 ```
 → Heavy concurrent execution driving cost. Decide: (1) Let it run if urgent? (2) Throttle concurrency in Settings? (3) Check budget caps?
 
@@ -97,7 +91,7 @@ Queue Pressure: 23  |  Blocked Work: 2  |  Today Cost: $14.82
 
 ## Primary Panels
 
-Mission Control's two main panels can be shown/hidden independently. Both provide complementary views of live operations.
+Mission Control's two main panels can be shown or hidden independently.
 
 ### Agent Runs Panel
 
@@ -108,94 +102,91 @@ Shows recent agentic loop executions with live status updates.
 | Field | Meaning | Why It Matters |
 |-------|---------|----------------|
 | **Label** | Short description of what the run is doing | Quick identification without opening threads |
-| **Status** | `running` / `completed` / `failed` / `canceled` | Know at a glance if intervention is needed |
+| **Status** | A lamp reading Running, Done or Failed | Know at a glance if intervention is needed |
 | **Step Count** | Number of ReAct loops executed (plan → tool → observe) | Progress indicator; high counts may need budget tuning |
 | **Tokens** | Cumulative prompt + completion tokens used | Cost attribution; sudden spikes indicate problems |
 | **Cost** | Estimated spend for this run (based on provider pricing) | Budget monitoring; catch expensive queries early |
-| **Duration** | Wall-clock time since run started | Performance monitoring; hangs need investigation |
-| **Provider/Model** | Which LLM processed the run | Routing verification; confirm privacy tier respected |
+| **Duration** | Wall-clock time the run took | Performance monitoring; hangs need investigation |
 
 #### Interpreting Run States
 
-**Running (EXEC lamp)**
+**Running (blue lamp)**
 - Normal: Steps incrementing, duration increasing gradually
 - Abnormal: Stuck on same step for >60 seconds → possible provider hang or malformed tool call
 
-**Completed (GO lamp)**
+**Done (green lamp)**
 - Review cost and token count; if unusually high, check the thread for what happened
-- Failed runs light a steady NO-GO lamp with the error reason
 
-**Failed (NO-GO lamp)**
+**Failed (red lamp)**
+- The row shows the reason in place of the run's numbers
 - Common reasons:
-  - `budget_exhausted`: Hit step/token/timeout ceiling → increase in Settings → Runtime → Agentic Loop
-  - `timeout`: Wall-clock deadline exceeded → check provider latency or increase timeout
-  - `canceled`: User aborted → expected if intentional
+  - **Reached the limit of steps per run**, or of tokens: raise it in Settings → Agents → Run limits
+  - **Reached the time limit per run**: check how fast the provider answers, or raise the limit
+  - **Stopped before it finished**: somebody pressed Stop, or Team-X was closed
   - `provider_error`: API failure → test connection in Settings → Providers
   - `tool_error`: Repo or tool implementation issue → check console, file bug
 
 #### Click Behavior
 
-Click any run card to:
-1. **Open the full thread transcript** in Copilot Conversations ( Threads drawer)
+Click any run to:
+1. **Open the full thread transcript** in the chat drawer
 2. **Inspect each step**: plan cards, tool calls, tool results, final answer
 3. **Copy the grounded answer** for reuse in tickets, docs, or chat
 4. **Review cost attribution** for spend analysis
 
 ### Employee Queues Panel
 
-Shows durable backlog per employee layered with live activity status.
+A table of ticket counts per employee, with what each one is doing right now.
 
 #### What You See Per Employee
 
-| Element | Meaning | Lamp / Indicator |
-|---------|---------|------------------|
-| **Name + Title** | Employee identity | None |
-| **Status Lamp** | Current activity state | EXEC lamp (thinking) / HOLD lamp (blocked) / NO-GO lamp (error) / STBY lamp (idle) |
-| **Queue Bar** | Visual breakdown of ticket counts | Graphite (Open) / Scope teal (In-Progress) / Amber (Blocked) / Green (Done) |
-| **Quick Actions** | Chat bubble, ticket icon | Jump to conversation or ticket list |
+| Element | Meaning |
+|---------|---------|
+| **Employee** | Name, and the title or current activity below it |
+| **Status lamp** | Working, Blocked or Error; an idle employee has no lamp |
+| **Open, Active, Blocked, Done** | Ticket counts, one column each |
+| **Chat** | Opens the conversation with this employee |
 
-#### Reading the Queue Bar
+#### Reading the Queue Counts
 
-The horizontal bar shows four segments, left-to-right:
+Each row shows four counts, left to right:
 
 ```
 Open: ████████ (8)     In-Progress: ███ (3)     Blocked: █ (1)     Done: ██████ (6)
-   Graphite             Scope teal             Amber              Green
 ```
 
 **Healthy queue distribution:**
-- Open: 30-50% of bar (room to accept work)
-- In-Progress: 20-40% (active execution)
+- Open: 30-50% of the total (room to accept work)
+- Active: 20-40% (active execution)
 - Blocked: < 10% (dependencies resolving)
 - Done: 10-30% (completion flowing)
 
 **Warning signs:**
-- All graphite (Open only) → Employee not picking up work → Check provider, status, or availability
-- All amber (Blocked only) → Employee or workspace stalled → Investigate blockage root cause
-- Long Done segment → Work completing but not being archived/reviewed → May need attention
+- Open only: the employee is not picking up work. Check provider, status, or availability
+- Blocked only: the employee or workspace has stalled. Investigate the root cause
+- High Done count: work is completing but may not be getting reviewed
 
 #### Status Lamp Meanings
 
-Each employee row carries a stencil word-lamp for live activity, the same lamp vocabulary used across the console. Read the lamp word, not a color dot:
+A lamp with a word beside it shows live activity. The same words are used in the team rail and on the Floor:
 
 | Lamp | State | Typical Cause | Action |
 |------|-------|---------------|--------|
-| **EXEC** (teal) | Live/Active | Employee is thinking, streaming, or calling a tool | None (work in progress) |
-| **HOLD** (amber) | Blocked | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
-| **NO-GO** (red) | Error | Run failed, provider disconnected, or runtime error | Click employee → review recent runs; check provider connection |
-| **STBY** (unlit) | Idle | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
+| **Working** (blue) | Live | Employee is thinking, streaming, or calling a tool | None (work in progress) |
+| **Blocked** (amber) | Waiting for a person | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
+| **Error** (red) | Fault | Run failed, provider disconnected, or runtime error | Open the employee's chat and review recent runs; check provider connection |
+| **Idle** (unlit; left out of lists) | Resting | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
 
 #### Quick Actions
 
-- **Chat bubble**: Open 1:1 conversation with this employee
-- **Ticket stack icon**: Filter tickets by this employee's assignee
-- **Employee name**: Open profile detail (role, manager, telemetry, runtime binding)
+- **Chat**, at the end of a row: opens the 1:1 conversation with this employee
+- **Tickets**, in the panel title: opens the ticket board
 
 ---
 
 ## Secondary Panels
 
-Three collapsible panels provide additional operational context without cluttering the main view.
+Below the main panels sit External runtimes, Copilot insights, Recent commands, the proactive controls, and Telemetry. They are always shown.
 
 ### Copilot Insights
 
@@ -217,24 +208,24 @@ Shows the last 5 command-palette operations with:
 
 | Field | Meaning |
 |-------|---------|
-| **Intent** | Classified intent (e.g., `create_ticket`, `complex_request`) |
 | **Input** | What you typed |
-| **Result** | Success / Failed / Canceled |
-| **Timestamp** | When executed |
+| **Intent** | What the palette took it to mean |
+| **Time** | When it ran |
 
-**Use case:** Quick audit of recent activity. Click "Command log" to see full history.
+**Use case:** Quick audit of recent activity. Click **Full log** to open the Commands subview, which also shows whether each command worked.
 
 ### Telemetry Snapshot
 
-Miniature view of spend analytics:
+All-time totals for the workspace:
 
 | Metric | Display |
 |--------|---------|
-| **Execution pulse** | Runs per hour (last 24h) |
-| **Cost rate** | Spend per hour (current session) |
-| **Volume** | Total tokens this week |
+| **Runs** | Completed runs |
+| **Tokens** | Tokens used |
+| **Average latency** | Mean time per run |
+| **Spend** | Total cost |
 
-**Use case:** Spot spend trends before they become budget issues. Click "Telemetry" for full analytics.
+Click **Telemetry** in the panel title for full analytics.
 
 ---
 
@@ -244,9 +235,9 @@ Miniature view of spend analytics:
 
 | Button | Effect |
 |--------|--------|
-| **Agent Runs** | Show/hide the Agent Runs panel |
-| **Employee Queues** | Show/hide the Employee Queues panel |
-| **Reset Layout** | Restore both panels to visible default state |
+| **Queues** | Show or hide the Employee queues panel |
+| **Agent runs** | Show or hide the Agent runs panel |
+| **Reset** | Show both panels again; appears once you have changed the layout |
 
 **Tip:** Hide Agent Runs when queue management is your focus. Hide Queues when monitoring agentic execution is your focus.
 
@@ -254,16 +245,16 @@ Miniature view of spend analytics:
 
 | Button | Destination | Use When |
 |--------|-------------|----------|
-| **Open tickets** | Tickets tab | You need to create, reassign, or close work |
-| **Command log** | Dashboard → Commands subview | Reviewing full command-palette history |
-| **Telemetry** | Telemetry tab | Analyzing spend patterns or employee activity |
-| **Autonomy** | Autonomy tab | Checking budgets, approvals, runtime health, or running Doctor |
+| **Tickets** (Employee queues) | Tickets view | You need to create, reassign, or close work |
+| **Commands** (Agent runs), **Full log** (Recent commands) | Dashboard → Commands subview | Reviewing recent commands |
+| **Telemetry** (Telemetry, all time) | Telemetry view | Analyzing spend patterns or employee activity |
+| **Runtimes** (External runtimes) | Autonomy → Runtimes | Checking runtime sessions |
 
 ---
 
 ## Dashboard Subviews
 
-Mission Control has 5 subviews. Switch using the subview selector in the top-right of the dashboard.
+The Dashboard has 5 subviews. Switch with the tabs at the top of the view.
 
 ### 1. Mission Control (Default)
 
@@ -287,12 +278,7 @@ Chronological event feed showing every action in reverse-chronological order:
 
 ### 3. Stream
 
-Raw LLM output from all employees and runtimes. Shows:
-
-- Token streams in real-time
-- Tool calls and results
-- System messages
-- Errors
+Live output from every working employee, side by side. Each pane shows the end of the reply as it is written, and a **Chat** button that opens the full conversation. Idle employees are not shown.
 
 **Use cases:**
 - Debugging agentic loops
@@ -303,31 +289,29 @@ Raw LLM output from all employees and runtimes. Shows:
 
 ### 4. Floor
 
-Grid layout showing employee activity as cards. Each employee card displays:
+Everyone in the workspace, grouped by seniority. Each desk shows:
 
-- Avatar, name, title
-- Live status lamp (stencil word: EXEC / HOLD / NO-GO / STBY)
-- Current activity (what they're working on)
-- Quick actions (chat, assign ticket)
+- Name and title
+- A status lamp with its word: Working, Meeting, Blocked, Error or Idle
+
+Click a desk to open that employee's chat.
 
 **Use cases:**
 - "Who's doing what right now?" (at a glance)
 - Visual scan of team activity
-- Reassigning work by drag-and-drop (future feature)
 
 ### 5. Commands
 
-Dedicated view of command-palette history. Shows:
+The last 10 commands run in the workspace. Shows:
 
-- Last 100 commands (paginated)
-- Intent classification for each
-- Success/failure status
-- Filter by intent type
+- What was typed, what it was taken to mean, and who ran it
+- A lamp reading Done or Failed
+
+Click a command to copy its text. Older commands are in the Audit view.
 
 **Use cases:**
 - Audit trail of natural-language commands
-- Pattern analysis (what commands do you use most?)
-- Re-running previous commands
+- Copying a command to run it again
 
 ---
 
@@ -343,7 +327,7 @@ Use Mission Control to orient yourself at session start:
    - [ ] Cost within expected range? (verify no unexpected spend)
 
 2. **Review Employee Queues**
-   - [ ] Any employees in Error state? (red badge → investigate)
+   - [ ] Any employees in Error state? (red lamp → investigate)
    - [ ] Any employees with all-Open queues? (may need assignment or capacity review)
    - [ ] Any employees with all-Blocked queues? (dependency resolution needed)
 
@@ -375,7 +359,7 @@ Before closing Team-X:
 
 4. **Backup Consideration**
    - [ ] Any major work completed today that warrants a backup?
-   - [ ] Settings → Backup → Create Backup if yes
+   - [ ] Settings → Data → Create backup if yes
 
 ---
 
@@ -384,21 +368,21 @@ Before closing Team-X:
 ### Pattern 1: Healthy Execution Flow
 
 ```
-Morning: Queue Pressure: 23, Blocked: 0, Live Runs: 0
-Assign work → Tickets created → Employees pick up → Live Runs: 3-5
-Mid-day: Queue Pressure: 15, In-Progress bars growing, Cost: $2-3
-Afternoon: Done segments growing, Live Runs tapering
-Evening: Queue Pressure: 8, Blocked: 1, Cost: $4.50 total
+Morning: Open work: 23, Blocked: 0, Live runs: 0
+Assign work → Tickets created → Employees pick up → Live runs: 3-5
+Mid-day: Open work: 15, Active counts growing, Cost: $2-3
+Afternoon: Done counts growing, live runs tapering
+Evening: Open work: 8, Blocked: 1, Cost: $4.50 total
 ```
 
 ### Pattern 2: Queue Saturation
 
 ```
-Symptom: Queue Pressure: 67, Live Runs: 0, Workforce Active: 0
+Symptom: Open work: 67, Live runs: 0, Working: 0
 Diagnosis:
   1. Check provider enabled (Settings → Providers)
-  2. Test connection (click Test button on provider card)
-  3. Check employee status lamps (any NO-GO lamps?)
+  2. Test it (**Configure**, then **Test connection**)
+  3. Check employee status lamps (any red Error lamps?)
   4. Check for blocked tickets preventing flow
 Resolution:
   - Fix provider config OR reassign blocked work OR hire more employees
@@ -407,26 +391,26 @@ Resolution:
 ### Pattern 3: Provider Degradation
 
 ```
-Symptom: Multiple runs failing with provider_error, Live Runs stuck
+Symptom: Multiple runs failing with provider_error, live runs stuck
 Diagnosis:
   1. Open Agent Runs panel → click failed run → see error
-  2. Settings → Providers → Test Connection
+  2. Settings → Providers → **Configure** → **Test connection**
   3. Check status dashboard for provider (Anthropic/OpenAI/Ollama)
 Resolution:
   - Wait for provider recovery OR switch to backup provider
-  - Consider increasing Agentic Loop timeout for slower providers
+  - Consider increasing Seconds per run (Settings → Agents → Run limits) for slower providers
 ```
 
 ### Pattern 4: Spend Spike Detection
 
 ```
-Symptom: Today Cost: $18.47 (normally $3-5/day)
+Symptom: Today: $18.47 (normally $3-5/day)
 Diagnosis:
-  1. Agent Runs panel → sort by cost (highest first)
+  1. Agent runs panel → look for the highest cost
   2. Open expensive runs → review token count
   3. Check if agentic loops are hitting step budget repeatedly
 Resolution:
-  - Adjust Agentic Loop settings (reduce max_steps or max_tokens)
+  - Lower Steps per run or Tokens per run in Settings → Agents → Run limits
   - Review prompt complexity causing large token usage
   - Consider cheaper model for certain workloads
 ```
@@ -434,11 +418,11 @@ Resolution:
 ### Pattern 5: Blockage Cascade
 
 ```
-Symptom: Blocked Work rising (3 → 7 → 15), queues stalling
+Symptom: Blocked count rising (3 → 7 → 15), queues stalling
 Diagnosis:
-  1. Click blocked count → filter tickets by Blocked status
+  1. Click the Blocked metric → look at the Blocked column on the board
   2. Review common block reasons (same dependency? same employee?)
-  3. Employee Queues → look for all-amber queue bars
+  3. Employee queues → look for high Blocked counts
 Resolution:
   - Address root dependency (unblock upstream tickets)
   - Reassign work from blocked employee
@@ -453,29 +437,22 @@ Resolution:
 
 - `Cmd/Ctrl+K`: Open the command palette, then run `/show dashboard`, `/show tickets`, or `/show chat` to switch views
 - `Cmd/Ctrl+Shift+K`: Open Copilot
-- `Tab`: Navigate between panels
-- `Enter`: Open selected item (run card, employee row)
-- `Esc`: Close detail panels
+- `Tab`: Move between controls
+- `Enter`: Press the focused control
+- `Esc`: Close drawers and dialogs
 
-### 2. Pin the Dashboard
+### 2. Use Color to Your Advantage
 
-Keep Mission Control open in a separate window for continuous monitoring:
+Scan for **anomalies**, not details:
 
-1. Click Team-X menu (top-left on macOS, window menu on Windows)
-2. Select "New Window"
-3. Drag new window to second monitor
-4. Set to Mission Control → keep visible throughout session
+- **Red**: something failed and needs attention now
+- **Amber**: waiting for a person (blocked, needs approval, close to a limit)
+- **Blue**: live right now
+- **Green**: finished or healthy
+- **Unlit**: idle or nothing to report
+- **Blinking**: a warning nobody has acknowledged yet
 
-### 3. Use Color to Your Advantage
-
-Train your eye to scan for **anomalies**, not details:
-
-- **Red anywhere** (NO-GO lamp) → needs immediate attention (error, critical insight, blocked)
-- **Amber** (HOLD lamp) → investigate soon (blocked, warning, stagnation)
-- **Teal** (EXEC lamp) → normal activity
-- **Unlit / STBY lamp** → idle or no data (verify if expected)
-
-### 4. Set Monitoring Intervals
+### 3. Set Monitoring Intervals
 
 Based on your org size and activity:
 
@@ -483,9 +460,9 @@ Based on your org size and activity:
 |----------|-----------------|-------------|
 | Small (1-5 employees) | 2-3x/day | Cost, blockages, failed runs |
 | Medium (5-20 employees) | Hourly | Queue pressure, active runs, insights |
-| Large (20+ employees) | Continuous | Dashboard pinned, watch live metrics |
+| Large (20+ employees) | Continuous | Keep the Dashboard open, watch live metrics |
 
-### 5. Combine Views for Diagnosis
+### 4. Combine Views for Diagnosis
 
 When troubleshooting, use multiple subviews together:
 

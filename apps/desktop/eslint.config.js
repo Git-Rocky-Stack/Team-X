@@ -87,6 +87,7 @@ export default [
       },
       globals: {
         React: 'readonly',
+        __APP_VERSION__: 'readonly',
       },
     },
     plugins: {

@@ -9,7 +9,7 @@ New here? Start with **[Getting Started](./getting-started.md)**, then browse by
 Two shortcuts unlock most of the intelligence surface:
 
 - **`Cmd+K` / `Ctrl+K`**: open the natural-language command palette.
-- **`Cmd+Shift+K` / `Ctrl+Shift+K`**: toggle the Copilot sidebar.
+- **`Cmd+Shift+K` / `Ctrl+Shift+K`**: toggle the Copilot drawer.
 
 ---
 
@@ -26,16 +26,16 @@ Two shortcuts unlock most of the intelligence surface:
 - [Managing Projects](./managing-projects.md): The Goals → Projects → Tickets hierarchy and the kanban board that tracks accountable work.
 - [Scheduling and Calendar](./scheduling-and-calendar.md): The Schedule calendar layer: ticket due dates, project/goal targets, reminders, and future agent wakeups.
 - [Using the Vault](./using-the-vault.md): Local file storage with SHA256 integrity, FTS5 search, ticket attachments, and agent-created deliverables.
-- [Backup and Restore](./backup-and-restore.md): Create portable `.teamx-backup` archives of your database and vault, and restore from them.
+- [Backup and Restore](./backup-and-restore.md): Copy your database and vault files into a dated folder, and restore from it.
 - [Configuring Providers](./configuring-providers.md): Add any of the 9 supported LLM providers, set privacy tiers, and choose a runtime strategy.
 - [Command Palette](./command-palette.md): The `Ctrl/Cmd+K` natural-language command surface: 15 intents, local-first classification, a destructive-action gate, and audited history.
 
 ## Intelligence & Autonomy
 
 - [Agentic Loop](./agentic-loop.md): How conversational, multi-hop questions at `Cmd+K` plan, call read-only org tools, and return grounded answers (the shared foundation beneath Planner, Copilot, and Self-Improvement).
-- [Task Planner](./task-planner.md): The write-side agentic surface: decompose projects, delegate with deterministic workload scoring, and review deliverables behind an amber confirmation gate.
+- [Task Planner](./task-planner.md): The write-side agentic surface: decompose projects, delegate with deterministic workload scoring, and review deliverables behind a confirmation gate.
 - [Copilot Service](./copilot-service.md): The background proactive analyst that ticks on a cadence and surfaces operational, cost, org, workflow, and anomaly insights.
-- [Copilot UI](./copilot-ui.md): Consume Copilot insights via the `Cmd+Shift+K` sidebar and dashboard widget, with feedback, category/severity filters, and CSV/JSON export.
+- [Copilot UI](./copilot-ui.md): Consume Copilot insights in the `Cmd+Shift+K` drawer and on Mission Control, with feedback, category/severity filters, and CSV/JSON export.
 - [Autonomy Control Plane](./autonomy-control-plane.md): The governance control plane: Doctor, Benchmarks, Improve, Runtimes, Routines, budgets, approvals, and artifacts.
 
 ## Deep-Dive Chapters
@@ -45,7 +45,7 @@ Two shortcuts unlock most of the intelligence surface:
 - [06 · Command Palette](./enhanced/06-command-palette.md): When to type vs. click, with side-by-side time-saved comparisons.
 - [07 · Tickets & Work Management](./enhanced/07-tickets-and-work.md): The unit of accountable work, plus tickets-vs-chat guidance.
 - [12 · Copilot: Proactive Intelligence](./enhanced/12-copilot.md): What to use the Copilot for and how it differs from Mission Control.
-- [13 · Autonomy Control Plane](./enhanced/13-autonomy-control-plane.md): The explicit, governed, supervisable autonomy philosophy and its subviews.
+- [13 · Autonomy Control Plane](./enhanced/13-autonomy-control-plane.md): The explicit, governed, supervisable autonomy philosophy and its tabs.
 
 ## Scenarios
 
@@ -71,8 +71,8 @@ Two shortcuts unlock most of the intelligence surface:
 - [Troubleshooting](./troubleshooting.md): Fixes for installation, runtime/agent, and provider-connection issues.
 - [Glossary](./glossary.md): Definitions of Team-X terminology and concepts.
 - [Keyboard Shortcuts](./keyboard-shortcuts.md): The complete, authoritative shortcut surface (two global shortcuts plus the palette).
-- [CLI Reference](./cli-reference.md): Reference for the natural-language Command Palette, and why there is no separate command-line tool.
-- [Migration Guide](./migration-guide.md): Move to Team-X from other AI-workforce tools, PM systems, and freelance platforms.
+- [Command Reference](./cli-reference.md): Every palette command on one page, and why there is no command-line tool.
+- [Migration Guide](./migration-guide.md): Move work to Team-X from another tool.
 - [Accessibility Guide](./accessibility-guide.md): Accessibility features, how to use them, and inclusive-content best practices.
 
 ## Video Scripts

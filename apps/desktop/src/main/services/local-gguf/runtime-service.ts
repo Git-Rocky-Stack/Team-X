@@ -101,6 +101,8 @@ export interface RuntimeService {
   getBinariesVersion(): Promise<string>;
   resolveActiveBinary(): Promise<ResolvedBinary>;
   getRankedBackends(): GpuBackend[];
+  /** For a quit: a probe that is still running stores nothing after this. */
+  dispose(): void;
 }
 
 /**
@@ -155,6 +157,7 @@ export function createRuntimeService(deps: RuntimeServiceDeps): RuntimeService {
 
   let cachedInventory: GpuInventory | null = null;
   let rankedBackends: GpuBackend[] = [];
+  let disposed = false;
 
   /** Probe → cache inventory → re-rank → persist top backend as auto-detected. */
   async function probeAndRank(): Promise<GpuInventory> {
@@ -162,13 +165,13 @@ export function createRuntimeService(deps: RuntimeServiceDeps): RuntimeService {
     cachedInventory = inventory;
     rankedBackends = rank(inventory);
     const top = rankedBackends[0] ?? 'cpu';
-    deps.settings.updateBackend(top, true);
+    if (!disposed) deps.settings.updateBackend(top, true);
     return inventory;
   }
 
   async function init(): Promise<void> {
     await probeAndRank();
-    deps.settings.setLlamaBinariesVersion(deps.binariesVersion);
+    if (!disposed) deps.settings.setLlamaBinariesVersion(deps.binariesVersion);
   }
 
   async function getInventory(): Promise<GpuInventory> {
@@ -303,5 +306,8 @@ export function createRuntimeService(deps: RuntimeServiceDeps): RuntimeService {
     getBinariesVersion,
     resolveActiveBinary,
     getRankedBackends,
+    dispose: () => {
+      disposed = true;
+    },
   };
 }

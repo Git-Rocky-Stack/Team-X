@@ -94,7 +94,7 @@ beforeEach(() => {
 describe('PrivateOperatorSection — plan rendering', () => {
   it('shows the exposure the plan resolved to, not the one that was requested', async () => {
     renderSection();
-    await waitFor(() => expect(screen.getByText('localhost-only')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('This machine only')).toBeVisible());
   });
 
   it('lists every guardrail the plan carries', async () => {
@@ -109,7 +109,7 @@ describe('PrivateOperatorSection — plan rendering', () => {
 
   it('renders a blocked action together with the reason it was refused', async () => {
     renderSection();
-    await waitFor(() => expect(screen.getByText('secrets.write')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('Change secrets')).toBeVisible());
     expect(
       screen.getByText('Secret changes are the final stage and stay disabled by default.'),
     ).toBeVisible();
@@ -117,7 +117,7 @@ describe('PrivateOperatorSection — plan rendering', () => {
 
   it('renders an allowed action with its reason', async () => {
     renderSection();
-    await waitFor(() => expect(screen.getByText('mission-control.read')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('Read Mission Control')).toBeVisible());
     expect(
       screen.getByText('Read-only mobile Mission Control is the first enabled capability.'),
     ).toBeVisible();
@@ -125,9 +125,8 @@ describe('PrivateOperatorSection — plan rendering', () => {
 });
 
 /**
- * Scoped to the status well: per-action rows carry their own GO / HOLD lamps,
- * so an unscoped getByText('GO') matches several nodes and would pass even if
- * the overall-status lamp were missing entirely.
+ * Scoped to the status lamp: per-action rows carry their own Blocked lamps, so
+ * an unscoped query would pass even if the overall status were missing entirely.
  */
 function statusWell(container: HTMLElement): HTMLElement {
   const well = container.querySelector<HTMLElement>('[data-private-operator-status]');
@@ -136,12 +135,12 @@ function statusWell(container: HTMLElement): HTMLElement {
 }
 
 describe('PrivateOperatorSection — status lamp', () => {
-  it('burns GO when the plan is ready', async () => {
+  it('says Ready when the plan is ready', async () => {
     const { container } = renderSection();
-    await waitFor(() => expect(within(statusWell(container)).getByText('GO')).toBeVisible());
+    await waitFor(() => expect(within(statusWell(container)).getByText('Ready')).toBeVisible());
   });
 
-  it('burns NO-GO and surfaces the warnings when the plan is blocked', async () => {
+  it('says Blocked and surfaces the warnings when the plan is blocked', async () => {
     plan.mockResolvedValue(
       makePlan({
         status: 'blocked',
@@ -150,14 +149,16 @@ describe('PrivateOperatorSection — status lamp', () => {
       }),
     );
     const { container } = renderSection();
-    await waitFor(() => expect(within(statusWell(container)).getByText('NO-GO')).toBeVisible());
+    await waitFor(() => expect(within(statusWell(container)).getByText('Blocked')).toBeVisible());
     expect(screen.getByText('Refusing private operator bind host "0.0.0.0".')).toBeVisible();
   });
 
-  it('burns HOLD when the plan is only partially allowed', async () => {
+  it('says Partly allowed when the plan is only partially allowed', async () => {
     plan.mockResolvedValue(makePlan({ status: 'warning' }));
     const { container } = renderSection();
-    await waitFor(() => expect(within(statusWell(container)).getByText('HOLD')).toBeVisible());
+    await waitFor(() =>
+      expect(within(statusWell(container)).getByText('Partly allowed')).toBeVisible(),
+    );
   });
 });
 
@@ -167,7 +168,7 @@ describe('PrivateOperatorSection — exposure control', () => {
     renderSection();
     await waitFor(() => expect(plan).toHaveBeenCalled());
 
-    await user.click(screen.getByRole('button', { name: /tailscale/i }));
+    await user.click(screen.getByRole('radio', { name: 'Tailscale' }));
 
     await waitFor(() =>
       expect(plan).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'tailscale' })),
@@ -180,17 +181,11 @@ describe('PrivateOperatorSection — exposure control', () => {
     expect(plan).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'localhost' }));
   });
 
-  it('marks the active exposure with aria-pressed so it is not colour-only', async () => {
+  it('marks the active exposure as the checked choice so it is not colour-only', async () => {
     renderSection();
     await waitFor(() => expect(plan).toHaveBeenCalled());
-    expect(screen.getByRole('button', { name: /localhost/i })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByRole('button', { name: /tailscale/i })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    expect(screen.getByRole('radio', { name: 'This machine' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Tailscale' })).not.toBeChecked();
   });
 });
 

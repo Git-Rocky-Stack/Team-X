@@ -29,16 +29,20 @@ describe('PRODUCTION_CSP', () => {
     expect(PRODUCTION_CSP).not.toMatch(/localhost|127\.0\.0\.1|ws:|http:/);
   });
 
-  it('closes the plugin, base-tag, form and framing vectors', () => {
+  it('closes the plugin, base-tag, form and frame vectors', () => {
     for (const d of [
       "object-src 'none'",
       "base-uri 'none'",
       "form-action 'none'",
       "frame-src 'none'",
-      "frame-ancestors 'none'",
     ]) {
       expect(PRODUCTION_CSP).toContain(d);
     }
+  });
+
+  it('has no directive that a <meta> policy cannot carry', () => {
+    // The browser ignores these there and logs an error on every launch.
+    expect(PRODUCTION_CSP).not.toMatch(/frame-ancestors|report-uri|sandbox/);
   });
 });
 

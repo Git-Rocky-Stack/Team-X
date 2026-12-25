@@ -1,6 +1,6 @@
 # Scheduling and Calendar
 
-The Schedule subtab is Team-X's calendar layer for accountable work. It lives under **Projects > Schedule** because schedule items are usually tied to goals, projects, tickets, and the employees responsible for moving them forward.
+The Schedule tab is Team-X's calendar layer for accountable work. It lives under **Projects > Schedule** because schedule items are usually tied to goals, projects, tickets, and the employees responsible for moving them forward.
 
 Use Schedule when you need to see what is due, create a future reminder, or queue an employee wakeup for a later date. Do not rely on chat-only reminders for work that should remain accountable.
 
@@ -18,7 +18,7 @@ These source-derived entries are read-only in the calendar. Change the date by e
 
 ## Creating Manual Schedule Items
 
-Click **Add** in the Schedule subtab to create a manual calendar item.
+Click **Schedule Work** in the Schedule tab to create a manual calendar item.
 
 You can set:
 
@@ -31,7 +31,7 @@ You can set:
 - Optional **assignee**
 - Optional link to a ticket, project, or goal
 
-Manual schedule items appear in the week calendar and the agenda. You can complete or delete them directly from either view.
+Manual schedule items appear in the week calendar. Click one to open it, then edit it, mark it done or delete it.
 
 ## Future Agent Wakeups
 
@@ -39,21 +39,21 @@ Assign a manual schedule item to an employee when that item should wake an agent
 
 When an assignee is present, Team-X creates a durable wakeup request tied to the schedule item. The wakeup includes the company context plus any linked ticket, project, or goal so the agent wakes with the right work context.
 
+Editing an item moves its wakeup with it. Once the employee has been woken, only a new start time or a new assignee wakes somebody again; correcting the title or the notes does not repeat the work.
+
+A wakeup that fails is tried again up to three times, with longer waits in between. After that Team-X stops trying.
+
 If no assignee is selected, the schedule item remains visible on the calendar but does not queue an agent wakeup.
 
 ## Calendar Views
 
-The Schedule subtab has two operating views:
+The Schedule tab shows one week at a time. **Previous**, **Today** and **Next** move between weeks.
 
-- **7-day calendar**: daily columns for the selected week, with Today highlighted.
-- **Agenda**: a sortable list of active calendar items, with overdue items surfaced first.
+- **Overdue**: entries whose date has passed, listed above the week.
+- **The week**: one column per day, with today marked **Today**.
+- **After this week**: what is coming later, listed below the week.
 
-The summary counters help you scan pressure quickly:
-
-- **Today**: active items due today.
-- **Overdue**: active scheduled items whose start date has passed.
-- **Next 14 days**: active work coming due soon.
-- **Agent wakes**: manual scheduled items that have assignees.
+Click any entry to see its time, assignee and linked work.
 
 ## Recommended Workflow
 

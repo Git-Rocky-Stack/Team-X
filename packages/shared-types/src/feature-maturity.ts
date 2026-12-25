@@ -15,7 +15,7 @@ export interface FeatureMaturityEntry {
   maturity: FeatureMaturity;
   /** `local-only`: nothing leaves this machine, whatever the UI calls it. */
   scope: 'local-only' | 'on-device';
-  /** Short label for the badge, e.g. "Preview · local only". */
+  /** Short label for the badge, e.g. "Preview, local only". */
   badge: string;
   /** One honest sentence: what the surface actually does today. */
   summary: string;
@@ -27,7 +27,7 @@ export const FEATURE_MATURITY = {
   cloudWorkspaceLink: {
     maturity: 'preview',
     scope: 'local-only',
-    badge: 'Preview · local only',
+    badge: 'Preview, local only',
     summary:
       'Linking reserves workspace and tenant ids on this device. There is no hosted service yet, so nothing is uploaded or synced.',
     acceptance: [
@@ -38,7 +38,7 @@ export const FEATURE_MATURITY = {
   operatorInvites: {
     maturity: 'preview',
     scope: 'local-only',
-    badge: 'Preview · local only',
+    badge: 'Preview, local only',
     summary:
       'Invites are recorded on this device. None is sent, and the invitee cannot accept from another machine.',
     acceptance: [
@@ -49,7 +49,7 @@ export const FEATURE_MATURITY = {
   sharedCloudIdentity: {
     maturity: 'preview',
     scope: 'local-only',
-    badge: 'Preview · local only',
+    badge: 'Preview, local only',
     summary:
       'Cloud operator identities are modelled here for future hosted supervision; nothing authenticates them yet.',
     acceptance: [
@@ -60,7 +60,7 @@ export const FEATURE_MATURITY = {
   retrievalReranker: {
     maturity: 'preview',
     scope: 'on-device',
-    badge: 'Preview · lexical',
+    badge: 'Preview, lexical',
     summary:
       'Retrieval reranks candidates by word overlap with the query, not with a learned cross-encoder model.',
     acceptance: [

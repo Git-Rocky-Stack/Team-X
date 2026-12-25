@@ -50,7 +50,7 @@ telemetry, and exports the current insight set locally.
      role capability taxonomy reconciled in M36 and M37-R, while the locked
      four-weight formula stays intact."*
 4. **Open the Copilot sidebar.**
-   - Click the toolbar Sparkles button or use `Cmd+Shift+K`.
+   - Click the top-bar Copilot key or use `Cmd+Shift+K`.
    - Stable target: `data-copilot-toolbar-toggle`.
    - Sidebar root: `data-copilot-sidebar-root`.
 5. **Generate and dismiss repeated cost insights.**
@@ -124,7 +124,7 @@ telemetry, and exports the current insight set locally.
 | Attribute | Location |
 |---|---|
 | `data-step-kind="answer"` | Command palette step log |
-| `data-copilot-toolbar-toggle` | Sparkles toolbar button |
+| `data-copilot-toolbar-toggle` | top-bar Copilot key |
 | `data-copilot-sidebar-root` | Copilot sidebar root |
 | `data-copilot-category="cost"` | Copilot insight card category marker |
 | `data-copilot-feedback-suggestion` | Feedback suggestion container |

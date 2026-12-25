@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { CompanyPackage, CompanySettings } from '@team-x/shared-types';
-import { validateCompanyPackage } from '@team-x/shared-types';
+import type { CompanyPackage, CompanySettings, SkillAssignment } from '@team-x/shared-types';
+import { SAFE_LEVEL_GRANTS, validateCompanyPackage } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBudgetsRepo } from '../db/repos/budgets.js';
@@ -32,8 +32,8 @@ import {
   skillAssignments,
   tickets,
 } from '../db/schema.js';
-import type { TestDbHandle } from '../db/test-helpers.js';
-import { makeTestDb } from '../db/test-helpers.js';
+import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { present } from '../test-utils/present.js';
 
 import {
   type CompanyPortabilityServiceDeps,
@@ -434,6 +434,7 @@ function createService(overrides: Partial<CompanyPortabilityServiceDeps> = {}) {
       listAssignments: (companyId: string) =>
         skillAssignmentsRepo.listByCompany(companyId).map((assignment) => ({
           ...assignment,
+          source: assignment.source as SkillAssignment['source'],
         })),
     },
     skillAssignmentsRepo,
@@ -444,6 +445,9 @@ function createService(overrides: Partial<CompanyPortabilityServiceDeps> = {}) {
     ensureSystemForCompany,
     exportRootDir,
     appVersion: '2.0.0',
+    roleLookup: { getSpec: () => null },
+    // sql.js cannot nest transactions. company-portability-import.test.ts uses the real driver.
+    runInTransaction: (work) => work(),
     now: () => new Date('2026-04-23T18:30:00.000Z'),
     ...overrides,
   });
@@ -510,7 +514,7 @@ describe('company-portability-service', () => {
           key: 'apiKey',
           version: 'latest',
         },
-        TEAM_X_MODE: 'autonomous',
+        TEAM_X_MODE: PORTABILITY_REDACTED_VALUE,
       },
       headers: PORTABILITY_REDACTED_VALUE,
     });
@@ -809,7 +813,7 @@ describe('company-portability-service', () => {
     expect(importedProjects).toHaveLength(1);
     expect(importedProjects[0]?.goalId).not.toBe('goal-1');
     expect(importedProjects[0]?.leadId).toBe(importedEngineer?.id ?? null);
-    expect(projectsRepo.listTickets(importedProjects[0].id)).toHaveLength(1);
+    expect(projectsRepo.listTickets(present(importedProjects[0]).id)).toHaveLength(1);
 
     const runtimeProfiles = runtimeProfilesRepo.listByCompany(imported.companyId);
     expect(runtimeProfiles).toHaveLength(1);
@@ -856,9 +860,8 @@ describe('company-portability-service', () => {
     );
 
     const importedGrants = authorityRepo.listByCompany(imported.companyId);
-    expect(importedGrants).toHaveLength(2);
-    expect(importedGrants.map((grant) => grant.scopeId)).toEqual(
-      expect.arrayContaining([imported.companyId, importedExtensions[0]?.id ?? '']),
+    expect(importedGrants.map(({ scopeId, resourceId }) => [scopeId, resourceId])).toEqual(
+      SAFE_LEVEL_GRANTS.map(({ resourceId }) => [imported.companyId, resourceId]),
     );
 
     expect(ensureSystemForCompany).toHaveBeenCalledWith(imported.companyId);
