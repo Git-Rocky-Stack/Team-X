@@ -16,6 +16,7 @@ import { createEmployeesRepo } from '../db/repos/employees.js';
 import { createEventsRepo } from '../db/repos/events.js';
 import { createMessagesRepo } from '../db/repos/messages.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
+import { createTicketsRepo } from '../db/repos/tickets.js';
 import type { TestDbHandle } from '../db/test-helpers.js';
 import { makeTestDb } from '../db/test-helpers.js';
 
@@ -33,9 +34,12 @@ interface Fixture {
   employeesRepo: ReturnType<typeof createEmployeesRepo>;
   companiesRepo: ReturnType<typeof createCompaniesRepo>;
   threadsRepo: ReturnType<typeof createThreadsRepo>;
+  ticketsRepo: ReturnType<typeof createTicketsRepo>;
   companyId: string;
   employeeId: string;
   systemAgentId: string;
+  /** Open, and nobody's. */
+  ticketId: string;
   orchestratorMock: MockedObject<ProactiveDispatcherDeps['orchestrator']>;
   budgetGovernanceMock: MockedObject<NonNullable<ProactiveDispatcherDeps['budgetGovernance']>>;
 }
@@ -51,6 +55,7 @@ async function buildFixture(): Promise<Fixture> {
   const employeesRepo = createEmployeesRepo(ctx.db);
   const threadsRepo = createThreadsRepo(ctx.db);
   const messagesRepo = createMessagesRepo(ctx.db);
+  const ticketsRepo = createTicketsRepo(ctx.db);
   const eventsRepo = createEventsRepo(ctx.db);
   const bus = createEventBus({ repo: eventsRepo });
 
@@ -81,6 +86,13 @@ async function buildFixture(): Promise<Fixture> {
     isSystem: true,
   });
 
+  const ticketId = ticketsRepo.create({
+    companyId,
+    title: 'Report',
+    reporterId: systemAgentId,
+    reporterKind: 'system',
+  });
+
   const budgetGovernanceMock = {
     assertExecutionAllowed: vi.fn().mockResolvedValue({
       allowed: true,
@@ -96,11 +108,13 @@ async function buildFixture(): Promise<Fixture> {
     employeesRepo,
     companiesRepo,
     threadsRepo,
+    ticketsRepo,
     companyId,
     employeeId,
     systemAgentId,
+    ticketId,
     orchestratorMock: {
-      enqueueChat: vi.fn().mockResolvedValue(undefined),
+      enqueueChat: vi.fn(async ({ onStarted }) => onStarted?.()),
       isCompanyPaused: vi.fn().mockReturnValue(false),
     },
     budgetGovernanceMock,
@@ -123,6 +137,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -169,6 +184,7 @@ describe('createProactiveDispatcher', () => {
         threadId: result.threadId,
         employeeId: f.systemAgentId,
         userMessageId: result.userMessageId,
+        onStarted: expect.any(Function),
       });
 
       // Verify proactive.work_started event was emitted
@@ -194,6 +210,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -205,8 +222,8 @@ describe('createProactiveDispatcher', () => {
         companyId: f.companyId,
         employeeId: f.systemAgentId,
         trigger: 'work_scan',
-        triggerId: 'ticket-456',
-        sourceTicketId: 'ticket-456',
+        triggerId: f.ticketId,
+        sourceTicketId: f.ticketId,
       });
 
       expect(result.success).toBe(true);
@@ -216,9 +233,9 @@ describe('createProactiveDispatcher', () => {
       expect(workStartedEvents[0]).toEqual(
         expect.objectContaining({
           payload: expect.objectContaining({
-            triggerId: 'ticket-456',
+            triggerId: f.ticketId,
             triggerKind: 'work_scan',
-            ticketId: 'ticket-456',
+            ticketId: f.ticketId,
           }),
         }),
       );
@@ -228,6 +245,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -256,14 +274,14 @@ describe('createProactiveDispatcher', () => {
           companyId: f.companyId,
           employeeId: f.systemAgentId,
           trigger: 'work_scan',
-          triggerId: 'ticket-456',
-          sourceTicketId: 'ticket-456',
+          triggerId: f.ticketId,
+          sourceTicketId: f.ticketId,
         }),
       );
 
       const ticketMessages = f.messagesRepo.listByThread(ticketResult.threadId);
-      expect(ticketMessages[0]?.content).toContain('Work on ticket');
-      expect(ticketMessages[0]?.content).toContain('ticket-456');
+      expect(ticketMessages[0]?.content).toContain(`Work on ticket ${f.ticketId}: Report`);
+      expect(ticketMessages[0]?.content).toContain('The ticket has no description.');
     });
   });
 
@@ -272,6 +290,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -318,6 +337,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -344,6 +364,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -373,6 +394,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -425,6 +447,7 @@ describe('createProactiveDispatcher', () => {
     const dispatcher = createProactiveDispatcher({
       orchestrator: f.orchestratorMock,
       threadsRepo: f.threadsRepo,
+      ticketsRepo: f.ticketsRepo,
       messagesRepo: f.messagesRepo,
       employeesRepo: f.employeesRepo,
       companiesRepo: f.companiesRepo,
@@ -454,6 +477,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -500,6 +524,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -530,6 +555,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -553,6 +579,7 @@ describe('createProactiveDispatcher', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -614,6 +641,7 @@ describe('proactive-dispatch — audit fidelity (F6)', () => {
       const dispatcher = createProactiveDispatcher({
         orchestrator: f.orchestratorMock,
         threadsRepo: f.threadsRepo,
+        ticketsRepo: f.ticketsRepo,
         messagesRepo: f.messagesRepo,
         employeesRepo: f.employeesRepo,
         companiesRepo: f.companiesRepo,
@@ -641,6 +669,7 @@ describe('proactive-dispatch — audit fidelity (F6)', () => {
     const dispatcher = createProactiveDispatcher({
       orchestrator: f.orchestratorMock,
       threadsRepo: f.threadsRepo,
+      ticketsRepo: f.ticketsRepo,
       messagesRepo: f.messagesRepo,
       employeesRepo: f.employeesRepo,
       companiesRepo: f.companiesRepo,

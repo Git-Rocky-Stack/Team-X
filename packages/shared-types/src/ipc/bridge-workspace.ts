@@ -103,6 +103,7 @@ import type {
   ListRoutineRunsRequest,
   ListRunCheckpointsRequest,
   PackThreadContextRequest,
+  PendingReplies,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   ReconnectCloudWorkspaceRequest,
@@ -474,8 +475,14 @@ export interface TeamXApiWorkspace {
     /** Return every message in a thread, oldest-first, mapped to ChatMessage shape. */
     list(threadId: string): Promise<ChatMessage[]>;
 
-    /** Best-effort stop for the active direct-message turn on a thread. */
+    /**
+     * Stops the reply that is being written in a thread, or gives up what waits
+     * in it when there is none.
+     */
     stop(req: StopChatRequest): Promise<StopChatResponse>;
+
+    /** Whether a reply is being written in a thread, and what waits for one. */
+    getPending(threadId: string): Promise<PendingReplies>;
 
     /**
      * Resolve (or lazily create) the user↔employee DM thread for the

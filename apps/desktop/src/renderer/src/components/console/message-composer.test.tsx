@@ -33,6 +33,18 @@ describe('MessageComposer', () => {
     expect(field).toHaveValue('');
   });
 
+  it.each([
+    ['added below', ' and more', 'and more'],
+    ['changed', '{Backspace}{Backspace}p', 'help'],
+  ])('keeps what was %s while the message was on its way', async (_label, typed, left) => {
+    const { onSend, field } = setup();
+    await userEvent.type(field, 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.type(field, typed);
+    act(onSend.mock.calls[0]?.[1] as () => void);
+    expect(field).toHaveValue(left);
+  });
+
   it('has nothing to send while empty or already sending', async () => {
     const { field } = setup({ pending: true });
     await userEvent.type(field, 'hello{Control>}{Enter}{/Control}');

@@ -15,6 +15,7 @@ import type {
   SendChatResponse,
   TelemetryRunKind,
   TestProviderConnectionResponse,
+  WaitingMessage,
 } from '@team-x/shared-types';
 
 import type { CompanyRow, UpdateCompanyInput } from '../../db/repos/companies.js';
@@ -62,6 +63,8 @@ import type {
   ThreadWithMembers,
 } from '../../db/repos/threads.js';
 import type { CreateTicketInput, TicketRow, UpdateTicketInput } from '../../db/repos/tickets.js';
+import type { TurnRequestsRepo } from '../../db/repos/turn-requests.js';
+import type { CalledOff } from '../../orchestrator/contracts.js';
 import type { createMeetingService } from '../../orchestrator/meeting-service.js';
 import type { AuthorityResolverService } from '../../services/authority-resolver-service.js';
 import type { ExtensionsRegistryService } from '../../services/extensions-registry-service.js';
@@ -227,6 +230,9 @@ export interface IpcTicketsRepo {
   setThreadId(id: string, threadId: string): void;
   close(id: string): void;
   reopen(id: string): void;
+  recordRemoval(ticketId: string, employeeId: string): void;
+  clearRemoval(ticketId: string, employeeId: string): void;
+  wasRemoved(ticketId: string, employeeId: string): boolean;
 }
 
 export interface IpcTicketAttachmentsRepo {
@@ -345,8 +351,12 @@ export interface IpcOrchestrator {
     userMessageId: string;
   }): Promise<void>;
   stopThread(threadId: string): boolean;
+  listWaiting(threadId: string): WaitingMessage[];
+  isReplying(threadId: string): boolean;
   /** Gives up every turn that waits in a workspace. */
   dropQueuedTurns(companyId: string): void;
+  /** Ends the turns that wait for a schedule entry, or for somebody's part in a conversation. */
+  callOff(what: CalledOff): void;
   updateConcurrency(args: {
     slots?: number;
     providerCaps?: Record<string, number>;
@@ -441,6 +451,9 @@ export interface IpcHandlerDeps {
   goalsRepo: IpcGoalsRepo;
   projectsRepo: IpcProjectsRepo;
   scheduleItemsRepo: IpcScheduleItemsRepo;
+  turnRequestsRepo: Pick<TurnRequestsRepo, 'add'>;
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  runInTransaction: <T>(work: () => T) => T;
   agentWakeupRequestsRepo?: IpcAgentWakeupRequestsRepo;
   meetingsRepo: IpcMeetingsRepo;
   orgEdgesRepo: IpcOrgEdgesRepo;

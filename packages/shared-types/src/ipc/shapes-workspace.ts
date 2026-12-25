@@ -546,6 +546,27 @@ export interface StopChatRequest {
 
 export interface StopChatResponse {
   stopped: boolean;
+  /** A reply was being written. An event says when it has ended; for what only waited none comes. */
+  isEnding: boolean;
+}
+
+export interface PendingRepliesRequest {
+  threadId: string;
+}
+
+/** A message that an employee was asked to answer and has not begun with. */
+export interface WaitingMessage {
+  messageId: string;
+  /** What it waits for, for the person to read. Null when it is simply not its turn yet. */
+  heldBecause: string | null;
+}
+
+/** What is on its way in a thread. A window that has just opened missed the events that say so. */
+export interface PendingReplies {
+  /** A reply is being written, though it may not have said anything yet. */
+  isReplying: boolean;
+  /** Oldest first. */
+  waiting: WaitingMessage[];
 }
 
 export interface HireEmployeeRequest {

@@ -1,7 +1,8 @@
 // packages/local-gguf-runtime/src/runtime/server-lifecycle.test.ts
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { ServerLifecycleError, spawnServer } from './server-lifecycle';
+import { createLruPool } from '../pool/lru-pool';
+import { ServerLifecycleError, ServerStillRunningError, spawnServer } from './server-lifecycle';
 
 function makeFakeProc() {
   const proc = new EventEmitter() as EventEmitter & {
@@ -13,7 +14,10 @@ function makeFakeProc() {
   proc.stdout = new EventEmitter();
   proc.stderr = new EventEmitter();
   proc.pid = 12345;
-  proc.kill = vi.fn().mockReturnValue(true);
+  proc.kill = vi.fn((signal?: string) => {
+    if (signal === 'SIGKILL') setImmediate(() => proc.emit('exit', null, signal));
+    return true;
+  });
   return proc;
 }
 
@@ -340,6 +344,28 @@ describe('spawnServer process handling', () => {
     return { proc, handle, args: spawnFn.mock.calls[0]?.[1] as string[] };
   }
 
+  it('fails to start when it ends right after its ready line, and starts anew the next time', async () => {
+    const processes = [makeFakeProc(), makeFakeProc()];
+    const spawnFn = vi.fn(() => processes[spawnFn.mock.calls.length - 1]);
+    const pool = createLruPool(
+      { loadModel: () => spawnServer({ ...OPTIONS, spawnFn: spawnFn as never }) },
+      1,
+    );
+    const first = pool.acquire('model');
+    setImmediate(() => {
+      processes[0]?.stderr.emit('data', Buffer.from('model loaded\n'));
+      processes[0]?.emit('exit', 1, null);
+    });
+    await expect(first).rejects.toMatchObject({
+      error: { kind: 'server-spawn-failed', exitCode: 1, stderr: 'model loaded\n' },
+    });
+    expect(pool.getStatus().loaded).toEqual([]);
+
+    setImmediate(() => processes[1]?.stderr.emit('data', Buffer.from('model loaded\n')));
+    await expect(pool.acquire('model')).resolves.toBeDefined();
+    expect(spawnFn).toHaveBeenCalledTimes(2);
+  });
+
   it('gives --flash-attn the value b9371 requires', async () => {
     const on = await startServer({ flashAttention: true });
     expect(on.args[on.args.indexOf('--flash-attn') + 1]).toBe('on');
@@ -353,10 +379,6 @@ describe('spawnServer process handling', () => {
 
   it('kills a server that ignores the request to stop', async () => {
     const { proc, handle } = await startServer();
-    proc.kill = vi.fn((signal?: string) => {
-      if (signal === 'SIGKILL') setImmediate(() => proc.emit('exit', null, 'SIGKILL'));
-      return true;
-    });
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -374,16 +396,55 @@ describe('spawnServer process handling', () => {
     ]);
   });
 
-  it('gives up waiting for a process that never reports its exit', async () => {
-    const { handle } = await startServer();
+  /** Runs `act` while nothing ends the process, and waits as long as it takes. */
+  async function whileRefused(proc: ReturnType<typeof makeFakeProc>, act: () => Promise<unknown>) {
+    const { kill } = proc;
+    proc.kill = vi.fn(() => false);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const stopped = handle.stop();
+      const outcome = act().catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect(stopped).resolves.toBeUndefined();
+      return await outcome;
     } finally {
       vi.useRealTimers();
+      proc.kill = kill;
     }
+  }
+
+  it('says so when a process cannot be stopped, and can try again', async () => {
+    const { proc, handle } = await startServer();
+    let hasExited = false;
+    void handle.exited.then(() => {
+      hasExited = true;
+    });
+
+    const error = await whileRefused(proc, () => handle.stop());
+    expect(error).toBeInstanceOf(ServerStillRunningError);
+    expect(error).toMatchObject({
+      server: { pid: 12345 },
+      message: expect.stringMatching(/process 12345\) could not be stopped/),
+    });
+    expect(hasExited).toBe(false);
+
+    await handle.stop('SIGKILL');
+    await handle.exited;
+  });
+
+  it('reports a server that failed to load and cannot be stopped either', async () => {
+    const proc = makeFakeProc();
+    const controller = new AbortController();
+    const error = await whileRefused(proc, () => {
+      const starting = spawnServer({
+        ...OPTIONS,
+        spawnFn: vi.fn().mockReturnValue(proc) as never,
+        signal: controller.signal,
+      });
+      controller.abort(new Error('quitting'));
+      return starting;
+    });
+    if (!(error instanceof ServerStillRunningError)) throw error;
+    await error.server.stop('SIGKILL');
+    await error.server.exited;
   });
 
   it('kills a server that is still loading when the load is aborted', async () => {

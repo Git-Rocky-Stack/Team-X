@@ -252,8 +252,12 @@ export function createPoolService(deps: PoolServiceDeps): PoolService {
   }
 
   async function setMaxConcurrent(n: number): Promise<void> {
-    await pool.setMaxConcurrent(n);
-    deps.settings.setMaxConcurrent(n);
+    try {
+      await pool.setMaxConcurrent(n);
+    } finally {
+      // The limit holds also when a server over it could not be stopped, so the next start keeps it.
+      if (pool.getStatus().maxConcurrent === Math.floor(n)) deps.settings.setMaxConcurrent(n);
+    }
   }
 
   async function shutdownAll(): Promise<void> {

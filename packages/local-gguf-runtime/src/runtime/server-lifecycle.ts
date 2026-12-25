@@ -27,11 +27,28 @@ export interface SpawnServerOptions {
   onLog?: (chunk: string, stream: 'stdout' | 'stderr') => void;
 }
 
-export interface ServerHandle {
-  port: number;
+export interface ServerProcess {
   pid: number;
-  baseUrl: string;
+  /** Resolves once the process has ended. Rejects with `ServerStillRunningError` when it does not. */
   stop: (signal?: 'SIGTERM' | 'SIGKILL') => Promise<void>;
+  /** Resolves when the process ends, whenever and for whatever reason. */
+  exited: Promise<void>;
+}
+
+/** A server that was told to stop and killed, and has not ended. It still holds its memory. */
+export class ServerStillRunningError extends Error {
+  constructor(public readonly server: ServerProcess) {
+    super(
+      `A local model server (process ${server.pid}) could not be stopped and still takes up memory. ` +
+        `End process ${server.pid} yourself, or try again.`,
+    );
+    this.name = 'ServerStillRunningError';
+  }
+}
+
+export interface ServerHandle extends ServerProcess {
+  port: number;
+  baseUrl: string;
   onCrash: (cb: (info: { exitCode: number | null; stderr: string }) => void) => void;
 }
 
@@ -54,31 +71,54 @@ const READY_LINE_REGEX =
 // uncapped buffer is an unbounded heap-growth (OOM) vector in the host process.
 const STDERR_RETAIN_BYTES = 65_536;
 
-function hasExited(proc: ChildProcess): boolean {
-  // `!= null`: injected fake processes leave these undefined while running.
-  return proc.exitCode != null || proc.signalCode != null;
-}
-
-function killQuietly(proc: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
-  try {
-    proc.kill(signal);
-  } catch {
-    /* already dead */
-  }
-}
-
-function exitsWithin(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
-  if (hasExited(proc)) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const finish = (exited: boolean) => {
-      clearTimeout(timer);
-      proc.removeListener('exit', onExit);
-      resolve(exited);
+/** Follows a process from its start, so that its end is never missed. */
+function followProcess(proc: ChildProcess): ServerProcess {
+  let wasTold = false;
+  let hasEnded = false;
+  const exited = new Promise<void>((resolve) => {
+    const end = () => {
+      hasEnded = true;
+      resolve();
     };
-    const onExit = () => finish(true);
-    const timer = setTimeout(() => finish(false), timeoutMs);
-    proc.once('exit', onExit);
+    proc.once('exit', end);
+    // An error that no signal of ours caused means that the process never started.
+    proc.once('error', () => {
+      if (!wasTold) end();
+    });
   });
+
+  function kill(signal: 'SIGTERM' | 'SIGKILL'): void {
+    wasTold = true;
+    try {
+      proc.kill(signal);
+    } catch {
+      // It is gone, or it cannot be killed. Its exit tells which.
+    }
+  }
+
+  async function endsWithin(timeoutMs: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    await Promise.race([exited, timeout]);
+    clearTimeout(timer);
+    return hasEnded;
+  }
+
+  const server: ServerProcess = {
+    pid: proc.pid ?? -1,
+    exited,
+    async stop(signal = 'SIGTERM') {
+      if (hasEnded) return;
+      kill(signal);
+      if (await endsWithin(STOP_GRACE_MS)) return;
+      kill('SIGKILL');
+      if (await endsWithin(KILL_WAIT_MS)) return;
+      throw new ServerStillRunningError(server);
+    },
+  };
+  return server;
 }
 
 export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandle> {
@@ -89,6 +129,7 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
   const proc = spawnFn(opts.binaryPath, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
   }) as ChildProcess;
+  const server = followProcess(proc);
 
   let stderrBuf = '';
   let stdoutBuf = '';
@@ -131,13 +172,19 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
     }
   });
 
-  await waitForReadyOrExit(
-    proc,
-    () => ready,
-    () => stderrBuf,
-    opts.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
-    opts.signal,
-  );
+  try {
+    await waitForReadyOrExit(
+      proc,
+      () => ready,
+      () => stderrBuf,
+      opts.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
+      opts.signal,
+    );
+  } catch (error) {
+    // Too slow, or no longer wanted. A server that is still loading has nothing to finish.
+    await server.stop('SIGKILL');
+    throw error;
+  }
 
   if (proc.pid === undefined) {
     throw new ServerLifecycleError({
@@ -163,16 +210,12 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
   });
 
   return {
+    ...server,
     port: opts.port,
-    pid: proc.pid,
     baseUrl: `http://127.0.0.1:${opts.port}`,
-    async stop(signal = 'SIGTERM') {
+    stop(signal) {
       stopped = true;
-      if (hasExited(proc)) return;
-      killQuietly(proc, signal);
-      if (await exitsWithin(proc, STOP_GRACE_MS)) return;
-      killQuietly(proc, 'SIGKILL');
-      await exitsWithin(proc, KILL_WAIT_MS);
+      return server.stop(signal);
     },
     onCrash(cb) {
       // Deliver immediately if the process already crashed before this
@@ -216,10 +259,11 @@ function buildArgs(opts: SpawnServerOptions): string[] {
  *   (a) isReady() returns true → resolves
  *   (b) proc emits 'error' (e.g. ENOENT — bad binary path) → rejects immediately
  *       with the spawn error, instead of waiting out the full timeout
- *   (c) proc emits 'exit' before ready → rejects with server-spawn-failed
- *       (unless the ready-line landed in the same tick — ready wins)
- *   (d) timeoutMs elapses without ready → kills proc, rejects
- *   (e) `signal` aborts → kills proc, rejects with the abort reason
+ *   (c) proc emits 'exit' first → rejects with server-spawn-failed, also when
+ *       its ready line came just before: nobody can use a server that has ended
+ *   (d) timeoutMs elapses without ready → rejects
+ *   (e) `signal` aborts → rejects with the abort reason
+ * The caller ends a process that is left running.
  *
  * Timer/listener-leak safety: `settle()` runs once (guarded by `settled`),
  * clears BOTH timers, and removes every listener it registered.
@@ -244,19 +288,14 @@ function waitForReadyOrExit(
       );
 
     const onExit = (code: number | null) => {
-      // Ready-line may have landed in the same tick as exit — ready wins.
-      if (isReady()) settle(() => resolve());
-      else settle(() => rejectSpawnFailed(code));
+      settle(() => rejectSpawnFailed(code));
     };
     const onError = (err: Error) => {
       // Spawn-level failure (ENOENT, EACCES). Surface it now, don't time out.
       settle(() => rejectSpawnFailed(null, err.message));
     };
     const onAbort = () => {
-      settle(() => {
-        killQuietly(proc, 'SIGKILL');
-        reject(signal?.reason);
-      });
+      settle(() => reject(signal?.reason));
     };
 
     const settle = (fn: () => void) => {
@@ -279,10 +318,7 @@ function waitForReadyOrExit(
     }, 50);
 
     const timeoutHandle = setTimeout(() => {
-      settle(() => {
-        killQuietly(proc, 'SIGKILL');
-        rejectSpawnFailed(null);
-      });
+      settle(() => rejectSpawnFailed(null));
     }, timeoutMs);
   });
 }

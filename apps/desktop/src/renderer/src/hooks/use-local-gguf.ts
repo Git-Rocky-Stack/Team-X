@@ -283,7 +283,8 @@ export function useSetMaxConcurrent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (n: number) => ipc.localGguf.pool.setMaxConcurrent(n),
-    onSuccess: () => {
+    // Also after an error: the limit holds although a server over it would not stop.
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: KEYS.pool });
       // Capacity is persisted in the runtime settings too.
       qc.invalidateQueries({ queryKey: KEYS.runtimeSettings });

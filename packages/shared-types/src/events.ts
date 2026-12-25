@@ -550,11 +550,7 @@ export interface TaskDelegationPendingPayload {
   assigneeScore: number;
 }
 
-/**
- * Emitted when an operator denies a pending delegation in the inbox.
- * The pending row is closed; no ticket was created. Includes the
- * operator id and optional rationale so the audit log records the why.
- */
+/** Emitted when an operator denies a pending delegation in the inbox. No ticket was created. */
 export interface TaskDelegationRejectedPayload {
   pendingDelegationId: string;
   planId: string;
@@ -585,6 +581,8 @@ export interface ReviewCompletedPayload {
   summary: string;
   planId: string | null;
   escalated: boolean;
+  /** The ticket was reopened or finished anew meanwhile, so the verdict counts for nothing. */
+  superseded?: boolean;
 }
 
 // ---------------------------------------------------------------------------

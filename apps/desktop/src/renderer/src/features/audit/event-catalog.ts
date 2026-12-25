@@ -216,7 +216,11 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   },
   'review.completed': {
     tone: 'go',
-    detail: (p) => [words(p.outcome), p.escalated === true && 'escalated'],
+    detail: (p) => [
+      words(p.outcome),
+      p.escalated === true && 'escalated',
+      p.superseded === true && 'too late to count',
+    ],
   },
 
   'copilot.insight': {

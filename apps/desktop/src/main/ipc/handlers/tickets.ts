@@ -343,6 +343,7 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       const employee = validateTicketParticipant(ticket, req.employeeId, 'tickets.addParticipant');
       assertEmployed(employee, 'tickets.addParticipant');
       const threadId = ensureTicketThread(ticket);
+      ticketsRepo.clearRemoval(req.ticketId, req.employeeId);
       const added = ensureTicketMember(threadId, req.employeeId, 'employee');
       const changedAt = Date.now();
 
@@ -397,6 +398,9 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
         'tickets.removeParticipant',
       );
       const threadId = ticket.threadId;
+      ticketsRepo.recordRemoval(req.ticketId, req.employeeId);
+      // First, so that nobody who is off the ticket is still asked about it.
+      if (threadId) orchestrator.callOff({ threadId, employeeId: req.employeeId });
       const wasMember = threadId
         ? threadsRepo
             .listMembers(threadId)

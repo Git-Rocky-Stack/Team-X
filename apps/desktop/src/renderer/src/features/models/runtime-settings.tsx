@@ -107,6 +107,8 @@ function MaxLoadedField() {
   const text = draft ?? saved?.toString() ?? '';
   const count = /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
   const isValid = count >= MIN_LOADED && count <= MAX_LOADED;
+  // A server that would not stop can be told again, although the limit is stored already.
+  const canApply = isValid && saved !== undefined && (count !== saved || save.isError);
 
   function apply() {
     // Back to mirroring the stored value once it is stored.
@@ -123,7 +125,7 @@ function MaxLoadedField() {
         className="field flex h-10 items-stretch overflow-hidden text-body-sm"
         onSubmit={(event) => {
           event.preventDefault();
-          if (isValid && count !== saved) apply();
+          if (canApply) apply();
         }}
       >
         <input
@@ -138,7 +140,7 @@ function MaxLoadedField() {
         <button
           type="submit"
           className="field-key disabled:opacity-50"
-          disabled={!isValid || saved === undefined || count === saved || save.isPending}
+          disabled={!canApply || save.isPending}
         >
           Apply
         </button>

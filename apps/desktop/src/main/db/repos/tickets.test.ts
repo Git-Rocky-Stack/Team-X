@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
@@ -206,6 +206,20 @@ describe('tickets repo', () => {
       const ticket = tickets.getById(id);
       expect(ticket?.status).toBe('open');
       expect(ticket?.closedAt).toBeNull();
+    });
+
+    it('says whether it did, and leaves a ticket that was finished again since', () => {
+      const id = tickets.create({ companyId, title: 'T', reporterId: 'rocky' });
+      expect(tickets.reopen(id)).toBe(false);
+      vi.useFakeTimers({ now: 1000 });
+      tickets.close(id);
+      expect(tickets.reopen(id, 1000)).toBe(true);
+      vi.setSystemTime(2000);
+      tickets.close(id);
+      vi.useRealTimers();
+
+      expect(tickets.reopen(id, 1000)).toBe(false);
+      expect(tickets.getById(id)).toMatchObject({ status: 'done', closedAt: 2000 });
     });
   });
 });

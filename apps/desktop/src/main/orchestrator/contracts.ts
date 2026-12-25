@@ -7,14 +7,14 @@
  */
 
 import type { ProviderStreamFn } from '@team-x/provider-router';
-import type { ApprovalItemStatus, PauseReason } from '@team-x/shared-types';
+import type { ApprovalItemStatus, PauseReason, WaitingMessage } from '@team-x/shared-types';
 
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 import type { GetOrCreateEmployeeDmThreadInput, ThreadRow } from '../db/repos/threads.js';
-import type { TurnRequestsRepo } from '../db/repos/turn-requests.js';
+import type { TurnRequestsRepo, TurnSource } from '../db/repos/turn-requests.js';
 import type { ContextAssemblerService } from '../services/context-assembler-service.js';
 import type { ContextPackerService } from '../services/context-packer-service.js';
 import type { RunCheckpointService } from '../services/run-checkpoint-service.js';
@@ -95,6 +95,7 @@ export interface OrchestratorTicketsRepo {
     companyId: string;
     title: string;
     description: string;
+    status: string;
     assigneeId: string | null;
     threadId: string | null;
   } | null;
@@ -102,9 +103,16 @@ export interface OrchestratorTicketsRepo {
     id: string;
     companyId: string;
     assigneeId: string | null;
+    status: string;
+    closedAt: number | null;
   } | null;
   assign(id: string, assigneeId: string): void;
   setThreadId(id: string, threadId: string): void;
+  wasRemoved(ticketId: string, employeeId: string): boolean;
+}
+
+export interface OrchestratorScheduleItemsRepo {
+  getById(id: string): { status: string; assigneeId: string | null; startsAt: number } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +199,10 @@ export interface EnqueueChatArgs {
    * can correlate a failed turn back to the triggering user message.
    */
   userMessageId: string;
+  /** What the turn is for, when that can be called off while it waits. */
+  source?: TurnSource;
+  /** Called once its run is open. A turn that nobody needs any more ends without it. */
+  onStarted?: () => void;
 }
 
 export interface EnqueueAgentReplyArgs {
@@ -199,6 +211,9 @@ export interface EnqueueAgentReplyArgs {
   /** The id of the agent message that triggered this reply. */
   triggerMessageId: string;
 }
+
+/** What no longer needs a turn: a schedule entry, or somebody's part in a conversation. */
+export type CalledOff = { scheduleItemId: string } | { threadId: string; employeeId: string };
 
 export interface MeetingTurnArgs {
   threadId: string;
@@ -213,9 +228,9 @@ export interface Orchestrator {
   /**
    * Queue a chat turn for the given employee. Returns a Promise that
    * resolves when the turn has fully completed (assistant message
-   * persisted, runs row closed, `work.completed` emitted), or rejects
-   * if the provider errors out, a lookup fails, or the orchestrator is
-   * in shutdown.
+   * persisted, runs row closed, `work.completed` emitted) or is no longer
+   * needed, or rejects if the provider errors out, a lookup fails, the
+   * request cannot be stored, or the orchestrator is in shutdown.
    */
   enqueueChat(args: EnqueueChatArgs): Promise<void>;
 
@@ -235,8 +250,17 @@ export interface Orchestrator {
    */
   runMeetingTurn(args: MeetingTurnArgs): Promise<void>;
 
-  /** Best-effort cancel for the active turn on a thread. */
+  /**
+   * Stops the turn that runs in a thread; what waits behind it goes on. When none
+   * runs, gives up everything that waits. False when there was nothing to stop.
+   */
   stopThread(threadId: string): boolean;
+
+  /** What waits for an answer in a thread, oldest first, until its run starts. */
+  listWaiting(threadId: string): WaitingMessage[];
+
+  /** Whether a reply is being written in a thread: its run is open, and an event will say when it ends. */
+  isReplying(threadId: string): boolean;
 
   /** Stop dispatching new work. In-flight turns continue to completion. */
   pause(): void;
@@ -266,6 +290,9 @@ export interface Orchestrator {
 
   /** Give up every turn that waits in a workspace. One that runs goes on to its end. */
   dropQueuedTurns(companyId: string): void;
+
+  /** End the turns that wait for something a person has called off. One that runs goes on. */
+  callOff(what: CalledOff): void;
 
   /**
    * Stop for good: refuse new turns, give the running ones a moment to finish,
@@ -302,6 +329,8 @@ export interface BuildOrchestratorOptions {
       companyId: string;
       employeeId?: string | null;
       routineId?: string | null;
+      /** The conversation, which may be about a ticket that a routine pays for. */
+      threadId?: string | null;
       executionKind: 'routine' | 'agentic' | 'copilot';
     }): Promise<{
       allowed: boolean;
@@ -318,8 +347,12 @@ export interface BuildOrchestratorOptions {
   companiesRepo: OrchestratorCompaniesRepo;
   threadsRepo: OrchestratorThreadsRepo;
   ticketsRepo?: OrchestratorTicketsRepo;
+  /** Tells whether a turn for a schedule entry is still wanted. */
+  scheduleItemsRepo?: OrchestratorScheduleItemsRepo;
   /** Keeps the queue for the next start, should the app close on it. */
   turnRequestsRepo: Pick<TurnRequestsRepo, 'add' | 'remove'>;
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  runInTransaction: <T>(work: () => T) => T;
   calcCost: CostCalculator;
   resolveSystemPrompt: ResolveSystemPrompt;
   resolveProvider: ResolveProvider;

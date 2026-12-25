@@ -37,7 +37,10 @@ export function MessageComposer({
 
   function send() {
     if (!ready) return;
-    onSend(content, () => setText(''));
+    // What was typed since is the next message.
+    onSend(content, () =>
+      setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now)),
+    );
     field.current?.focus();
   }
 

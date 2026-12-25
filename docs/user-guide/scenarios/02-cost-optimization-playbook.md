@@ -601,7 +601,7 @@ Create Budget
 - Applies to: Company
 - Monthly cap, USD: 300
 - Warn at, percent: 80
-- Ask me above, USD: optional; past this amount, work waits for approval
+- Ask me above, USD: optional; past this amount, work waits for approval. Without it, the cap is final
 ```
 
 **Operator saves budget configuration.**

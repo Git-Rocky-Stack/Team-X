@@ -18,12 +18,27 @@ import { isUserCancelledTurnError, rowToChatMessage, rowToEvent } from './mapper
 
 export type ChatHandlers = Pick<
   IpcHandlers,
-  'chatSend' | 'chatList' | 'chatStop' | 'chatResolveThread' | 'chatListThreads' | 'eventsList'
+  | 'chatSend'
+  | 'chatList'
+  | 'chatStop'
+  | 'chatGetPending'
+  | 'chatResolveThread'
+  | 'chatListThreads'
+  | 'eventsList'
 >;
 
 export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
-  const { companiesRepo, employeesRepo, threadsRepo, messagesRepo, eventsRepo, orchestrator, bus } =
-    ctx;
+  const {
+    companiesRepo,
+    employeesRepo,
+    threadsRepo,
+    messagesRepo,
+    turnRequestsRepo,
+    eventsRepo,
+    orchestrator,
+    bus,
+    runInTransaction,
+  } = ctx;
   return {
     async chatSend({ threadId, employeeId, content }) {
       if (typeof employeeId !== 'string' || employeeId.length === 0) {
@@ -75,14 +90,25 @@ export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
 
       // Append the user's message — this gives us the id we hand the
       // orchestrator (which uses it for correlation in `work.failed`
-      // payloads) and return to the renderer.
-      const messageId = messagesRepo.append({
-        threadId: resolvedThreadId,
-        authorId: HUMAN_USER_ID,
-        authorKind: 'user',
-        content,
+      // payloads) and return to the renderer. Its place in the queue is stored
+      // with it: a message that is acknowledged is answered, also after a
+      // restart, and one that is not has left nothing behind to send twice.
+      const messageId = runInTransaction(() => {
+        const id = messagesRepo.append({
+          threadId: resolvedThreadId,
+          authorId: HUMAN_USER_ID,
+          authorKind: 'user',
+          content,
+        });
+        turnRequestsRepo.add({
+          kind: 'chat',
+          threadId: resolvedThreadId,
+          employeeId,
+          messageId: id,
+        });
+        threadsRepo.updateLastMessageAt(resolvedThreadId, Date.now());
+        return id;
       });
-      threadsRepo.updateLastMessageAt(resolvedThreadId, Date.now());
 
       // Kick off the assistant turn. CRITICAL: do NOT await the
       // returned Promise. `orchestrator.enqueueChat` resolves when the
@@ -167,7 +193,18 @@ export function createChatHandlers(ctx: HandlerContext): ChatHandlers {
       if (typeof threadId !== 'string' || threadId.length === 0) {
         throw new Error('[ipc] chat.stop: threadId is required');
       }
-      return { stopped: orchestrator.stopThread(threadId) };
+      const isEnding = orchestrator.isReplying(threadId);
+      return { stopped: orchestrator.stopThread(threadId), isEnding };
+    },
+
+    async chatGetPending({ threadId }) {
+      if (typeof threadId !== 'string' || threadId.length === 0) {
+        throw new Error('[ipc] chat.getPending: threadId is required');
+      }
+      return {
+        isReplying: orchestrator.isReplying(threadId),
+        waiting: orchestrator.listWaiting(threadId),
+      };
     },
 
     async chatResolveThread({ employeeId }) {

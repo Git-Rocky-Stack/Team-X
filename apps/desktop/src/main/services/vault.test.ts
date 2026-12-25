@@ -119,10 +119,10 @@ function makeFakeRepo(options: { throwOnCreate?: boolean; throwOnDelete?: boolea
       if (options.throwOnDelete) throw new Error('db delete failed');
       rows.delete(id);
     },
-    isPathInUse(companyId: string, vaultPath: string): boolean {
-      return [...rows.values()].some(
-        (row) => row.companyId === companyId && row.vaultPath === vaultPath,
-      );
+    listPathsLike(companyId: string, sha256: string): string[] {
+      return [...rows.values()]
+        .filter((row) => row.companyId === companyId && row.sha256 === sha256)
+        .map((row) => row.vaultPath);
     },
     search() {
       return [];

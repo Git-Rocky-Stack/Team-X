@@ -53,6 +53,8 @@ interface Fixture {
   /** The name of somebody whose model fails, or never answers. */
   failFor: string | null;
   hangFor: string | null;
+  /** Fired while their prompt is being prepared. */
+  leavesFirst: string | null;
 }
 
 /**
@@ -101,12 +103,16 @@ async function buildFixture(
     title: 'CTO',
   });
 
-  const control: Pick<Fixture, 'prompts' | 'toolsOffered' | 'refusal' | 'failFor' | 'hangFor'> = {
+  const control: Pick<
+    Fixture,
+    'prompts' | 'toolsOffered' | 'refusal' | 'failFor' | 'hangFor' | 'leavesFirst'
+  > = {
     prompts: [],
     toolsOffered: [],
     refusal: null,
     failFor: null,
     hangFor: null,
+    leavesFirst: null,
   };
 
   const orchestrator = buildOrchestrator({
@@ -117,8 +123,12 @@ async function buildFixture(
     companiesRepo,
     threadsRepo,
     turnRequestsRepo: createTurnRequestsRepo(ctx.db),
+    runInTransaction: (work) => ctx.db.transaction(work),
     calcCost: () => '0.001',
-    resolveSystemPrompt: async ({ employee }) => `You are ${employee.name}.`,
+    resolveSystemPrompt: async ({ employee }) => {
+      if (control.leavesFirst === employee.name) employeesRepo.fire(employee.id);
+      return `You are ${employee.name}.`;
+    },
     budgetGovernance: {
       assertExecutionAllowed: async () => ({
         allowed: control.refusal === null,
@@ -364,6 +374,13 @@ describe('meeting service', () => {
       const { meetingId, threadId } = await call();
       await f.meetingService.roundsSettled(meetingId);
       expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
+    });
+
+    it('goes on with the others when somebody leaves just before they speak', async () => {
+      f.leavesFirst = 'Alice';
+      const { meetingId, threadId } = await call();
+      await f.meetingService.roundsSettled(meetingId);
+      expect(said(threadId)).toEqual([['Bob', 'Bob speaks']]);
     });
 
     it('goes no further when the person stops the one who is speaking', async () => {

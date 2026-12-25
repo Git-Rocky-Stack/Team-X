@@ -253,7 +253,7 @@ export async function run(stream: ProviderStreamFn, args: Partial<StreamArgs> = 
     text: '',
     calls: [] as { toolName: string; args: unknown }[],
     results: [] as { toolName: string; result: unknown }[],
-    requests: [] as RequestUsage[],
+    requests: [] as Array<RequestUsage | null>,
     thinking: '',
     usage: undefined as StreamUsage | undefined,
     cutShort: false,
@@ -268,7 +268,7 @@ export async function run(stream: ProviderStreamFn, args: Partial<StreamArgs> = 
       const { delta, thinking, toolCall, toolResult, request, usage, cutShort } = event;
       if (delta !== undefined) seen.text += delta;
       if (thinking !== undefined) seen.thinking += thinking;
-      if (request) seen.requests.push(request);
+      if (request !== undefined) seen.requests.push(request);
       if (toolCall) seen.calls.push({ toolName: toolCall.toolName, args: toolCall.args });
       if (toolResult) {
         seen.results.push({ toolName: toolResult.toolName, result: toolResult.result });

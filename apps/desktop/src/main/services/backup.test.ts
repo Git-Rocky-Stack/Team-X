@@ -255,6 +255,25 @@ describe('BackupService create and restore', () => {
     expect(titles(paths.dbPath)).toEqual(['in the log', 'kept']);
   });
 
+  it('leaves out a write-ahead log that was put next to a finished backup', async () => {
+    const backups = service();
+    const { backupPath } = await backups.create();
+    const copy = path.join(backupPath, 'team-x.sqlite');
+    const later = path.join(root, 'later.sqlite');
+    await fs.copyFile(copy, later);
+    const db = new Database(later);
+    db.exec("insert into notes values ('from another day')");
+    await fs.copyFile(`${later}-wal`, `${copy}-wal`);
+    db.close();
+    await fs.rm(later);
+    await backups.restore(backupPath);
+    live.close();
+
+    expect(await applyRestore()).toBe(true);
+
+    expect(titles(paths.dbPath)).toEqual(['kept']);
+  });
+
   it('refuses a folder that is not a backup', async () => {
     const folder = path.join(root, 'holiday');
     await fs.mkdir(folder);
@@ -496,6 +515,62 @@ describe('BackupService create and restore', () => {
       });
     });
 
+    describe('and its list of files does not say so', () => {
+      interface Listed {
+        fileCount: number;
+        totalSizeBytes: number;
+        vaults: Array<{ files: Array<{ path: string; sizeBytes: number }> }>;
+      }
+      const editManifest = async (change: (manifest: Listed) => void) => {
+        const file = path.join(backupPath, 'manifest.json');
+        const manifest = JSON.parse(await read(file)) as Listed;
+        change(manifest);
+        await fs.writeFile(file, JSON.stringify(manifest));
+      };
+      const listOf = (manifest: Listed) => manifest.vaults[0]?.files ?? [];
+      const harm: Array<[string, (manifest: Listed) => void]> = [
+        ['leaves a file out', (manifest) => void listOf(manifest).shift()],
+        ['leaves every file out', (manifest) => void manifest.vaults.splice(0)],
+        [
+          'has one file twice instead of two',
+          (manifest) => {
+            const files = listOf(manifest);
+            const twice = files[0] as Listed['vaults'][0]['files'][0];
+            manifest.totalSizeBytes += twice.sizeBytes - (files[1]?.sizeBytes ?? 0);
+            files[1] = twice;
+          },
+        ],
+      ];
+
+      it.each(harm)('is refused before the restart when it %s', async (_what, change) => {
+        await editManifest(change);
+        await expect(service().restore(backupPath)).rejects.toThrow('not complete');
+        expect(restartApp).not.toHaveBeenCalled();
+        live.close();
+        await expectUntouched();
+      });
+
+      it.each(harm)('changes nothing when it %s after the restart', async (_what, change) => {
+        await service().restore(backupPath);
+        live.close();
+        await editManifest(change);
+        await expect(applyRestore()).rejects.toThrow('not complete');
+        await expectUntouched();
+      });
+
+      it('changes nothing when only the database still knows of the file', async () => {
+        await editManifest((manifest) => {
+          const [left] = listOf(manifest).splice(0, 1);
+          manifest.fileCount -= 1;
+          manifest.totalSizeBytes -= left?.sizeBytes ?? 0;
+        });
+        await service().restore(backupPath);
+        live.close();
+        await expect(applyRestore()).rejects.toThrow('plan.md');
+        await expectUntouched();
+      });
+    });
+
     it('is refused when a newer version of the app made it', async () => {
       const file = path.join(backupPath, 'manifest.json');
       await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await read(file)), version: '3' }));
@@ -620,8 +695,9 @@ describe('BackupService create and restore', () => {
     });
   });
 
-  it('leaves the files of a file manager out of a backup', async () => {
+  it('leaves the files of a file manager and unfinished uploads out of a backup', async () => {
     await fs.writeFile(vaultFile('.DS_Store'), 'finder');
+    await fs.writeFile(vaultFile('.upload-4f1c'), 'half a file that is being added');
     const { backupPath } = await service().create();
     expect(await fs.readdir(path.join(backupPath, 'companies/acme/vault'))).toEqual([
       'plan.md',
@@ -634,6 +710,8 @@ describe('BackupService create and restore', () => {
     const file = path.join(backupPath, 'manifest.json');
     const manifest = JSON.parse(await read(file));
     manifest.vaults[0].files.push({ path: 'sub/.DS_Store', sizeBytes: 6, sha256: 'other' });
+    manifest.fileCount += 1;
+    manifest.totalSizeBytes += 6;
     await fs.writeFile(file, JSON.stringify(manifest));
     await service().restore(backupPath);
     live.close();

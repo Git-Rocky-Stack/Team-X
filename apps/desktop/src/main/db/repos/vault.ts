@@ -126,7 +126,7 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
 
     /**
      * Delete a vault entry and its ticket attachments. The caller removes the
-     * file from disk, unless `isPathInUse` says another entry still needs it.
+     * file from disk, unless another entry still needs it (`listPathsLike`).
      */
     delete(id: string): void {
       db.transaction((tx) => {
@@ -136,23 +136,23 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
     },
 
     /**
-     * True when an entry of the company is stored at this path. Two uploads of
-     * the same content share one path, and a path in other letter case is the
-     * same file on Windows and macOS. Older rows from Windows have backslashes.
+     * The paths of the company's entries that can be the same file on disk as an
+     * entry with this hash. A file's name starts with the first 8 characters of
+     * its hash, so no other entry can. Whether two of them are one file depends on
+     * the disk: it may ignore letter case, or how an accent is stored.
      */
-    isPathInUse(companyId: string, vaultPath: string): boolean {
-      const row = db
-        .select({ id: fileVault.id })
+    listPathsLike(companyId: string, sha256: string): string[] {
+      return db
+        .select({ vaultPath: fileVault.vaultPath })
         .from(fileVault)
         .where(
           and(
             eq(fileVault.companyId, companyId),
-            sql`replace(lower(${fileVault.vaultPath}), '\\', '/') = replace(lower(${vaultPath}), '\\', '/')`,
+            sql`substr(${fileVault.sha256}, 1, 8) = ${sha256.slice(0, 8)}`,
           ),
         )
-        .limit(1)
-        .get();
-      return row !== undefined;
+        .all()
+        .map((row) => row.vaultPath);
     },
 
     /**

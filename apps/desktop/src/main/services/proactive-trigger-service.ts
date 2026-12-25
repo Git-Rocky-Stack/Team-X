@@ -83,6 +83,7 @@ export interface ProactiveTriggerServiceDeps {
       reporterKind: string;
       priority: string;
     }>;
+    wasRemoved(ticketId: string, employeeId: string): boolean;
   };
   projectsRepo: {
     listByCompany(companyId: string): Array<{
@@ -564,16 +565,15 @@ Use the decompose_project tool to generate the proposal.`;
         }
 
         // Round-robin across eligible employees so a single owner does not
-        // absorb every unassigned ticket, within a scan or across scans. The
-        // `employees.length === 0` guard above proves the index is in range;
-        // the explicit guard narrows the type without a non-null assertion.
-        const cursor = assignmentCursors.get(companyId) ?? 0;
-        const assignedEmployee = employees[cursor % employees.length];
-        if (!assignedEmployee) {
-          continue;
-        }
+        // absorb every unassigned ticket, within a scan or across scans.
+        // Somebody who was taken off this ticket is passed over.
+        const cursor = (assignmentCursors.get(companyId) ?? 0) % employees.length;
+        const inTurn = [...employees.slice(cursor), ...employees.slice(0, cursor)];
+        const assignedEmployee = inTurn.find((e) => !deps.ticketsRepo.wasRemoved(ticket.id, e.id));
+        if (!assignedEmployee) continue;
         // Stored modulo the roster so the cursor stays bounded.
-        assignmentCursors.set(companyId, (cursor + 1) % employees.length);
+        const next = employees.indexOf(assignedEmployee) + 1;
+        assignmentCursors.set(companyId, next % employees.length);
 
         // Hand off to the governed dispatcher: it creates the thread and the
         // trigger message, enforces budget admission, re-checks pause state
@@ -593,6 +593,8 @@ Use the decompose_project tool to generate the proposal.`;
             sourceTicketId: ticket.id,
           });
 
+          // Closed or taken since the scan listed it, and so no work for a scan.
+          if (!dispatched.success && dispatched.error === 'not_needed') continue;
           if (!dispatched.success) {
             // The dispatcher already emitted the precise reason
             // (budget_blocked / blocked / error); nothing was queued.

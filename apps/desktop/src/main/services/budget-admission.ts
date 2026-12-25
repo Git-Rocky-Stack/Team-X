@@ -25,6 +25,9 @@ export interface BudgetPayer {
   companyId: string;
   employeeId?: string | null;
   routineId?: string | null;
+  /** The ticket or the conversation of the work. A routine pays for the tickets it opened. */
+  ticketId?: string | null;
+  threadId?: string | null;
 }
 
 export interface BudgetAdmissionInput extends BudgetPayer {
@@ -58,6 +61,7 @@ export interface BudgetAdmissionDeps {
   hydrateApprovalItem(row: ApprovalItemRow): ApprovalItem;
   getEmployeeName(employeeId: string): string | null;
   getRuntimeProfileId(employeeId: string): string | null;
+  findRoutineId(payer: BudgetPayer): string | null;
   emit<T>(
     type: EventType,
     companyId: string,
@@ -135,8 +139,12 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     return `${spokenUsd(policy.currentSpendUsd)} of ${spokenUsd(policy.hardCapUsd)} this month`;
   }
 
-  /** The person's last decision this month about the line the policy has now reached. */
+  /**
+   * The person's last decision this month about the line the policy has now
+   * reached. A budget that never asks has none: its cap is final.
+   */
   function findDecision(policy: BudgetPolicySummary, referenceMs: number): ApprovalItem | null {
+    if (!policy.approvalSpendUsd) return null;
     const { startAt, endAt } = currentMonthlyWindow(referenceMs);
     const decided = budgetsRepo
       .listApprovalItemsForSubject(policy.companyId, 'budget-exception', 'budget-policy', policy.id)
@@ -177,7 +185,11 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     return rows.find((row) => row.createdAt >= startAt) ?? null;
   }
 
-  /** Asks for approval once per line reached. A request that waits is brought up to date. */
+  /**
+   * Asks for approval once per line reached. When the terms have changed since,
+   * the old request expires and a new one is made. It must not change under its
+   * id: a click on what the person still sees would then allow something else.
+   */
   function requestApproval(
     policy: BudgetPolicySummary,
     requestedByEmployeeId?: string | null,
@@ -199,22 +211,17 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     const waiting = findWaitingRequest(policy);
     if (waiting && isUpToDate(waiting, policy)) return hydrateApprovalItem(waiting);
 
-    let itemId: string;
-    if (waiting) {
-      itemId = waiting.id;
-      budgetsRepo.updateApprovalItem(itemId, details);
-    } else {
-      itemId = budgetsRepo.createApprovalItem({
-        companyId: policy.companyId,
-        kind: 'budget-exception',
-        requestedByEmployeeId: requestedByEmployeeId ?? null,
-        requestedByOperatorId: null,
-        subjectRefKind: 'budget-policy',
-        subjectRefId: policy.id,
-        createdAt: now(),
-        ...details,
-      });
-    }
+    if (waiting) expireRequest(waiting);
+    const itemId = budgetsRepo.createApprovalItem({
+      companyId: policy.companyId,
+      kind: 'budget-exception',
+      requestedByEmployeeId: requestedByEmployeeId ?? waiting?.requestedByEmployeeId ?? null,
+      requestedByOperatorId: null,
+      subjectRefKind: 'budget-policy',
+      subjectRefId: policy.id,
+      createdAt: now(),
+      ...details,
+    });
 
     emit<BudgetApprovalRequestedPayload>(
       'budget.approvalRequested',
@@ -305,12 +312,13 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     orchestrator?.retryHeldTurns?.();
   }
 
-  function collectPolicies({ companyId, employeeId, routineId }: BudgetPayer): BudgetPolicy[] {
+  function collectPolicies(payer: BudgetPayer): BudgetPolicy[] {
+    const { companyId, employeeId } = payer;
     const scopes: Array<[BudgetScopeKind, string | null | undefined]> = [
       ['company', companyId],
       ['employee', employeeId],
       ['runtime-profile', employeeId ? deps.getRuntimeProfileId(employeeId) : null],
-      ['routine', routineId],
+      ['routine', deps.findRoutineId(payer)],
     ];
     return scopes.flatMap(([scopeKind, scopeRefId]) => {
       const row = scopeRefId ? budgetsRepo.findPolicy(companyId, scopeKind, scopeRefId) : null;

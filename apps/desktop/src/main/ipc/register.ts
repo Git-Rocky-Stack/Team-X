@@ -115,6 +115,7 @@ export const HANDLER_CHANNELS = [
   'chat.send',
   'chat.list',
   'chat.stop',
+  'chat.getPending',
   'chat.resolveThread',
   'chat.listThreads',
 

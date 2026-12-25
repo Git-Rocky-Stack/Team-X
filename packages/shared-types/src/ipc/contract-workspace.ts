@@ -126,6 +126,8 @@ import type {
   ListRuntimeProfilesRequest,
   ListThreadsRequest,
   PackThreadContextRequest,
+  PendingReplies,
+  PendingRepliesRequest,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   ReconnectCloudWorkspaceRequest,
@@ -445,6 +447,10 @@ export interface IpcContractWorkspace {
   'chat.stop': {
     request: StopChatRequest;
     response: StopChatResponse;
+  };
+  'chat.getPending': {
+    request: PendingRepliesRequest;
+    response: PendingReplies;
   };
   'chat.resolveThread': {
     request: ResolveThreadRequest;

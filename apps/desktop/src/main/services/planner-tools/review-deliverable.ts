@@ -14,6 +14,8 @@ export interface ReviewResult {
   readonly escalated: boolean;
   /** True when the verdict sent the ticket back to `open`. */
   readonly reopened: boolean;
+  /** True when the ticket was reopened or finished anew meanwhile. The verdict then counts for nothing. */
+  readonly superseded: boolean;
 }
 
 const reviewDeliverableSchema = z
@@ -41,8 +43,10 @@ export function buildReviewDeliverableTool(
       'assignee unless they have left; `approve` and `request_changes` leave it done. Emits ' +
       '`review.requested` at start and `review.completed` at finish. On `reject`, ' +
       'when the linked plan has hit `planner_escalation_threshold` consecutive ' +
-      'failures, also emits `task.escalated`. Returns ' +
-      '`{ticketId, outcome, summary, escalated, reopened}`.',
+      'failures, also emits `task.escalated`. When the ticket was reopened or ' +
+      'finished anew during the review, `superseded` is true and the verdict has ' +
+      'no effect: review the ticket again once it is done. Returns ' +
+      '`{ticketId, outcome, summary, escalated, reopened, superseded}`.',
     schema: reviewDeliverableSchema,
     async execute(args, ctx) {
       checkAborted(ctx);
@@ -116,13 +120,14 @@ export function buildReviewDeliverableTool(
       } as const;
       const outcome = outcomeMap[args.action];
 
-      // The summary took a model call: reopen only what is still finished.
-      const current = deps.ticketsRepo.getById(args.ticketId);
-      const reopened = args.action === 'reject' && current?.status === 'done';
-      if (reopened) deps.ticketsRepo.reopen(args.ticketId);
+      // The summary took a model call: the verdict is only about the work it saw.
+      const latest = deps.ticketsRepo.getById(ticket.id);
+      const superseded = latest?.status !== 'done' || latest.closedAt !== ticket.closedAt;
+      const isRejected = args.action === 'reject' && !superseded;
+      const reopened = isRejected && deps.ticketsRepo.reopen(ticket.id, ticket.closedAt);
 
       let escalated = false;
-      if (args.action === 'reject' && args.planId !== undefined) {
+      if (isRejected && args.planId !== undefined) {
         const failures = tracker.recordFailure(args.planId);
         if (failures >= planner.escalationThreshold) {
           escalated = true;
@@ -142,8 +147,9 @@ export function buildReviewDeliverableTool(
         summary,
         planId: args.planId ?? null,
         escalated,
+        superseded,
       });
-      if (reopened) announceTicketStatus({ ...deps, emit }, current);
+      if (reopened) announceTicketStatus({ ...deps, emit }, ticket);
 
       return {
         ticketId: args.ticketId,
@@ -151,6 +157,7 @@ export function buildReviewDeliverableTool(
         summary,
         escalated,
         reopened,
+        superseded,
       };
     },
   };

@@ -15,12 +15,13 @@
  * persistence-only.
  */
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { tickets } from '../schema.js';
+import { ticketRemovals } from '../schema-ticket-removals.js';
+import { threads, tickets } from '../schema.js';
 
 import { unlessGone } from './employees.js';
 
@@ -84,6 +85,13 @@ export function createTicketsRepo<TRunResult>(
   db: TicketsDb<TRunResult>,
   agentWakeupQueue?: AgentWakeupQueueLike,
 ) {
+  const removalOf = (ticketId: string, employeeId: string) =>
+    and(eq(ticketRemovals.ticketId, ticketId), eq(ticketRemovals.employeeId, employeeId));
+
+  function clearRemoval(ticketId: string, employeeId: string): void {
+    db.delete(ticketRemovals).where(removalOf(ticketId, employeeId)).run();
+  }
+
   return {
     /**
      * Insert a new ticket and return its id. The `assigneeId` is optional
@@ -123,10 +131,20 @@ export function createTicketsRepo<TRunResult>(
       return row ?? null;
     },
 
-    /** Return the ticket linked to one discussion thread, or null. */
+    /**
+     * Return the ticket that a thread is about, or null: the one it is the
+     * discussion of, or the one it names (`threads.ticketId`).
+     */
     getByThreadId(threadId: string): TicketRow | null {
-      const row = db.select().from(tickets).where(eq(tickets.threadId, threadId)).get();
-      return row ?? null;
+      const discussed = db.select().from(tickets).where(eq(tickets.threadId, threadId)).get();
+      if (discussed) return discussed;
+      const named = db
+        .select(getTableColumns(tickets))
+        .from(tickets)
+        .innerJoin(threads, eq(threads.ticketId, tickets.id))
+        .where(eq(threads.id, threadId))
+        .get();
+      return named ?? null;
     },
 
     /** Return every ticket belonging to a given company, newest first. */
@@ -170,8 +188,31 @@ export function createTicketsRepo<TRunResult>(
       db.update(tickets).set(set).where(eq(tickets.id, id)).run();
     },
 
-    /** Set the assignee. Does NOT create a thread or enqueue work. */
+    /** Remember that somebody was taken off a ticket, so that nothing puts them back by itself. */
+    recordRemoval(ticketId: string, employeeId: string): void {
+      const removedAt = Date.now();
+      db.insert(ticketRemovals)
+        .values({ ticketId, employeeId, removedAt })
+        .onConflictDoUpdate({
+          target: [ticketRemovals.ticketId, ticketRemovals.employeeId],
+          set: { removedAt },
+        })
+        .run();
+    },
+
+    /** Forget it, because somebody added them again. */
+    clearRemoval,
+
+    /** Whether somebody was taken off a ticket and not put back since. */
+    wasRemoved(ticketId: string, employeeId: string): boolean {
+      return (
+        db.select().from(ticketRemovals).where(removalOf(ticketId, employeeId)).get() !== undefined
+      );
+    },
+
+    /** Set the assignee, who is on the ticket from now on. Does NOT create a thread or enqueue work. */
     assign(id: string, assigneeId: string): void {
+      clearRemoval(id, assigneeId);
       const now = Date.now();
       db.update(tickets)
         .set({ ...statusFields('in-progress', now), assigneeId, updatedAt: now })
@@ -215,13 +256,26 @@ export function createTicketsRepo<TRunResult>(
         .run();
     },
 
-    /** Take a finished ticket up again. Any other ticket stays as it is. */
-    reopen(id: string): void {
+    /**
+     * Take a finished ticket up again. Any other ticket stays as it is. With
+     * `closedAt` that is also one that was finished again since: what was decided
+     * about the earlier work says nothing about the later. Returns whether it did.
+     */
+    reopen(id: string, closedAt?: number | null): boolean {
       const now = Date.now();
-      db.update(tickets)
+      const reopened = db
+        .update(tickets)
         .set({ ...statusFields('open', now), updatedAt: now })
-        .where(and(eq(tickets.id, id), eq(tickets.status, 'done')))
-        .run();
+        .where(
+          and(
+            eq(tickets.id, id),
+            eq(tickets.status, 'done'),
+            closedAt === undefined ? undefined : sql`${tickets.closedAt} is ${closedAt}`,
+          ),
+        )
+        .returning({ id: tickets.id })
+        .all();
+      return reopened.length > 0;
     },
   };
 }

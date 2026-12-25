@@ -13,9 +13,13 @@ import type { BackupEntry, BackupManifest } from '@team-x/shared-types';
 
 import {
   type VaultFileEntry,
+  type VaultList,
   backupCompaniesPath,
   backupDbPath,
+  cannotKeepBoth,
+  copyToFreeName,
   copyWritable,
+  keyOf,
   listFiles,
   listFolders,
   orIfMissing,
@@ -39,6 +43,20 @@ export interface BackupServiceDeps extends WorkspacePaths {
   restartApp: () => void;
 }
 
+/**
+ * Tells whether two names lead to one file. Asked of the disk, because some
+ * disks ignore letter case, or how an accent is stored. Null when it cannot say.
+ */
+async function identifyFile(file: string): Promise<string | null> {
+  const { dev, ino } = await fs.stat(file, { bigint: true });
+  return ino === 0n ? null : `${dev}:${ino}`;
+}
+
+/** A file as the backup holds it, and which file in the live vault it was. */
+interface CopiedFile extends VaultFileEntry {
+  identity: string | null;
+}
+
 export function createBackupService(deps: BackupServiceDeps) {
   const {
     companiesBasePath,
@@ -54,16 +72,24 @@ export function createBackupService(deps: BackupServiceDeps) {
     backupPath: string,
     slug: string,
     name: string,
-  ): Promise<VaultFileEntry | null> {
+    /** Whether the backup has an earlier copy of it, which this one replaces. */
+    isAgain: boolean,
+  ): Promise<CopiedFile | null> {
     const copy = path.join(vaultPath(backupCompaniesPath(backupPath), slug), name);
     await fs.mkdir(path.dirname(copy), { recursive: true });
     const live = path.join(vaultPath(companiesBasePath, slug), name);
-    const found = await orIfMissing(
-      copyWritable(live, copy).then(() => true),
-      false,
-    );
-    if (!found) return null;
-    return { path: name, sizeBytes: (await fs.stat(copy)).size, sha256: await hashFile(copy) };
+    const copying = isAgain
+      ? copyWritable(live, copy).then(() => true)
+      : copyToFreeName(live, copy);
+    const isCopied = await orIfMissing(copying, null);
+    if (isCopied === null) return null;
+    if (!isCopied) throw cannotKeepBoth(name);
+    return {
+      path: name,
+      sizeBytes: (await fs.stat(copy)).size,
+      sha256: await hashFile(copy),
+      identity: await orIfMissing(identifyFile(live), null),
+    };
   }
 
   /**
@@ -72,25 +98,31 @@ export function createBackupService(deps: BackupServiceDeps) {
    * its row and removes it after, so a file the database copy lists is either
    * copied by now, or can be, or was removed, which a newer copy knows.
    */
-  async function copyWorkspaces(backupPath: string): Promise<Map<string, VaultFileEntry[]>> {
-    const vaults = new Map<string, Map<string, VaultFileEntry>>();
-    async function copy(slug: string, name: string): Promise<VaultFileEntry | null> {
-      const entry = await copyVaultFile(backupPath, slug, name);
-      const files = vaults.get(slug) ?? new Map<string, VaultFileEntry>();
+  async function copyWorkspaces(backupPath: string): Promise<VaultList[]> {
+    const vaults = new Map<string, Map<string, CopiedFile>>();
+    function filesOf(slug: string): Map<string, CopiedFile> {
+      const files = vaults.get(slug) ?? new Map<string, CopiedFile>();
       vaults.set(slug, files);
+      return files;
+    }
+    async function copy(slug: string, name: string): Promise<CopiedFile | null> {
+      const files = filesOf(slug);
+      const entry = await copyVaultFile(backupPath, slug, name, files.has(name));
       if (entry) files.set(name, entry);
       return entry;
     }
 
-    /** Under this name, or under another one that a restore can copy it from. */
-    function hasContent(slug: string, name: string, sha256: string): boolean {
-      const files = vaults.get(slug) ?? new Map<string, VaultFileEntry>();
-      const sameName = files.get(name);
-      return (sameName ? [sameName] : [...files.values()]).some((file) => file.sha256 === sha256);
+    /** The copied file that this name leads to as well, which has another name in the backup. */
+    async function findSameFile(slug: string, name: string): Promise<string | null> {
+      if (filesOf(slug).has(name)) return null;
+      const live = path.join(vaultPath(companiesBasePath, slug), name);
+      const identity = await orIfMissing(identifyFile(live), null);
+      if (identity === null) return null;
+      return [...filesOf(slug).values()].find((file) => file.identity === identity)?.path ?? null;
     }
 
     for (const slug of await listFolders(companiesBasePath)) {
-      vaults.set(slug, new Map());
+      filesOf(slug);
       const names = await listFiles(vaultPath(companiesBasePath, slug));
       for (const file of withoutLitter(names.map((name) => ({ path: name })))) {
         await copy(slug, file.path);
@@ -99,21 +131,40 @@ export function createBackupService(deps: BackupServiceDeps) {
 
     const dbCopy = backupDbPath(backupPath);
     /** Not on the disk, although the database lists them. */
-    const absent = new Set<string>();
+    let absent = new Map<string, { slug: string; name: string }>();
+    let aliases: Array<{ slug: string; path: string; sameAs: string }> = [];
     for (let isSettled = false; !isSettled; ) {
       isSettled = true;
       await fs.rm(dbCopy, { force: true });
       await snapshotDatabase(dbCopy);
+      /** One that an older copy listed may have been removed for good since. */
+      const stillAbsent: typeof absent = new Map();
+      aliases = [];
       for (const { slug, path: name, sha256 } of readVaultRecords(dbCopy)) {
-        const key = `${slug}/${name}`;
-        if (absent.has(key) || hasContent(slug, name, sha256)) continue;
-        if (await copy(slug, name)) continue;
-        absent.add(key);
-        isSettled = false;
+        const key = keyOf(slug, name);
+        if (filesOf(slug).get(name)?.sha256 === sha256) continue;
+        const sameAs = await findSameFile(slug, name);
+        if (sameAs !== null) {
+          aliases.push({ slug, path: name, sameAs });
+          continue;
+        }
+        if (!absent.has(key)) {
+          if (await copy(slug, name)) continue;
+          isSettled = false;
+        }
+        stillAbsent.set(key, { slug, name });
       }
+      absent = stillAbsent;
     }
 
-    return new Map([...vaults].map(([slug, files]) => [slug, [...files.values()]]));
+    return [...vaults].map(([slug, files]) => ({
+      slug,
+      files: [...files.values()].map(({ identity: _identity, ...file }) => file),
+      aliases: aliases
+        .filter((alias) => alias.slug === slug)
+        .map(({ path: name, sameAs }) => ({ path: name, sameAs })),
+      absent: [...absent.values()].filter((file) => file.slug === slug).map(({ name }) => name),
+    }));
   }
 
   return {
@@ -144,7 +195,7 @@ export function createBackupService(deps: BackupServiceDeps) {
           },
           {
             dbSha256: await hashFile(dbCopy),
-            vaults: [...vaults].map(([slug, files]) => ({ slug, files })),
+            vaults,
           },
         );
         return { backupPath, manifest };
@@ -160,11 +211,11 @@ export function createBackupService(deps: BackupServiceDeps) {
      * app cannot swap a database it has open.
      */
     async restore(backupPath: string): Promise<BackupManifest> {
-      await readBackupContents(backupPath);
+      const { identity } = await readBackupContents(backupPath);
       const manifest = await readManifest(backupPath);
       if (manifest === null) throw new Error(`This folder is not a Team-X backup: ${backupPath}`);
 
-      await requestRestore(backupsDir, backupPath);
+      await requestRestore(backupsDir, { backupPath, identity });
       restartApp();
       return manifest;
     },

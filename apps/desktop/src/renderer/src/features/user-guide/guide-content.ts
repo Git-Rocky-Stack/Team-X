@@ -500,7 +500,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Select someone in the team list to talk to them. Ctrl Enter sends. If they are still writing, your message is queued until the reply finishes, and Stop ends the reply early.',
+        text: 'Select someone in the team list to talk to them. Ctrl Enter sends. If they are still writing, your message waits and is answered next. Stop ends the reply early. When nothing is being written, it gives up the messages that wait.',
       },
       {
         kind: 'paragraph',
@@ -873,7 +873,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: 'terms',
         items: [
           { term: 'Warn at', text: 'A share of the cap. Work goes on.' },
-          { term: 'Ask me above', text: 'An amount. Past it, work waits for your approval.' },
+          { term: 'Ask me above', text: 'Past it, you decide. Without it, the cap is final.' },
           { term: 'Monthly cap', text: 'Work charged to the budget stops once it is spent.' },
           {
             term: 'Pause',

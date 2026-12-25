@@ -100,6 +100,8 @@ import type {
   OrgchartGetResponse,
   PackThreadContextRequest,
   PackedThreadContext,
+  PendingReplies,
+  PendingRepliesRequest,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   ReconnectCloudWorkspaceRequest,
@@ -419,8 +421,11 @@ export interface IpcHandlersWorkspace {
    */
   chatList(req: { threadId: string }): Promise<ChatMessage[]>;
 
-  /** `chat.stop` — best-effort stop for the active direct-message turn on a thread. */
+  /** `chat.stop` stops the reply being written in a thread, or gives up what waits in it. */
   chatStop(req: StopChatRequest): Promise<StopChatResponse>;
+
+  /** `chat.getPending`: whether a reply is being written in a thread, and what waits for one. */
+  chatGetPending(req: PendingRepliesRequest): Promise<PendingReplies>;
 
   /**
    * `chat.resolveThread` — resolve (or lazily create) the user↔employee

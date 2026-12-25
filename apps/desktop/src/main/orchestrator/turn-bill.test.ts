@@ -150,6 +150,28 @@ describe('a call that did not report its usage', () => {
     expect(meter.bill({ wasStopped: true }).costStatus).toBeUndefined();
   });
 
+  it.each([
+    ['its only request', [null]],
+    ['one of its requests', [request(), null]],
+  ])('is estimated when the provider counted nothing in %s', (_which, requests) => {
+    const [paid, free, unpriced] = [meterOf(listed), meterOf(local), meterOf(unlisted)];
+    for (const meter of [paid, free, unpriced]) {
+      for (const usage of requests) {
+        meter.add({ kind: 'delta', delta: text });
+        meter.add({ kind: 'request', usage });
+      }
+      meter.add({ kind: 'done', usage: { promptTokens: 0, completionTokens: 0 } });
+    }
+    expect(paid.bill()).toMatchObject({ costStatus: 'estimated' });
+    expect(Number(paid.bill().costUsd)).toBeGreaterThanOrEqual(0.018);
+    // The runs repo tells a free model from one without a price.
+    for (const meter of [free, unpriced]) {
+      expect(Number(meter.bill().costUsd)).toBe(0);
+      expect(meter.bill().costStatus).toBeUndefined();
+      expect(meter.bill().promptTokens).toBeGreaterThanOrEqual(1000);
+    }
+  });
+
   it('takes the usage of the whole turn once that is there', () => {
     const meter = meterOf(listed);
     meter.add({ kind: 'request', usage: request() });

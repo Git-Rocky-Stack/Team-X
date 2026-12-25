@@ -2,7 +2,9 @@
 
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
+import type { MessageRow } from '../db/repos/messages.js';
 import type { ThreadRow } from '../db/repos/threads.js';
+import type { TurnSource } from '../db/repos/turn-requests.js';
 import { findStaff } from '../services/staff.js';
 
 import {
@@ -18,6 +20,7 @@ import {
   classifyCheckpointFailure,
   mapAgentHistory,
   mapHistory,
+  messageAbove,
   summarizeCheckpointCompletion,
 } from './turn-context.js';
 
@@ -32,7 +35,12 @@ export interface TurnTask {
   messageId: string;
   /** Set for a turn in a meeting, which reads this instead of the conversation. */
   meetingPrompt?: string;
+  /** What the turn is for, when that can be called off while it waits. */
+  source?: TurnSource;
 }
+
+/** `held`: it has to wait again, and what was prepared is out of date by then. */
+export type TurnOutcome = 'ran' | 'held' | 'not-needed';
 
 export interface TurnRunnerDeps
   extends Pick<
@@ -46,6 +54,7 @@ export interface TurnRunnerDeps
     | 'threadsRepo'
     | 'ticketsRepo'
     | 'calcCost'
+    | 'runInTransaction'
     | 'resolveSystemPrompt'
     | 'resolveTools'
     | 'resolveExecutionWorkspace'
@@ -57,6 +66,15 @@ export interface TurnRunnerDeps
     | 'userDataDir'
   > {
   memory: ThreadMemory;
+  /** What was said in the turn's conversation, without what waits for a turn of its own. */
+  readConversation: (task: TurnTask) => MessageRow[];
+  /** Whether the budgets allow it. Asked once a turn is prepared, because that takes a while. */
+  isWithinBudget: (task: TurnTask, companyId: string) => Promise<boolean>;
+  /**
+   * The last look, right before the run opens. Null when it may; throws what the
+   * person should be told instead of an answer.
+   */
+  whyNotNow: (task: TurnTask) => 'held' | 'not-needed' | null;
   enqueueAgentReply: EnqueueAgentReplyFn;
   materializeColleagueAssignment: MaterializeColleagueAssignmentFn;
 }
@@ -65,9 +83,15 @@ export type RunTurn = (
   task: TurnTask,
   provider: ResolvedProvider,
   signal: AbortSignal,
-  /** Called once the run has its row. From then on the run reports its own failure. */
-  onRunCreated: () => void,
-) => Promise<void>;
+  run: {
+    /** Called while the run is stored. When it throws, there is no run. */
+    onCreated: () => void;
+    /** Called once the run is stored. From then on it reports its own failure. */
+    onOpened: () => void;
+    /** Called once the run has ended, before the event that says so. */
+    onClosed: () => void;
+  },
+) => Promise<TurnOutcome>;
 
 export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
   const {
@@ -80,6 +104,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
     threadsRepo,
     ticketsRepo,
     calcCost,
+    runInTransaction,
     resolveSystemPrompt,
     resolveTools,
     resolveExecutionWorkspace,
@@ -90,6 +115,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
     runIdleTimeoutMs,
     userDataDir,
     memory,
+    readConversation,
+    isWithinBudget,
+    whyNotNow,
     enqueueAgentReply,
     materializeColleagueAssignment,
   } = deps;
@@ -141,7 +169,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
     );
   }
 
-  return async function runTurn(task, provider, signal, onRunCreated) {
+  return async function runTurn(task, provider, signal, run) {
     const thread = threadsRepo.getById(task.threadId);
     if (!thread) {
       throw new Error(`orchestrator: thread not found: ${task.threadId}`);
@@ -173,12 +201,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
       resolveTools && !inMeeting ? resolveTools({ employee, company, getRunId }) : null,
     ]);
 
-    const historyRows = messagesRepo.listByThread(task.threadId);
+    const conversation = readConversation(task);
     const rawHistory = inMeeting
       ? [{ role: 'user' as const, content: meetingPrompt }]
       : task.kind === 'chat'
-        ? mapHistory(historyRows)
-        : mapAgentHistory(historyRows, task.employeeId);
+        ? mapHistory(conversation, task.messageId)
+        : mapAgentHistory(conversation, task.employeeId, task.messageId);
     const executionContext = await memory.prepareExecutionContext({
       companyId: company.id,
       threadId: task.threadId,
@@ -186,6 +214,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
       system: baseSystem,
       rawHistory,
       mode: task.kind,
+      conversation,
+      taskMessageId: task.messageId,
+      readsTask: !inMeeting,
     });
     const currentTicketId = resolveCurrentTicketId({
       thread,
@@ -208,6 +239,15 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
       finalMaxSteps = BUILT_IN_TOOL_STEPS;
     }
 
+    // Given up meanwhile, it must not ask for more budget either.
+    signal.throwIfAborted();
+    const isAffordable = await isWithinBudget(task, company.id);
+    // Nothing may wait from here until the run is open: what was looked at could change.
+    signal.throwIfAborted();
+    const obstacle = whyNotNow(task);
+    if (obstacle) return obstacle;
+    if (!isAffordable) return 'held';
+
     try {
       const result = await runAgent(
         {
@@ -216,12 +256,14 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
           runs: runsRepo,
           budgetGovernance,
           calcCost,
+          runInTransaction,
           now,
         },
         {
           companyId: company.id,
           threadId: task.threadId,
           employeeId: task.employeeId,
+          parentId: messageAbove(thread, task),
           system: executionContext.system,
           messages: inMeeting ? rawHistory : executionContext.messages,
           provider: provider.stream,
@@ -232,15 +274,17 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
           timeoutMs: runTimeoutMs,
           idleTimeoutMs: runIdleTimeoutMs,
           endPrograms: commands.end,
-          onRunCreated: (runId: string) => {
+          onRunCreated: run.onCreated,
+          onRunOpened: (runId) => {
             currentRunId = runId;
-            onRunCreated();
+            run.onOpened();
           },
+          onRunClosed: run.onClosed,
           ...(finalTools ? { tools: finalTools, maxSteps: finalMaxSteps } : {}),
         },
       );
       threadsRepo.updateLastMessageAt(task.threadId, now());
-      const finalRows = messagesRepo.listByThread(task.threadId);
+      const finalRows = readConversation(task);
       memory.recordRunCheckpoint({
         companyId: company.id,
         threadId: task.threadId,
@@ -264,6 +308,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
         rows: finalRows,
         packedContext: executionContext.packedContext,
       });
+      return 'ran';
     } catch (err) {
       threadsRepo.updateLastMessageAt(task.threadId, now());
       const failure = classifyCheckpointFailure(
@@ -276,7 +321,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
           companyId: company.id,
           threadId: task.threadId,
           employeeId: task.employeeId,
-          rows: messagesRepo.listByThread(task.threadId),
+          rows: readConversation(task),
           packedContext: executionContext.packedContext,
           runId: currentRunId || null,
           checkpointKind: failure.checkpointKind,

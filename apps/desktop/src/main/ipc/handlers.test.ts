@@ -352,12 +352,27 @@ class FakeOrchestrator implements IpcOrchestrator {
     return this.nextEnqueueResult;
   }
 
+  replyingIn: string | null = null;
+
   stopThread(threadId: string): boolean {
     this.stopCalls.push(threadId);
+    this.replyingIn = null;
     return true;
   }
 
+  isReplying(threadId: string): boolean {
+    return this.replyingIn === threadId;
+  }
+
+  listWaiting(threadId: string) {
+    return [{ messageId: `waits-in-${threadId}`, heldBecause: 'This workspace is paused.' }];
+  }
+
   dropQueuedTurns(): void {
+    // Nothing waits in these tests.
+  }
+
+  callOff(): void {
     // Nothing waits in these tests.
   }
 
@@ -930,8 +945,38 @@ describe('IPC: chat.stop', () => {
       threadId: 'thread-1',
     });
 
-    expect(result).toEqual({ stopped: true });
+    expect(result).toEqual({ stopped: true, isEnding: false });
     expect(fx.orchestrator.stopCalls).toEqual(['thread-1']);
+  });
+
+  it('says when a reply was being written, whose end an event will tell', async () => {
+    const fx = buildFixture();
+    fx.orchestrator.replyingIn = 'thread-1';
+    expect(await fx.handlers.chatStop({ threadId: 'thread-1' })).toEqual({
+      stopped: true,
+      isEnding: true,
+    });
+  });
+});
+
+describe('IPC: chat.getPending', () => {
+  it('returns whether a reply is being written in a thread, and what waits there', async () => {
+    const fx = buildFixture();
+    const waiting = [{ messageId: 'waits-in-thread-1', heldBecause: 'This workspace is paused.' }];
+    expect(await fx.handlers.chatGetPending({ threadId: 'thread-1' })).toEqual({
+      isReplying: false,
+      waiting,
+    });
+    fx.orchestrator.replyingIn = 'thread-1';
+    expect(await fx.handlers.chatGetPending({ threadId: 'thread-1' })).toEqual({
+      isReplying: true,
+      waiting,
+    });
+  });
+
+  it('rejects when threadId is missing', async () => {
+    const fx = buildFixture();
+    await expect(fx.handlers.chatGetPending({ threadId: '' })).rejects.toThrow(/threadId/);
   });
 });
 

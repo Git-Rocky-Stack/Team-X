@@ -128,6 +128,10 @@ function toUsage({
   };
 }
 
+/** A provider that leaves the counts out has still charged for the request. */
+const isCounted = ({ inputTokens, outputTokens }: LanguageModelUsage) =>
+  inputTokens !== undefined && outputTokens !== undefined;
+
 /** Undefined unless every request was charged. */
 function totalCharge(requests: readonly RequestUsage[]): number | undefined {
   if (requests.length === 0) return undefined;
@@ -173,8 +177,9 @@ export function makeSdkStream(settings: SdkStreamSettings): ProviderStreamFn {
             ...(costUsd === undefined ? {} : { costUsd }),
           };
           requests.push(request);
-          const isCounted = part.usage.outputTokens !== undefined || costUsd !== undefined;
-          if (isCounted && !hasBrokenOff(part)) yield { request };
+          if (!hasBrokenOff(part)) {
+            yield { request: isCounted(part.usage) || costUsd !== undefined ? request : null };
+          }
         }
         const event = toEvent(part, signal);
         if (event?.usage) {

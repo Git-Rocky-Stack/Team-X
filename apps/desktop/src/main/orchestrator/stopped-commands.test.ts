@@ -156,6 +156,7 @@ describe('a turn that is stopped while its command runs', () => {
       companiesRepo,
       threadsRepo,
       turnRequestsRepo: createTurnRequestsRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       calcCost: () => '0',
       resolveSystemPrompt: async () => 'system',
       resolveProvider: async () => ({ providerName: 'p', model: 'm', stream: callsShell }),

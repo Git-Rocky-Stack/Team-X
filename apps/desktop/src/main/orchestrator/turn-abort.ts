@@ -5,3 +5,11 @@ export class AppClosingError extends Error {
     this.name = 'AbortError';
   }
 }
+
+/** Why a turn ends that a person stopped before its run began. */
+export class TurnStoppedError extends Error {
+  constructor() {
+    super('Run canceled by user');
+    this.name = 'AbortError';
+  }
+}

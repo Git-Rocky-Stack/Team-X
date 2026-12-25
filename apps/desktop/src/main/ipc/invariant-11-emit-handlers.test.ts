@@ -126,6 +126,16 @@ class FakeTicketsRepo implements IpcTicketsRepo {
     const row = this.rows.find((r) => r.id === id);
     if (row) row.status = 'open';
   }
+  private removed = new Set<string>();
+  recordRemoval(ticketId: string, employeeId: string): void {
+    this.removed.add(`${ticketId}/${employeeId}`);
+  }
+  clearRemoval(ticketId: string, employeeId: string): void {
+    this.removed.delete(`${ticketId}/${employeeId}`);
+  }
+  wasRemoved(ticketId: string, employeeId: string): boolean {
+    return this.removed.has(`${ticketId}/${employeeId}`);
+  }
 }
 
 class FakeProjectsRepo implements IpcProjectsRepo {
@@ -491,7 +501,16 @@ class FakeOrchestrator implements IpcOrchestrator {
   stopThread(_threadId: string): boolean {
     throw new Error('unused by invariant-11 tests');
   }
+  isReplying(_threadId: string): never {
+    throw new Error('unused by invariant-11 tests');
+  }
+  listWaiting(_threadId: string): never {
+    throw new Error('unused by invariant-11 tests');
+  }
   dropQueuedTurns(): void {
+    // Nothing waits in these tests.
+  }
+  callOff(): void {
     // Nothing waits in these tests.
   }
   updateConcurrency(_args: { slots?: number; providerCaps?: Record<string, number> }): void {

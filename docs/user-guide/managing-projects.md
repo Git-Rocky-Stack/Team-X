@@ -112,7 +112,7 @@ When you assign a ticket to an employee, Team-X:
 Ticket assignment is the owner signal, but participants are the collaboration set. Use the **People** section of an open ticket to add or remove employees from an existing ticket thread.
 
 - Adding a participant creates the ticket thread if needed, adds the employee to the thread membership, posts a system note, and wakes that employee into the ticket context.
-- Removing a participant removes that employee from the ticket thread. If the removed employee was the current assignee, Team-X clears the assignee and reopens the ticket unless it was already done.
+- Removing a participant removes that employee from the ticket thread. If the removed employee was the current assignee, Team-X clears the assignee and reopens the ticket unless it was already done. The employee stays off the ticket until you add them again or give them the ticket.
 - System employees are excluded from participant membership; ticket participants must be regular employees in the same company.
 - Participant changes emit `ticket.participantAdded` and `ticket.participantRemoved` events so the UI, audit trail, and ticket caches stay current.
 

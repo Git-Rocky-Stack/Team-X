@@ -18,6 +18,18 @@ export function describeHold(reason: WorkHoldReason, employeeName: string): stri
 export const DROPPED_BY_ARCHIVE_MESSAGE =
   'Not answered, because the workspace was archived. Send it again to get an answer.';
 
+/** What the person reads when somebody left before they could answer. */
+export const describeDeparture = (employeeName: string) =>
+  `Not answered, because ${employeeName} no longer works here.`;
+
+/** What the conversation says below a request that was called off, for the person and the employee. */
+export const describeCallOff = (employeeName: string) =>
+  `This was called off before ${employeeName} started on it.`;
+
+/** What the person reads when a request could not be written down, and so was not taken on. */
+export const NOT_SAVED_MESSAGE =
+  'Not answered, because the request could not be saved. Try again in a moment.';
+
 /** Why a turn that cannot wait does not start. */
 export function describePause(reason: PauseReason): string {
   switch (reason) {

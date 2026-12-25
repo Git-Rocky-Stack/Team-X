@@ -229,6 +229,14 @@ export function createBudgetGovernanceService(
       .map(hydrateApprovalItem);
   }
 
+  /** The routine that pays for this work. What is asked before it and billed after it must agree. */
+  function findRoutineId({ routineId, ticketId, threadId }: BudgetPayer): string | null {
+    if (routineId) return routineId;
+    const paidTicketId = ticketId ?? (threadId ? ticketsRepo.getByThreadId(threadId)?.id : null);
+    if (!paidTicketId) return null;
+    return routinesRepo.getLatestRunByTicketId(paidTicketId)?.routineId ?? null;
+  }
+
   const { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause } =
     createBudgetAdmission({
       budgetsRepo,
@@ -237,6 +245,7 @@ export function createBudgetGovernanceService(
       getEmployeeName: (employeeId) => employeesRepo.getById(employeeId)?.name ?? null,
       getRuntimeProfileId: (employeeId) =>
         runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null,
+      findRoutineId,
       emit,
       orchestrator,
       now,
@@ -308,11 +317,8 @@ export function createBudgetGovernanceService(
 
     const runtimeProfileId =
       runtimeProfilesService.getProfileForEmployee(run.employeeId)?.id ?? null;
-    const ticket = run.threadId ? ticketsRepo.getByThreadId(run.threadId) : null;
-    const routineId = ticket
-      ? (routinesRepo.getLatestRunByTicketId(ticket.id)?.routineId ?? null)
-      : null;
     const companyId = employee.companyId;
+    const routineId = findRoutineId({ companyId, threadId: run.threadId });
 
     const scopes: Array<{ scopeKind: BudgetScopeKind; scopeRefId: string }> = [
       { scopeKind: 'company', scopeRefId: companyId },

@@ -9,15 +9,23 @@
  *
  * Three rules to keep:
  *   - Everything about a turn is looked up when it starts, not when it is
- *     queued, so a turn that waited sees the world as it is then.
+ *     queued, so a turn that waited sees the world as it is then. What rules it
+ *     out, or makes it wait, is looked at once more right before its run opens.
  *   - `shutdown` refuses new turns before it waits for the running ones.
- *   - A queued turn is also a row, until it starts or is given up. What the app
- *     closes on keeps its row, and the next start queues it again
- *     (`boot/queued-turns.ts`). A meeting's turn has none: a meeting ends.
+ *   - A queued turn is also a row, until it starts or is given up, and the row
+ *     goes first: whoever gives a turn up can rely on it. What the app closes on
+ *     keeps its row, and the next start queues it again (`boot/queued-turns.ts`).
+ *     A meeting's turn has none: a meeting ends.
  */
 
-import type { PauseReason, WorkHoldReason, WorkQueuedPayload } from '@team-x/shared-types';
+import type {
+  PauseReason,
+  WaitingMessage,
+  WorkHoldReason,
+  WorkQueuedPayload,
+} from '@team-x/shared-types';
 
+import type { MessageRow } from '../db/repos/messages.js';
 import { findStaff } from '../services/staff.js';
 
 import type { EnqueueAgentReplyFn } from './built-in-tools.js';
@@ -25,6 +33,7 @@ import { createColleagueAssignment } from './colleague-assignment.js';
 import { createCompanyPauses } from './company-pauses.js';
 import type {
   BuildOrchestratorOptions,
+  CalledOff,
   EnqueueAgentReplyArgs,
   EnqueueChatArgs,
   MeetingTurnArgs,
@@ -32,11 +41,20 @@ import type {
   ResolvedProvider,
   UpdateConcurrencyArgs,
 } from './contracts.js';
-import { DROPPED_BY_ARCHIVE_MESSAGE, describeHold, describePause } from './held-turns.js';
+import {
+  DROPPED_BY_ARCHIVE_MESSAGE,
+  NOT_SAVED_MESSAGE,
+  describeCallOff,
+  describeDeparture,
+  describeHold,
+  describePause,
+} from './held-turns.js';
 import { type TurnTask, createTurnRunner } from './run-turn.js';
 import { createThreadMemory } from './thread-memory.js';
-import { AppClosingError } from './turn-abort.js';
-import { latestResumeOrigin } from './turn-context.js';
+import { AppClosingError, TurnStoppedError } from './turn-abort.js';
+import { latestResumeOrigin, messageAbove } from './turn-context.js';
+import { createTurnRelevance } from './turn-relevance.js';
+import { createTurnSlots } from './turn-slots.js';
 import { markWorkFailureReported } from './work-failure-reports.js';
 
 export type * from './contracts.js';
@@ -44,8 +62,16 @@ export type * from './contracts.js';
 interface PendingTask extends TurnTask {
   /** What the turn waits for, once that was announced. */
   heldFor?: WorkHoldReason;
+  onStarted?: () => void;
   resolve: () => void;
   reject: (reason: unknown) => void;
+}
+
+/** A turn that may start now, and what it starts with. */
+interface ReadyTurn {
+  task: PendingTask;
+  companyId: string;
+  provider: ResolvedProvider;
 }
 
 const SHUTDOWN_GRACE_MS = 3_000;
@@ -65,23 +91,6 @@ async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> 
   }
 }
 
-function normalizePositiveInt(value: number, fallback = 1): number {
-  if (!Number.isFinite(value)) return fallback;
-  const rounded = Math.round(value);
-  return rounded < 1 ? 1 : rounded;
-}
-
-function normalizeProviderCaps(
-  providerCaps: Record<string, number> | undefined,
-): Record<string, number> {
-  if (!providerCaps) return {};
-  const normalized: Record<string, number> = {};
-  for (const [kind, cap] of Object.entries(providerCaps)) {
-    normalized[kind] = normalizePositiveInt(cap, 1);
-  }
-  return normalized;
-}
-
 export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator {
   const {
     bus,
@@ -91,27 +100,24 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     companiesRepo,
     threadsRepo,
     turnRequestsRepo,
+    runInTransaction,
     resolveProvider,
     runCheckpointService,
-    slots,
-    providerCaps,
     shutdownGraceMs = SHUTDOWN_GRACE_MS,
   } = opts;
 
-  let currentSlots = normalizePositiveInt(slots, 1);
-  let currentProviderCaps = normalizeProviderCaps(providerCaps);
   let paused = false;
   let dispatching = false;
   let dispatchRequested = false;
-  let activeCount = 0;
   let shuttingDown = false;
   let shutdownPromise: Promise<void> | null = null;
 
   const pending: PendingTask[] = [];
-  const drainWaiters: Array<() => void> = [];
-  const activeByProviderKind = new Map<string, number>();
-  const activeByThread = new Set<string>();
-  const activeControllersByThread = new Map<string, AbortController>();
+  /** Out of the queue, but their runs have not started: their prompt is being prepared. */
+  const preparing = new Map<PendingTask, AbortController>();
+  /** The threads with an open run. */
+  const replying = new Set<string>();
+  const slots = createTurnSlots(opts);
 
   const pauses = createCompanyPauses({
     bus,
@@ -125,27 +131,58 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   const enqueueAgentReply: EnqueueAgentReplyFn = ({ threadId, employeeId, triggerMessageId }) =>
     enqueuePending({ kind: 'agent-reply', threadId, employeeId, messageId: triggerMessageId });
 
+  const isNeeded = createTurnRelevance(opts);
   const memory = createThreadMemory(opts);
   const runTurn = createTurnRunner({
     ...opts,
     memory,
+    readConversation,
+    isWithinBudget: async (task, companyId) => (await askBudgets(task, companyId)).allowed,
+    whyNotNow,
     enqueueAgentReply,
     materializeColleagueAssignment: createColleagueAssignment(opts),
   });
 
-  function notifyDrainIfIdle(): void {
-    if (activeCount === 0 && drainWaiters.length > 0) {
-      const waiters = drainWaiters.splice(0, drainWaiters.length);
-      for (const resolve of waiters) resolve();
-    }
+  function readConversation({ threadId, employeeId, messageId }: TurnTask): MessageRow[] {
+    const waiting = pending.filter(
+      (task) =>
+        task.threadId === threadId &&
+        task.employeeId === employeeId &&
+        task.messageId !== messageId,
+    );
+    const isWaiting = new Set(waiting.map((task) => task.messageId));
+    return messagesRepo.listByThread(threadId).filter((row) => !isWaiting.has(row.id));
   }
 
-  function getProviderCap(providerKind: string | undefined): number {
-    if (!providerKind) return Number.POSITIVE_INFINITY;
-    const configured = currentProviderCaps[providerKind];
-    return configured === undefined
-      ? Number.POSITIVE_INFINITY
-      : normalizePositiveInt(configured, 1);
+  /** Why somebody who is not on the staff does not answer. */
+  function absenceOf(employeeId: string): Error {
+    const employee = employeesRepo.getById(employeeId);
+    if (employee) return new Error(describeDeparture(employee.name));
+    return new Error(`orchestrator: employee not found: ${employeeId}`);
+  }
+
+  /** What keeps a prepared turn from starting. The queue then says so, and holds or refuses it. */
+  function whyNotNow(task: TurnTask): 'held' | 'not-needed' | null {
+    // Started now, it would be cut off. Its request stays for the next start.
+    if (shuttingDown) throw new AppClosingError();
+    const companyId = threadsRepo.getById(task.threadId)?.companyId;
+    if (companyId && isArchived(companyId)) {
+      leaveEmptyReply(task);
+      throw new Error(DROPPED_BY_ARCHIVE_MESSAGE);
+    }
+    if (!findStaff(employeesRepo, task.employeeId)) throw absenceOf(task.employeeId);
+    if (!isNeeded(task)) return 'not-needed';
+    return companyId && pausesOf(task, companyId).length > 0 ? 'held' : null;
+  }
+
+  async function askBudgets({ employeeId, threadId }: TurnTask, companyId: string) {
+    const admission = await budgetGovernance?.assertExecutionAllowed?.({
+      companyId,
+      employeeId,
+      threadId,
+      executionKind: 'agentic',
+    });
+    return admission ?? ({ allowed: true } as const);
   }
 
   /**
@@ -153,12 +190,8 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
    * workspace was just paused, stays queued; one that is refused outright fails.
    */
   async function admitByBudget(task: PendingTask, companyId: string): Promise<boolean> {
-    const admission = await budgetGovernance?.assertExecutionAllowed?.({
-      companyId,
-      employeeId: task.employeeId,
-      executionKind: 'agentic',
-    });
-    if (!admission || admission.allowed) return true;
+    const admission = await askBudgets(task, companyId);
+    if (admission.allowed) return true;
     if (!pending.includes(task)) return false;
     if (task.meetingPrompt !== undefined) {
       refuse(task, companyId, new Error(admission.reason ?? 'A budget does not allow it.'));
@@ -178,7 +211,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       companyId,
       threadId: task.threadId,
       employeeId: task.employeeId,
-      rows: messagesRepo.listByThread(task.threadId),
+      rows: readConversation(task),
       packedContext: null,
       checkpointKind: approval ? 'approval-blocked' : 'budget-blocked',
       progressSummary: approval
@@ -209,7 +242,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
    * otherwise only logs the rejection, so the employee would just never
    * answer. Best-effort: the caller still receives the error.
    */
-  function reportRefusedTurn(task: PendingTask, companyId: string, err: unknown): void {
+  function reportRefusedTurn(task: TurnTask, companyId: string, err: unknown): void {
     try {
       bus.emit({
         type: 'work.failed',
@@ -233,30 +266,38 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  /** Failing to write the row must not keep the person from an answer now. */
   function remember(task: TurnTask): void {
-    if (task.meetingPrompt !== undefined) return;
+    if (task.meetingPrompt === undefined) turnRequestsRepo.add(task);
+  }
+
+  /** The turn started, or never will. */
+  function forget(task: TurnTask): void {
+    if (task.meetingPrompt === undefined) turnRequestsRepo.remove(task);
+  }
+
+  /** `forget` for a turn that has failed already: the next start then asks for it once more. */
+  function tryToForget(task: TurnTask): void {
     try {
-      turnRequestsRepo.add(task);
+      forget(task);
     } catch (err) {
       console.error(
-        `[orchestrator] a queued turn would not survive a restart, thread=${task.threadId}:`,
+        `[orchestrator] a turn that failed stays queued for the next start, thread=${task.threadId}:`,
         err,
       );
     }
   }
 
-  /** The turn started, or never will. */
-  function forget(task: PendingTask): void {
-    if (task.meetingPrompt === undefined) turnRequestsRepo.remove(task);
+  /** Takes a turn out of the queue. False when it is no longer in it. */
+  function dequeue(task: PendingTask): boolean {
+    const index = pending.indexOf(task);
+    if (index !== -1) pending.splice(index, 1);
+    return index !== -1;
   }
 
   /** Takes a turn out of the queue and tells its caller why. */
   function drop(task: PendingTask, err: unknown): void {
-    const index = pending.indexOf(task);
-    if (index === -1) return;
-    pending.splice(index, 1);
-    if (!(err instanceof AppClosingError)) forget(task);
+    if (!dequeue(task)) return;
+    if (!(err instanceof AppClosingError)) tryToForget(task);
     task.reject(err);
   }
 
@@ -267,12 +308,13 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     drop(task, err);
   }
 
+  const nameOf = (employeeId: string) => employeesRepo.getById(employeeId)?.name ?? 'The employee';
+
   /** Keeps a turn queued and tells the person what it waits for, once per reason. */
   function hold(task: PendingTask, companyId: string, holdReason: WorkHoldReason): void {
     if (task.heldFor === holdReason) return;
     task.heldFor = holdReason;
     const { threadId, employeeId, messageId } = task;
-    const employeeName = employeesRepo.getById(employeeId)?.name ?? 'The employee';
     try {
       bus.emit<WorkQueuedPayload>({
         type: 'work.queued',
@@ -284,7 +326,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
           employeeId,
           messageId,
           holdReason,
-          message: describeHold(holdReason, employeeName),
+          message: describeHold(holdReason, nameOf(employeeId)),
         },
       });
     } catch (err) {
@@ -293,7 +335,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   }
 
   /** Why this turn may not start now. A turn in a meeting is what the meeting pause makes room for. */
-  function pausesOf(task: PendingTask, companyId: string): PauseReason[] {
+  function pausesOf(task: TurnTask, companyId: string): PauseReason[] {
     const reasons = pauses.reasonsFor(companyId);
     return task.meetingPrompt === undefined
       ? reasons
@@ -311,47 +353,102 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     }
   }
 
-  /** Gives up turns that wait. Returns them. */
-  function cancelPending(applies: (task: PendingTask) => boolean): PendingTask[] {
-    const canceled = pending.filter(applies);
-    for (const task of canceled) {
-      drop(task, new Error('Run canceled by user'));
-      if (task.meetingPrompt !== undefined) continue;
-      // The same empty reply a stopped run leaves.
-      messagesRepo.append({
-        threadId: task.threadId,
-        authorId: task.employeeId,
-        authorKind: 'employee',
-        content: '',
-      });
-    }
-    return canceled;
+  /** What a stopped run leaves, for a turn that never had one. */
+  function leaveEmptyReply(task: TurnTask): void {
+    if (task.meetingPrompt !== undefined) return;
+    messagesRepo.append({
+      threadId: task.threadId,
+      authorId: task.employeeId,
+      authorKind: 'employee',
+      content: '',
+      parentId: messageAbove(threadsRepo.getById(task.threadId), task),
+    });
+  }
+
+  /** The turns that have no run yet: what is being prepared, then what waits. */
+  const waitingTurns = () => [...preparing.keys(), ...pending];
+
+  /** Takes a turn out of the queue. What was being prepared for it can start nothing any more. */
+  function withdraw(task: PendingTask, reason: Error): void {
+    dequeue(task);
+    const preparation = preparing.get(task);
+    preparing.delete(task);
+    preparation?.abort(reason);
+  }
+
+  /** Gives up a turn that has no run yet. It is stored first: if that fails, the turn still waits. */
+  function giveUp(task: PendingTask, reason: Error): void {
+    runInTransaction(() => {
+      forget(task);
+      leaveEmptyReply(task);
+    });
+    withdraw(task, reason);
+    task.reject(reason);
   }
 
   /** Nobody pressed Stop on these, so the person is told, and nothing goes on waiting for them. */
-  function dropForArchive(companyId: string, applies: (task: PendingTask) => boolean): void {
-    for (const task of cancelPending(applies)) {
-      if (task.meetingPrompt === undefined) {
-        reportRefusedTurn(task, companyId, new Error(DROPPED_BY_ARCHIVE_MESSAGE));
-      }
+  function dropForArchive(companyId: string, task: PendingTask): void {
+    if (task.meetingPrompt !== undefined) {
+      giveUp(task, new TurnStoppedError());
+      return;
     }
+    const reason = new Error(DROPPED_BY_ARCHIVE_MESSAGE);
+    giveUp(task, reason);
+    reportRefusedTurn(task, companyId, reason);
   }
 
-  function hasProviderSlot(providerKind: string | undefined): boolean {
-    if (!providerKind) return true;
-    return (activeByProviderKind.get(providerKind) ?? 0) < getProviderCap(providerKind);
+  /**
+   * Ends a turn that nobody needs any more. That is no failure, so its caller hears
+   * of none. Where the request alone would read as if it still held, a note follows it.
+   */
+  function letGo(task: PendingTask): void {
+    const { threadId } = task;
+    const noteId = runInTransaction(() => {
+      forget(task);
+      if (!task.source) return null;
+      return messagesRepo.append({
+        threadId,
+        authorId: 'system',
+        authorKind: 'system',
+        content: describeCallOff(nameOf(task.employeeId)),
+        parentId: messageAbove(threadsRepo.getById(threadId), task),
+      });
+    });
+    withdraw(task, new TurnStoppedError());
+    task.resolve();
+    const companyId = threadsRepo.getById(threadId)?.companyId;
+    if (!noteId || !companyId) return;
+    try {
+      bus.emit({
+        type: 'message.persisted',
+        companyId,
+        actorId: 'orchestrator',
+        actorKind: 'orchestrator',
+        payload: { threadId, messageId: noteId },
+      });
+    } catch (err) {
+      console.error(`[orchestrator] a note could not be announced for thread=${threadId}:`, err);
+    }
   }
 
   const isArchived = (companyId: string) => companiesRepo.getById(companyId)?.status === 'archived';
 
-  async function selectNextDispatchable(): Promise<{
-    task: PendingTask;
-    companyId: string;
-    provider: ResolvedProvider;
-  } | null> {
+  /** What cannot be stored now is tried again when the queue is next looked at. */
+  function tryToEnd(task: PendingTask, end: () => void): void {
+    try {
+      end();
+    } catch (err) {
+      console.error(
+        `[orchestrator] a queued turn could not be ended, thread=${task.threadId}:`,
+        err,
+      );
+    }
+  }
+
+  async function selectNextDispatchable(): Promise<ReadyTurn | null> {
     // A copy, because the queue changes while this waits: turns arrive and are stopped.
     for (const task of [...pending]) {
-      if (!pending.includes(task) || activeByThread.has(task.threadId)) continue;
+      if (!pending.includes(task) || slots.controllerOf(task.threadId)) continue;
 
       const thread = threadsRepo.getById(task.threadId);
       if (!thread) {
@@ -360,9 +457,13 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       }
       const { companyId } = thread;
       if (isArchived(companyId)) {
-        if (task.meetingPrompt === undefined) {
-          dropForArchive(companyId, (waiting) => waiting === task);
-        } else refuse(task, companyId, new Error('This workspace is archived.'));
+        if (task.meetingPrompt !== undefined) {
+          refuse(task, companyId, new Error('This workspace is archived.'));
+        } else tryToEnd(task, () => dropForArchive(companyId, task));
+        continue;
+      }
+      if (!isNeeded(task)) {
+        tryToEnd(task, () => letGo(task));
         continue;
       }
       const [pauseReason] = pausesOf(task, companyId);
@@ -373,7 +474,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
 
       const employee = findStaff(employeesRepo, task.employeeId);
       if (!employee) {
-        drop(task, new Error(`orchestrator: employee not found: ${task.employeeId}`));
+        refuse(task, companyId, absenceOf(task.employeeId));
         continue;
       }
       if (employee.companyId !== companyId) {
@@ -398,16 +499,71 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
 
       if (shuttingDown) return null;
       // Looked at again: the budget and the provider took a while.
-      if (activeByThread.has(task.threadId) || pausesOf(task, companyId).length > 0) continue;
+      if (slots.controllerOf(task.threadId) || pausesOf(task, companyId).length > 0) continue;
       if (isArchived(companyId)) continue;
-      if (!hasProviderSlot(provider.providerKind)) continue;
+      if (!slots.hasRoomFor(provider.providerKind)) continue;
 
-      const index = pending.indexOf(task);
-      if (index === -1) continue;
-      pending.splice(index, 1);
+      if (!dequeue(task)) continue;
+      task.heldFor = undefined;
       return { task, companyId, provider };
     }
     return null;
+  }
+
+  /** Runs a turn in a slot of its own, and frees the slot when it is over or given up. */
+  async function start({ task, companyId, provider }: ReadyTurn): Promise<void> {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const freeSlot = slots.take(task.threadId, provider.providerKind, controller);
+    pauses.turnStarted(companyId);
+    preparing.set(task, controller);
+
+    let isOpen = false;
+    // A run ends itself when it is aborted. A preparation may never end, and nothing waits for it.
+    const abandoned = new Promise<never>((_resolve, reject) => {
+      const abandon = () => {
+        if (!isOpen) reject(signal.reason);
+      };
+      signal.addEventListener('abort', abandon, { once: true });
+    });
+    try {
+      const outcome = await Promise.race([
+        runTurn(task, provider, signal, {
+          onCreated: () => forget(task),
+          onOpened: () => {
+            isOpen = true;
+            preparing.delete(task);
+            replying.add(task.threadId);
+            task.onStarted?.();
+          },
+          onClosed: () => replying.delete(task.threadId),
+        }),
+        abandoned,
+      ]);
+      if (outcome === 'ran') task.resolve();
+      else if (outcome === 'not-needed') letGo(task);
+      else holdAgain(task, companyId);
+    } catch (err) {
+      // `runAgent` reports the failure of a run. Before there is one, nobody else does.
+      if (preparing.delete(task) && !(err instanceof AppClosingError)) {
+        reportRefusedTurn(task, companyId, err);
+        if (!shuttingDown) tryToForget(task);
+      }
+      task.reject(err);
+    } finally {
+      replying.delete(task.threadId);
+      freeSlot();
+      pauses.turnFinished(companyId);
+      scheduleDispatch();
+    }
+  }
+
+  /** Back to the front of the queue, which then says what the turn waits for, or refuses it. */
+  function holdAgain(task: PendingTask, companyId: string): void {
+    preparing.delete(task);
+    pending.unshift(task);
+    const [pauseReason] = pausesOf(task, companyId);
+    if (pauseReason && task.meetingPrompt === undefined) hold(task, companyId, pauseReason);
   }
 
   function scheduleDispatch(): void {
@@ -415,113 +571,61 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       if (dispatching && !paused && !shuttingDown) {
         dispatchRequested = true;
       }
-      notifyDrainIfIdle();
       return;
     }
     dispatching = true;
     void (async () => {
       try {
-        while (!paused && !shuttingDown && activeCount < currentSlots) {
+        while (!paused && !shuttingDown && slots.hasRoom()) {
           const next = await selectNextDispatchable();
           if (!next) break;
-          if (paused || shuttingDown || activeCount >= currentSlots) {
+          if (paused || shuttingDown || !slots.hasRoom()) {
             pending.unshift(next.task);
             break;
           }
-
-          const controller = new AbortController();
-          activeCount++;
-          activeByThread.add(next.task.threadId);
-          activeControllersByThread.set(next.task.threadId, controller);
-          if (next.provider.providerKind) {
-            activeByProviderKind.set(
-              next.provider.providerKind,
-              (activeByProviderKind.get(next.provider.providerKind) ?? 0) + 1,
-            );
-          }
-          pauses.turnStarted(next.companyId);
-
-          let hasRun = false;
-          const runPromise = runTurn(next.task, next.provider, controller.signal, () => {
-            hasRun = true;
-            forget(next.task);
-          }).catch((err: unknown) => {
-            // `runAgent` reports the failure of a run. Before there is one, nobody else does.
-            if (!hasRun) {
-              reportRefusedTurn(next.task, next.companyId, err);
-              if (!shuttingDown) forget(next.task);
-            }
-            throw err;
-          });
-
-          runPromise.then(next.task.resolve, next.task.reject).finally(() => {
-            activeCount--;
-            activeByThread.delete(next.task.threadId);
-            if (activeControllersByThread.get(next.task.threadId) === controller) {
-              activeControllersByThread.delete(next.task.threadId);
-            }
-            if (next.provider.providerKind) {
-              const remaining = (activeByProviderKind.get(next.provider.providerKind) ?? 1) - 1;
-              if (remaining <= 0) {
-                activeByProviderKind.delete(next.provider.providerKind);
-              } else {
-                activeByProviderKind.set(next.provider.providerKind, remaining);
-              }
-            }
-            pauses.turnFinished(next.companyId);
-            notifyDrainIfIdle();
-            scheduleDispatch();
-          });
+          void start(next);
         }
       } finally {
         dispatching = false;
-        if (
-          dispatchRequested &&
-          !paused &&
-          !shuttingDown &&
-          activeCount < currentSlots &&
-          pending.length > 0
-        ) {
-          dispatchRequested = false;
-          scheduleDispatch();
-        } else {
-          dispatchRequested = false;
-          notifyDrainIfIdle();
-        }
+        const goesOn = dispatchRequested && slots.hasRoom() && pending.length > 0;
+        dispatchRequested = false;
+        if (goesOn) scheduleDispatch();
       }
     })();
   }
 
   /** Lets running turns finish for a moment, then ends them: quitting must not wait for a long answer. */
   async function endRunningTurns(): Promise<void> {
-    if (activeCount === 0) return;
-    const idle = new Promise<void>((resolve) => {
-      drainWaiters.push(resolve);
-    });
+    if (slots.taken === 0) return;
+    const idle = slots.idle();
     if (await settlesWithin(idle, shutdownGraceMs)) return;
-    for (const controller of activeControllersByThread.values()) {
-      controller.abort(new AppClosingError());
-    }
+    for (const controller of slots.controllers()) controller.abort(new AppClosingError());
     if (!(await settlesWithin(idle, SHUTDOWN_ABORT_WAIT_MS))) {
-      console.warn(`[orchestrator] ${activeCount} turn(s) did not end before the app closed`);
+      console.warn(`[orchestrator] ${slots.taken} turn(s) did not end before the app closed`);
     }
   }
 
-  function enqueuePending(task: TurnTask): Promise<void> {
-    if (shuttingDown) {
-      // A turn that is still ending may hand work to a colleague, who then starts next time.
+  async function enqueuePending(task: Omit<PendingTask, 'resolve' | 'reject'>): Promise<void> {
+    const companyId = threadsRepo.getById(task.threadId)?.companyId;
+    if (!companyId) throw new Error(`orchestrator: thread not found: ${task.threadId}`);
+    if (!employeesRepo.getById(task.employeeId)) throw absenceOf(task.employeeId);
+    try {
       remember(task);
-      return Promise.reject(
-        new AppClosingError('orchestrator: cannot enqueue — orchestrator is shutting down'),
-      );
+    } catch (cause) {
+      // Taken on all the same, it would be lost without a word when the app closes.
+      const err = new Error(NOT_SAVED_MESSAGE, { cause });
+      reportRefusedTurn(task, companyId, err);
+      throw err;
+    }
+    // A turn that is still ending may hand work to a colleague, who then starts next time.
+    if (shuttingDown) {
+      throw new AppClosingError('orchestrator: cannot enqueue — orchestrator is shutting down');
     }
     return new Promise<void>((resolve, reject) => {
       const queued: PendingTask = { ...task, resolve, reject };
       pending.push(queued);
-      remember(queued);
-      const companyId = threadsRepo.getById(task.threadId)?.companyId;
-      const [pauseReason] = companyId ? pauses.reasonsFor(companyId) : [];
-      if (companyId && pauseReason && task.meetingPrompt === undefined) {
+      const [pauseReason] = pauses.reasonsFor(companyId);
+      if (pauseReason && task.meetingPrompt === undefined) {
         hold(queued, companyId, pauseReason);
       }
       scheduleDispatch();
@@ -535,6 +639,8 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         threadId: args.threadId,
         employeeId: args.employeeId,
         messageId: args.userMessageId,
+        source: args.source,
+        onStarted: args.onStarted,
       });
     },
 
@@ -553,17 +659,35 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     },
 
     stopThread(threadId: string): boolean {
-      let stopped = false;
-      const controller = activeControllersByThread.get(threadId);
-      if (controller && !controller.signal.aborted) {
+      const starting = [...preparing.keys()].find((task) => task.threadId === threadId);
+      if (starting) {
+        giveUp(starting, new TurnStoppedError());
+        return true;
+      }
+      const controller = slots.controllerOf(threadId);
+      if (controller) {
+        const isRunning = !controller.signal.aborted;
         controller.abort();
-        stopped = true;
+        return isRunning;
       }
-      if (cancelPending((task) => task.threadId === threadId).length > 0) {
-        stopped = true;
-        scheduleDispatch();
-      }
-      return stopped;
+      const waiting = pending.filter((task) => task.threadId === threadId);
+      for (const task of waiting) giveUp(task, new TurnStoppedError());
+      return waiting.length > 0;
+    },
+
+    isReplying: (threadId) => replying.has(threadId),
+
+    listWaiting(threadId: string): WaitingMessage[] {
+      return (
+        waitingTurns()
+          .filter((task) => task.threadId === threadId && task.meetingPrompt === undefined)
+          // Ruled out already, although the queue has not come to them yet.
+          .filter((task) => findStaff(employeesRepo, task.employeeId) && isNeeded(task))
+          .map(({ messageId, employeeId, heldFor }) => ({
+            messageId,
+            heldBecause: heldFor ? describeHold(heldFor, nameOf(employeeId)) : null,
+          }))
+      );
     },
 
     pause(): void {
@@ -597,10 +721,18 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     retryHeldTurns: scheduleDispatch,
 
     dropQueuedTurns(companyId: string): void {
-      dropForArchive(
-        companyId,
-        (task) => threadsRepo.getById(task.threadId)?.companyId === companyId,
-      );
+      for (const task of waitingTurns()) {
+        if (threadsRepo.getById(task.threadId)?.companyId !== companyId) continue;
+        dropForArchive(companyId, task);
+      }
+    },
+
+    callOff(what: CalledOff): void {
+      const isFor = (task: PendingTask) =>
+        'scheduleItemId' in what
+          ? task.source?.kind === 'schedule' && task.source.scheduleItemId === what.scheduleItemId
+          : task.threadId === what.threadId && task.employeeId === what.employeeId;
+      for (const task of waitingTurns()) if (isFor(task)) letGo(task);
     },
 
     shutdown(): Promise<void> {
@@ -615,18 +747,8 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     },
 
     updateConcurrency(args: UpdateConcurrencyArgs): void {
-      if (args.slots !== undefined) {
-        currentSlots = normalizePositiveInt(args.slots, currentSlots);
-      }
-      if (args.providerCaps !== undefined) {
-        currentProviderCaps = {
-          ...currentProviderCaps,
-          ...normalizeProviderCaps(args.providerCaps),
-        };
-      }
-      if (!paused && !shuttingDown) {
-        scheduleDispatch();
-      }
+      slots.resize(args);
+      if (!paused && !shuttingDown) scheduleDispatch();
     },
 
     get bus() {

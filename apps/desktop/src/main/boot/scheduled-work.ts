@@ -11,14 +11,17 @@ import { type StartTurnDeps, startTurn } from './start-turn.js';
 
 export interface ScheduledWorkDeps
   extends StartTurnDeps,
-    Pick<Repositories, 'scheduleItemsRepo' | 'threadsRepo' | 'messagesRepo'> {
-  ticketsRepo: Pick<TicketsRepo, 'getById'>;
+    Pick<
+      Repositories,
+      'scheduleItemsRepo' | 'threadsRepo' | 'messagesRepo' | 'turnRequestsRepo' | 'runInTransaction'
+    > {
+  ticketsRepo: Pick<TicketsRepo, 'getById' | 'wasRemoved'>;
 }
 
 export type ScheduledWakeup = Pick<AgentWakeupRequestRow, 'agentId' | 'triggerId'>;
 
 export function startScheduledWork(deps: ScheduledWorkDeps, wakeup: ScheduledWakeup): void {
-  const { scheduleItemsRepo, threadsRepo, messagesRepo, bus } = deps;
+  const { scheduleItemsRepo, threadsRepo, messagesRepo, turnRequestsRepo, bus } = deps;
   const employeeId = wakeup.agentId;
   const item = wakeup.triggerId ? scheduleItemsRepo.getById(wakeup.triggerId) : null;
   // Done, cancelled, deleted or given to somebody else since the wakeup was planned.
@@ -27,11 +30,27 @@ export function startScheduledWork(deps: ScheduledWorkDeps, wakeup: ScheduledWak
   const { companyId } = item;
   const threadId =
     findTicketThread(deps, item, employeeId) ?? openDirectThread(deps, { companyId, employeeId });
-  const messageId = messagesRepo.append({
-    threadId,
-    authorId: HUMAN_USER_ID,
-    authorKind: 'user',
-    content: describeScheduledWork(item),
+  // Together, so that a wakeup which fails here and is tried again asks once.
+  const request = deps.runInTransaction(() => {
+    const messageId = messagesRepo.append({
+      threadId,
+      authorId: HUMAN_USER_ID,
+      authorKind: 'user',
+      content: describeScheduledWork(item),
+    });
+    const asked = {
+      kind: 'chat' as const,
+      threadId,
+      employeeId,
+      messageId,
+      source: {
+        kind: 'schedule' as const,
+        scheduleItemId: item.id,
+        startsAt: item.startsAt,
+      },
+    };
+    turnRequestsRepo.add(asked);
+    return asked;
   });
   threadsRepo.updateLastMessageAt(threadId, Date.now());
   bus.emit({
@@ -39,9 +58,9 @@ export function startScheduledWork(deps: ScheduledWorkDeps, wakeup: ScheduledWak
     companyId,
     actorId: HUMAN_USER_ID,
     actorKind: 'user',
-    payload: { threadId, messageId },
+    payload: { threadId, messageId: request.messageId },
   });
-  startTurn(deps, { kind: 'chat', companyId, employeeId, threadId, messageId });
+  startTurn(deps, { companyId, ...request });
 }
 
 function findTicketThread(
@@ -49,8 +68,10 @@ function findTicketThread(
   item: ScheduleItemRow,
   employeeId: string,
 ): string | null {
-  const threadId = item.ticketId ? ticketsRepo.getById(item.ticketId)?.threadId : null;
-  if (!threadId) return null;
+  const ticket = item.ticketId ? ticketsRepo.getById(item.ticketId) : null;
+  // Somebody who was taken off the ticket still has this to do, but not in its conversation.
+  if (!ticket?.threadId || ticketsRepo.wasRemoved(ticket.id, employeeId)) return null;
+  const { threadId } = ticket;
   const isMember = threadsRepo
     .listMembers(threadId)
     .some(({ memberId }) => memberId === employeeId);

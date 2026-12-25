@@ -96,11 +96,14 @@ export interface CallMeter {
  * Follows one model call, so that it can be billed however it ends. The
  * provider reports the usage of a request when that ends. A call can take
  * several, one for each round of tools; what it has cost is what they reported,
- * plus an estimate for the one that is still open.
+ * plus an estimate for the one that is still open and for any that ended without
+ * a count.
  */
 export function createCallMeter(model: PricedModel, input: CallInput): CallMeter {
   let usage: StreamUsage | null = null;
-  const reported: TurnBill[] = [];
+  /** One for each request that has ended, estimated where the provider counted nothing. */
+  const ended: TurnBill[] = [];
+  let isCounted = true;
   const open = { sentChars: countSentChars(input), receivedChars: 0, hasAnswered: false };
   let isOpen = true;
   /** They go out with the next request. */
@@ -111,8 +114,9 @@ export function createCallMeter(model: PricedModel, input: CallInput): CallMeter
     open.receivedChars += text.length;
   }
 
-  function endRequest(used: RequestUsage): void {
-    reported.push(billReportedUsage(model, used));
+  function endRequest(used: RequestUsage | null): void {
+    ended.push(used ? billReportedUsage(model, used) : estimateUsage(model, open));
+    if (!used) isCounted = false;
     // Only a round of tools has another request after it, which is sent everything again.
     isOpen = toolResults.length > 0;
     open.sentChars += open.receivedChars + toolResults.join('').length;
@@ -140,9 +144,9 @@ export function createCallMeter(model: PricedModel, input: CallInput): CallMeter
     },
 
     bill({ wasStopped } = { wasStopped: false }) {
-      if (usage) return billReportedUsage(model, usage);
+      if (usage && isCounted) return billReportedUsage(model, usage);
       const isBilled = open.hasAnswered || (isOpen && wasStopped);
-      const bills = isBilled ? [...reported, estimateUsage(model, open)] : reported;
+      const bills = isBilled ? [...ended, estimateUsage(model, open)] : ended;
       return bills.length === 0 ? NOTHING_BILLED : addBills(bills);
     },
   };

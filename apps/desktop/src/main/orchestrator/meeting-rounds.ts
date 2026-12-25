@@ -102,7 +102,9 @@ export function createMeetingRounds(deps: MeetingRoundsDeps): MeetingRounds {
       if (rounds.stopped) return false;
       const wasStopped = isStoppedByPerson(err);
       // A run that failed says so in its own reply, and the others can still speak.
-      if (!wasStopped && !isWorkFailureReported(err)) return true;
+      // So they can when somebody has left just before their turn.
+      const hasLeft = findStaff(employeesRepo, speaker.id) === null;
+      if (!wasStopped && (hasLeft || !isWorkFailureReported(err))) return true;
 
       const reason = err instanceof Error ? err.message : String(err);
       say(

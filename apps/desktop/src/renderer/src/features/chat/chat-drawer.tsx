@@ -1,9 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query';
 import type { Employee } from '@team-x/shared-types';
-import { useEffect } from 'react';
 
 import { DirectChatPanel } from './direct-chat-panel.js';
-import { deliverQueuedMessages } from './direct-messages.js';
 import { ThreadIndexPanel } from './thread-index-panel.js';
 import { AgentTranscript, CopilotTranscript, FormerEmployeeTranscript } from './transcripts.js';
 
@@ -16,14 +13,8 @@ interface ChatDrawerProps {
   employees: Employee[];
 }
 
-/**
- * The right-side sheet for conversations. It stays mounted while closed,
- * because queued messages go out whether or not anyone is looking.
- */
+/** The right-side sheet for conversations. */
 export function ChatDrawer({ employees }: ChatDrawerProps) {
-  const client = useQueryClient();
-  useEffect(() => deliverQueuedMessages(client), [client]);
-
   const companyId = useAppStore((s) => s.companyId);
   const chatOpen = useAppStore((s) => s.chatOpen);
   const setChatOpen = useAppStore((s) => s.setChatOpen);

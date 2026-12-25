@@ -145,7 +145,7 @@ export function BudgetFormDialog({ policy, company, targets, onClose }: BudgetFo
       <Field
         label="Ask me above, USD"
         htmlFor="budget-approval"
-        hint="Optional. Past this amount, work waits for your approval."
+        hint="Optional. Past this amount, work waits for your approval. Without it, the cap is final."
       >
         <Input
           id="budget-approval"

@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBudgetsRepo } from '../db/repos/budgets.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
 import { createEmployeesRepo } from '../db/repos/employees.js';
+import { createAuthorityRepo } from '../db/repos/extensions.js';
 import { createRoutinesRepo } from '../db/repos/routines.js';
 import { createRunsRepo } from '../db/repos/runs.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
+import { createApprovalInboxService } from './approval-inbox-service.js';
 import { createBudgetGovernanceService } from './budget-governance-service.js';
 
 const APRIL = new Date(2026, 3, 23, 12).getTime();
@@ -171,7 +173,7 @@ describe('budget admission and the budget pause', () => {
     expect(await admit()).toMatchObject({ allowed: false, approvalItem: { status: 'pending' } });
   });
 
-  it('brings a waiting approval up to date at the cap, so one decision is enough', async () => {
+  it('asks anew at the cap, where one decision is enough', async () => {
     createBudget({ requireApprovalAboveUsd: '2' });
     await spend('3');
     await spend('3');
@@ -180,6 +182,53 @@ describe('budget admission and the budget pause', () => {
     await decide('approved');
 
     expect((await admit()).allowed).toBe(true);
+  });
+
+  it('takes no decision on a request whose terms have changed since it was shown', async () => {
+    createBudget({ requireApprovalAboveUsd: '2' });
+    await spend('3');
+    const [shown] = service.listApprovalItems({ companyId, status: 'pending' });
+    await spend('3');
+    const inbox = createApprovalInboxService({
+      budgetsRepo,
+      authorityRepo: createAuthorityRepo(ctx.db),
+    });
+    const approve = (itemId = '') =>
+      inbox.reviewItem({
+        companyId,
+        itemId,
+        kind: 'budget-exception',
+        decision: 'approved',
+        operatorId: 'operator-1',
+      });
+
+    await expect(approve(shown?.id)).rejects.toThrow(/out of date.+Decide on the new one/);
+    await service.reevaluateCompanyPause(companyId);
+    expect(paused.has(companyId)).toBe(true);
+    expect((await admit()).allowed).toBe(false);
+
+    const [current] = service.listApprovalItems({ companyId, status: 'pending' });
+    expect(current).toMatchObject({
+      priority: 'critical',
+      payload: { currentSpendUsd: '6.000000' },
+    });
+    await approve(current?.id);
+    await service.reevaluateCompanyPause(companyId);
+    expect(paused.has(companyId)).toBe(false);
+    expect((await admit()).allowed).toBe(true);
+  });
+
+  it('is final at the cap once the budget no longer asks, whatever was approved before', async () => {
+    const policyId = createBudget({ requireApprovalAboveUsd: '2' });
+    await spend('6');
+    await decide('approved');
+    expect((await admit()).allowed).toBe(true);
+
+    service.updatePolicy({ policyId, requireApprovalAboveUsd: null });
+
+    expect(paused.has(companyId)).toBe(true);
+    expect((await admit()).reason).toMatch(/^Budget cap reached/);
+    expect(service.isCapReached({ companyId, employeeId })).toBe(true);
   });
 
   it('does not ask again after a denial', async () => {

@@ -141,7 +141,7 @@ Thread membership edges.
 | `member_kind` | TEXT | NOT NULL | 'user' \| 'employee' |
 | `role_in_thread` | TEXT | | Optional role (e.g., "facilitator") |
 
-**Composite PK:** `(thread_id, member_id, member_kind)`
+**Indexes:** `idx_thread_members_thread` on `(thread_id)`. There is no key, so nothing in the database keeps somebody from being listed twice.
 
 ### `messages`
 
@@ -155,7 +155,7 @@ Chat + tool-call log.
 | `author_kind` | TEXT | NOT NULL | 'user' \| 'employee' \| 'system' |
 | `content` | TEXT | NOT NULL | Message text |
 | `tool_calls_json` | TEXT | | Serialized tool call array |
-| `parent_id` | TEXT | | Parent message for threading |
+| `parent_id` | TEXT | | The message this one answers. A reply with it is listed right below that message, whenever it was written |
 | `is_agent_initiated` | INTEGER | BOOLEAN, DEFAULT FALSE | True when agent → agent |
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
 
@@ -761,6 +761,18 @@ Proactive execution queue.
 - `idx_agent_wakeup_requests_agent_scheduled` on `(agent_id, scheduled_for)`
 - `idx_agent_wakeup_requests_priority_scheduled` on `(priority, scheduled_for)`
 
+### `ticket_removals`
+
+Who was taken off which ticket. A row goes once the person is added again or given the ticket.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `ticket_id` | TEXT | PK, FK → tickets.id, NOT NULL, ON DELETE CASCADE | |
+| `employee_id` | TEXT | PK, FK → employees.id, NOT NULL, ON DELETE CASCADE | |
+| `removed_at` | INTEGER | NOT NULL | UNIX ms |
+
+**Indexes:** `idx_ticket_removals_employee` on `(employee_id)`
+
 ### `turn_requests`
 
 Turns that have been asked for and have not started. A row goes once its turn starts, or is stopped or refused.
@@ -773,6 +785,9 @@ Turns that have been asked for and have not started. A row goes once its turn st
 | `employee_id` | TEXT | FK → employees.id, NOT NULL, ON DELETE CASCADE | Who is to answer |
 | `message_id` | TEXT | FK → messages.id, NOT NULL, ON DELETE CASCADE | What they are to answer |
 | `created_at` | INTEGER | NOT NULL | UNIX ms |
+| `source_kind` | TEXT | | 'schedule' \| 'work-scan', for a turn that can be called off while it waits |
+| `source_id` | TEXT | | The schedule entry, or the ticket that a scan found |
+| `source_at` | INTEGER | | UNIX ms, the time the schedule entry was planned for |
 
 **Indexes:**
 - `ux_turn_requests_message` UNIQUE on `(thread_id, employee_id, message_id)`
@@ -1022,7 +1037,9 @@ Knowledge-graph relationships.
 - `0038_run_cost_status.sql`: `cost_status` on `runs` and `budget_ledger_entries`
 - `0039_list_indexes.sql`: indexes on `messages`, `thread_members`, `events` and `tickets`
 - `0040_turn_requests.sql`: the `turn_requests` table, filled with the direct messages that wait for an answer
-- **41 migrations (`0000`–`0040`), every one listed in `migrations/meta/_journal.json`**
+- `0041_turn_request_source.sql`: `source_kind`, `source_id` and `source_at` on `turn_requests`
+- `0042_ticket_removals.sql`: the `ticket_removals` table, filled from the removals in the event log
+- **43 migrations (`0000`–`0042`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)
 
 ---

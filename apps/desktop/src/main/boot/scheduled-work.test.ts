@@ -11,6 +11,7 @@ import {
 } from '../db/repos/schedule-items.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
+import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createHeartbeatService } from '../orchestrator/heartbeat-service.js';
 
@@ -33,6 +34,8 @@ describe('work from the schedule', () => {
       threadsRepo: createThreadsRepo(ctx.db),
       messagesRepo: createMessagesRepo(ctx.db),
       ticketsRepo: createTicketsRepo(ctx.db),
+      turnRequestsRepo: createTurnRequestsRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       orchestrator: { enqueueChat, enqueueAgentReply: vi.fn() },
       bus: { emit },
     };
@@ -62,7 +65,8 @@ describe('work from the schedule', () => {
     });
 
   it('asks the assignee in their conversation, with the title and the details', () => {
-    startScheduledWork(deps, { agentId: iris, triggerId: plan() });
+    const scheduleItemId = plan();
+    startScheduledWork(deps, { agentId: iris, triggerId: scheduleItemId });
 
     const threadId = deps.threadsRepo.getOrCreateDmThread({
       companyId,
@@ -76,6 +80,11 @@ describe('work from the schedule', () => {
       threadId,
       employeeId: iris,
       userMessageId: message?.id,
+      source: {
+        kind: 'schedule',
+        scheduleItemId,
+        startsAt: deps.scheduleItemsRepo.getById(scheduleItemId)?.startsAt,
+      },
     });
     expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
       'thread.created',

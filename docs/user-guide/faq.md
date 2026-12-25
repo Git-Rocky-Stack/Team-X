@@ -279,7 +279,7 @@ Task Planner proposes, and each ticket is created when you approve it:
 Yes, in two places:
 
 - **A command palette run:** Click **Stop** in the palette
-- **An employee's reply:** Click **Stop** in the chat with that employee
+- **An employee's reply:** Click **Stop** in the chat with that employee. The next message you sent then gets its turn. When nothing is being written, **Stop** gives up the messages that wait
 
 **Partial work is preserved:** Artifacts created before cancellation remain.
 

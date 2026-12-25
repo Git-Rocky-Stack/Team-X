@@ -23,6 +23,12 @@ export const turnRequests = sqliteTable(
       .notNull()
       .references(() => messages.id, { onDelete: 'cascade' }),
     createdAt: integer('created_at').notNull(),
+    /** What the turn is for, when that can be called off while it waits. */
+    sourceKind: text('source_kind').$type<'schedule' | 'work-scan'>(),
+    /** The schedule entry, or the ticket a scan found. */
+    sourceId: text('source_id'),
+    /** The time the schedule entry was planned for. */
+    sourceAt: integer('source_at'),
   },
   (table) => ({
     messageUniqueIdx: uniqueIndex('ux_turn_requests_message').on(

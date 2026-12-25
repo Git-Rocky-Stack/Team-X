@@ -115,7 +115,11 @@ export function createRepositories(db: TeamXDb) {
   // copilot-insights.ts §listStale comment block for rationale).
   const copilotInsightsRepo = createCopilotInsightsRepo(db);
 
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  const runInTransaction = <T>(work: () => T): T => db.transaction(work);
+
   return {
+    runInTransaction,
     companiesRepo,
     employeesRepo,
     operatorsRepo,

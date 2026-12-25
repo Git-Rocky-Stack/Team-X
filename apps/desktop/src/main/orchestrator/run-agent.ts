@@ -97,6 +97,8 @@ export interface RunAgentDeps {
     recordRunSpend(runId: string): Promise<void>;
   };
   calcCost: CostCalculator;
+  /** Stores all that `work` writes, or, when it throws, nothing of it. */
+  runInTransaction?: <T>(work: () => T) => T;
   /**
    * Optional clock injection for deterministic latency measurement
    * inside tests. Defaults to `Date.now`.
@@ -108,6 +110,8 @@ export interface RunAgentInput {
   companyId: string;
   threadId: string;
   employeeId: string;
+  /** The message that the reply goes below. Without one it goes last. */
+  parentId?: string;
   /**
    * Pre-rendered system prompt. Template variables (`{{company.name}}`,
    * etc.) are already substituted before this function sees them. The
@@ -141,11 +145,19 @@ export interface RunAgentInput {
   /** Ticket currently represented by this thread, when the turn is ticket-scoped. */
   currentTicketId?: string | null;
   /**
-   * Called with the `runId` immediately after the runs row is created.
-   * The orchestrator uses this to thread the runId into tool execute
+   * Called while the run is being stored. What it writes is stored together
+   * with the run, and when it throws there is no run. The orchestrator takes
+   * the turn out of its queue here.
+   */
+  onRunCreated?: () => void;
+  /**
+   * Called with the `runId` once the run is stored, before the provider is
+   * called. The orchestrator uses this to thread the runId into tool execute
    * callbacks that were built before `runAgent` was invoked.
    */
-  onRunCreated?: (runId: string) => void;
+  onRunOpened?: (runId: string) => void;
+  /** Called once the run row is closed, before the event that says so. */
+  onRunClosed?: () => void;
   /**
    * Ends the programs that the tools of this turn still have running. The turn
    * is over when they are. Resolves to a warning when some may have survived.
@@ -238,27 +250,28 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   //     SELECT * FROM events WHERE trace_id = ?
   // joined against the runs row written here.
   const traceId = generateTraceId();
-  const runId = deps.runs.start({
-    employeeId: input.employeeId,
-    provider: input.providerName,
-    model: input.model,
-    threadId: input.threadId,
-    traceId,
+  const { runInTransaction = (work) => work() } = deps;
+  const { runId, messageId } = runInTransaction(() => {
+    const startedRunId = deps.runs.start({
+      employeeId: input.employeeId,
+      provider: input.providerName,
+      model: input.model,
+      threadId: input.threadId,
+      traceId,
+    });
+    input.onRunCreated?.();
+    // 2. Append the empty assistant message. Authored by the employee
+    //    (not 'system' or 'user') — see entities.ts AuthorKind narrow.
+    const replyId = deps.messages.append({
+      threadId: input.threadId,
+      authorId: input.employeeId,
+      authorKind: 'employee',
+      content: '',
+      parentId: input.parentId,
+    });
+    return { runId: startedRunId, messageId: replyId };
   });
-
-  // Thread runId to tool execute callbacks built before this function.
-  if (input.onRunCreated) {
-    input.onRunCreated(runId);
-  }
-
-  // 2. Append the empty assistant message. Authored by the employee
-  //    (not 'system' or 'user') — see entities.ts AuthorKind narrow.
-  const messageId = deps.messages.append({
-    threadId: input.threadId,
-    authorId: input.employeeId,
-    authorKind: 'employee',
-    content: '',
-  });
+  input.onRunOpened?.(runId);
 
   // 3. Announce the work-in-progress on the bus. The forwarder
   //    subscriber (T36) will hand this to the renderer for the
@@ -545,6 +558,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       toolCallsCount,
       ...(error === undefined ? {} : { error }),
     });
+    input.onRunClosed?.();
     void deps.budgetGovernance?.recordRunSpend(runId).catch((err) => {
       console.warn('[runAgent] budget recordRunSpend failed:', err);
     });

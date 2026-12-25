@@ -1937,6 +1937,7 @@ Press Ctrl+K → "Mark the auth bug as blocked"
 **Removing participants:**
 - Click **Remove** beside the participant's name
 - They lose access to future thread updates
+- They stay off the ticket until you add them again or give them the ticket. Work scheduled for them on it reaches them in their own chat
 - Historical comments remain visible
 
 **Why add participants?**
@@ -3374,7 +3375,7 @@ Routines integrate with the Autonomy governance system:
    - **Applies to**: Company, employee, runtime, or routine
    - **Monthly cap, USD**: 100
    - **Warn at, percent**: 80
-   - **Ask me above, USD**: optional; past this amount, work waits for your approval
+   - **Ask me above, USD**: optional; past this amount, work waits for your approval. Without it, the cap is final
 4. Click **Create Budget**
 
 **Enforce this budget** in the budget's details switches it on or off.
@@ -3389,7 +3390,7 @@ Routines integrate with the Autonomy governance system:
 | **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
 | **Off** (unlit) | The budget is not enforced | None |
 
-A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. Work that is already running when a cap is reached is allowed to finish.
+A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. If the budget changes or its cap is reached while a request waits, a new request takes its place. Work that is already running when a cap is reached is allowed to finish.
 
 Failed and stopped runs count too, because the provider bills them. When it had not reported a count yet, the amount is marked as an estimate. A model without a known price shows **No price**, and a total that contains one starts with **At least**.
 

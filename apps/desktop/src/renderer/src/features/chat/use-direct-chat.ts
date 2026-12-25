@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 
 import { sendDirectMessage, stopDirectReply } from './direct-messages.js';
 
+import { usePendingReplies } from '@/hooks/use-chat.js';
 import { ipc } from '@/lib/ipc.js';
 import { useAppStore } from '@/store/app-store.js';
 
@@ -36,14 +37,16 @@ function useOpenThread(employeeId: string, threadId: string | null) {
 export function useDirectChat(employeeId: string) {
   const client = useQueryClient();
   const threadId = useAppStore((s) => s.activeThreadId);
-  const chat = useAppStore((s) => (threadId ? s.directChats[threadId] : undefined));
-  const isReplying = useAppStore((s) => threadId !== null && s.turns[threadId] !== undefined);
+  const { data: pending } = usePendingReplies(threadId);
+  const waiting = pending?.waiting ?? [];
+  const hasTurn = useAppStore((s) => threadId !== null && s.turns[threadId] !== undefined);
+  // A reloaded window knows no turn until its reply says something more.
+  const isReplying = hasTurn || pending?.isReplying === true;
+  const isStopping = useAppStore((s) => threadId !== null && s.stoppingThreads.includes(threadId));
   const failure = useAppStore((s) => {
     const last = s.employeeLive[employeeId]?.lastFailure;
     return last?.threadId === threadId ? last.error : null;
   });
-  const queueDirectMessage = useAppStore((s) => s.queueDirectMessage);
-  const updateDirectChat = useAppStore((s) => s.updateDirectChat);
   const opening = useOpenThread(employeeId, threadId);
 
   const send = useMutation({
@@ -51,38 +54,30 @@ export function useDirectChat(employeeId: string) {
     onSuccess: (sent) => showThread(employeeId, sent.threadId),
   });
   const stop = useMutation({
-    mutationFn: (stopThreadId: string) => stopDirectReply(stopThreadId, employeeId),
+    mutationFn: (stopThreadId: string) => stopDirectReply(client, stopThreadId),
   });
-
-  const queuedCount = chat?.queuedMessages.length ?? 0;
-  const isBusy =
-    isReplying || send.isPending || Boolean(chat?.awaitingReply) || Boolean(chat?.isStopping);
 
   return {
     threadId,
     openError: opening.error,
     reopen: () => opening.mutate(),
-    isBusy,
-    isStopping: stop.isPending || Boolean(chat?.isStopping),
-    /** New messages join the queue instead of going out. */
-    queues: threadId !== null && (isBusy || queuedCount > 0),
-    queuedCount,
-    heldBecause: chat?.heldBecause ?? null,
-    /** Why the queue has stopped, until the user retries or writes again. */
-    queueError: chat?.sendError ?? null,
+    isSending: send.isPending,
+    /** A reply is being written, or a message waits for one. */
+    isBusy: isReplying || isStopping || waiting.length > 0,
+    isStopping,
+    /** Messages behind the one that is being answered, or that is next. */
+    queuedCount: isReplying ? waiting.length : Math.max(0, waiting.length - 1),
+    /** What the next reply waits for, in the words of the main process. */
+    heldBecause: isReplying ? null : (waiting[0]?.heldBecause ?? null),
     failure,
     error: send.error ?? stop.error,
+    // A new attempt clears the last failure. A reset while one is still running would hide its outcome.
     send: (content: string, sent: () => void) => {
-      stop.reset();
+      if (!stop.isPending) stop.reset();
       send.mutate(content, { onSuccess: sent });
     },
-    queue: (content: string) => {
-      if (threadId) queueDirectMessage(threadId, employeeId, content);
-    },
-    retryQueue: () => {
-      if (threadId) updateDirectChat(threadId, employeeId, { sendError: null });
-    },
     stop: () => {
+      if (!send.isPending) send.reset();
       if (threadId) stop.mutate(threadId);
     },
   };

@@ -430,6 +430,7 @@ Press Ctrl+K → "Reopen the auth bug"
 **Removing participants:**
 - Click **Remove** beside the participant's name
 - They lose access to future thread updates
+- They stay off the ticket until you add them again or give them the ticket. Work scheduled for them on it reaches them in their own chat
 - Historical comments remain visible
 
 **Why add participants?**

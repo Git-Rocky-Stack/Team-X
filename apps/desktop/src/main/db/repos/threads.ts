@@ -25,13 +25,15 @@ import { threadMembers, threads } from '../schema.js';
 export type ThreadRow = typeof threads.$inferSelect;
 export type ThreadMemberRow = typeof threadMembers.$inferSelect;
 
-export type ThreadKind = 'dm' | 'group' | 'meeting' | 'ticket' | 'broadcast';
+export type ThreadKind = 'dm' | 'group' | 'meeting' | 'ticket' | 'broadcast' | 'proactive';
 
 export interface CreateThreadInput {
   companyId: string;
   kind: ThreadKind;
   createdBy: string;
   subject?: string;
+  /** The ticket this is about, when it is not that ticket's own discussion. */
+  ticketId?: string;
 }
 
 export interface AddThreadMemberInput {
@@ -87,6 +89,7 @@ export function createThreadsRepo<TRunResult>(db: ThreadsDb<TRunResult>) {
           subject: input.subject ?? null,
           createdBy: input.createdBy,
           createdAt: Date.now(),
+          ticketId: input.ticketId ?? null,
         })
         .run();
       return id;

@@ -211,7 +211,8 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
         if (member.memberKind === 'employee') employeeIds.add(member.memberId);
       }
       for (const message of messagesRepo.listByThread(threadId)) {
-        if (message.authorKind === 'employee') employeeIds.add(message.authorId);
+        if (message.authorKind !== 'employee') continue;
+        if (!ticketsRepo.wasRemoved(ticket.id, message.authorId)) employeeIds.add(message.authorId);
       }
     }
 

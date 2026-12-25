@@ -70,6 +70,8 @@ export interface OrchestratorDeps
       | 'companiesRepo'
       | 'threadsRepo'
       | 'turnRequestsRepo'
+      | 'scheduleItemsRepo'
+      | 'runInTransaction'
       | 'meetingsRepo'
       | 'settingsRepo'
       | 'getMaxPrivacyTier'
@@ -100,6 +102,8 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     companiesRepo,
     threadsRepo,
     turnRequestsRepo,
+    scheduleItemsRepo,
+    runInTransaction,
     meetingsRepo,
     settingsRepo,
     getMaxPrivacyTier,
@@ -203,7 +207,9 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     companiesRepo,
     threadsRepo,
     ticketsRepo,
+    scheduleItemsRepo,
     turnRequestsRepo,
+    runInTransaction,
     calcCost,
     resolveSystemPrompt: async ({ employee, company }) => {
       const rolePrompt = await roleLoader.resolveSystemPrompt({ employee, company });

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrationsFolder } from './test-helpers.js';
 
 const TAG = '0040_turn_requests';
+const SOURCE_TAG = '0041_turn_request_source';
+const REMOVALS_TAG = '0042_ticket_removals';
 
 function apply(raw: Database, tag: string): void {
   const sql = readFileSync(join(migrationsFolder, `${tag}.sql`), 'utf8');
@@ -84,5 +86,46 @@ describe('migration 0040: turn requests', () => {
 
     const [rows] = raw.exec('SELECT kind, thread_id, employee_id, message_id FROM turn_requests');
     expect(rows?.values).toEqual([['chat', 'waiting', 'iris', 'waiting-2']]);
+  });
+
+  it('keeps what was queued before a request said what it is for (0041)', () => {
+    hire('iris', 'live');
+    talk('waiting', 'live', 'iris', ['rocky: One']);
+    apply(raw, TAG);
+
+    apply(raw, SOURCE_TAG);
+
+    const [rows] = raw.exec(
+      'SELECT message_id, source_kind, source_id, source_at FROM turn_requests',
+    );
+    expect(rows?.values).toEqual([['waiting-0', null, null, null]]);
+  });
+
+  it('remembers who was taken off a ticket by an older version (0042)', () => {
+    const people = ['removed', 'returned', 'assigned', 'elsewhere'];
+    for (const id of people) hire(id, 'live');
+    talk('discussion', 'live', 'returned', []);
+    raw.run(
+      `INSERT INTO tickets (id, company_id, title, description, status, priority, assignee_id,
+         reporter_id, reporter_kind, thread_id, created_at, updated_at)
+       VALUES ('t', 'live', 'T', '', 'open', 'medium', 'assigned', 'rocky', 'user', 'discussion', 1, 1)`,
+    );
+    const log = (id: string, payload: string) =>
+      raw.run(
+        `INSERT INTO events (id, company_id, actor_id, actor_kind, event_type, payload_json, created_at)
+         VALUES (?, 'live', 'rocky', 'user', 'ticket.participantRemoved', ?, 7)`,
+        [id, payload],
+      );
+    for (const employeeId of people.slice(0, 3)) {
+      log(employeeId, JSON.stringify({ ticketId: 't', employeeId }));
+    }
+    log('again', JSON.stringify({ ticketId: 't', employeeId: 'removed' }));
+    log('deleted-ticket', JSON.stringify({ ticketId: 'gone', employeeId: 'removed' }));
+    log('broken', '{');
+
+    apply(raw, REMOVALS_TAG);
+
+    const [rows] = raw.exec('SELECT ticket_id, employee_id, removed_at FROM ticket_removals');
+    expect(rows?.values).toEqual([['t', 'removed', 7]]);
   });
 });

@@ -688,7 +688,7 @@ export const messages = sqliteTable(
     content: text('content').notNull(),
     /** Serialized tool call array (name, args, result) when the author emitted tools. */
     toolCallsJson: text('tool_calls_json'),
-    /** Optional parent message id for threading (e.g. replies inside a meeting). */
+    /** The message this one answers. Set for replies in a direct line, which are listed right below it. */
     parentId: text('parent_id'),
     /** True when the message was sent by an agent to another agent. */
     isAgentInitiated: integer('is_agent_initiated', { mode: 'boolean' }).notNull().default(false),

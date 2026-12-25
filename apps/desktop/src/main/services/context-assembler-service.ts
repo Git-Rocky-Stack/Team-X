@@ -29,6 +29,7 @@ import {
   formatTicketBlock,
   shouldIncludeTurn,
   toTurn,
+  withTaskLast,
 } from './context-blocks.js';
 import {
   BLOCK_KIND_ORDER,
@@ -86,6 +87,10 @@ export interface AssembleThreadContextInput {
   threadId: string;
   employeeId?: string | null;
   recentTurnLimit?: number;
+  /** What the turn may read. The whole thread when left out. */
+  conversation?: MessageRow[];
+  /** The message that the turn answers. */
+  taskMessageId?: string;
 }
 
 export interface ContextAssemblerServiceDeps {
@@ -179,10 +184,11 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
         );
       }
 
-      const allTurns = messagesRepo.listByThread(input.threadId).filter(shouldIncludeTurn);
-      const recentTurns = allTurns
+      const conversation = input.conversation ?? messagesRepo.listByThread(input.threadId);
+      const recentTurns = withTaskLast(conversation, input.taskMessageId)
+        .filter(shouldIncludeTurn)
         .slice(-(input.recentTurnLimit ?? DEFAULT_CONTEXT_RECENT_TURN_LIMIT))
-        .map((row) => toTurn(row, countTokens));
+        .map((row) => toTurn(row, countTokens, input.taskMessageId));
       const recentUserText = recentTurns
         .filter((turn) => turn.role === 'user')
         .map((turn) => turn.content)

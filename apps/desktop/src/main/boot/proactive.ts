@@ -112,6 +112,7 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
         })),
     },
     ticketsRepo: {
+      wasRemoved: ticketsRepo.wasRemoved,
       listByCompany: (cid) =>
         ticketsRepo.listByCompany(cid).map((t) => ({
           id: t.id,
@@ -185,12 +186,10 @@ export function bootProactiveTrigger(deps: ProactiveTriggerDeps): void {
             companyId: input.companyId,
             kind: input.kind as Parameters<typeof threadsRepo.create>[0]['kind'],
             createdBy: input.createdBy,
+            ticketId: input.ticketId,
           }),
-        getById: (id) => {
-          const row = threadsRepo.getById(id);
-          return row ? { companyId: row.companyId, kind: row.kind } : null;
-        },
       },
+      ticketsRepo: { getById: (id) => ticketsRepo.getById(id) },
       messagesRepo: {
         append: (input) =>
           messagesRepo.append({

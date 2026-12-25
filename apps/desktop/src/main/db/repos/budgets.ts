@@ -425,13 +425,6 @@ export function createBudgetsRepo<TRunResult>(db: BudgetsDb<TRunResult>) {
     },
 
     /** Brings a waiting approval up to date with what it is about now. */
-    updateApprovalItem(
-      id: string,
-      changes: { priority: ApprovalPriority; summary: string; payloadJson: string },
-    ): void {
-      db.update(approvalItems).set(changes).where(eq(approvalItems.id, id)).run();
-    },
-
     resolveApprovalItem(input: ResolveApprovalItemInput): void {
       db.update(approvalItems)
         .set({

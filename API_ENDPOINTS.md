@@ -199,7 +199,8 @@ interface EmployeesSetManagerRequest {
 |---------|---------|----------|
 | `chat.send` | `{ threadId: string; employeeId: string; content: string }` | `{ messageId: string }` |
 | `chat.list` | `{ threadId: string }` | `Message[]` |
-| `chat.stop` | `{ threadId: string }` | — |
+| `chat.stop` | `{ threadId: string }` | `{ stopped: boolean; isEnding: boolean }` |
+| `chat.getPending` | `{ threadId: string }` | `{ isReplying: boolean; waiting: { messageId: string; heldBecause: string \| null }[] }` |
 | `chat.resolveThread` | `{ employeeId: string }` | `Thread` |
 | `chat.listThreads` | `{ companyId: string }` | `Thread[]` |
 

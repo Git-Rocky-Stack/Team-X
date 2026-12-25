@@ -14,6 +14,10 @@ import { createScheduleItemsRepo } from '../db/repos/schedule-items.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import {
+  type AgenticToolsWriteDeps,
+  createInMemoryEscalationTracker,
+} from '../services/planner-tools/deps.js';
 import { buildReviewDeliverableTool } from '../services/planner-tools/review-deliverable.js';
 
 import { type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
@@ -67,7 +71,7 @@ describe('work that is taken up again', () => {
     api = createIpcHandlers({
       ...repos,
       bus,
-      orchestrator: { enqueueChat: vi.fn(async () => undefined) },
+      orchestrator: { enqueueChat: vi.fn(async () => undefined), callOff: vi.fn() },
     } as unknown as IpcHandlerDeps);
   });
   afterEach(() => {
@@ -92,8 +96,13 @@ describe('work that is taken up again', () => {
     return ticketId;
   }
 
-  const review = (ticketId: string, whileAsked: () => void = () => undefined) =>
+  const review = (
+    ticketId: string,
+    whileAsked: () => void = () => undefined,
+    plan: Pick<AgenticToolsWriteDeps, 'escalationTracker'> & { planId?: string } = {},
+  ) =>
     buildReviewDeliverableTool({
+      escalationTracker: plan.escalationTracker,
       companyId,
       actorId: ana,
       employeesRepo: repos.employeesRepo,
@@ -108,7 +117,7 @@ describe('work that is taken up again', () => {
         return { text: 'Too thin.' };
       },
       workload: { openTicketCount: () => 0, inMeeting: () => false, avgCompletionMs: () => null },
-    }).execute({ ticketId, action: 'reject' }, {
+    }).execute({ ticketId, action: 'reject', planId: plan.planId }, {
       companyId,
       signal: new AbortController().signal,
     } as never);
@@ -148,6 +157,47 @@ describe('work that is taken up again', () => {
     const ticketId = await finishedTicketOf(bob);
     await review(ticketId, () => repos.employeesRepo.fire(bob));
     expect(ticket(ticketId)).toMatchObject({ status: 'open', assigneeId: null });
+  });
+
+  describe('a review whose verdict comes too late', () => {
+    const changes: Array<[string, (ticketId: string) => void]> = [
+      [
+        'finished again',
+        (ticketId) => {
+          repos.ticketsRepo.reopen(ticketId);
+          later();
+          repos.ticketsRepo.update(ticketId, { status: 'done' });
+        },
+      ],
+      ['reopened', (ticketId) => repos.ticketsRepo.reopen(ticketId)],
+      ['put on hold', (ticketId) => repos.ticketsRepo.update(ticketId, { status: 'blocked' })],
+    ];
+
+    it.each(changes)('counts for nothing once the ticket is %s', async (_how, change) => {
+      const ticketId = await finishedTicketOf(bob);
+      const escalationTracker = createInMemoryEscalationTracker();
+      escalationTracker.recordFailure('plan-1');
+      escalationTracker.recordFailure('plan-1');
+
+      const verdict = await review(ticketId, () => change(ticketId), {
+        escalationTracker,
+        planId: 'plan-1',
+      });
+
+      expect(verdict).toMatchObject({ superseded: true, escalated: false, reopened: false });
+      expect(eventTypes()).toEqual(['review.requested', 'review.completed']);
+      expect(events.at(-1)?.payload).toMatchObject({ superseded: true, escalated: false });
+      // The next failure is the third, and not the fourth.
+      expect(escalationTracker.recordFailure('plan-1')).toBe(3);
+    });
+
+    it('counts while the work it is about still stands', async () => {
+      const ticketId = await finishedTicketOf(bob);
+      const escalationTracker = createInMemoryEscalationTracker();
+      const verdict = await review(ticketId, undefined, { escalationTracker, planId: 'plan-1' });
+      expect(verdict).toMatchObject({ superseded: false, reopened: true });
+      expect(escalationTracker.recordFailure('plan-1')).toBe(2);
+    });
   });
 
   describe('a finished ticket that is given to somebody', () => {

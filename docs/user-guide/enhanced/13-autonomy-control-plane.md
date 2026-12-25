@@ -367,7 +367,7 @@ Routines integrate with the Autonomy governance system:
    - **Applies to**: Company, employee, runtime, or routine
    - **Monthly cap, USD**: 100
    - **Warn at, percent**: 80
-   - **Ask me above, USD**: optional; past this amount, work waits for your approval
+   - **Ask me above, USD**: optional; past this amount, work waits for your approval. Without it, the cap is final
 4. Click **Create Budget**
 
 **Enforce this budget** in the budget's details switches it on or off.

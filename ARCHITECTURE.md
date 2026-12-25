@@ -439,7 +439,11 @@ pnpm dist:linux  # Linux
 - **Run costs carry a status** (`0038_run_cost_status`), and lists have indexes
   (`0039_list_indexes`)
 - **The queue of turns is a table** (`0040_turn_requests`): a request is a row until its turn
-  starts, so a restart asks the same person about the same message
+  starts, so a restart asks the same person about the same message. The message, its request
+  and the run that replaces it are stored together or not at all, and a request can name the
+  schedule entry or ticket it is for (`0041_turn_request_source`)
+- **A turn is checked twice**: when it leaves the queue, and again once its prompt is ready.
+  Budgets, pauses, archiving and whether it is still wanted can all change in between
 
 ---
 

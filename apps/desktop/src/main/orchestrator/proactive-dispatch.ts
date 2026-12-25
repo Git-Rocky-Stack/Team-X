@@ -25,17 +25,15 @@ import type {
   ProactiveWorkStartedPayload,
 } from '@team-x/shared-types';
 
+import type { EnqueueChatArgs } from './contracts.js';
+
 // ---------------------------------------------------------------------------
 // Public interfaces
 // ---------------------------------------------------------------------------
 
 export interface ProactiveDispatcherDeps {
   orchestrator: {
-    enqueueChat(args: {
-      threadId: string;
-      employeeId: string;
-      userMessageId: string;
-    }): Promise<void>;
+    enqueueChat(args: EnqueueChatArgs): Promise<void>;
     isCompanyPaused(companyId: string): boolean;
   };
   threadsRepo: {
@@ -43,8 +41,17 @@ export interface ProactiveDispatcherDeps {
       companyId: string;
       kind: string;
       createdBy: string;
+      ticketId?: string;
     }): string;
-    getById(id: string): { companyId: string; kind: string } | null;
+  };
+  ticketsRepo: {
+    getById(id: string): {
+      id: string;
+      title: string;
+      description: string;
+      status: string;
+      assigneeId: string | null;
+    } | null;
   };
   messagesRepo: {
     append(input: {
@@ -84,6 +91,7 @@ export interface ProactiveDispatcherDeps {
     assertExecutionAllowed(args: {
       companyId: string;
       employeeId?: string | null;
+      ticketId?: string | null;
       executionKind: 'agentic' | 'routine' | 'copilot';
     }): Promise<{
       allowed: boolean;
@@ -120,6 +128,8 @@ export interface ProactiveEnqueueError {
     | 'company_archived'
     | 'company_paused'
     | 'budget_blocked'
+    /** Somebody closed or took the ticket first. Nothing went wrong, so nothing is reported. */
+    | 'not_needed'
     | 'enqueue_failed';
   reason?: string;
 }
@@ -162,16 +172,20 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
     trigger: ProactiveTrigger;
     triggerId: string;
     sourceGoalId?: string;
-    sourceTicketId?: string;
+    ticket: { title: string; description: string } | null;
   }): string {
-    const { trigger, triggerId, sourceGoalId, sourceTicketId } = args;
+    const { trigger, triggerId, sourceGoalId, ticket } = args;
 
     switch (trigger) {
       case 'goal_decompose':
         return `Decompose goal ${sourceGoalId || triggerId} into actionable tickets and projects. Use the decompose_project tool to generate a structured breakdown with milestones, specific tickets, suggested assignees, dependencies, and priority levels.`;
 
       case 'work_scan':
-        return `Work on ticket ${sourceTicketId || triggerId}. Review the ticket requirements and propose an implementation approach. Coordinate with other employees as needed using the send_message_to_colleague tool.`;
+        return [
+          `Work on ticket ${triggerId}: ${ticket?.title ?? ''}`,
+          ticket?.description.trim() || 'The ticket has no description.',
+          'Review these requirements and propose an implementation approach. Coordinate with other employees as needed using the send_message_to_colleague tool.',
+        ].join('\n\n');
 
       case 'background_monitor':
         return `Background monitoring task ${triggerId}. Scan for unassigned tickets, stalled work, or optimization opportunities. Report findings and take action where authority permits.`;
@@ -322,14 +336,17 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
    * 1. Validate employee exists and belongs to company
    * 2. Validate company exists
    * 3. Check budget governance (if configured)
-   * 4. Check that the company is neither archived nor paused
-   * 5. Create proactive thread
+   * 4. Check that the company is neither archived nor paused, and that a
+   *    ticket found by a scan is still open and unassigned
+   * 5. Create proactive thread, linked to its ticket
    * 6. Append trigger message from system
-   * 7. Emit proactive.work_started event
-   * 8. Call orchestrator.enqueueChat
+   * 7. Call orchestrator.enqueueChat
+   * 8. Emit proactive.work_started event once the run is open
    */
   async function enqueueProactive(args: EnqueueProactiveArgs): Promise<ProactiveEnqueueResult> {
     const { companyId, employeeId, trigger, triggerId, sourceGoalId, sourceTicketId } = args;
+    const isScan = trigger === 'work_scan';
+    const ticketId = sourceTicketId ?? (isScan ? triggerId : null);
 
     // 1. Validate employee
     const employee = deps.employeesRepo.getById(employeeId);
@@ -353,6 +370,7 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
         const admission = await deps.budgetGovernance.assertExecutionAllowed({
           companyId,
           employeeId,
+          ticketId,
           executionKind: 'agentic',
         });
 
@@ -392,19 +410,26 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
       return { success: false, error: 'company_paused' };
     }
 
+    // The scan listed the ticket a while ago, before the replies to earlier ones.
+    const ticket = ticketId ? deps.ticketsRepo.getById(ticketId) : null;
+    if (isScan && (ticket?.status !== 'open' || ticket.assigneeId !== null)) {
+      return { success: false, error: 'not_needed' };
+    }
+
     // 5. Create proactive thread
     const threadId = deps.threadsRepo.create({
       companyId,
       kind: 'proactive',
       createdBy: employeeId,
+      ...(ticket ? { ticketId: ticket.id } : {}),
     });
 
     // 6. Append trigger message
     const triggerMessage = buildTriggerMessage({
       trigger,
-      triggerId,
+      triggerId: ticket?.id ?? triggerId,
       sourceGoalId,
-      sourceTicketId,
+      ticket,
     });
 
     const userMessageId = deps.messagesRepo.append({
@@ -414,24 +439,31 @@ export function createProactiveDispatcher(deps: ProactiveDispatcherDeps): Proact
       content: triggerMessage,
     });
 
-    // 7. Emit work started event
-    emitWorkStarted({
-      companyId,
-      employeeId,
-      threadId,
-      triggerId,
-      triggerKind: trigger,
-      goalId: sourceGoalId ?? null,
-      ticketId: sourceTicketId ?? null,
-    });
-
-    // 8. Enqueue via orchestrator
+    // 7. Enqueue via orchestrator
+    let hasStarted = false;
     try {
       await deps.orchestrator.enqueueChat({
         threadId,
         employeeId,
         userMessageId,
+        ...(isScan && ticket
+          ? { source: { kind: 'work-scan' as const, ticketId: ticket.id } }
+          : {}),
+        onStarted: () => {
+          hasStarted = true;
+          // 8. Emit work started event
+          emitWorkStarted({
+            companyId,
+            employeeId,
+            threadId,
+            triggerId,
+            triggerKind: trigger,
+            goalId: sourceGoalId ?? null,
+            ticketId,
+          });
+        },
       });
+      if (!hasStarted) return { success: false, error: 'not_needed' };
 
       return {
         success: true,

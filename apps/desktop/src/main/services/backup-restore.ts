@@ -26,7 +26,11 @@ import {
   type VaultRecord,
   backupCompaniesPath,
   backupDbPath,
+  cannotKeepBoth,
+  copyToFreeName,
   copyWritable,
+  incomplete,
+  keyOf,
   listFolders,
   orIfMissing,
   readBackupContents,
@@ -76,8 +80,14 @@ interface Swap {
   existed: boolean;
 }
 
+/** The backup somebody chose. Another one can lie at its path by the time it is restored. */
+interface ChosenBackup {
+  backupPath: string;
+  identity: string;
+}
+
 type RestoreRequest =
-  | { backupPath: string; swaps?: Swap[]; isDone?: false }
+  | (ChosenBackup & { swaps?: Swap[]; isDone?: false })
   | { isDone: true; swaps: Swap[] };
 
 /** Makes sure that the content of a file survives a power cut. */
@@ -99,9 +109,9 @@ async function writeRequest(backupsDir: string, request: RestoreRequest): Promis
   await fs.rename(draft, file);
 }
 
-export async function requestRestore(backupsDir: string, backupPath: string): Promise<void> {
+export async function requestRestore(backupsDir: string, chosen: ChosenBackup): Promise<void> {
   await fs.mkdir(backupsDir, { recursive: true });
-  await writeRequest(backupsDir, { backupPath });
+  await writeRequest(backupsDir, chosen);
 }
 
 const incoming = (target: string) => `${target}.incoming`;
@@ -156,15 +166,26 @@ async function stageDatabase(
   if (dbSha256 !== null && (await hashFile(destination)) !== dbSha256) {
     throw new Error("The backup's database is damaged: it is not the one that was backed up.");
   }
-  // Backups made before 2026-12 may keep recent rows in a separate log.
-  await orIfMissing(copyWritable(`${source}-wal`, `${destination}-wal`), undefined);
+  // Version 1 may keep recent rows in a separate log. Version 2 is one complete
+  // file, so a log next to it came later and SQLite must not read it.
+  if (dbSha256 === null) {
+    await orIfMissing(copyWritable(`${source}-wal`, `${destination}-wal`), undefined);
+  }
   checkDatabase(destination, newestMigration);
 }
 
+/**
+ * Copies one file, checked against its hash. It never replaces a file that is
+ * there, so what one name brought and passed the check stays what it was.
+ */
 async function stageFile(source: string, destination: string, sha256: string | null) {
   await fs.mkdir(path.dirname(destination), { recursive: true });
-  await copyWritable(source, destination);
-  if (sha256 !== null && (await hashFile(destination)) !== sha256) {
+  const isCopied = await copyToFreeName(source, destination);
+  const staged = await hashFile(destination);
+  if (!isCopied && staged !== (sha256 ?? (await hashFile(source)))) {
+    throw cannotKeepBoth(path.basename(destination));
+  }
+  if (sha256 !== null && staged !== sha256) {
     throw new Error(
       `The backup is damaged: "${path.basename(source)}" is not the file that was backed up.`,
     );
@@ -172,14 +193,16 @@ async function stageFile(source: string, destination: string, sha256: string | n
   await flush(destination);
 }
 
+/** Equal for names that a disk may take for one: other letter case, or accents stored differently. */
+const foldName = (name: string) => name.normalize('NFC').toLowerCase();
+
 /** Copies every vault file next to the live vaults, checked against its hash. */
 async function stageVaults(
   backupPath: string,
-  { vaults, addsUp }: BackupContents,
+  { vaults, addsUp, absent, aliases }: BackupContents,
   companiesBasePath: string,
   records: readonly VaultRecord[],
 ): Promise<void> {
-  const keyOf = (slug: string, name: string) => `${slug}/${name}`;
   const recorded = new Map(records.map((row) => [keyOf(row.slug, row.path), row]));
 
   /**
@@ -193,40 +216,64 @@ async function stageVaults(
     return record.sha256;
   }
 
-  const staged = new Set<string>();
+  interface Source {
+    file: string;
+    sha256: string | null;
+  }
+  const staged = new Map<string, Source>();
   /** Where the backup has a file with this content. */
-  const byContent = new Map<string, string>();
+  const byContent = new Map<string, Source>();
+  const byFoldedName = new Map<string, Source>();
   for (const { slug, files } of vaults) {
     for (const file of files) {
       const key = keyOf(slug, file.path);
-      const source = path.join(vaultPath(backupCompaniesPath(backupPath), slug), file.path);
-      const sha256 = file.sha256 ?? hashFromRecord(key, file.sizeBytes);
+      const source: Source = {
+        file: path.join(vaultPath(backupCompaniesPath(backupPath), slug), file.path),
+        sha256: file.sha256 ?? hashFromRecord(key, file.sizeBytes),
+      };
       await stageFile(
-        source,
+        source.file,
         path.join(incoming(vaultPath(companiesBasePath, slug)), file.path),
-        sha256,
+        source.sha256,
       );
-      staged.add(key);
-      if (sha256 !== null) byContent.set(keyOf(slug, sha256), source);
+      staged.set(key, source);
+      byFoldedName.set(foldName(key), source);
+      if (source.sha256 !== null) byContent.set(keyOf(slug, source.sha256), source);
     }
   }
 
+  /**
+   * The file that a name in the database led to when the backup was made, if the
+   * backup lists that file by another name. Version 1 does not say, but two names
+   * for one file differ in letter case or accents only.
+   */
+  function findSameFile(key: string): Source | undefined {
+    const sameAs = aliases.get(key);
+    if (sameAs !== undefined) return staged.get(sameAs);
+    return absent?.has(key) ? undefined : byFoldedName.get(foldName(key));
+  }
+
   for (const { slug, path: name, sha256 } of records) {
-    if (staged.has(keyOf(slug, name))) continue;
+    const key = keyOf(slug, name);
+    if (staged.has(key)) continue;
     const vault = vaultPath(companiesBasePath, slug);
-    // Two names that differ in letter case only are one file on some systems. The
-    // backup then has it once, and a system that tells them apart needs both.
-    const twin = byContent.get(keyOf(slug, sha256));
-    if (twin !== undefined) {
-      await stageFile(twin, path.join(incoming(vault), name), sha256);
+    const destination = path.join(incoming(vault), name);
+    // Here too this name leads to a file that is already in place.
+    if (await exists(destination)) continue;
+    // A disk that tells the names apart needs the file by both. One that was gone
+    // can come back from another file that is what it was when it was added.
+    const source = findSameFile(key) ?? byContent.get(keyOf(slug, sha256));
+    if (source !== undefined) {
+      await stageFile(source.file, destination, source.sha256);
       continue;
     }
-    if (!addsUp) throw new Error(`The backup is damaged: "${name}" is missing.`);
-    // It was already missing when the backup was made. If the live vault has it,
-    // the restored database needs it, so it must not go with the rest.
+    const wasAbsent = absent?.has(key) ?? addsUp;
+    if (!wasAbsent) throw incomplete(`"${name}" of the workspace "${slug}" is missing`);
+    // If the live vault has it again, the restored database needs it, so it must
+    // not go with the rest.
     const live = path.join(vault, name);
     if ((await orIfMissing(hashFile(live), null)) !== sha256) continue;
-    await stageFile(live, path.join(incoming(vault), name), sha256);
+    await stageFile(live, destination, sha256);
   }
 }
 
@@ -306,10 +353,15 @@ export async function applyPendingRestore(
       await cleanUp(request.swaps);
       return false;
     }
-    const { backupPath } = request;
+    const { backupPath, identity } = request;
     await undoInterrupted(request.swaps ?? []);
 
     const contents = await readBackupContents(backupPath);
+    if (contents.identity !== identity) {
+      throw new Error(
+        `The backup in this folder is not the one you chose: ${backupPath}. It was replaced or changed since. Choose the backup again.`,
+      );
+    }
     // The live workspaces too: one that the backup has no files for ends up with none.
     const slugs = new Set([
       ...(await listFolders(companiesBasePath)),
@@ -336,7 +388,7 @@ export async function applyPendingRestore(
       const existed = await exists(target);
       if (hasReplacement || existed) swaps.push({ target, hasReplacement, existed });
     }
-    await writeRequest(backupsDir, { backupPath, swaps });
+    await writeRequest(backupsDir, { backupPath, identity, swaps });
     await swapAll(swaps);
   } catch (err) {
     if (err instanceof UnfinishedRestoreError) throw err;

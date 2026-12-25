@@ -1,13 +1,6 @@
 import type { DashboardEvent } from '@team-x/shared-types';
 import { create } from 'zustand';
 
-import {
-  type DirectChat,
-  type DirectChats,
-  applyChatEvent,
-  enqueueMessage,
-  updateChat,
-} from './direct-chats.js';
 import { type EmployeeLiveState, type Turns, applyTurnEvent, clearFailure } from './turns.js';
 
 export type { EmployeeLiveState } from './turns.js';
@@ -131,8 +124,8 @@ export interface AppState {
    * by all three entry points so the toggle state never drifts.
    */
   copilotSidebarOpen: boolean;
-  /** What the user has under way in each direct line: queued messages, a reply, a stop. */
-  directChats: DirectChats;
+  /** Threads whose reply the user has asked to stop, until it has ended. */
+  stoppingThreads: readonly string[];
   /** Optional section to focus when Settings opens. */
   settingsFocusSection: SettingsSectionFocus | null;
   /**
@@ -177,21 +170,16 @@ export interface AppState {
   openSettingsSection: (section: SettingsSectionFocus) => void;
   requestHireDialog: () => void;
   acknowledgeLamp: (id: string, fingerprint: string) => void;
-  queueDirectMessage: (threadId: string, employeeId: string, content: string) => void;
-  updateDirectChat: (
-    threadId: string,
-    employeeId: string,
-    change: Partial<Omit<DirectChat, 'employeeId'>>,
-  ) => void;
+  setThreadStopping: (threadId: string, stopping: boolean) => void;
   /** Dismiss the employee's last turn failure (the user is trying again). */
   clearEmployeeFailure: (employeeId: string) => void;
   handleDashboardEvent: (event: DashboardEvent) => void;
 }
 
-/** Whether the user has asked for the reply this event is about to be stopped. */
-function isStopping({ directChats }: AppState, event: DashboardEvent): boolean {
-  const { threadId } = (event.payload ?? {}) as { threadId?: string };
-  return threadId !== undefined && directChats[threadId]?.isStopping === true;
+/** The thread whose reply this event ends, or null. */
+function endedIn({ type, payload }: DashboardEvent): string | null {
+  if (type !== 'work.completed' && type !== 'work.failed') return null;
+  return (payload as { threadId?: string } | null)?.threadId ?? null;
 }
 
 /** Everything that points into one workspace, let go of when another one opens. */
@@ -231,7 +219,7 @@ export const useAppStore = create<AppState>((set) => ({
   autonomySubview: 'access',
   autonomyMemoryThreadId: null,
   copilotSidebarOpen: false,
-  directChats: {},
+  stoppingThreads: [],
   settingsFocusSection: null,
   portabilityImportRef: null,
   hireDialogRequestNonce: 0,
@@ -333,15 +321,11 @@ export const useAppStore = create<AppState>((set) => ({
       ackedLamps: { ...state.ackedLamps, [id]: fingerprint },
     })),
 
-  queueDirectMessage: (threadId, employeeId, content) =>
-    set((state) => ({
-      directChats: enqueueMessage(state.directChats, threadId, employeeId, content),
-    })),
-
-  updateDirectChat: (threadId, employeeId, change) =>
-    set((state) => ({
-      directChats: updateChat(state.directChats, threadId, employeeId, change),
-    })),
+  setThreadStopping: (threadId, stopping) =>
+    set(({ stoppingThreads }) => {
+      const others = stoppingThreads.filter((id) => id !== threadId);
+      return { stoppingThreads: stopping ? [...others, threadId] : others };
+    }),
 
   clearEmployeeFailure: (employeeId) => set((state) => clearFailure(state, employeeId)),
 
@@ -351,7 +335,11 @@ export const useAppStore = create<AppState>((set) => ({
 
   handleDashboardEvent: (event) =>
     set((state) => {
-      const { turns, employeeLive } = applyTurnEvent(state, event, isStopping(state, event));
-      return { turns, employeeLive, directChats: applyChatEvent(state.directChats, event) };
+      const ended = endedIn(event);
+      const wasStopping = ended !== null && state.stoppingThreads.includes(ended);
+      const { turns, employeeLive } = applyTurnEvent(state, event, wasStopping);
+      if (!wasStopping) return { turns, employeeLive };
+      const stoppingThreads = state.stoppingThreads.filter((id) => id !== ended);
+      return { turns, employeeLive, stoppingThreads };
     }),
 }));

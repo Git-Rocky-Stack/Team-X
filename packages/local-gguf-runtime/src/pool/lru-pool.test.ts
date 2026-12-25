@@ -1,6 +1,6 @@
 // packages/local-gguf-runtime/src/pool/lru-pool.test.ts
 import { describe, expect, it, vi } from 'vitest';
-import type { ServerHandle } from '../runtime/server-lifecycle';
+import { type ServerHandle, ServerStillRunningError } from '../runtime/server-lifecycle';
 import { LruPoolError, createLruPool } from './lru-pool';
 
 // ---------------------------------------------------------------------------
@@ -13,6 +13,7 @@ function makeFakeHandle(port = 9000): ServerHandle {
     pid: port * 10,
     baseUrl: `http://127.0.0.1:${port}`,
     stop: vi.fn().mockResolvedValue(undefined),
+    exited: new Promise(() => undefined),
     onCrash: vi.fn(),
   };
 }
@@ -566,6 +567,166 @@ describe('LruPool.acquire while a server is still ending', () => {
     const { next, end } = await releaseSlowly(2);
     await expect(next).resolves.toBeDefined();
     end();
+  });
+});
+
+describe('LruPool with a server that cannot be stopped', () => {
+  /** A server that is told to stop in vain, until the test lets it end. */
+  function makeStuckHandle(port = 7700) {
+    let end = (): void => undefined;
+    const exited = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const handle: ServerHandle = { ...makeFakeHandle(port), exited };
+    vi.mocked(handle.stop).mockRejectedValue(new ServerStillRunningError(handle));
+    return { handle, end };
+  }
+
+  async function makePool(max: number) {
+    const stuck = makeStuckHandle();
+    const loadModel = makeLoadModel((id) => (id === 'stuck' ? stuck.handle : makeFakeHandle()));
+    const pool = createLruPool({ loadModel }, max);
+    await pool.acquire('stuck');
+    return { stuck, loadModel, pool, names: () => loadModel.mock.calls.map(([id]) => id) };
+  }
+
+  it('does not load another model in its place, and says why', async () => {
+    const { pool, names } = await makePool(1);
+    await expect(pool.acquire('next')).rejects.toThrow(/process 77000\) could not be stopped/);
+    await expect(pool.acquire('next')).rejects.toBeInstanceOf(ServerStillRunningError);
+    expect(names()).toEqual(['stuck']);
+  });
+
+  it('gives its place back once it ends after all', async () => {
+    const { pool, names, stuck } = await makePool(1);
+    await expect(pool.acquire('next')).rejects.toBeInstanceOf(ServerStillRunningError);
+    stuck.end();
+    await stuck.handle.exited;
+    await pool.acquire('next');
+    expect(names()).toEqual(['stuck', 'next']);
+  });
+
+  it('is told once more by the load that needs its place', async () => {
+    const { pool, names, stuck } = await makePool(1);
+    vi.mocked(stuck.handle.stop)
+      .mockRejectedValueOnce(new ServerStillRunningError(stuck.handle))
+      .mockResolvedValueOnce(undefined);
+    await pool.acquire('next');
+    expect(names()).toEqual(['stuck', 'next']);
+    expect(stuck.handle.stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('is told again each time it is released, until it has ended', async () => {
+    const { pool, stuck } = await makePool(1);
+    await expect(pool.release('stuck')).rejects.toBeInstanceOf(ServerStillRunningError);
+    await expect(pool.release('stuck')).rejects.toBeInstanceOf(ServerStillRunningError);
+    expect(stuck.handle.stop).toHaveBeenCalledTimes(2);
+    vi.mocked(stuck.handle.stop).mockResolvedValueOnce(undefined);
+    await pool.release('stuck');
+    await pool.release('stuck');
+    expect(stuck.handle.stop).toHaveBeenCalledTimes(3);
+  });
+
+  it('is told again when its model is released after it had to make room', async () => {
+    const { pool, stuck } = await makePool(1);
+    await expect(pool.acquire('next')).rejects.toBeInstanceOf(ServerStillRunningError);
+    await expect(pool.release('stuck')).rejects.toBeInstanceOf(ServerStillRunningError);
+    expect(stuck.handle.stop).toHaveBeenCalledTimes(3);
+    await pool.release('next');
+  });
+
+  it('leaves the other places to the other models', async () => {
+    const { pool } = await makePool(2);
+    await expect(pool.release('stuck')).rejects.toBeInstanceOf(ServerStillRunningError);
+    await pool.acquire('a');
+    await pool.acquire('b');
+    expect(pool.getStatus().loaded.map(({ modelId }) => modelId)).toEqual(['b']);
+  });
+
+  describe('when the limit is lowered', () => {
+    const loadedIn = (pool: { getStatus(): { loaded: Array<{ modelId: string }> } }) =>
+      pool.getStatus().loaded.map(({ modelId }) => modelId);
+
+    it('says that it still takes up a place, and leaves the last working model alone', async () => {
+      const { pool } = await makePool(2);
+      const other = await pool.acquire('other');
+      await expect(pool.setMaxConcurrent(1)).rejects.toThrow(
+        /process 77000\) could not be stopped/,
+      );
+      expect(loadedIn(pool)).toEqual(['other']);
+      expect(other.stop).not.toHaveBeenCalled();
+      // What the person asked for holds from now on, although one server is over it.
+      expect(pool.getStatus().maxConcurrent).toBe(1);
+    });
+
+    it('stops another one instead while more than one works', async () => {
+      const { pool } = await makePool(3);
+      await pool.acquire('a');
+      await pool.acquire('b');
+      await pool.setMaxConcurrent(2);
+      expect(loadedIn(pool)).toEqual(['b']);
+    });
+
+    it('tells it once more, and is done when that works', async () => {
+      const { pool, stuck } = await makePool(2);
+      await pool.acquire('other');
+      vi.mocked(stuck.handle.stop)
+        .mockRejectedValueOnce(new ServerStillRunningError(stuck.handle))
+        .mockResolvedValueOnce(undefined);
+      await pool.setMaxConcurrent(1);
+      expect(stuck.handle.stop).toHaveBeenCalledTimes(2);
+      expect(loadedIn(pool)).toEqual(['other']);
+    });
+
+    it('can be asked for again, and works once the server has ended', async () => {
+      const { pool, stuck } = await makePool(2);
+      await pool.acquire('other');
+      await expect(pool.setMaxConcurrent(1)).rejects.toBeInstanceOf(ServerStillRunningError);
+      await expect(pool.setMaxConcurrent(1)).rejects.toBeInstanceOf(ServerStillRunningError);
+      stuck.end();
+      await stuck.handle.exited;
+      await pool.setMaxConcurrent(1);
+      expect(loadedIn(pool)).toEqual(['other']);
+    });
+
+    it('waits for one that is still ending', async () => {
+      const { pool, stuck } = await makePool(2);
+      await pool.acquire('other');
+      let end = (): void => undefined;
+      vi.mocked(stuck.handle.stop).mockReturnValue(
+        new Promise((resolve) => {
+          end = resolve;
+        }),
+      );
+      void pool.release('stuck');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(loadedIn(pool)).toEqual(['other']);
+      let isDone = false;
+      const resized = pool.setMaxConcurrent(1).then(() => {
+        isDone = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(isDone).toBe(false);
+      end();
+      await resized;
+      expect(loadedIn(pool)).toEqual(['other']);
+    });
+  });
+
+  it('counts one that did not even finish loading', async () => {
+    const { handle } = makeStuckHandle();
+    const loadModel = vi.fn().mockRejectedValueOnce(new ServerStillRunningError(handle));
+    const pool = createLruPool({ loadModel }, 1);
+    await expect(pool.acquire('stuck')).rejects.toBeInstanceOf(ServerStillRunningError);
+    await expect(pool.acquire('next')).rejects.toBeInstanceOf(ServerStillRunningError);
+    expect(loadModel).toHaveBeenCalledOnce();
+  });
+
+  it('is told once more when the app closes, which does not wait for ever', async () => {
+    const { pool, stuck } = await makePool(1);
+    await pool.release('stuck').catch(() => undefined);
+    await pool.shutdownAll();
+    expect(stuck.handle.stop).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -343,6 +343,35 @@ describe('RuntimePanel — the model pool', () => {
     await waitFor(() => expect(bridge.pool.setMaxConcurrent).toHaveBeenCalledWith(4));
   });
 
+  it('lets the limit be applied again when a server over it could not be stopped', async () => {
+    const user = userEvent.setup();
+    const setMaxConcurrent = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        status.mockResolvedValue({ loaded: [], maxConcurrent: 1 });
+        throw new Error('Process 77 could not be stopped.');
+      })
+      .mockResolvedValue(undefined);
+    const status = vi.fn().mockResolvedValue({ loaded: [], maxConcurrent: 2 });
+    setBridge(makeBridge({ pool: { status, unload: vi.fn(), load: vi.fn(), setMaxConcurrent } }));
+    mount();
+    const input = await screen.findByLabelText(/concurrent/i);
+    await waitFor(() => expect(input).toHaveValue('2'));
+    await user.clear(input);
+    await user.type(input, '1');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(await screen.findByText('Process 77 could not be stopped.')).toBeInTheDocument();
+    // The limit is stored, so the field shows it as it now is.
+    await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(1));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(setMaxConcurrent).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByText('Process 77 could not be stopped.')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
   it('refuses to apply a capacity outside the supported range', async () => {
     const user = userEvent.setup();
     mount();

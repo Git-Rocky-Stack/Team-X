@@ -66,6 +66,8 @@ export interface GovernanceServicesDeps
       | 'scheduleItemsRepo'
       | 'threadsRepo'
       | 'messagesRepo'
+      | 'turnRequestsRepo'
+      | 'runInTransaction'
       | 'authorityRepo'
       | 'projectsRepo'
       | 'goalsRepo'
@@ -350,7 +352,7 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
     exportRootDir: join(userDataDir(), 'portability'),
     appVersion: app.getVersion(),
     roleLookup: { getSpec: (roleId) => getRoleLoader().getSpec(roleId) },
-    runInTransaction: (work) => db.transaction(work),
+    runInTransaction: deps.runInTransaction,
   });
 
   return {

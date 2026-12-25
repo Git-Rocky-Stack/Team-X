@@ -200,6 +200,7 @@ function buildDefaultOrchestrator(
     companiesRepo: f.companiesRepo,
     threadsRepo: f.threadsRepo,
     turnRequestsRepo: f.turnRequestsRepo,
+    runInTransaction: (work) => f.ctx.db.transaction(work),
     ticketsRepo: f.ticketsRepo,
     calcCost: f.calcCost,
     resolveSystemPrompt: defaultResolveSystem,
@@ -434,7 +435,7 @@ describe('buildOrchestrator', () => {
         authorKind: 'employee',
         content: 'hey rocky, how can i help?',
       });
-      f.messagesRepo.append({
+      const userMessageId = f.messagesRepo.append({
         threadId: f.threadId,
         authorId: 'rocky',
         authorKind: 'user',
@@ -452,7 +453,7 @@ describe('buildOrchestrator', () => {
       await orchestrator.enqueueChat({
         threadId: f.threadId,
         employeeId: f.employeeId,
-        userMessageId: f.userMessageId,
+        userMessageId,
       });
 
       expect(captured.messages).toEqual([
@@ -475,7 +476,7 @@ describe('buildOrchestrator', () => {
         authorKind: 'employee',
         content: '   ',
       });
-      f.messagesRepo.append({
+      const userMessageId = f.messagesRepo.append({
         threadId: f.threadId,
         authorId: 'rocky',
         authorKind: 'user',
@@ -493,7 +494,7 @@ describe('buildOrchestrator', () => {
       await orchestrator.enqueueChat({
         threadId: f.threadId,
         employeeId: f.employeeId,
-        userMessageId: f.userMessageId,
+        userMessageId,
       });
 
       expect(captured.messages).toEqual([
@@ -1290,6 +1291,7 @@ describe('buildOrchestrator', () => {
         companiesRepo: f.companiesRepo,
         threadsRepo: f.threadsRepo,
         turnRequestsRepo: f.turnRequestsRepo,
+        runInTransaction: (work) => f.ctx.db.transaction(work),
         calcCost: f.calcCost,
         resolveSystemPrompt: async () => 'system',
         resolveProvider: async (employee) => {
@@ -2084,16 +2086,7 @@ describe('buildOrchestrator', () => {
   });
 
   describe('lookup failures', () => {
-    /** Such a turn cannot be kept for the next start either. */
-    function expectNotKept(): void {
-      expect(console.error).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining('would not survive a restart'),
-        expect.any(Error),
-      );
-    }
-
     it('rejects if the thread is missing', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const orchestrator = buildDefaultOrchestrator(f);
       await expect(
         orchestrator.enqueueChat({
@@ -2102,11 +2095,10 @@ describe('buildOrchestrator', () => {
           userMessageId: f.userMessageId,
         }),
       ).rejects.toThrow(/thread not found/);
-      expectNotKept();
+      expect(f.turnRequestsRepo.list()).toEqual([]);
     });
 
     it('rejects if the employee is missing', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const orchestrator = buildDefaultOrchestrator(f);
       await expect(
         orchestrator.enqueueChat({
@@ -2115,7 +2107,7 @@ describe('buildOrchestrator', () => {
           userMessageId: f.userMessageId,
         }),
       ).rejects.toThrow(/employee not found/);
-      expectNotKept();
+      expect(f.turnRequestsRepo.list()).toEqual([]);
     });
 
     it('rejects if the employee belongs to a different company than the thread', async () => {

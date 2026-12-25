@@ -9,6 +9,7 @@ import type { RunCheckpointBlocker, RunCheckpointResumeOrigin } from '@team-x/sh
 import { MEMORY_TARGET_TOKEN_BUDGET_OPTIONS } from '@team-x/shared-types';
 
 import type { MessageRow } from '../db/repos/messages.js';
+import { TaskTooLongError } from '../services/context-packer-service.js';
 
 import type { BuildOrchestratorOptions } from './contracts.js';
 import {
@@ -64,6 +65,11 @@ export function createThreadMemory(deps: ThreadMemoryDeps) {
     system: string;
     rawHistory: StreamMessage[];
     mode: 'chat' | 'agent-reply';
+    conversation: MessageRow[];
+    /** The message that the turn answers. */
+    taskMessageId: string;
+    /** Whether the model reads that message. In a meeting it reads a prompt made for its turn. */
+    readsTask: boolean;
   }): Promise<TurnContext> {
     if (!contextAssemblerService || !contextPackerService) {
       return {
@@ -87,10 +93,13 @@ export function createThreadMemory(deps: ThreadMemoryDeps) {
         threadId: args.threadId,
         employeeId: args.employeeId,
         recentTurnLimit,
+        conversation: args.conversation,
+        taskMessageId: args.taskMessageId,
       });
       const packed = contextPackerService.packContext({
         context: assembled,
         targetTokenBudget,
+        ...(args.readsTask ? { taskMessageId: args.taskMessageId } : {}),
       });
       return {
         system: appendPackedContext(args.system, packed.systemAddendum),
@@ -110,6 +119,7 @@ export function createThreadMemory(deps: ThreadMemoryDeps) {
         },
       };
     } catch (err) {
+      if (err instanceof TaskTooLongError) throw err;
       const rawHistoryTokens = estimateMessageTokens(args.rawHistory);
       if (rawHistoryTokens > targetTokenBudget) {
         throw new ContextPreparationError(

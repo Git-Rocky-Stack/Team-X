@@ -17,7 +17,7 @@ export interface TurnRequest extends QueuedTurn {
 
 /** Asks an employee to answer a message, without waiting. A turn that cannot start is reported. */
 export function startTurn(deps: StartTurnDeps, request: TurnRequest): void {
-  const { kind, companyId, employeeId, threadId, messageId } = request;
+  const { kind, companyId, employeeId, threadId, messageId, source } = request;
   const { orchestrator } = deps;
 
   function hasReply(): boolean {
@@ -30,7 +30,7 @@ export function startTurn(deps: StartTurnDeps, request: TurnRequest): void {
 
   const turn =
     kind === 'chat'
-      ? orchestrator.enqueueChat({ threadId, employeeId, userMessageId: messageId })
+      ? orchestrator.enqueueChat({ threadId, employeeId, userMessageId: messageId, source })
       : orchestrator.enqueueAgentReply({ threadId, employeeId, triggerMessageId: messageId });
   turn.catch((err: unknown) => {
     // A message the app closed on is answered after the next start.

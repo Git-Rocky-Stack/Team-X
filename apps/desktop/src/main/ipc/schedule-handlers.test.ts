@@ -34,6 +34,7 @@ describe('schedule handlers', () => {
       ticketsRepo: { getById: () => null },
       projectsRepo: { getById: () => null },
       goalsRepo: { getById: () => null },
+      orchestrator: { callOff: () => undefined },
       bus: { emit },
     } as unknown as IpcHandlerDeps);
 

@@ -29,6 +29,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
   const {
     companiesRepo,
     scheduleItemsRepo,
+    orchestrator,
     emitUserAuditEvent,
     validateLinks,
     cancelScheduleWakeup,
@@ -47,6 +48,12 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
     return (['startsAt', 'assigneeId', 'status'] as const).some(
       (key) => patch[key] !== undefined && patch[key] !== current[key],
     );
+  }
+
+  /** Neither the wakeup to come nor the turn it has already asked for may start this. */
+  function callOffScheduled({ id, wakeupRequestId }: ScheduleItemRow): void {
+    orchestrator.callOff({ scheduleItemId: id });
+    cancelScheduleWakeup(wakeupRequestId);
   }
 
   return {
@@ -218,7 +225,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
       const patchedKeys = Object.keys(patch);
       let { wakeupRequestId } = current;
       if (needsNewWakeup(current, patch)) {
-        cancelScheduleWakeup(wakeupRequestId);
+        callOffScheduled(current);
         scheduleItemsRepo.update(req.scheduleItemId, { ...patch, wakeupRequestId: null });
         wakeupRequestId = attachWakeupIfNeeded(req.scheduleItemId);
       } else {
@@ -243,7 +250,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
         throw new Error(`[ipc] schedule.complete: schedule item not found: ${req.scheduleItemId}`);
       }
       assertCompanyActive(companiesRepo, item.companyId, 'schedule.complete');
-      cancelScheduleWakeup(item.wakeupRequestId);
+      callOffScheduled(item);
       const completedAt = Date.now();
       scheduleItemsRepo.update(req.scheduleItemId, {
         status: 'completed',
@@ -266,7 +273,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
         throw new Error(`[ipc] schedule.delete: schedule item not found: ${req.scheduleItemId}`);
       }
       assertCompanyActive(companiesRepo, item.companyId, 'schedule.delete');
-      cancelScheduleWakeup(item.wakeupRequestId);
+      callOffScheduled(item);
       scheduleItemsRepo.delete(req.scheduleItemId);
       emitUserAuditEvent('schedule.deleted', item.companyId, {
         scheduleItemId: req.scheduleItemId,

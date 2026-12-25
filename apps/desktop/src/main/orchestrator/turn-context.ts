@@ -7,12 +7,15 @@
 import type { StreamMessage } from '@team-x/provider-router';
 import type {
   AuthorKind,
+  ContextTurn,
   RunCheckpointResumableKind,
   RunCheckpointResumeOrigin,
 } from '@team-x/shared-types';
 import { RUN_CHECKPOINT_RESUMABLE_KINDS } from '@team-x/shared-types';
 
 import type { MessageRow } from '../db/repos/messages.js';
+import type { ThreadRow } from '../db/repos/threads.js';
+import { withTaskLast } from '../services/context-blocks.js';
 
 /** Map a DB message's author kind to the provider-facing stream role. */
 function authorKindToStreamRole(kind: AuthorKind): StreamMessage['role'] {
@@ -24,6 +27,18 @@ function authorKindToStreamRole(kind: AuthorKind): StreamMessage['role'] {
     case 'system':
       return 'system';
   }
+}
+
+/**
+ * The message that a reply is stored below. In a direct line that is the one it
+ * answers, although more may have been sent before it began. Where several people
+ * talk, each speaks in the order of time, and there is none.
+ */
+export function messageAbove(
+  thread: Pick<ThreadRow, 'kind'> | null,
+  task: { kind: 'chat' | 'agent-reply'; messageId: string },
+): string | undefined {
+  return thread?.kind === 'dm' && task.kind === 'chat' ? task.messageId : undefined;
 }
 
 const PROVIDER_EMPTY_ASSISTANT_TEXT =
@@ -40,11 +55,15 @@ function shouldIncludeInHistory(row: MessageRow): boolean {
   return true;
 }
 
-export function mapHistory(rows: MessageRow[]): StreamMessage[] {
-  return rows.filter(shouldIncludeInHistory).map((row) => ({
-    role: authorKindToStreamRole(row.authorKind as AuthorKind),
-    content: row.content,
-  }));
+/** `taskMessageId` is the message that the turn answers. It goes last and is always a request. */
+export function mapHistory(rows: MessageRow[], taskMessageId?: string): StreamMessage[] {
+  return withTaskLast(rows, taskMessageId)
+    .filter(shouldIncludeInHistory)
+    .map((row) => ({
+      role:
+        row.id === taskMessageId ? 'user' : authorKindToStreamRole(row.authorKind as AuthorKind),
+      content: row.content,
+    }));
 }
 
 /**
@@ -53,11 +72,18 @@ export function mapHistory(rows: MessageRow[]): StreamMessage[] {
  * messages map to `user`. This gives each agent the correct
  * first-person perspective regardless of who initiated.
  */
-export function mapAgentHistory(rows: MessageRow[], respondingEmployeeId: string): StreamMessage[] {
-  return rows.filter(shouldIncludeInHistory).map((row) => ({
-    role: row.authorId === respondingEmployeeId ? ('assistant' as const) : ('user' as const),
-    content: row.content,
-  }));
+export function mapAgentHistory(
+  rows: MessageRow[],
+  respondingEmployeeId: string,
+  taskMessageId?: string,
+): StreamMessage[] {
+  return withTaskLast(rows, taskMessageId)
+    .filter(shouldIncludeInHistory)
+    .map((row) => ({
+      role:
+        row.authorId === respondingEmployeeId && row.id !== taskMessageId ? 'assistant' : 'user',
+      content: row.content,
+    }));
 }
 
 function clipText(value: string, maxLength = 220): string {
@@ -67,36 +93,13 @@ function clipText(value: string, maxLength = 220): string {
 }
 
 export function packedTurnToStreamMessage(
-  turn: {
-    role: 'system' | 'user' | 'assistant';
-    authorId: string;
-    authorKind: AuthorKind;
-    content: string;
-  },
+  turn: Pick<ContextTurn, 'role' | 'authorId' | 'content'>,
   respondingEmployeeId?: string,
 ): StreamMessage {
-  if (!respondingEmployeeId) {
-    return {
-      role: turn.role,
-      content: turn.content,
-    };
-  }
-  if (turn.role === 'system') {
-    return {
-      role: 'system',
-      content: turn.content,
-    };
-  }
-  if (turn.authorKind === 'employee') {
-    return {
-      role: turn.authorId === respondingEmployeeId ? 'assistant' : 'user',
-      content: turn.content,
-    };
-  }
-  return {
-    role: 'user',
-    content: turn.content,
-  };
+  // Between colleagues, only what the responding employee said themselves is an answer.
+  const isColleague = respondingEmployeeId !== undefined && turn.authorId !== respondingEmployeeId;
+  const role = turn.role === 'assistant' && isColleague ? 'user' : turn.role;
+  return { role, content: turn.content };
 }
 
 /** Said whenever retrieved text is in the prompt: `formatEvidenceLine` marks each passage. */

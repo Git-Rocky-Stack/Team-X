@@ -175,19 +175,35 @@ stopped runs do what the screen says.
   charging, after the app stopped reading it.
 - **Token counts are complete.** OpenAI-compatible servers were never asked for
   them, which stored no count or broke the run record, and Anthropic's cached
-  tokens were counted for the last tool round only.
+  tokens were counted for the last tool round only. When a provider leaves them
+  out, a run is priced by the length of its text and marked as an estimate. It
+  was recorded as free.
 - **A restore can no longer damage the open database.** It copied files over
   the database while the app had it open. A restore is now copied and checked
   first, then swapped in on the next start before anything opens the database.
   If any part fails, or the power does in the middle of the swap, the current
   data stays as it was. If a file in use stops even that, Team-X does not open
   on half the data: it says so, and finishes at the next start.
-- **A restore checks every file first.** A backup with a missing or changed file
-  is refused, and a workspace that had no files when it was backed up has none
-  after the restore. A backup from an older version is upgraded before it
-  replaces anything, so an upgrade that fails changes nothing either.
+- **A restore checks every file first.** A backup with a missing or changed file,
+  or with a changed list of its files, is refused, and a workspace that had no
+  files when it was backed up has none after the restore. A backup from an older
+  version is upgraded before it replaces anything, so an upgrade that fails
+  changes nothing either.
+- **A restore installs the backup you chose.** It is swapped in at the next
+  start, and another backup put into the same folder until then was installed
+  instead. That is refused now, with the reason.
+- **A restore keeps an edited file.** Where two entries named one file in
+  different letter case, the content of another file could replace it. Two files
+  whose names differ in letter case only are not put on a disk that would keep
+  one of them; the backup or restore stops and names them.
+- **Adding a file again leaves the first one alone.** A second copy was written
+  over the file in the vault, which lost an edit made there, or all of it when
+  the copy failed.
 - **Vault files open after a move from Windows to macOS or Linux.** Their paths
   were stored with backslashes, so no file was found there.
+- **Deleting a file leaves other entries alone.** Two entries with the same name
+  and content share one file on disk, and deleting one took it from both, also
+  while the other was still being uploaded.
 - **An employee can delete an empty folder.** The tool offered it, and the call
   always failed.
 - **A backup is complete or it is not kept.** If the database could not be
@@ -244,15 +260,50 @@ stopped runs do what the screen says.
   estimated, and marked so.
 - **A budget pause ends when its reason does**: a raised or removed budget, an
   approval or a new month. The workspace stayed paused until someone resumed it.
-  An approval counts for the month and the budget it was asked for, and a
-  request that no longer applies expires. A budget that is switched off, or that
+  An approval counts for the month and the budget it was asked for. When the
+  budget changes or its cap is reached, the request expires and a new one takes
+  its place, so a click never approves more than the request says. A cap without
+  "Ask me above" is final, whatever was approved before. A budget that is switched off, or that
   belongs to someone else, no longer holds back suggestions in the command
   palette and other small helper calls.
 - **The dashboard shows runs that belong to a conversation.** Small helper calls
   took their places, so a run could drop off the list or stay "Running".
 - **Messages and tickets survive a restart.** A message nobody had answered and
   a ticket nobody had started are picked up again at the next launch. Quitting
-  gives running replies about three seconds to finish.
+  gives running replies about three seconds to finish. A message you send during
+  a reply is stored at once: the window used to keep it, and closing Team-X lost
+  it. The chat shows what waits and why, also after a restart.
+- **Each message gets an answer of its own**, also when two wait in one
+  conversation. In a chat with one employee, it stands right below the message.
+  Stop ends the reply that is being written, and the next message
+  gets its turn. When nothing is being written, Stop gives up what waits.
+- **Work that was called off does not start.** Archiving a workspace, closing a
+  ticket or letting someone go also stops a reply that is only being prepared.
+  The same goes for a schedule entry that is cancelled, finished, moved, deleted
+  or given to someone else, and for a person taken off a ticket, also after a
+  restart. A reply that you stop while it is prepared stays stopped.
+- **Somebody taken off a ticket stays off it.** If they had written there, the next
+  comment asked them again, and Scan for Work or a schedule entry could bring them
+  back too. Now they return only when you add them or give them the ticket. Work
+  scheduled for them on that ticket reaches them in their own chat.
+- **A message is stored with its place in the queue, or not at all.** When the
+  database could not be written, a message could look sent and never be answered,
+  and a run could show as running that had never begun.
+- **A budget pause holds a reply that is only being prepared.** It started all the
+  same. It now waits, and starts when the pause ends.
+- **A routine's budget covers the work on its tickets.** The replies were charged
+  to it and never checked against it.
+- **"Scan for Work" says what the ticket asks for.** The employee was given its id
+  only. A ticket that is closed or taken during the scan is skipped, and is not
+  counted.
+- **Your message reaches the employee to its last word.** With **Context for every
+  agent turn** in the way, its end was cut off without a sign. It now goes in
+  first, and the conversation and the records share the rest. A message that is
+  too long by itself is refused, with the reason.
+- **Stop is there after the window reloads**, also while the reply says nothing yet.
+- **A late verdict counts for nothing.** When a ticket is reopened or finished
+  anew during its review, the review no longer adds a failure to the plan or
+  escalates it.
 - **A message that has to wait says why**, and a reply cut off by the model's
   length limit says so. A turn whose tools failed no longer ends with "Done".
 - **Fired employees get no more work.** Writing to one says that they have left.
@@ -284,7 +335,11 @@ stopped runs do what the screen says.
 - **Local models use the graphics card on Vulkan and Metal.** Its memory was
   read as 0 MB, so models always ran on the processor. A model server that
   crashed no longer stays listed as loaded, and quitting never leaves one
-  running. A model waits until the one before it has left the memory.
+  running. A model waits until the one before it has left the memory. If that
+  one cannot be stopped, Team-X names its process and does not load another on
+  top of it. Lowering **Max concurrent models** says so too, and **Apply** tries
+  again. A server that ends right after it reports ready counts as failed; it
+  stayed listed, and every reply on it failed.
 - **Rebuilding the search index says when it failed**, and how many items it
   could not read. An embedding provider that does not answer no longer blocks
   a chat turn for good.

@@ -248,10 +248,17 @@ describe('token counts', () => {
     }
   });
 
-  it('are zero, never NaN, when a server sends none', async () => {
+  it('are said to be missing when a server sends none, and are never NaN', async () => {
     serve(chatReplies({ withUsage: false }).text);
-    const { usage } = await run(makeOpenAICompatStream({ ...auth, baseURL: own }));
+    const { usage, requests } = await run(makeOpenAICompatStream({ ...auth, baseURL: own }));
     expect(usage).toEqual({ promptTokens: 0, completionTokens: 0 });
+    expect(requests).toEqual([null]);
+  });
+
+  it('are not missing when only the charge was sent', async () => {
+    serve(chatReplies({ withUsage: true, cost: 0 }).text);
+    const { requests } = await run(makeOpenRouterStream(auth));
+    expect(requests).toEqual([expect.objectContaining({ costUsd: 0 })]);
   });
 });
 

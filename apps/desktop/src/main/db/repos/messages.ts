@@ -17,8 +17,8 @@
  * 3. (Future) soft-delete via a `deletedAt` column — not in Phase 1.
  *
  * Reads are `listByThread` only. The messages list is ordered ascending
- * by `createdAt` so the renderer can render oldest-first without
- * re-sorting. Cross-thread queries land in Task 23+ if needed.
+ * by `createdAt`, with each reply below the message it answers, so the
+ * renderer can render it without re-sorting. Cross-thread queries land in Task 23+ if needed.
  *
  * Cross-driver generic typing — same pattern as companies/employees/threads.
  */
@@ -53,6 +53,18 @@ export interface AppendMessageInput {
   isAgentInitiated?: boolean;
 }
 
+/** `rows` with those that answer another one moved up to it. */
+function withRepliesBelow(rows: MessageRow[]): MessageRow[] {
+  const answers = new Map<string, MessageRow[]>();
+  for (const { id, parentId } of rows) if (parentId === null) answers.set(id, []);
+  const others = rows.filter((row) => {
+    const above = row.parentId === null ? undefined : answers.get(row.parentId);
+    above?.push(row);
+    return above === undefined;
+  });
+  return others.flatMap((row) => [row, ...(answers.get(row.id) ?? [])]);
+}
+
 type MessagesDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
 export function createMessagesRepo<TRunResult>(db: MessagesDb<TRunResult>) {
@@ -81,15 +93,17 @@ export function createMessagesRepo<TRunResult>(db: MessagesDb<TRunResult>) {
 
     /**
      * Return every message belonging to a thread, ordered oldest-first
-     * by `createdAt`. Phase 1 does not paginate.
+     * by `createdAt`. A reply with a `parentId` comes right after that message.
+     * Phase 1 does not paginate.
      */
     listByThread(threadId: string): MessageRow[] {
-      return db
+      const rows = db
         .select()
         .from(messages)
         .where(eq(messages.threadId, threadId))
         .orderBy(asc(messages.createdAt))
         .all();
+      return withRepliesBelow(rows);
     },
 
     /**

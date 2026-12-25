@@ -25,6 +25,7 @@ beforeEach(() => {
     chat: {
       send,
       stop,
+      getPending: async () => ({ isReplying: false, waiting: [] }),
       list: listMessages,
       listThreads,
       resolveThread: async () => ({ threadId: 'thread-1' }),
@@ -82,18 +83,34 @@ describe('direct chat', () => {
     expect(field).toHaveValue('Ship it');
   });
 
-  it('stays writable while a reply is on its way, and queues what you send', async () => {
+  it('stays writable while a reply is on its way, and hands over what you send', async () => {
     const field = await openDirect();
     turn('work.started');
     await userEvent.type(field, 'One more thing');
     await userEvent.click(screen.getByRole('button', { name: 'Queue' }));
-    expect(send).not.toHaveBeenCalled();
-    expect(screen.getByText('1 message queued until this reply finishes.')).toBeInTheDocument();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ content: 'One more thing' }));
+    await waitFor(() => expect(field).toHaveValue(''));
+  });
 
-    turn('work.completed');
-    await waitFor(() =>
-      expect(send).toHaveBeenCalledWith(expect.objectContaining({ content: 'One more thing' })),
-    );
+  it('shows what waits below the reply that is being written', async () => {
+    listMessages.mockResolvedValue([
+      message({ id: 'msg-1', authorKind: 'user', content: 'Ship it' }),
+      message({ id: 'msg-reply', content: 'Ship' }),
+      message({ id: 'msg-2', authorKind: 'user', content: 'And tell Bo' }),
+      message({ id: 'msg-0', content: 'The build is green.' }),
+    ]);
+    await openDirect();
+    turn('work.started');
+    bridge.emit({
+      type: 'token.delta',
+      companyId: 'co-1',
+      actorId: 'emp-ada',
+      payload: { threadId: 'thread-1', messageId: 'msg-reply', delta: 'Shipping now' },
+    });
+    const text = screen.getByRole('dialog').textContent ?? '';
+    const order = ['Ship it', 'Shipping now', 'And tell Bo'].map((part) => text.indexOf(part));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
   });
 
   it('can stop a reply', async () => {
@@ -112,7 +129,6 @@ describe('direct chat', () => {
   it('shows why a refused turn has no reply, and stops waiting for one', async () => {
     const field = await openDirect();
     await userEvent.type(field, 'Ship it{Control>}{Enter}{/Control}');
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     turn('work.failed', { error: 'Local only is set.' });
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Ada Reyes could not reply. Local only is set.',

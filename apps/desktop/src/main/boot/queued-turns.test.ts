@@ -82,6 +82,7 @@ describe('turns that were queued when the app closed', () => {
         };
         return { providerName: 'p', model: 'm', stream };
       },
+      runInTransaction: (work) => ctx.db.transaction(work),
       slots: 4,
     });
     orchestrator.pause();
@@ -137,6 +138,17 @@ describe('turns that were queued when the app closed', () => {
     expect(asked).toEqual([]);
   });
 
+  it('asks about each message on its own when two waited in one conversation', async () => {
+    const first = start();
+    const threadId = openDm(iris);
+    ask(first, threadId, iris, 'Write the report');
+    ask(first, threadId, iris, 'Book the room');
+
+    await restart(first);
+
+    expect(asked.map(({ lastRead }) => lastRead)).toEqual(['Write the report', 'Book the room']);
+  });
+
   it('keeps a request that no session has got to yet', async () => {
     const first = start();
     ask(first, openDm(iris), iris);
@@ -160,16 +172,79 @@ describe('turns that were queued when the app closed', () => {
       ticketId,
     });
     const first = start();
-    startScheduledWork(
-      { ...repos, orchestrator: first, bus: first.bus },
-      { agentId: iris, triggerId: itemId },
-    );
+    beginScheduled(first, itemId);
 
     await restart(first);
 
     expect(asked).toEqual([
       { name: 'Iris', lastRead: expect.stringContaining('Weekly numbers') as string },
     ]);
+  });
+
+  const beginScheduled = (session: Orchestrator, itemId: string) =>
+    startScheduledWork(
+      {
+        ...repos,
+        orchestrator: session,
+        bus: session.bus,
+        runInTransaction: (work) => ctx.db.transaction(work),
+      },
+      { agentId: iris, triggerId: itemId },
+    );
+
+  describe('for a schedule entry', () => {
+    const goOn = async (session: Orchestrator) => {
+      session.resume();
+      for (let i = 0; i < 20; i++) await nextCycle();
+    };
+    const changes: Array<[string, (itemId: string) => void]> = [
+      ['cancelled', (id) => repos.scheduleItemsRepo.update(id, { status: 'cancelled' })],
+      ['completed', (id) => repos.scheduleItemsRepo.update(id, { status: 'completed' })],
+      ['deleted', (id) => repos.scheduleItemsRepo.delete(id)],
+      ['given to somebody else', (id) => repos.scheduleItemsRepo.update(id, { assigneeId: omar })],
+      ['moved', (id) => repos.scheduleItemsRepo.update(id, { startsAt: Date.now() + 86_400_000 })],
+    ];
+
+    function plan(): string {
+      return repos.scheduleItemsRepo.create({
+        companyId,
+        title: 'Weekly numbers',
+        startsAt: Date.now(),
+        assigneeId: iris,
+        createdById: HUMAN_USER_ID,
+      });
+    }
+
+    describe.each([
+      ['in the same session', goOn],
+      ['after a restart', restart],
+    ])('%s', (_when, carryOn: (session: Orchestrator) => Promise<unknown>) => {
+      it.each(changes)('starts nothing once the entry is %s', async (_change, change) => {
+        const first = start();
+        const itemId = plan();
+        beginScheduled(first, itemId);
+        change(itemId);
+
+        await carryOn(first);
+
+        expect(asked).toEqual([]);
+        expect(repos.turnRequestsRepo.list()).toEqual([]);
+        // The conversation must not end on an instruction that no longer holds.
+        expect(repos.messagesRepo.listByThread(openDm(iris)).at(-1)).toMatchObject({
+          authorKind: 'system',
+          content: 'This was called off before Iris started on it.',
+        });
+      });
+
+      it('starts it when only its text has changed', async () => {
+        const first = start();
+        const itemId = plan();
+        beginScheduled(first, itemId);
+        repos.scheduleItemsRepo.update(itemId, { title: 'Weekly numbers, please' });
+        await carryOn(first);
+        expect(asked).toHaveLength(1);
+      });
+    });
   });
 
   it('asks somebody who gets a ticket back that they worked on before', async () => {

@@ -208,12 +208,12 @@ function makeDeps(opts: MakeDepsOpts = {}): {
         t.updatedAt = 1_700_000_000_001;
       }
     },
-    reopen: (id: string) => {
+    reopen: (id: string, closedAt?: number | null) => {
       const t = ticketIndex.get(id);
-      if (t) {
-        t.status = 'open';
-        t.closedAt = null;
-      }
+      if (t?.status !== 'done' || (closedAt !== undefined && t.closedAt !== closedAt)) return false;
+      t.status = 'open';
+      t.closedAt = null;
+      return true;
     },
     getById: (id: string) => {
       const ticket = ticketIndex.get(id);
@@ -1064,12 +1064,15 @@ describe('review_deliverable', () => {
       expect(busCalls.some((c) => c.type === 'ticket.reopened')).toBe(false);
     });
 
-    it('is left alone when someone moved it while the summary was written', async () => {
+    it.each([
+      ['moved it', { status: 'in-progress', closedAt: null }],
+      ['finished it again', { status: 'done', closedAt: 9 }],
+    ])('is left alone when someone %s while the summary was written', async (_what, now) => {
       const ticket = finished();
       const { deps, busCalls } = makeDeps({
         tickets: [ticket],
         providerImpl: async () => {
-          ticket.status = 'in-progress';
+          Object.assign(ticket, now);
           return { text: 'Rejected.' };
         },
       });
@@ -1079,7 +1082,7 @@ describe('review_deliverable', () => {
       );
 
       expect(result).toMatchObject({ outcome: 'rejected', reopened: false });
-      expect(ticket.status).toBe('in-progress');
+      expect(ticket).toMatchObject(now);
       expect(busCalls.some((c) => c.type === 'ticket.reopened')).toBe(false);
     });
 

@@ -40,6 +40,15 @@ export function shouldIncludeTurn(row: MessageRow): boolean {
   return true;
 }
 
+/**
+ * The conversation with the message that a turn answers at the end, which is
+ * where a model looks for its task. Others may have written since it was asked.
+ */
+export function withTaskLast(rows: MessageRow[], taskMessageId: string | undefined): MessageRow[] {
+  const task = rows.find((row) => row.id === taskMessageId);
+  return task ? [...rows.filter((row) => row !== task), task] : rows;
+}
+
 export function formatCompanyBlock(company: CompanyRow): string {
   const settings = parseCompanySettings(company.settingsJson);
   const lines = [`Name: ${company.name}`, `Status: ${company.status}`];
@@ -206,10 +215,15 @@ export function formatCheckpointBlock(checkpoint: RunCheckpoint): string {
   return lines.join('\n');
 }
 
-export function toTurn(row: MessageRow, countTokens: (text: string) => number): ContextTurn {
+export function toTurn(
+  row: MessageRow,
+  countTokens: (text: string) => number,
+  taskMessageId?: string,
+): ContextTurn {
   return {
     messageId: row.id,
-    role: authorKindToRole(row),
+    // The app writes some tasks itself. A model takes a system message as background.
+    role: row.id === taskMessageId ? 'user' : authorKindToRole(row),
     authorId: row.authorId,
     authorKind: row.authorKind as ContextTurn['authorKind'],
     content: row.content,

@@ -172,6 +172,7 @@ import type {
   PaperclipImportBridgePreview,
   PaperclipPreviewRequest,
   PaperclipSavePackageResponse,
+  PendingReplies,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   PrivateOperatorAccessPlan,
@@ -385,6 +386,7 @@ const CHANNELS = {
   chatSend: 'chat.send',
   chatList: 'chat.list',
   chatStop: 'chat.stop',
+  chatGetPending: 'chat.getPending',
   chatResolveThread: 'chat.resolveThread',
   chatListThreads: 'chat.listThreads',
   eventsDashboard: 'events.dashboard',
@@ -827,6 +829,8 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.chatList, { threadId }) as ReturnType<TeamXApi['chat']['list']>,
       stop: (req: StopChatRequest) =>
         ipc.invoke(CHANNELS.chatStop, req) as Promise<StopChatResponse>,
+      getPending: (threadId: string) =>
+        ipc.invoke(CHANNELS.chatGetPending, { threadId }) as Promise<PendingReplies>,
       resolveThread: (req: ResolveThreadRequest) =>
         ipc.invoke(CHANNELS.chatResolveThread, req) as Promise<ResolveThreadResponse>,
       listThreads: (companyId: string) =>
@@ -837,8 +841,7 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         // Wrap the caller's listener in an ipc-level listener that
         // strips the first `event` argument (IpcRendererEvent) and
         // forwards only the payload the main process actually sent.
-        // We have to keep a stable reference to the wrapper so the
-        // unsubscribe call can remove THE SAME function — passing a
+        // Unsubscribing has to remove THE SAME function: passing a
         // fresh wrapper to `removeListener` would be a no-op.
         const ipcListener = (_e: unknown, payload: unknown) => {
           listener(payload as DashboardEvent);

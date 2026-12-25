@@ -343,6 +343,12 @@ export function createApprovalInboxService({
       if (!existing || existing.companyId !== input.companyId) {
         throw new Error(`[approvals] budget approval item not found: ${input.itemId}`);
       }
+      if (existing.status === 'expired') {
+        throw new Error(
+          '[approvals] This request is out of date, because the budget or what was spent has ' +
+            'changed. Decide on the new one, if there is one.',
+        );
+      }
       if (existing.status !== 'pending') {
         throw new Error(
           `[approvals] budget approval item ${input.itemId} is already ${existing.status}`,

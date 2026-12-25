@@ -14,6 +14,7 @@ import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { type EventBus, createEventBus } from './event-bus.js';
+import { DROPPED_BY_ARCHIVE_MESSAGE } from './held-turns.js';
 
 import { type BuildOrchestratorOptions, type Orchestrator, buildOrchestrator } from './index.js';
 
@@ -73,6 +74,7 @@ describe('turns that cannot run now', () => {
       companiesRepo,
       threadsRepo,
       turnRequestsRepo: createTurnRequestsRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       calcCost: () => '0',
       resolveSystemPrompt: async () => 'system',
       resolveProvider: async () => ({ providerName: 'p', model: 'm', stream: reply }),
@@ -225,7 +227,8 @@ describe('turns that cannot run now', () => {
     employeesRepo.fire(employeeId);
     orchestrator.resumeCompany(companyId);
 
-    expect(await outcome).toMatch(/employee not found/);
+    expect(await outcome).toMatch(/^Not answered, because .+ no longer works here\.$/);
+    expect(payloadsOf('work.failed')).toHaveLength(1);
     expect(runsRepo.listByEmployee(employeeId)).toEqual([]);
   });
 
@@ -246,7 +249,7 @@ describe('turns that cannot run now', () => {
     await nextCycle();
     orchestrator.retryHeldTurns();
 
-    expect(await outcome).toBe('Run canceled by user');
+    expect(await outcome).toBe(DROPPED_BY_ARCHIVE_MESSAGE);
     expect(isAsked).toBe(false);
     await orchestrator.shutdown();
   });
@@ -256,7 +259,7 @@ describe('turns that cannot run now', () => {
     await orchestrator.pauseCompany(companyId, 'person');
     companiesRepo.archive(companyId);
 
-    expect(await ask(orchestrator).outcome).toBe('Run canceled by user');
+    expect(await ask(orchestrator).outcome).toBe(DROPPED_BY_ARCHIVE_MESSAGE);
     await orchestrator.shutdown();
   });
 
@@ -268,7 +271,7 @@ describe('turns that cannot run now', () => {
 
     orchestrator.dropQueuedTurns(companyId);
 
-    expect(await outcome).toBe('Run canceled by user');
+    expect(await outcome).toBe(DROPPED_BY_ARCHIVE_MESSAGE);
     expect(payloadsOf<WorkFailedPayload>('work.failed')).toEqual([
       {
         threadId,

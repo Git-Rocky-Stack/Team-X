@@ -45,7 +45,9 @@ This release has two halves: a new interface called **Solid State**, and an app 
 
 - **A rejected review reopens its ticket**, back to Open with the same employee. Before, the verdict was recorded and the ticket stayed in Done.
 - **Firing an employee keeps their history.** Their runs, costs and conversations stay under their name. Open work loses its owner, and their reports move up to the next manager.
-- **Work survives a restart.** An unanswered message and a ticket nobody had started are picked up at the next launch.
+- **Work survives a restart.** An unanswered message and a ticket nobody had started are picked up at the next launch. A message you send while someone is still writing is stored at once and answered next, and the chat shows what waits and why.
+- **What you call off does not start.** A reply you stop, a schedule entry you cancel or move, and a ticket you take someone off no longer start work that was already waiting. Someone you take off a ticket stays off it until you add them or give them the ticket.
+- **Your message arrives whole.** One that is longer than **Context for every agent turn** allows is refused with a reason. Its end used to be cut off.
 - **Meetings take turns.** Everyone speaks once, the chair first, and once more after each thing you say.
 - **An archived workspace can be restored**, from **Settings → Data**. Messages that waited for an answer when you archived it are dropped, and schedule entries and routines whose time has passed do not start.
 
@@ -55,8 +57,8 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **New default models**, for providers and employees without one of their own. Several old defaults were shut down by their providers.
 - **"Test connection" for every provider** says what the provider answered.
 - **A reply that breaks off is an error**, not a finished answer, and **Stop** also stops the provider. It waits for the programs a run started, and says so if one may still be running.
-- **Spend without a known price says so** instead of showing zero, and failed and stopped runs count against the budgets. An approval counts for the month it was asked for.
-- **Local models use the graphics card on Vulkan and Metal.** They always ran on the processor before.
+- **Spend without a known price says so** instead of showing zero, and failed and stopped runs count against the budgets. An approval counts for the month it was asked for, and never for more than the request says. A cap without **Ask me above** is final.
+- **Local models use the graphics card on Vulkan and Metal.** They always ran on the processor before. A model server that cannot be stopped keeps its place, so no second one is loaded on top of it.
 
 ### Backups
 
