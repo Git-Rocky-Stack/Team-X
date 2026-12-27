@@ -751,7 +751,10 @@ describe('a run whose cost could not be entered', () => {
       expect((await admit()).allowed).toBe(is === 'approved');
     });
 
-    it('is asked about only where it counts', async () => {
+    it.each([
+      ['its own cost reaches', '6', 'employee-2'],
+      ['the cost of an open run has reached', '1', null],
+    ])('is asked about by who ends only for a line that %s', async (_line, costUsd, asker) => {
       const [asking] = ctx.db.select().from(employees).all();
       if (!asking) throw new Error('nobody works here');
       ctx.db
@@ -762,12 +765,12 @@ describe('a run whose cost could not be entered', () => {
       service.createPolicy({ ...LINE, scopeKind: 'company', scopeRefId: 'company-1' });
       begin();
       const other = runsRepo.start({ employeeId: 'employee-2', provider: 'p', model: 'm' });
-      await end(other, '1');
+      await end(other, costUsd);
       const asked = requests().map(({ payload, requestedByEmployeeId }) => [
         payload?.scopeKind,
         requestedByEmployeeId,
       ]);
-      expect(Object.fromEntries(asked)).toEqual({ employee: null, company: 'employee-2' });
+      expect(Object.fromEntries(asked)).toEqual({ employee: null, company: asker });
     });
 
     it('asks again when it reached the cap after its line was approved', async () => {
@@ -898,6 +901,36 @@ describe('a run whose cost could not be entered', () => {
       'employee-1': 'employee-1',
       'employee-2': 'employee-2',
     });
+  });
+
+  it.each([
+    ['0', 'unknown'],
+    ['1', 'known'],
+  ])('asks for whoever reached a shared line, after a cost of $%s', async (first, costStatus) => {
+    const [iris] = ctx.db.select().from(employees).all();
+    if (!iris) throw new Error('nobody works here');
+    for (const id of ['employee-2', 'employee-3']) {
+      ctx.db
+        .insert(employees)
+        .values({ ...iris, id, name: id })
+        .run();
+    }
+    service.createPolicy({
+      companyId: 'company-1',
+      scopeKind: 'company',
+      scopeRefId: 'company-1',
+      hardCapUsd: '100',
+      requireApprovalAboveUsd: '5',
+    });
+    const runId = finishRun(first);
+    ctx.raw.run(`UPDATE runs SET cost_status = '${costStatus}' WHERE id = '${runId}'`);
+    finishRun('4.5', 'employee-2');
+    finishRun('1', 'employee-3');
+    await service.recordRunSpend(runId);
+    const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    expect(requests.map(({ requestedByEmployeeId }) => requestedByEmployeeId)).toEqual([
+      first === '1' ? 'employee-2' : 'employee-3',
+    ]);
   });
 
   it('counts in the month it ended in, also when that could not be stored', async () => {

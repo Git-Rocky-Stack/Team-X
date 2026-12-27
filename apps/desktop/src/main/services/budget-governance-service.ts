@@ -29,6 +29,7 @@ import {
   type BudgetAdmissionResult,
   type BudgetOrchestrator,
   type BudgetPayer,
+  type BudgetSpender,
   type SettledSpend,
   createBudgetAdmission,
 } from './budget-admission.js';
@@ -299,9 +300,12 @@ export function createBudgetGovernanceService(
     });
   }
 
-  /** Says which lines of a budget were crossed by the last `scopeAmountUsd`. */
-  function announceLines(policy: BudgetPolicy, scopeAmountUsd: number): void {
-    if (!policy.enabled) return;
+  /**
+   * Says which lines of a budget were crossed by the last `scopeAmountUsd`. Returns
+   * whether a person has to decide about one of them.
+   */
+  function announceLines(policy: BudgetPolicy, scopeAmountUsd: number): boolean {
+    if (!policy.enabled) return false;
 
     const summary = getSummary(policy, now());
     const currentSpend = Number(summary.currentSpendUsd);
@@ -330,6 +334,10 @@ export function createBudgetGovernanceService(
         hardCapUsd: hardCapSpend,
       });
     }
+    const { approvalSpendUsd } = summary;
+    return (
+      approvalSpendUsd !== null && (reached(Number(approvalSpendUsd)) || reached(hardCapSpend))
+    );
   }
 
   /** Whose budgets a run counts against. What it costs while it is open and what is entered must agree. */
@@ -420,13 +428,16 @@ export function createBudgetGovernanceService(
   }
 
   /** Enters a run and says which lines it has crossed, before another one is entered. */
-  function enterRunSpend(runId: string): PostedSpend | null {
+  function enterRunSpend(runId: string): (BudgetSpender & { companyId: string }) | null {
     const posted = postRunSpend(runId);
+    if (!posted) return null;
+    const { companyId, employeeId, policies, amountUsd, occurredAt } = posted;
     // Last month's lines are of no interest any more.
-    if (posted && posted.occurredAt >= currentMonthlyWindow(now()).startAt) {
-      for (const policy of posted.policies) announceLines(policy, posted.amountUsd);
-    }
-    return posted;
+    const isThisMonth = occurredAt >= currentMonthlyWindow(now()).startAt;
+    const reached = isThisMonth
+      ? policies.filter((policy) => announceLines(policy, amountUsd))
+      : [];
+    return { companyId, employeeId, reached };
   }
 
   /**
@@ -434,8 +445,8 @@ export function createBudgetGovernanceService(
    * have asked while it ran, and what it cost then counted too.
    */
   async function recordRunSpend(runId: string): Promise<void> {
-    const posted = enterRunSpend(runId);
-    if (posted) await reevaluateCompanyPause(posted.companyId, [posted]);
+    const spender = enterRunSpend(runId);
+    if (spender) await reevaluateCompanyPause(spender.companyId, [spender]);
     // Still open although it has ended: that could not be stored.
     const open = openRuns.get(runId);
     if (open) open.endedAt ??= now();
@@ -443,11 +454,11 @@ export function createBudgetGovernanceService(
 
   /** Enters what is missing of a workspace. Every look at a budget begins with it. */
   function settleSpend(companyId: string): SettledSpend {
-    const spenders: PostedSpend[] = [];
+    const spenders: BudgetSpender[] = [];
     try {
       for (const runId of runsRepo.listUnposted(companyId)) {
-        const posted = enterRunSpend(runId);
-        if (posted) spenders.push(posted);
+        const spender = enterRunSpend(runId);
+        if (spender) spenders.push(spender);
       }
       return { isSettled: true, spenders };
     } catch (err) {

@@ -34,10 +34,11 @@ export interface BudgetPayer {
   runId?: string | null;
 }
 
-/** Whose run has just been entered, and in which budgets. */
+/** Whose run has just been entered. */
 export interface BudgetSpender {
   employeeId: string;
-  policies: readonly BudgetPolicy[];
+  /** The budgets that its cost brought to a line where a person decides. */
+  reached: readonly BudgetPolicy[];
 }
 
 /** What entering the missing costs of a workspace came to. */
@@ -299,8 +300,8 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
   /**
    * Leaves one request for each budget that needs a decision now, and none for
    * any other. A paused workspace starts no turn that could ask, so the pause
-   * must not come without the request that ends it. Only a budget that one of the
-   * `spenders` was charged to is asked about in their name.
+   * must not come without the request that ends it. Where one of the
+   * `spenders` has reached the line, it is asked in their name.
    */
   function matchRequests(
     companyId: string,
@@ -312,7 +313,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
       if (!asking.has(row.subjectRefId)) expireRequest(row);
     }
     for (const policy of undecided) {
-      const spender = spenders.find(({ policies }) => policies.some(({ id }) => id === policy.id));
+      const spender = spenders.find(({ reached }) => reached.some(({ id }) => id === policy.id));
       requestApproval(policy, spender?.employeeId);
     }
   }
