@@ -88,6 +88,28 @@ export function createRunCheckpointsRepo<TRunResult>(db: RunCheckpointsDb<TRunRe
         .run();
     },
 
+    /** Changes the objective of turns that waited here for an approval, where it is `from`. */
+    reviseAwaitingApproval(input: {
+      companyId: string;
+      threadId: string;
+      since: number;
+      from: string;
+      to: string;
+    }): void {
+      db.update(runCheckpoints)
+        .set({ objective: input.to })
+        .where(
+          and(
+            eq(runCheckpoints.companyId, input.companyId),
+            eq(runCheckpoints.threadId, input.threadId),
+            eq(runCheckpoints.objective, input.from),
+            eq(runCheckpoints.checkpointKind, 'approval-blocked'),
+            gte(runCheckpoints.createdAt, input.since),
+          ),
+        )
+        .run();
+    },
+
     listByCompanyThread(companyId: string, threadId: string, limit = 10): RunCheckpointRow[] {
       return db
         .select()

@@ -148,7 +148,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   const runTurn = createTurnRunner({
     ...opts,
     memory,
-    updateInstruction,
+    updateInstruction: updateInstructions,
     readConversation,
     isWithinBudget: async (...asked) => (await askBudgets(...asked)).allowed,
     payingTicketOf,
@@ -158,12 +158,24 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     materializeColleagueAssignment: createColleagueAssignment(opts),
   });
 
+  /**
+   * Brings up to date what the turn is asked, and what waits here for others: a ticket
+   * that somebody else has is read by everybody on it. Returns whether any of it changed.
+   */
+  function updateInstructions(task: TurnTask): boolean {
+    const others = waitingTurns().filter(
+      (other) => other !== task && other.threadId === task.threadId,
+    );
+    return [task, ...others].map((asked) => updateInstruction(asked)).includes(true);
+  }
+
+  /** Leaves out what the employee is asked later, and what the schedule asks of somebody else. */
   function readConversation({ threadId, employeeId, messageId }: TurnTask): MessageRow[] {
     const waiting = pending.filter(
       (task) =>
         task.threadId === threadId &&
-        task.employeeId === employeeId &&
-        task.messageId !== messageId,
+        task.messageId !== messageId &&
+        (task.employeeId === employeeId || task.source?.kind === 'schedule'),
     );
     const isWaiting = new Set(waiting.map((task) => task.messageId));
     const standing = messagesRepo.listStanding(threadId, employeeId);
@@ -189,7 +201,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     if (!findStaff(employeesRepo, task.employeeId)) throw absenceOf(task.employeeId);
     if (!isNeeded(task)) return 'not-needed';
     // Prepared with words that have been corrected since, it is prepared again.
-    if (updateInstruction(task)) return 'held';
+    if (updateInstructions(task)) return 'held';
     return companyId && pausesOf(task, companyId).length > 0 ? 'held' : null;
   }
 

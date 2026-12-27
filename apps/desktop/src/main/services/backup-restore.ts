@@ -268,22 +268,27 @@ async function stageVaults(
     const destination = path.join(incoming(vault), name);
     // Here too this name leads to a file that is already in place.
     if (await exists(destination)) continue;
-    // A disk that tells the names apart needs the file by both. One that was gone
-    // can come back from another file that is what it was when it was added.
-    const source = findSameFile(key) ?? byContent.get(keyOf(slug, sha256));
-    if (source !== undefined) {
-      await stageFile(source.file, destination, source.sha256);
+    // A disk that tells the names apart needs the file by both.
+    const sameFile = findSameFile(key);
+    if (sameFile !== undefined) {
+      await stageFile(sameFile.file, destination, sameFile.sha256);
       continue;
     }
     const wasAbsent = absent?.has(key) ?? addsUp;
     if (!wasAbsent) throw incomplete(`"${name}" of the workspace "${slug}" is missing`);
     // The backup never had it. Version 1 does not say why: it also left out what it
     // could not read. If the live vault has it, that may be the only copy, whatever
-    // was changed in it since, so it must not go with the rest.
+    // was changed in it since, so it must not go with the rest. Only without one does
+    // it come back from another file, which is what this one was when it was added.
     const live = path.join(vault, name);
-    const found = await orIfMissing(fs.lstat(live), null);
-    if (found?.isFile()) await stageFile(live, destination, await hashFile(live));
-    else missing.push({ slug, path: name });
+    const sameContent = byContent.get(keyOf(slug, sha256));
+    if ((await orIfMissing(fs.lstat(live), null))?.isFile()) {
+      await stageFile(live, destination, await hashFile(live));
+    } else if (sameContent !== undefined) {
+      await stageFile(sameContent.file, destination, sameContent.sha256);
+    } else {
+      missing.push({ slug, path: name });
+    }
   }
   return missing;
 }

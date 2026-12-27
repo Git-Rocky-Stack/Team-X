@@ -137,6 +137,17 @@ export function createRunCheckpointService({
       runCheckpointsRepo.deleteAwaitingApproval(input);
     },
 
+    /** Puts what a request says now into what its turn left while it waited for an approval. */
+    reviseApprovalCheckpoints(input: {
+      companyId: string;
+      threadId: string;
+      since: number;
+      from: string;
+      to: string;
+    }): void {
+      runCheckpointsRepo.reviseAwaitingApproval(input);
+    },
+
     createCheckpoint(input: CreateRunCheckpointInput): RunCheckpoint {
       const progressSummary = input.progressSummary.trim();
       if (progressSummary.length === 0) {

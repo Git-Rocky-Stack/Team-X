@@ -1077,6 +1077,30 @@ describe('runAgent', () => {
       expect(lastRun()).toMatchObject({ promptTokens: 0, costUsd: '0', costStatus: 'known' });
     });
 
+    it('charges nothing for a try that was stopped before it was made', async () => {
+      const stop = new AbortController();
+      let calls = 0;
+      await expect(
+        run(
+          async function* () {
+            yield* [];
+            calls += 1;
+            setTimeout(() => stop.abort(), 5);
+            throw Object.assign(new Error('HTTP 429'), { retryAfter: 30 });
+          },
+          { signal: stop.signal },
+        ),
+      ).rejects.toThrow();
+      expect(calls).toBe(1);
+      expect(lastRun()).toMatchObject({
+        status: 'cancelled',
+        error: 'Run canceled by user',
+        promptTokens: 0,
+        costUsd: '0',
+        costStatus: 'known',
+      });
+    }, 2_000);
+
     it('keeps what a stopped turn had been charged for its tool rounds', async () => {
       const stop = new AbortController();
       const call = { toolCallId: 'c', toolName: 'read_file' };

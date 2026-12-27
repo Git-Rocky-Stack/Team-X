@@ -445,10 +445,19 @@ pnpm dist:linux  # Linux
 - **A turn is checked twice**: when it leaves the queue, and again once its prompt is ready.
   Budgets, pauses, archiving, the proactive switch and whether it is still wanted can all
   change in between. So can the ticket or schedule entry it is about: `turn-instruction.ts`
-  rewrites a waiting request from its record
+  rewrites a waiting request from its record, with every other request that waits in the
+  same conversation and what a wait for an approval left behind. Which message is the ticket
+  itself is a row (`0045_ticket_openings`), never a guess from its words, and that message
+  follows the ticket until somebody has answered it
+- **Closing a ticket calls off what waits for it at once** (`orchestrator.callOff`). Its status
+  cannot tell that later: a reopened ticket looks like one that was never closed
+- **A schedule entry knows its wakeup** (`schedule_items.wakeup_request_id`). The change of an
+  entry and its new wakeup are stored together, and any other wakeup starts nothing
 - **Model calls outside a turn share one last look** (`services/model-call-gate.ts`): the
   command loop, the Copilot, meeting minutes, the palette and the planner's helpers ask it
-  right before the call, with nothing awaited in between. A quit closes it first
+  right before the call, with nothing awaited in between. A quit closes it first. The loop and
+  the Copilot also ask the budgets before every call, because one call can reach the line where
+  a person has to approve the next
 - **A run names who pays for it when it opens** (`0043_run_bills`), and stays unposted until
   every budget it counts against has its cost. Admission posts what is left over first
 - **What was called off is kept from the model, not from the person**
@@ -457,4 +466,4 @@ pnpm dist:linux  # Linux
 
 ---
 
-*Last updated: 2026-12-25*
+*Last updated: 2026-12-26*

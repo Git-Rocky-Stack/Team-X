@@ -6,6 +6,7 @@
 import type { ProviderStreamFn } from '@team-x/provider-router';
 import { SYSTEM_AGENT_ROLE_ID } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { HUMAN_USER_ID } from '../db/human-user.js';
 import { createBudgetsRepo } from '../db/repos/budgets.js';
@@ -46,6 +47,8 @@ describe('a model call by', () => {
   let provider: Promise<void>;
   let isResolving: boolean;
   let stopAll: () => Promise<void>;
+  /** What happens while the first call runs, which then asks for another. */
+  let duringFirst: (() => Promise<void>) | undefined;
   let runsRepo: ReturnType<typeof createRunsRepo>;
   let companiesRepo: ReturnType<typeof createCompaniesRepo>;
 
@@ -83,6 +86,7 @@ describe('a model call by', () => {
     provider = Promise.resolve();
     isResolving = false;
     stopAll = async () => undefined;
+    duringFirst = undefined;
   });
   afterEach(() => ctx.close());
 
@@ -100,8 +104,14 @@ describe('a model call by', () => {
   const complete = async () => {
     modelCalls += 1;
     const usage = { promptTokens: 1, completionTokens: 1 };
+    const isMore = duringFirst !== undefined;
+    await duringFirst?.();
+    duringFirst = undefined;
+    // The loop goes on after a tool, and the Copilot asks again for what is not a list.
+    const text = isMore ? 'Let me look.' : '[]';
+    const toolCalls = isMore ? [{ toolCallId: 'c', toolName: 'look', args: {} }] : [];
     // The loop reads the tokens in `usage`, the Copilot beside it.
-    return { text: '[]', usage, ...usage, costUsd: 1, provider: 'p', model: 'm', toolCalls: [] };
+    return { text, usage, ...usage, costUsd: 1, provider: 'p', model: 'm', toolCalls };
   };
   const resolveComplete = async () => {
     await resolveProvider();
@@ -138,7 +148,14 @@ describe('a model call by', () => {
           employeesRepo,
           threadsRepo,
           messagesRepo: createMessagesRepo(ctx.db),
-          buildTools: () => [],
+          buildTools: () => [
+            {
+              name: 'look',
+              description: 'Looks.',
+              schema: z.object({}),
+              execute: async () => 'ok',
+            },
+          ],
           humanUserId: HUMAN_USER_ID,
         } as unknown as AgenticLoopServiceDeps);
         stopAll = () => service.stopAll();
@@ -187,18 +204,19 @@ describe('a model call by', () => {
     });
     return () => release();
   }
-  async function useUpBudget() {
+  async function spendSix(budget: { hardCapUsd: string; requireApprovalAboveUsd?: string }) {
     budgets.createPolicy({
       companyId,
       scopeKind: 'company',
       scopeRefId: companyId,
-      hardCapUsd: '5',
+      ...budget,
     });
     const runId = runsRepo.start({ employeeId, provider: 'p', model: 'other' });
     const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
     runsRepo.finish(runId, { status: 'success', ...usage, costUsd: '6' });
     await budgets.recordRunSpend(runId);
   }
+  const useUpBudget = () => spendSix({ hardCapUsd: '5' });
   const archive = async () => companiesRepo.setStatus(companyId, 'archived');
   const openedRuns = () => runsRepo.listByEmployee(employeeId).filter(({ model }) => model === 'm');
 
@@ -248,6 +266,19 @@ describe('a model call by', () => {
       });
       expect(await outcome).toContain('Budget cap reached');
       expect(modelCalls).toBe(0);
+    });
+
+    it('makes another call when nothing keeps it from that', async () => {
+      duringFirst = async () => undefined;
+      expect(await call(route)).toBeNull();
+      expect(modelCalls).toBe(2);
+    });
+
+    it('makes no other call once a budget wants to be asked first', async () => {
+      duringFirst = () => spendSix({ hardCapUsd: '100', requireApprovalAboveUsd: '5' });
+      expect(await call(route)).toMatch(/approv/i);
+      expect(modelCalls).toBe(1);
+      expect(budgets.listApprovalItems({ companyId, status: 'pending' })).toHaveLength(1);
     });
 
     it('ends when its workspace is archived in a pause', async () => {

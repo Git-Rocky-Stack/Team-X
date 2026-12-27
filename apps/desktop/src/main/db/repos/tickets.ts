@@ -20,12 +20,15 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
+import { ticketOpenings } from '../schema-ticket-openings.js';
 import { ticketRemovals } from '../schema-ticket-removals.js';
 import { threads, tickets } from '../schema.js';
 
 import { unlessGone } from './employees.js';
 
 export type TicketRow = typeof tickets.$inferSelect;
+/** The message that says what a ticket asks for, and how the ticket was given. */
+export type TicketOpening = typeof ticketOpenings.$inferSelect;
 
 export interface CreateTicketInput {
   companyId: string;
@@ -207,6 +210,18 @@ export function createTicketsRepo<TRunResult>(
     wasRemoved(ticketId: string, employeeId: string): boolean {
       return (
         db.select().from(ticketRemovals).where(removalOf(ticketId, employeeId)).get() !== undefined
+      );
+    },
+
+    /** Remember which message says what the ticket asks for. The first one stays that. */
+    recordOpening(opening: TicketOpening): void {
+      db.insert(ticketOpenings).values(opening).onConflictDoNothing().run();
+    },
+
+    /** Null when nobody was given the ticket, or it was given in a conversation that had begun. */
+    getOpening(ticketId: string): TicketOpening | null {
+      return (
+        db.select().from(ticketOpenings).where(eq(ticketOpenings.ticketId, ticketId)).get() ?? null
       );
     },
 

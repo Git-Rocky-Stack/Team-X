@@ -758,6 +758,21 @@ describe('BackupService create and restore', () => {
     });
   });
 
+  it('refuses an older backup that lost a file, also when another was added with the same content', async () => {
+    await addFile('twin.md', 'original');
+    const { backupPath } = await service().create();
+    await makeVersion1(backupPath);
+    const inBackup = (name: string) => path.join(backupPath, 'companies/acme/vault', name);
+    // As many files as before, of another size: a file manager may have changed one of its own.
+    await fs.rm(inBackup('plan.md'));
+    await fs.writeFile(inBackup('.DS_Store'), 'finder');
+    await fs.writeFile(vaultFile('plan.md'), 'edited since');
+    await service().restore(backupPath);
+    live.close();
+    await expect(applyRestore()).rejects.toThrow('plan.md');
+    expect(await read(vaultFile('plan.md'))).toBe('edited since');
+  });
+
   it('restores an older backup of a file that was edited in the vault', async () => {
     await fs.writeFile(vaultFile('plan.md'), 'edited by hand');
     const { backupPath } = await service().create();
@@ -813,6 +828,33 @@ describe('BackupService create and restore', () => {
 
       expect(await read(vaultFile('plan.md'))).toBe(content);
       expect(await read(vaultFile('sub/deep.md'))).toBe('deep');
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it('stays as it was edited when another file in the backup was added with the same content', async () => {
+      await addFile('twin.md', 'original');
+      const backupPath = await backUpWithoutPlan();
+      await fs.writeFile(vaultFile('plan.md'), 'the only copy of a long edit');
+      await service().restore(backupPath);
+      live.close();
+
+      expect(await applyRestore()).toBe(true);
+
+      expect(await read(vaultFile('plan.md'))).toBe('the only copy of a long edit');
+      expect(await read(vaultFile('twin.md'))).toBe('original');
+    });
+
+    it('comes back from another file with the same content when it is gone from here', async () => {
+      await addFile('twin.md', 'original');
+      const backupPath = await backUpWithoutPlan();
+      await fs.rm(vaultFile('plan.md'));
+      await service().restore(backupPath);
+      live.close();
+      const report = vi.fn();
+
+      expect(await applyRestore({}, report)).toBe(true);
+
+      expect(await read(vaultFile('plan.md'))).toBe('original');
       expect(report).not.toHaveBeenCalled();
     });
 

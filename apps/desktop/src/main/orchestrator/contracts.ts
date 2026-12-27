@@ -14,6 +14,7 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 import type { GetOrCreateEmployeeDmThreadInput, ThreadRow } from '../db/repos/threads.js';
+import type { TicketOpening } from '../db/repos/tickets.js';
 import type { TurnRequestsRepo, TurnSource } from '../db/repos/turn-requests.js';
 import type { ContextAssemblerService } from '../services/context-assembler-service.js';
 import type { ContextPackerService } from '../services/context-packer-service.js';
@@ -113,6 +114,8 @@ export interface OrchestratorTicketsRepo {
   assign(id: string, assigneeId: string): void;
   setThreadId(id: string, threadId: string): void;
   wasRemoved(ticketId: string, employeeId: string): boolean;
+  recordOpening(opening: TicketOpening): void;
+  getOpening(ticketId: string): TicketOpening | null;
 }
 
 export interface OrchestratorScheduleItemsRepo {
@@ -228,12 +231,14 @@ export interface EnqueueAgentReplyArgs {
 
 /**
  * What no longer needs a turn: a schedule entry, somebody's part in a
- * conversation, or a ticket for whoever had it until now.
+ * conversation, a ticket for whoever had it until now, or all that waits for a ticket
+ * which is finished.
  */
 export type CalledOff =
   | { scheduleItemId: string }
   | { threadId: string; employeeId: string }
-  | { assignedTicketId: string };
+  | { assignedTicketId: string }
+  | { finishedTicket: { id: string; threadId: string | null } };
 
 export interface MeetingTurnArgs {
   threadId: string;
@@ -400,7 +405,7 @@ export interface BuildOrchestratorOptions {
   threadDigestService?: Pick<ThreadDigestService, 'getLatest' | 'shouldRefresh' | 'upsertDigest'>;
   runCheckpointService?: Pick<
     RunCheckpointService,
-    'getLatest' | 'createCheckpoint' | 'dropApprovalCheckpoints'
+    'getLatest' | 'createCheckpoint' | 'dropApprovalCheckpoints' | 'reviseApprovalCheckpoints'
   >;
   /** Static pack budget; superseded per turn by `getContextMemorySettings`. */
   contextTargetTokenBudget?: number;

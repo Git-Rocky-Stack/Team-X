@@ -30,6 +30,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
     companiesRepo,
     scheduleItemsRepo,
     orchestrator,
+    runInTransaction,
     emitUserAuditEvent,
     validateLinks,
     cancelScheduleWakeup,
@@ -232,9 +233,14 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
       const patchedKeys = Object.keys(patch);
       let { wakeupRequestId } = current;
       if (needsNewWakeup(current, patch)) {
-        callOffScheduled(current);
-        scheduleItemsRepo.update(req.scheduleItemId, { ...patch, wakeupRequestId: null });
-        wakeupRequestId = attachWakeupIfNeeded(req.scheduleItemId);
+        orchestrator.callOff({ scheduleItemId: current.id });
+        // The change and the wakeup for it, or neither: what is planned always comes.
+        wakeupRequestId = runInTransaction(() => {
+          scheduleItemsRepo.update(req.scheduleItemId, { ...patch, wakeupRequestId: null });
+          return attachWakeupIfNeeded(req.scheduleItemId);
+        });
+        // One that cannot be cancelled starts nothing: the entry waits for another by now.
+        cancelScheduleWakeup(current.wakeupRequestId);
       } else {
         scheduleItemsRepo.update(req.scheduleItemId, patch);
       }

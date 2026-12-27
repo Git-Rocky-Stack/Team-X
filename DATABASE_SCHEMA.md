@@ -773,6 +773,18 @@ Who was taken off which ticket. A row goes once the person is added again or giv
 
 **Indexes:** `idx_ticket_removals_employee` on `(employee_id)`
 
+### `ticket_openings`
+
+Which message of a ticket is the ticket itself: the one that said what to do when it was given to somebody.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `ticket_id` | TEXT | PK, FK → tickets.id, NOT NULL, ON DELETE CASCADE | |
+| `message_id` | TEXT | FK → messages.id, NOT NULL, ON DELETE CASCADE | |
+| `kind` | TEXT | NOT NULL | 'assignment' (by a person) \| 'delegation' (by a colleague or a plan) |
+
+**Indexes:** `idx_ticket_openings_message` on `(message_id)`
+
 ### `turn_requests`
 
 Turns that have been asked for and have not started. A row goes once its turn starts, or is stopped or refused.
@@ -1068,9 +1080,10 @@ Knowledge-graph relationships.
 - `0042_ticket_removals.sql`: the `ticket_removals` table, filled from the removals in the event log
 - `0043_run_bills.sql`: the `run_bills` table
 - `0044_withdrawn_messages.sql`: the `withdrawn_messages` table
-- **45 migrations (`0000`–`0044`), every one listed in `migrations/meta/_journal.json`**
+- `0045_ticket_openings.sql`: the `ticket_openings` table, filled with the first message of each ticket that a person assigned
+- **46 migrations (`0000`–`0045`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)
 
 ---
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-26*

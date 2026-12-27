@@ -136,6 +136,10 @@ class FakeTicketsRepo implements IpcTicketsRepo {
   wasRemoved(ticketId: string, employeeId: string): boolean {
     return this.removed.has(`${ticketId}/${employeeId}`);
   }
+  recordOpening(): void {}
+  getOpening(): null {
+    return null;
+  }
 }
 
 class FakeProjectsRepo implements IpcProjectsRepo {

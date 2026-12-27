@@ -20,7 +20,7 @@ export interface ScheduledWorkDeps
   ticketsRepo: Pick<TicketsRepo, 'getById' | 'wasRemoved'>;
 }
 
-export type ScheduledWakeup = Pick<AgentWakeupRequestRow, 'agentId' | 'triggerId'>;
+export type ScheduledWakeup = Pick<AgentWakeupRequestRow, 'id' | 'agentId' | 'triggerId'>;
 
 /**
  * `onStored` writes down that the wakeup is done. It is stored together with what
@@ -36,7 +36,9 @@ export function startScheduledWork(
   const employeeId = wakeup.agentId;
   const item = wakeup.triggerId ? scheduleItemsRepo.getById(wakeup.triggerId) : null;
   // Done, cancelled, deleted or given to somebody else since the wakeup was planned.
-  if (item?.status !== 'scheduled' || item.assigneeId !== employeeId) {
+  // Or planned anew: another wakeup then asks for it, and this one should be gone.
+  const isReplaced = item?.wakeupRequestId != null && item.wakeupRequestId !== wakeup.id;
+  if (item?.status !== 'scheduled' || item.assigneeId !== employeeId || isReplaced) {
     onStored();
     return;
   }

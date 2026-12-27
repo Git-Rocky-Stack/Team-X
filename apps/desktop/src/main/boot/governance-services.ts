@@ -270,6 +270,7 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
           ticket,
         ),
       });
+      ticketsRepo.recordOpening({ ticketId: ticket.id, messageId, kind: 'delegation' });
       const asked = {
         kind: 'agent-reply' as const,
         threadId,

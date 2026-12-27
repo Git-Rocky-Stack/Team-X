@@ -169,16 +169,24 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
 
   /** Call it after a change of the status, with the ticket as it was before. */
   function announceStatus(before: TicketRow): void {
-    announceTicketStatus(
-      {
-        ticketsRepo,
-        employeesRepo,
-        messagesRepo,
-        emit: (type: 'ticket.closed' | 'ticket.reopened', payload: object) =>
-          emitUserAuditEvent(type, before.companyId, payload),
-      },
-      before,
-    );
+    const after = ticketsRepo.getById(before.id);
+    try {
+      // Now, because nothing would tell it from new work once the ticket is open again.
+      if (after?.status === 'done' && before.status !== 'done') {
+        orchestrator.callOff({ finishedTicket: { id: after.id, threadId: after.threadId } });
+      }
+    } finally {
+      announceTicketStatus(
+        {
+          ticketsRepo,
+          employeesRepo,
+          messagesRepo,
+          emit: (type: 'ticket.closed' | 'ticket.reopened', payload: object) =>
+            emitUserAuditEvent(type, before.companyId, payload),
+        },
+        before,
+      );
+    }
   }
 
   function ensureTicketMember(
@@ -249,6 +257,9 @@ export function createHandlerContext(deps: IpcHandlerDeps, handlers: () => IpcHa
     const { threadId, messageId, requests } = runInTransaction(() => {
       const { threadId, message, employeeIds, source } = prepare();
       const messageId = messagesRepo.append({ threadId, authorId: HUMAN_USER_ID, ...message });
+      if (source?.kind === 'assignment') {
+        ticketsRepo.recordOpening({ ticketId: source.ticketId, messageId, kind: source.kind });
+      }
       threadsRepo.updateLastMessageAt(threadId, Date.now());
       const requests = employeeIds.map(
         (employeeId): TurnRequest => ({ kind: 'chat', threadId, employeeId, messageId, source }),

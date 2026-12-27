@@ -200,7 +200,8 @@ stopped runs do what the screen says.
   you chose it.
 - **A restore keeps a file that an old backup left out.** Older versions could skip
   a vault file they could not read. Restoring such a backup then removed the only
-  copy. It now stays, and a file that is in neither place is named afterwards.
+  copy. It now stays, with every edit made since, and a file that is in neither
+  place is named afterwards.
 - **A restore keeps an edited file.** Where two entries named one file in
   different letter case, the content of another file could replace it. Two files
   whose names differ in letter case only are not put on a disk that would keep
@@ -243,6 +244,7 @@ stopped runs do what the screen says.
   four times in all, and leaves alone the ones an older version gave up on.
 - **Editing a schedule entry does not repeat its work.** Any edit after the
   start time woke the employee again. Only a new time or assignee does now.
+  A wakeup from before the edit that could not be cancelled starts nothing.
 - **Moving a ticket to Done counts as closing it.** On the board and in the
   drawer it was recorded as an ordinary edit, so the Copilot and the search
   index did not notice.
@@ -266,7 +268,8 @@ stopped runs do what the screen says.
 - **Failed and stopped runs count against the budgets.** What they had used was
   billed by the provider and left out here. Every request the provider had
   finished counts with its own numbers, and only the one that broke off is
-  estimated, and marked so.
+  estimated, and marked so. One that the provider turned away costs nothing, also
+  when you stop the run while it waits to try again.
 - **A budget pause ends when its reason does**: a raised or removed budget, an
   approval or a new month. The workspace stayed paused until someone resumed it.
   An approval counts for the month and the budget it was asked for. When the
@@ -290,13 +293,21 @@ stopped runs do what the screen says.
   ticket or letting someone go also stops a reply that is only being prepared.
   The same goes for a schedule entry that is cancelled, finished, moved, deleted
   or given to someone else, and for a person taken off a ticket, also after a
-  restart. A reply that you stop while it is prepared stays stopped.
+  restart. A reply that you stop while it is prepared stays stopped, and what waited
+  for a closed ticket does not start when the ticket is reopened.
 - **A stopped message is not sent along with the next one.** It stayed in the
   conversation, so the employee read two requests in a row and nothing said that the
   first was off. The chat still shows it. The same goes for a message that archiving
   dropped, and for a schedule entry or a scan that was called off.
 - **An employee gets the text as it reads when they start.** A ticket or a schedule
-  entry that was edited while its work waited was sent as it read before.
+  entry that was edited while its work waited was sent as it read before. Everybody
+  on a ticket now reads it as it is, and nothing left from a wait for an approval
+  repeats the old text.
+- **Scheduled work is read by the person it is for.** When two people had work waiting
+  on one ticket, the first one also read what the second was to do.
+- **A comment that looks like a ticket stays a comment.** One that began with
+  "Ticket:" in bold did not show, and assigning the ticket replaced it with the
+  description.
 - **Scheduled work starts once.** Closing the app at the wrong moment could lose it
   or start it twice.
 - **A ticket that is given to somebody else starts with them only.** The first
@@ -314,7 +325,8 @@ stopped runs do what the screen says.
   same. It now waits, and starts when the pause ends.
 - **Commands, the Copilot and other helpers look again before each model call.** They
   looked at the budget, at archiving and at a closing app only once, before the
-  provider was found or a pause began. Closing the app also waits for a running
+  provider was found or a pause began. A command also stops for your approval when it
+  reaches "Ask me above" between two calls. Closing the app also waits for a running
   Copilot analysis now.
 - **Every cost reaches every budget it belongs to.** A run is charged to the runtime
   profile its call went through, also when the employee has another one by then. A

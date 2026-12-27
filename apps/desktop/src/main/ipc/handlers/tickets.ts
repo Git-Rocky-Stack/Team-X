@@ -448,10 +448,12 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
         if (empRow) assignee = rowToEmployee(empRow);
       }
       const participants = listTicketParticipantRows(ticket, ticket.threadId).map(rowToEmployee);
+      const opening = ticketsRepo.getOpening(ticket.id);
 
       return {
         ...rowToTicket(ticket),
         messages,
+        openingMessageId: opening?.kind === 'assignment' ? opening.messageId : null,
         assignee,
         participants,
       };

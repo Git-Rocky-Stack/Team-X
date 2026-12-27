@@ -105,6 +105,7 @@ export function createColleagueAssignment(
         isAgentInitiated: true,
         content: describeDelegation(sender.name, created),
       });
+      ticketsRepo.recordOpening({ ticketId: id, messageId, kind: 'delegation' });
       threadsRepo.updateLastMessageAt(threadId, materializedAt);
       turnRequestsRepo.add({
         kind: 'agent-reply',

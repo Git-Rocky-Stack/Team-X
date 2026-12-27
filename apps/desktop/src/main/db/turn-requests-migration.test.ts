@@ -9,6 +9,7 @@ import { migrationsFolder } from './test-helpers.js';
 const TAG = '0040_turn_requests';
 const SOURCE_TAG = '0041_turn_request_source';
 const REMOVALS_TAG = '0042_ticket_removals';
+const OPENINGS_TAG = '0045_ticket_openings';
 
 function apply(raw: Database, tag: string): void {
   const sql = readFileSync(join(migrationsFolder, `${tag}.sql`), 'utf8');
@@ -58,7 +59,8 @@ describe('migration 0040: turn requests', () => {
       [threadId, threadId, employeeId],
     );
     for (const [index, line] of lines.entries()) {
-      const [author = '', text = ''] = line.split(': ');
+      const [author = '', ...words] = line.split(': ');
+      const text = words.join(': ');
       raw.run(
         `INSERT INTO messages (id, thread_id, author_id, author_kind, content, created_at)
          VALUES (?, ?, ?, ?, ?, 5)`,
@@ -127,5 +129,45 @@ describe('migration 0040: turn requests', () => {
 
     const [rows] = raw.exec('SELECT ticket_id, employee_id, removed_at FROM ticket_removals');
     expect(rows?.values).toEqual([['t', 'removed', 7]]);
+  });
+
+  it('knows which message of an older version is the ticket itself (0045)', () => {
+    hire('iris', 'live');
+    /** A ticket and what was said on it. The first message is `<id>-0`. */
+    const discuss = (id: string, lines: string[]) => {
+      talk(id, 'live', 'iris', lines);
+      raw.run(
+        `INSERT INTO tickets (id, company_id, title, description, status, priority, reporter_id,
+           reporter_kind, thread_id, created_at, updated_at)
+         VALUES (?, 'live', 'Report', '', 'open', 'medium', 'rocky', 'user', ?, 1, 1)`,
+        [id, id],
+      );
+    };
+    const log = (id: string, payload: string) =>
+      raw.run(
+        `INSERT INTO events (id, company_id, actor_id, actor_kind, event_type, payload_json, created_at)
+         VALUES (?, 'live', 'rocky', 'user', 'ticket.commentAdded', ?, 7)`,
+        [id, payload],
+      );
+    discuss('assigned', ['rocky: **Ticket: Report**\n\n(no description)', 'rocky: Any news?']);
+    discuss('corrected', ['rocky: **Ticket: Old title**\n\nOld words']);
+    discuss('commented', ['rocky: **Ticket: 12** is the one I mean.']);
+    discuss('later', ['rocky: Hello', 'rocky: **Ticket: Report**']);
+    discuss('employee', ['iris: **Ticket: Report**']);
+    discuss('silent', []);
+    log('assigned-1', JSON.stringify({ ticketId: 'assigned', messageId: 'assigned-1' }));
+    log('commented-0', JSON.stringify({ ticketId: 'commented', messageId: 'commented-0' }));
+    log('unnamed', JSON.stringify({ ticketId: 'corrected' }));
+    log('broken', '{');
+
+    apply(raw, OPENINGS_TAG);
+
+    const [rows] = raw.exec(
+      'SELECT ticket_id, message_id, kind FROM ticket_openings ORDER BY ticket_id',
+    );
+    expect(rows?.values).toEqual([
+      ['assigned', 'assigned-0', 'assignment'],
+      ['corrected', 'corrected-0', 'assignment'],
+    ]);
   });
 });

@@ -10,17 +10,15 @@ import type { TurnSource } from '../db/repos/turn-requests.js';
 
 import type { BuildOrchestratorOptions } from './contracts.js';
 import type { TurnTask } from './run-turn.js';
+import { describeObjective } from './turn-context.js';
 
 interface Described {
   title: string;
   description: string;
 }
 
-/** The renderer knows the first message of a ticket by this too. */
-const TICKET_OPENING = '**Ticket: ';
-
 export const describeTicket = ({ title, description }: Described): string =>
-  `${TICKET_OPENING}${title}**\n\n${description || '(no description)'}`;
+  `**Ticket: ${title}**\n\n${description || '(no description)'}`;
 
 export const describeScheduledWork = ({ title, description }: Described): string =>
   [`Scheduled for now: **${title}**`, description.trim(), 'Please start on this now.']
@@ -50,15 +48,28 @@ export const describeDelegation = (by: string, { title, description }: Described
 
 export type InstructionDeps = Pick<
   BuildOrchestratorOptions,
-  'bus' | 'messagesRepo' | 'employeesRepo' | 'threadsRepo' | 'ticketsRepo' | 'scheduleItemsRepo'
+  | 'bus'
+  | 'messagesRepo'
+  | 'employeesRepo'
+  | 'threadsRepo'
+  | 'ticketsRepo'
+  | 'scheduleItemsRepo'
+  | 'runCheckpointService'
+  | 'runInTransaction'
 >;
+
+interface Instruction {
+  message: MessageRow;
+  source: TurnSource;
+}
 
 /** Makes a function that brings what a turn is asked up to date. It returns whether that said something else. */
 export function createInstructionUpdate(deps: InstructionDeps): (task: TurnTask) => boolean {
   const { bus, messagesRepo, employeesRepo, threadsRepo, ticketsRepo, scheduleItemsRepo } = deps;
+  const { runCheckpointService, runInTransaction } = deps;
 
   /** Null when no record says what the message should. */
-  function wordsFor(source: TurnSource, authorId: string): string | null {
+  function wordsFor({ source, message: { authorId } }: Instruction): string | null {
     if (source.kind === 'schedule') {
       const item = scheduleItemsRepo?.getById(source.scheduleItemId);
       return item ? describeScheduledWork(item) : null;
@@ -76,24 +87,45 @@ export function createInstructionUpdate(deps: InstructionDeps): (task: TurnTask)
     }
   }
 
-  /** The message that says what to do. What an employee has answered stays as they read it. */
-  function findInstruction({ threadId, messageId, source }: TurnTask): MessageRow | undefined {
+  /** What says what to do: the request itself, and the ticket that its conversation is about. */
+  function listInstructions({ threadId, messageId, source }: TurnTask): Instruction[] {
     const rows = messagesRepo.listByThread(threadId);
-    if (source?.kind !== 'reassignment') return rows.find(({ id }) => id === messageId);
-    // This one only says who has the ticket now. What to do is what it began with.
-    const [first] = rows;
-    const isAnswered = rows.some(({ authorKind }) => authorKind === 'employee');
-    return !isAnswered && first?.content.startsWith(TICKET_OPENING) ? first : undefined;
+    const found: Instruction[] = [];
+    // Of a reassignment, the request only says who has the ticket now.
+    const request = rows.find(({ id }) => id === messageId);
+    if (request && source && source.kind !== 'reassignment') {
+      found.push({ message: request, source });
+    }
+    const ticket = ticketsRepo?.getByThreadId(threadId);
+    const opening = ticket && ticketsRepo?.getOpening(ticket.id);
+    const message = rows.find(({ id }) => id === opening?.messageId);
+    if (!opening || !message || message === request) return found;
+    // What an employee has answered stays as they read it.
+    const isAnswered = rows.some(
+      (row) => row.authorKind === 'employee' && row !== message && row.content.trim().length > 0,
+    );
+    const { kind, ticketId } = opening;
+    if (!isAnswered) found.push({ message, source: { kind, ticketId } });
+    return found;
   }
 
-  return (task) => {
-    const { threadId, source } = task;
-    const message = source && findInstruction(task);
-    const words = message ? wordsFor(source, message.authorId) : null;
-    if (!message || words === null || words === message.content) return false;
-    const messageId = message.id;
-    messagesRepo.updateContent(messageId, words);
+  function update(threadId: string, instruction: Instruction): boolean {
+    const words = wordsFor(instruction);
+    if (words === null || words === instruction.message.content) return false;
+    const { id: messageId, content, createdAt } = instruction.message;
     const companyId = threadsRepo.getById(threadId)?.companyId;
+    runInTransaction(() => {
+      messagesRepo.updateContent(messageId, words);
+      if (!companyId) return;
+      // A turn that waited for an approval left word of what it was asked, for the next one to read.
+      runCheckpointService?.reviseApprovalCheckpoints({
+        companyId,
+        threadId,
+        since: createdAt,
+        from: describeObjective(content),
+        to: describeObjective(words),
+      });
+    });
     if (!companyId) return true;
     try {
       bus.emit({
@@ -107,5 +139,10 @@ export function createInstructionUpdate(deps: InstructionDeps): (task: TurnTask)
       console.error('[orchestrator] a corrected request could not be announced:', err);
     }
     return true;
-  };
+  }
+
+  return (task) =>
+    listInstructions(task)
+      .map((instruction) => update(task.threadId, instruction))
+      .includes(true);
 }

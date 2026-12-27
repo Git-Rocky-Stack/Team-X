@@ -224,7 +224,7 @@ function normalizeTimeoutMs(value: number | undefined, fallback: number): number
   return Math.max(1, Math.round(value));
 }
 
-/** Waits before the next attempt. A stop ends the wait, and the next attempt then sees it. */
+/** Waits before the next attempt. A stop ends the wait. */
 async function waitUnlessAborted(ms: number, signal: AbortSignal | undefined): Promise<void> {
   if (signal?.aborted) return;
   await new Promise<void>((resolve) => {
@@ -521,7 +521,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         // backoff (1s, 2s, 4s, … capped at 30s) otherwise.
         const backoffMs = getProviderRetryBackoffMs(err, attempt);
         await waitUnlessAborted(backoffMs, input.signal);
-        continue;
+        if (!input.signal?.aborted) continue;
+        // Stopped before there was another attempt, and the last one was turned away.
+        lastErr = input.signal.reason;
       }
       break;
       // ESLint's no-unreachable CFG mis-flags this load-bearing `finally` as

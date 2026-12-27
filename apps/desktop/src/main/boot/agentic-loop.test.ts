@@ -159,8 +159,8 @@ describe('the cost of a planner run', () => {
   it('ends with the reason when a budget does not allow what a tool asks', async () => {
     const admit = vi.spyOn(budgets, 'assertExecutionAllowed');
     const allowed = { allowed: true, policy: null, reason: null, approvalItem: null };
-    // The start asks twice: before its provider is found, and after.
-    admit.mockResolvedValueOnce(allowed).mockResolvedValueOnce(allowed);
+    // The start asks before its provider is found and after, and the loop before its call.
+    for (let i = 0; i < 3; i++) admit.mockResolvedValueOnce(allowed);
     admit.mockResolvedValueOnce({
       allowed: false,
       policy: null,

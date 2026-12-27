@@ -62,7 +62,12 @@ import type {
   ThreadRow,
   ThreadWithMembers,
 } from '../../db/repos/threads.js';
-import type { CreateTicketInput, TicketRow, UpdateTicketInput } from '../../db/repos/tickets.js';
+import type {
+  CreateTicketInput,
+  TicketOpening,
+  TicketRow,
+  UpdateTicketInput,
+} from '../../db/repos/tickets.js';
 import type { TurnRequestsRepo } from '../../db/repos/turn-requests.js';
 import type {
   CalledOff,
@@ -237,6 +242,8 @@ export interface IpcTicketsRepo {
   recordRemoval(ticketId: string, employeeId: string): void;
   clearRemoval(ticketId: string, employeeId: string): void;
   wasRemoved(ticketId: string, employeeId: string): boolean;
+  recordOpening(opening: TicketOpening): void;
+  getOpening(ticketId: string): TicketOpening | null;
 }
 
 export interface IpcTicketAttachmentsRepo {

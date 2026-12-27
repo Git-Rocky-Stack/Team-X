@@ -1973,6 +1973,7 @@ When an employee creates a deliverable (code, doc, design):
 2. Card moves to the Done lane
 3. Assignee and participants notified
 4. Audit log records closure
+5. Replies that had not started are dropped, and stay dropped if the ticket is reopened
 
 **Reopening:**
 1. Set **Status** back, drag the Done card into an active lane, or use the palette ("reopen the login bug")

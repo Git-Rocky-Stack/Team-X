@@ -67,5 +67,10 @@ export function isCalledOffBy(what: CalledOff, { source, ...task }: TurnTask): b
     if (!source || source.kind === 'schedule' || source.kind === 'work-scan') return false;
     return source.ticketId === what.assignedTicketId;
   }
+  if ('finishedTicket' in what) {
+    const { id, threadId } = what.finishedTicket;
+    const isForIt = source !== undefined && source.kind !== 'schedule' && source.ticketId === id;
+    return isForIt || task.threadId === threadId;
+  }
   return task.threadId === what.threadId && task.employeeId === what.employeeId;
 }

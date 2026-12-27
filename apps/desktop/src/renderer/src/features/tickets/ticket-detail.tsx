@@ -103,7 +103,11 @@ export function TicketDetailPanel({ ticketId, employees, onClose }: TicketDetail
         <TicketControls detail={detail} employees={employees} everyone={everyone} />
         <Participants detail={detail} employees={employees} />
         <Attachments ticketId={ticketId} companyId={detail.companyId} />
-        <Discussion messages={detail.messages} employees={everyone} />
+        <Discussion
+          // Assigning a ticket posts its title and description. Both are shown above.
+          messages={detail.messages.filter(({ id }) => id !== detail.openingMessageId)}
+          employees={everyone}
+        />
         {detail.threadId ? (
           <ThreadMemoryCard companyId={detail.companyId} threadId={detail.threadId} />
         ) : null}
@@ -262,21 +266,14 @@ function Attachments({ ticketId, companyId }: { ticketId: string; companyId: str
   );
 }
 
-/** Assigning a ticket posts its title and description as the first message; both are shown above. */
-function isBriefing(message: ChatMessage, index: number): boolean {
-  return index === 0 && message.authorKind === 'user' && message.content.startsWith('**Ticket: ');
-}
-
 function Discussion({ messages, employees }: { messages: ChatMessage[]; employees: Employee[] }) {
-  const said = messages.filter((message, index) => !isBriefing(message, index));
-
   return (
     <DetailSection title="Discussion">
-      {said.length === 0 ? (
+      {messages.length === 0 ? (
         <p className="text-caption text-muted-foreground">Nothing said yet.</p>
       ) : (
         <div className="space-y-3">
-          {said.map((message) =>
+          {messages.map((message) =>
             message.authorKind === 'system' ? (
               <MessageNote key={message.id}>{message.content}</MessageNote>
             ) : (

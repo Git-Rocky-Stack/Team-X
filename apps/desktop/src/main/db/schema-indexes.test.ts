@@ -7,6 +7,7 @@ import { createCompaniesRepo } from './repos/companies.js';
 import { createMessagesRepo } from './repos/messages.js';
 import { createThreadsRepo } from './repos/threads.js';
 import * as runBillsSchema from './schema-run-bills.js';
+import * as ticketOpeningsSchema from './schema-ticket-openings.js';
 import * as ticketRemovalsSchema from './schema-ticket-removals.js';
 import * as turnRequestsSchema from './schema-turn-requests.js';
 import * as withdrawnMessagesSchema from './schema-withdrawn-messages.js';
@@ -31,6 +32,7 @@ describe('indexes', () => {
       ticketRemovalsSchema,
       runBillsSchema,
       withdrawnMessagesSchema,
+      ticketOpeningsSchema,
     ]
       .flatMap((tables) => Object.values(tables))
       .filter((value) => is(value, SQLiteTable))
@@ -41,6 +43,7 @@ describe('indexes', () => {
     expect(declared).toContain('idx_ticket_removals_employee');
     expect(declared).toContain('idx_run_bills_posted');
     expect(declared).toContain('idx_withdrawn_messages_message');
+    expect(declared).toContain('idx_ticket_openings_message');
     expect(declared.filter((name) => !existing.has(name))).toEqual([]);
   });
 

@@ -9,6 +9,7 @@
 import { AppClosingError } from '../orchestrator/turn-abort.js';
 
 import type { BudgetPayer } from './budget-admission.js';
+import { unlessAborted } from './unless-aborted.js';
 import { waitUntilUnpaused } from './wait-until-unpaused.js';
 
 export type ModelCallPayer = Pick<BudgetPayer, 'companyId' | 'employeeId' | 'runtimeProfileId'>;
@@ -83,8 +84,10 @@ export async function askBudgets<TKind extends string>(
 }
 
 /**
- * Waits while the workspace is paused and asks the budgets again after that, then
- * takes the last look. An archived workspace is not waited for: nothing resumes it.
+ * Waits while the workspace is paused and asks the budgets, then takes the last look.
+ * They are asked before every call: what an earlier one cost may have reached the line
+ * where a person has to approve more. An archived workspace is not waited for: nothing
+ * resumes it.
  */
 export async function waitForModelCall<TKind extends string>(
   checks: ModelCallChecks<TKind>,
@@ -94,9 +97,9 @@ export async function waitForModelCall<TKind extends string>(
   const { gate, orchestrator, pauseGatePollMs } = checks;
   const { companyId } = payer;
   const isHeld = () => orchestrator.isCompanyPaused(companyId) && !gate.isArchived(companyId);
-  while (isHeld()) {
+  do {
     await waitUntilUnpaused(isHeld, signal, pauseGatePollMs);
-    if (!gate.isArchived(companyId)) await askBudgets(checks, payer);
-  }
+    if (!gate.isArchived(companyId)) await unlessAborted(askBudgets(checks, payer), signal);
+  } while (isHeld());
   gate.assertOpen(payer);
 }

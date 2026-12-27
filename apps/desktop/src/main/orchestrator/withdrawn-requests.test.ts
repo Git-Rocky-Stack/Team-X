@@ -19,7 +19,7 @@ import { createRunsRepo } from '../db/repos/runs.js';
 import { createScheduleItemsRepo } from '../db/repos/schedule-items.js';
 import { createThreadDigestsRepo } from '../db/repos/thread-digests.js';
 import { createThreadsRepo } from '../db/repos/threads.js';
-import { createTicketsRepo } from '../db/repos/tickets.js';
+import { type TicketRow, createTicketsRepo } from '../db/repos/tickets.js';
 import { type TurnSource, createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createContextAssemblerService } from '../services/context-assembler-service.js';
@@ -30,6 +30,7 @@ import { createThreadDigestService } from '../services/thread-digest-service.js'
 import type { BuildOrchestratorOptions } from './contracts.js';
 import { createEventBus } from './event-bus.js';
 import { startTurn } from './start-turn.js';
+import { describeScheduledWork, describeTicket } from './turn-instruction.js';
 
 import { type Orchestrator, buildOrchestrator } from './index.js';
 
@@ -261,6 +262,34 @@ describe.each([
     expect(await readNext()).not.toContain(OLD);
   });
 
+  it('is not read any more once it was corrected while it waited for an approval', async () => {
+    const waiting = { id: 'approval-1', status: 'pending' as const };
+    admission = { allowed: false, policy: null, reason: 'Ask first', approvalItem: waiting };
+    const startsAt = Date.now();
+    const scheduleItemId = repos.scheduleItemsRepo.create({
+      companyId,
+      title: OLD,
+      startsAt,
+      assigneeId: iris,
+      createdById: HUMAN_USER_ID,
+    });
+    const objective = () => checkpoints.getLatest({ companyId, threadId: dm })?.objective;
+    start(dm, write(dm, describeScheduledWork({ title: OLD, description: '' })), iris, {
+      kind: 'schedule',
+      scheduleItemId,
+      startsAt,
+    });
+    await vi.waitFor(() => expect(objective()).toContain(OLD));
+
+    repos.scheduleItemsRepo.update(scheduleItemId, { title: NEW });
+    admission = { allowed: true, policy: null, reason: null, approvalItem: null };
+    orchestrator.retryHeldTurns();
+    await calls(1);
+    expect(read[0]).toContain(NEW);
+    expect(read[0]).not.toContain(OLD);
+    expect(objective()).toContain(NEW);
+  });
+
   it('takes the note about a cancelled schedule entry with it', async () => {
     const startsAt = Date.now();
     const scheduleItemId = repos.scheduleItemsRepo.create({
@@ -339,6 +368,49 @@ describe.each([
       orchestrator.stopThread(threadId);
       orchestrator.resume();
       expect(await readNext(threadId, hire('Zoe'))).not.toContain(OLD);
+    });
+
+    it('is not read while it waits for somebody else whom the schedule asks', async () => {
+      const plan = (assigneeId: string, title: string) => {
+        const startsAt = Date.now();
+        const scheduleItemId = repos.scheduleItemsRepo.create({
+          companyId,
+          title,
+          startsAt,
+          assigneeId,
+          ticketId,
+          createdById: HUMAN_USER_ID,
+        });
+        start(threadId, write(threadId, title), assigneeId, {
+          kind: 'schedule',
+          scheduleItemId,
+          startsAt,
+        });
+      };
+      orchestrator.pause();
+      plan(iris, NEW);
+      plan(omar, OLD);
+      orchestrator.resume();
+      await calls(2);
+      expect(conversations[0]).toContain(NEW);
+      expect(conversations[0]).not.toContain(OLD);
+      expect(conversations[1]).toContain(OLD);
+    });
+
+    it('is read as it is now while it waits for somebody else who has the ticket', async () => {
+      const reword = (description: string) => repos.ticketsRepo.update(ticketId, { description });
+      reword(OLD);
+      const ticket = () => repos.ticketsRepo.getById(ticketId) as TicketRow;
+      const opening = write(threadId, describeTicket(ticket()));
+      orchestrator.pause();
+      start(threadId, write(threadId, 'Any news?'), omar);
+      start(threadId, opening, iris, { kind: 'assignment', ticketId });
+      reword(NEW);
+      orchestrator.resume();
+      await calls(2);
+      expect(conversations[0]).toContain('Any news?');
+      expect(conversations[0]).toContain(describeTicket(ticket()));
+      expect(conversations[0]).not.toContain(OLD);
     });
 
     it('stays when it is the ticket itself, which is still theirs to do', async () => {

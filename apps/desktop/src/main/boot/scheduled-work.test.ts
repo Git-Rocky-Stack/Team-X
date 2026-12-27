@@ -57,7 +57,8 @@ describe('work from the schedule', () => {
 
   afterEach(() => ctx.close());
 
-  const start = (wakeup: ScheduledWakeup) => startScheduledWork(deps, wakeup, () => undefined);
+  const start = (wakeup: Omit<ScheduledWakeup, 'id'>) =>
+    startScheduledWork(deps, { id: 'wakeup', ...wakeup }, () => undefined);
   const plan = (input: Partial<CreateScheduleItemInput> = {}): string =>
     deps.scheduleItemsRepo.create({
       companyId,
@@ -121,6 +122,24 @@ describe('work from the schedule', () => {
     start({ agentId: iris, triggerId: 'gone' });
     start({ agentId: iris, triggerId: plan({ assigneeId: null }) });
     expect(enqueueChat).not.toHaveBeenCalled();
+  });
+
+  it('starts an entry for its own wakeup only, and is done with one that was replaced', () => {
+    const wakeups = createAgentWakeupRequestsRepo(ctx.db);
+    const triggerId = plan();
+    const [replaced, current] = [0, 1].map(() =>
+      wakeups.create({ companyId, agentId: iris, triggerType: 'schedule', triggerId }),
+    ) as [string, string];
+    deps.scheduleItemsRepo.update(triggerId, { wakeupRequestId: current });
+    const onStored = vi.fn();
+
+    startScheduledWork(deps, { id: replaced, agentId: iris, triggerId }, onStored);
+    expect(onStored).toHaveBeenCalledTimes(1);
+    expect(enqueueChat).not.toHaveBeenCalled();
+
+    startScheduledWork(deps, { id: current, agentId: iris, triggerId }, onStored);
+    expect(onStored).toHaveBeenCalledTimes(2);
+    expect(enqueueChat).toHaveBeenCalledTimes(1);
   });
 
   it('says so when the turn cannot start', async () => {

@@ -115,6 +115,9 @@ export function appendPackedContext(system: string, addendum: string): string {
   return `${system}\n\n## Runtime Context\n${intro}${rule}\n\n${context}`;
 }
 
+/** What a request is to those who only need to know what the work is about. */
+export const describeObjective = (request: string): string => clipText(request);
+
 export function deriveObjectiveFromRows(
   rows: MessageRow[],
   respondingEmployeeId?: string,
@@ -123,11 +126,11 @@ export function deriveObjectiveFromRows(
     const row = rows[index];
     if (!row || !shouldIncludeInHistory(row)) continue;
     if (!respondingEmployeeId) {
-      if (row.authorKind === 'user') return clipText(row.content);
+      if (row.authorKind === 'user') return describeObjective(row.content);
       continue;
     }
     if (row.authorId !== respondingEmployeeId) {
-      return clipText(row.content);
+      return describeObjective(row.content);
     }
   }
   return null;

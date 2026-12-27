@@ -189,7 +189,7 @@ describe('turns that were queued when the app closed', () => {
         bus: session.bus,
         runInTransaction: (work) => ctx.db.transaction(work),
       },
-      { agentId: iris, triggerId: itemId },
+      { id: 'wakeup', agentId: iris, triggerId: itemId },
       () => undefined,
     );
 

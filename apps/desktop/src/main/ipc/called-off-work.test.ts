@@ -22,6 +22,7 @@ import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { createColleagueAssignment } from '../orchestrator/colleague-assignment.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 import { type Orchestrator, buildOrchestrator } from '../orchestrator/index.js';
 import { makeHandlerDeps } from '../test-utils/handler-deps.js';
@@ -43,6 +44,8 @@ describe('work that waits, and the person who asked for it', () => {
   let omar: string;
   let asked: Array<{ name: string; lastRead: string }>;
   let gate: Promise<void> | undefined;
+  /** What each reply waits for before it says anything. */
+  let answering: Promise<void> | undefined;
   let preparations: number;
 
   const createRepos = () => ({
@@ -76,6 +79,7 @@ describe('work that waits, and the person who asked for it', () => {
       resolveProvider: async (employee) => {
         const stream: ProviderStreamFn = async function* ({ messages }) {
           asked.push({ name: employee.name, lastRead: String(messages.at(-1)?.content) });
+          await answering;
           yield { delta: 'Done.' };
           yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
         };
@@ -88,6 +92,13 @@ describe('work that waits, and the person who asked for it', () => {
       makeHandlerDeps({ ...repos, bus, orchestrator, runInTransaction }),
     );
   }
+
+  /** The wakeup that a schedule entry of `iris` waits for. */
+  const wakeupOf = (scheduleItemId: string) => ({
+    id: String(repos.scheduleItemsRepo.getById(scheduleItemId)?.wakeupRequestId),
+    agentId: iris,
+    triggerId: scheduleItemId,
+  });
 
   async function restart(): Promise<void> {
     await orchestrator.shutdown();
@@ -114,6 +125,7 @@ describe('work that waits, and the person who asked for it', () => {
       }),
     ) as [string, string];
     gate = undefined;
+    answering = undefined;
     preparations = 0;
     start();
   });
@@ -163,7 +175,7 @@ describe('work that waits, and the person who asked for it', () => {
     const begin = () =>
       startScheduledWork(
         { ...repos, bus, orchestrator, runInTransaction },
-        { agentId: iris, triggerId: itemId },
+        wakeupOf(itemId),
         () => undefined,
       );
 
@@ -190,6 +202,38 @@ describe('work that waits, and the person who asked for it', () => {
       orchestrator.resume();
       await settle();
       expect(asked).toHaveLength(1);
+    });
+
+    it('starts once, at its new time, when its old wakeup could not be cancelled', async () => {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(repos.agentWakeupRequestsRepo, 'cancel').mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+      const deps = { ...repos, bus, orchestrator, runInTransaction };
+      const old = wakeupOf(itemId);
+      await handlers.scheduleUpdate({ scheduleItemId: itemId, startsAt: Date.now() + 60_000 });
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(repos.agentWakeupRequestsRepo.getById(old.id)?.status).toBe('pending');
+
+      startScheduledWork(deps, old, () => undefined);
+      await settle();
+      expect(asked).toEqual([]);
+
+      startScheduledWork(deps, wakeupOf(itemId), () => undefined);
+      await settle();
+      expect(asked).toHaveLength(1);
+    });
+
+    it('keeps its time and its wakeup when the new one cannot be stored', async () => {
+      const before = repos.scheduleItemsRepo.getById(itemId);
+      ctx.raw.run(
+        "CREATE TRIGGER broken BEFORE INSERT ON agent_wakeup_requests BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await expect(
+        handlers.scheduleUpdate({ scheduleItemId: itemId, startsAt: Date.now() + 60_000 }),
+      ).rejects.toThrow('disk full');
+      expect(repos.scheduleItemsRepo.getById(itemId)).toEqual(before);
+      expect(repos.agentWakeupRequestsRepo.getById(wakeupOf(itemId).id)?.status).toBe('pending');
     });
 
     it('does not start when it is cancelled while the prompt is prepared', async () => {
@@ -313,7 +357,7 @@ describe('work that waits, and the person who asked for it', () => {
         asked = [];
         startScheduledWork(
           { ...repos, bus, orchestrator, runInTransaction },
-          { agentId: iris, triggerId: scheduleItemId },
+          wakeupOf(scheduleItemId),
           () => undefined,
         );
         await settle();
@@ -467,6 +511,118 @@ describe('work that waits, and the person who asked for it', () => {
     });
   });
 
+  describe('a ticket that is finished', () => {
+    let ticketId: string;
+    let threadId: string;
+
+    beforeEach(async () => {
+      ({ ticketId } = await handlers.ticketsCreate({
+        companyId,
+        title: 'Report',
+        assigneeId: omar,
+      }));
+      await settle();
+      threadId = String(repos.ticketsRepo.getById(ticketId)?.threadId);
+      asked = [];
+      preparations = 0;
+    });
+    const comment = (content: string) => handlers.ticketsAddComment({ ticketId, content });
+    const goOn = async () => {
+      orchestrator.resume();
+      await settle();
+    };
+
+    describe.each([
+      [
+        'with its buttons',
+        () => handlers.ticketsClose({ ticketId }),
+        () => handlers.ticketsReopen({ ticketId }),
+      ],
+      [
+        'on the board',
+        () => handlers.ticketsUpdate({ ticketId, status: 'done' }),
+        () => handlers.ticketsUpdate({ ticketId, status: 'open' }),
+      ],
+    ])('and taken up again %s', (_how, close, reopen) => {
+      it('does not go on with what waited before', async () => {
+        orchestrator.pause();
+        await comment('Any news?');
+        await close();
+        expect(repos.turnRequestsRepo.list()).toEqual([]);
+        await reopen();
+        await goOn();
+        expect(asked).toEqual([]);
+        await comment('Start again.');
+        await settle();
+        expect(asked).toEqual([{ name: 'Omar', lastRead: 'Start again.' }]);
+      });
+
+      it('does not go on with what was being prepared', async () => {
+        let open = (): void => undefined;
+        gate = new Promise((resolve) => {
+          open = resolve;
+        });
+        await comment('Any news?');
+        await vi.waitFor(() => expect(preparations).toBe(1));
+        await close();
+        await reopen();
+        open();
+        await settle();
+        expect(asked).toEqual([]);
+      });
+
+      it('lets a reply end that had begun, and starts nothing that waited for it', async () => {
+        let end = (): void => undefined;
+        answering = new Promise((resolve) => {
+          end = resolve;
+        });
+        await comment('Any news?');
+        await vi.waitFor(() => expect(asked).toHaveLength(1));
+        await comment('And now?');
+        await close();
+        await reopen();
+        end();
+        await settle();
+        expect(asked.map(({ lastRead }) => lastRead)).toEqual(['Any news?']);
+        expect(repos.messagesRepo.listByThread(threadId).at(-1)?.content).toBe('And now?');
+        expect(repos.runsRepo.listByEmployee(omar).map(({ status }) => status)).toEqual([
+          'success',
+          'success',
+        ]);
+      });
+    });
+
+    it('is not worked on by the scan that had found it', async () => {
+      const { ticketId: found } = await handlers.ticketsCreate({ companyId, title: 'Found' });
+      const scan = repos.threadsRepo.create({ companyId, kind: 'proactive', createdBy: iris });
+      const userMessageId = repos.messagesRepo.append({
+        threadId: scan,
+        authorId: 'system',
+        authorKind: 'system',
+        content: 'Work on it.',
+      });
+      orchestrator.pause();
+      void orchestrator.enqueueChat({
+        threadId: scan,
+        employeeId: iris,
+        userMessageId,
+        source: { kind: 'work-scan', ticketId: found },
+      });
+      await handlers.ticketsClose({ ticketId: found });
+      await handlers.ticketsReopen({ ticketId: found });
+      await goOn();
+      expect(asked).toEqual([]);
+    });
+
+    it('leaves what waits in other conversations alone', async () => {
+      orchestrator.pause();
+      await handlers.chatSend({ threadId: AUTO_THREAD_ID, employeeId: omar, content: 'Hello' });
+      await handlers.ticketsClose({ ticketId });
+      await goOn();
+      expect(asked).toEqual([{ name: 'Omar', lastRead: 'Hello' }]);
+    });
+  });
+
   describe('words that change while they wait', () => {
     const lastRead = () => asked.map((turn) => turn.lastRead);
     const inChat = () =>
@@ -491,7 +647,7 @@ describe('work that waits, and the person who asked for it', () => {
       const begin = () =>
         startScheduledWork(
           { ...repos, bus, orchestrator, runInTransaction },
-          { agentId: iris, triggerId: itemId },
+          wakeupOf(itemId),
           () => repos.scheduleItemsRepo.update(itemId, { wakeupRequestId: null }),
         );
       const correct = () =>
@@ -587,6 +743,84 @@ describe('work that waits, and the person who asked for it', () => {
         expect(lastRead()).toEqual(['Ticket reassigned to Iris (Iris).']);
         expect(inChat()).toContain('**Ticket: Report**\n\nDo not print.');
         expect(inChat()).not.toContain('printer');
+      });
+
+      it.each([
+        [
+          'finished and taken up again',
+          async (ticketId: string) => {
+            await handlers.ticketsClose({ ticketId });
+            await handlers.ticketsReopen({ ticketId });
+          },
+        ],
+        [
+          'stopped',
+          async (ticketId: string) => {
+            orchestrator.stopThread(String(repos.ticketsRepo.getById(ticketId)?.threadId));
+          },
+        ],
+      ])('are read as they are now after it was %s before anybody began', async (_how, end) => {
+        orchestrator.pause();
+        const { ticketId } = await handlers.ticketsCreate({
+          companyId,
+          title: 'Report',
+          description: 'Send to the printer.',
+          assigneeId: omar,
+        });
+        await end(ticketId);
+        await handlers.ticketsUpdate({ ticketId, description: 'Do not print.' });
+        await handlers.ticketsAddComment({ ticketId, content: 'Please start.' });
+        orchestrator.resume();
+        await settle();
+        expect(lastRead()).toEqual(['Please start.']);
+        expect(inChat()).toContain('**Ticket: Report**\n\nDo not print.');
+        expect(inChat()).not.toContain('printer');
+      });
+
+      it('stay as a person wrote them, also when they look like those of a ticket', async () => {
+        const { ticketId } = await handlers.ticketsCreate({ companyId, title: 'Report' });
+        const content = '**Ticket: 12** is the one I mean.';
+        await handlers.ticketsAddComment({ ticketId, content });
+        await handlers.ticketsAssign({ ticketId, assigneeId: iris });
+        await settle();
+        expect(asked).toHaveLength(1);
+        const { messages, openingMessageId } = await handlers.ticketsGet({ ticketId });
+        expect(messages[0]?.content).toBe(content);
+        expect(openingMessageId).toBeNull();
+      });
+
+      it('say which message is the ticket itself', async () => {
+        const { ticketId } = await handlers.ticketsCreate({
+          companyId,
+          title: 'Report',
+          assigneeId: iris,
+        });
+        await settle();
+        const { messages, openingMessageId } = await handlers.ticketsGet({ ticketId });
+        expect(openingMessageId).toBe(messages[0]?.id);
+      });
+
+      it('are read as they are now when a colleague handed it over and it went on to another', async () => {
+        orchestrator.pause();
+        await createColleagueAssignment({ ...repos, bus, runInTransaction })({
+          companyId,
+          senderEmployeeId: iris,
+          recipientEmployeeId: omar,
+          dmThreadId: 'dm',
+          dmMessageId: 'message',
+          ticketTitle: 'Report',
+          message: 'Print it.',
+          priority: 'medium',
+          labels: [],
+        });
+        const ticketId = String(repos.ticketsRepo.listByCompany(companyId)[0]?.id);
+        await handlers.ticketsAssign({ ticketId, assigneeId: iris });
+        await handlers.ticketsUpdate({ ticketId, description: 'Shred it.' });
+        orchestrator.resume();
+        await settle();
+        expect(asked.map(({ name }) => name)).toEqual(['Iris']);
+        expect(inChat()).toContain('Delegated by Iris: **Report**\n\nShred it.');
+        expect(inChat()).not.toContain('Print it.');
       });
 
       it('stay as somebody read them once they have answered', async () => {

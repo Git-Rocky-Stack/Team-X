@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 
 import { TicketDetailPanel } from './ticket-detail.js';
 
-import { employee, installBridge, renderView, ticket } from '@/test/harness';
+import { employee, installBridge, message, renderView, ticket } from '@/test/harness';
 
 it('names the former employee who finished a ticket, and can hand it to someone else', async () => {
   const ada = employee();
@@ -19,6 +19,7 @@ it('names the former employee who finished a ticket, and can hand it to someone 
         ...ticket({ status: 'done', assigneeId: 'emp-iris' }),
         participants: [],
         messages: [],
+        openingMessageId: null,
       }),
       assign,
     },
@@ -32,4 +33,34 @@ it('names the former employee who finished a ticket, and can hand it to someone 
   expect(assign).toHaveBeenCalledWith(
     expect.objectContaining({ ticketId: 'tick-1', assigneeId: 'emp-ada' }),
   );
+});
+
+it('shows all that a person wrote, but not the message that repeats the ticket', async () => {
+  const said = { authorId: 'user', authorKind: 'user' as const };
+  const content = '**Ticket: Fix the login page**\n\n(no description)';
+  const messages = [
+    message({ ...said, id: 'opening', content }),
+    message({ ...said, id: 'comment', content: '**Ticket: 12** is the one I mean.' }),
+  ];
+  let openingMessageId: string | null = 'opening';
+  installBridge({
+    tickets: {
+      get: async () => ({
+        ...ticket(),
+        assignee: null,
+        participants: [],
+        messages: openingMessageId ? messages : messages.slice(1),
+        openingMessageId,
+      }),
+    },
+  });
+  const first = renderView(<TicketDetailPanel ticketId="tick-1" employees={[]} />);
+  expect(await screen.findByText(/is the one I mean/)).toBeInTheDocument();
+  expect(screen.queryByText(/no description\)/)).not.toBeInTheDocument();
+  first.unmount();
+
+  // Written on a ticket that nobody was given yet, it is the first message there.
+  openingMessageId = null;
+  renderView(<TicketDetailPanel ticketId="tick-1" employees={[]} />);
+  expect(await screen.findByText(/is the one I mean/)).toBeInTheDocument();
 });

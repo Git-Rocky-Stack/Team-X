@@ -186,7 +186,6 @@ export function createCopilotAnalyzerService(
       model = await unlessAborted(resolving, tick.signal);
       caller = { ...payer, runtimeProfileId: model.runtimeProfileId ?? null };
       // Finding the provider took a while.
-      await unlessAborted(askBudgets(deps, caller), tick.signal);
       await waitForModelCall(deps, caller, tick.signal);
     } catch (err) {
       if (!tick.signal.aborted) logger.error('[copilot-analyzer] the model is not available', err);
