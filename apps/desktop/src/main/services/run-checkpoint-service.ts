@@ -6,7 +6,11 @@ import type {
 } from '@team-x/shared-types';
 
 import { parseStringArray } from '../db/json-columns.js';
-import type { RunCheckpointRow, RunCheckpointsRepo } from '../db/repos/run-checkpoints.js';
+import type {
+  CheckpointTurn,
+  RunCheckpointRow,
+  RunCheckpointsRepo,
+} from '../db/repos/run-checkpoints.js';
 
 const AUTOMATIC_RUN_CHECKPOINT_KINDS: RunCheckpointKind[] = [
   'completion',
@@ -22,6 +26,8 @@ export interface CreateRunCheckpointInput {
   threadId: string;
   runId?: string | null;
   employeeId?: string | null;
+  /** What the turn was asked. */
+  messageId?: string | null;
   checkpointKind: RunCheckpointKind;
   objective?: string | null;
   progressSummary: string;
@@ -116,8 +122,14 @@ export function createRunCheckpointService({
       return AUTOMATIC_RUN_CHECKPOINT_KINDS.includes(kind);
     },
 
-    getLatest(input: { companyId: string; threadId: string }): RunCheckpoint | null {
-      const row = runCheckpointsRepo.getLatestByCompanyThread(input.companyId, input.threadId);
+    /** With `reader`, the latest that this turn may read. */
+    getLatest(input: {
+      companyId: string;
+      threadId: string;
+      reader?: CheckpointTurn;
+    }): RunCheckpoint | null {
+      const { companyId, threadId, reader } = input;
+      const row = runCheckpointsRepo.getLatestByCompanyThread(companyId, threadId, reader);
       return row ? rowToCheckpoint(row) : null;
     },
 
@@ -128,23 +140,12 @@ export function createRunCheckpointService({
     },
 
     /** Forgets that a turn waited for an approval: it was called off, and nothing goes on from it. */
-    dropApprovalCheckpoints(input: {
-      companyId: string;
-      threadId: string;
-      employeeId: string;
-      since: number;
-    }): void {
-      runCheckpointsRepo.deleteAwaitingApproval(input);
+    dropApprovalCheckpoints(turn: CheckpointTurn): void {
+      runCheckpointsRepo.deleteAwaitingApproval(turn);
     },
 
     /** Puts what a request says now into what its turn left while it waited for an approval. */
-    reviseApprovalCheckpoints(input: {
-      companyId: string;
-      threadId: string;
-      since: number;
-      from: string;
-      to: string;
-    }): void {
+    reviseApprovalCheckpoints(input: { messageId: string; from: string; to: string }): void {
       runCheckpointsRepo.reviseAwaitingApproval(input);
     },
 
@@ -158,6 +159,7 @@ export function createRunCheckpointService({
         threadId: input.threadId,
         runId: input.runId ?? null,
         employeeId: input.employeeId ?? null,
+        messageId: input.messageId ?? null,
         checkpointKind: input.checkpointKind,
         objective: input.objective?.trim() || null,
         progressSummary,

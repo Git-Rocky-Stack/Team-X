@@ -74,7 +74,10 @@ describe('work that is taken up again', () => {
     api = createIpcHandlers({
       ...repos,
       bus,
-      orchestrator: { enqueueChat: vi.fn(async () => undefined), callOff: vi.fn() },
+      orchestrator: {
+        enqueueChat: vi.fn(async () => undefined),
+        callOff: vi.fn((_what, change) => change?.()),
+      },
     } as unknown as IpcHandlerDeps);
   });
   afterEach(() => {

@@ -592,6 +592,7 @@ describe('createAgenticLoopService', () => {
     const recordRunSpendCalls: string[] = [];
     fixture.deps.budgetGovernance = {
       assertExecutionAllowed: vi.fn(async () => ({ allowed: true, reason: null })),
+      trackRun: vi.fn(),
       recordRunSpend: vi.fn(async (runId: string) => {
         recordRunSpendCalls.push(runId);
       }),
@@ -620,6 +621,7 @@ describe('createAgenticLoopService', () => {
     const recordRunSpendCalls: string[] = [];
     fixture.deps.budgetGovernance = {
       assertExecutionAllowed: vi.fn(async () => ({ allowed: true, reason: null })),
+      trackRun: vi.fn(),
       recordRunSpend: vi.fn(async (runId: string) => {
         recordRunSpendCalls.push(runId);
       }),

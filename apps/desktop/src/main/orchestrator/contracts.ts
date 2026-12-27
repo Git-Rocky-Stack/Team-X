@@ -36,6 +36,7 @@ import type { CostCalculator } from './turn-bill.js';
  */
 export interface OrchestratorMessagesRepo {
   append(input: AppendMessageInput): string;
+  getById(id: string): MessageRow | null;
   updateContent(id: string, content: string): void;
   listByThread(threadId: string): MessageRow[];
   /** Without what was called off for this reader. */
@@ -103,6 +104,7 @@ export interface OrchestratorTicketsRepo {
     status: string;
     assigneeId: string | null;
     threadId: string | null;
+    closedAt: number | null;
   } | null;
   getByThreadId(threadId: string): {
     id: string;
@@ -316,8 +318,11 @@ export interface Orchestrator {
   /** Give up every turn that waits in a workspace. One that runs goes on to its end. */
   dropQueuedTurns(companyId: string): void;
 
-  /** End the turns that wait for something a person has called off. One that runs goes on. */
-  callOff(what: CalledOff): void;
+  /**
+   * End the turns that wait for something a person has called off. One that runs goes on.
+   * `change` is what else that means for the records: all of it is stored, or nothing.
+   */
+  callOff(what: CalledOff, change?: () => void): void;
 
   /**
    * Stop for good: refuse new turns, give the running ones a moment to finish,

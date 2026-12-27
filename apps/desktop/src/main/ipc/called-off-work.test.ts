@@ -224,6 +224,74 @@ describe('work that waits, and the person who asked for it', () => {
       expect(asked).toHaveLength(1);
     });
 
+    it.each([
+      [
+        'planned anew',
+        'INSERT ON agent_wakeup_requests',
+        () => handlers.scheduleUpdate({ scheduleItemId: itemId, startsAt: Date.now() + 60_000 }),
+      ],
+      [
+        'completed',
+        'UPDATE ON schedule_items',
+        () => handlers.scheduleComplete({ scheduleItemId: itemId }),
+      ],
+      [
+        'deleted',
+        'DELETE ON schedule_items',
+        () => handlers.scheduleDelete({ scheduleItemId: itemId }),
+      ],
+    ])('still starts when it could not be %s', async (_how, write, change) => {
+      orchestrator.pause();
+      begin();
+      const before = repos.scheduleItemsRepo.getById(itemId);
+      ctx.raw.run(
+        `CREATE TRIGGER broken BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+      );
+      await expect(change()).rejects.toThrow('disk full');
+      expect(repos.scheduleItemsRepo.getById(itemId)).toEqual(before);
+      expect(repos.turnRequestsRepo.list()).toHaveLength(1);
+      orchestrator.resume();
+      await settle();
+      expect(asked).toEqual([
+        { name: 'Iris', lastRead: expect.stringContaining('Weekly numbers') },
+      ]);
+    });
+
+    it.each([
+      ['finished', false],
+      ['finished and reopened', true],
+    ])('does not start in a direct chat once its ticket is %s', async (_how, isReopened) => {
+      const { ticketId } = await handlers.ticketsCreate({
+        companyId,
+        title: 'Report',
+        description: '',
+      });
+      await handlers.scheduleUpdate({ scheduleItemId: itemId, ticketId });
+      orchestrator.pause();
+      begin();
+      expect(repos.turnRequestsRepo.list()).toHaveLength(1);
+      await handlers.ticketsClose({ ticketId });
+      expect(repos.turnRequestsRepo.list()).toEqual([]);
+      if (isReopened) await handlers.ticketsReopen({ ticketId });
+      orchestrator.resume();
+      await settle();
+      expect(asked).toEqual([]);
+    });
+
+    it('does not start in a direct chat when the queue never heard that its ticket is done', async () => {
+      const { ticketId } = await handlers.ticketsCreate({
+        companyId,
+        title: 'Report',
+        description: '',
+      });
+      await handlers.scheduleUpdate({ scheduleItemId: itemId, ticketId });
+      orchestrator.pause();
+      begin();
+      repos.ticketsRepo.close(ticketId);
+      await restart();
+      expect(asked).toEqual([]);
+    });
+
     it('keeps its time and its wakeup when the new one cannot be stored', async () => {
       const before = repos.scheduleItemsRepo.getById(itemId);
       ctx.raw.run(

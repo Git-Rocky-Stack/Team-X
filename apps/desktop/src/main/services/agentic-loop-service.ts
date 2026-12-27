@@ -354,6 +354,8 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       toolCallsCount: 0,
       traceId,
     };
+    // One call can reach the line where a person has to approve the next.
+    deps.budgetGovernance?.trackRun(runId, () => Number((state.bill?.() ?? state).costUsd));
 
     const budgets = resolveBudgets();
 

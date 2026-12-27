@@ -133,7 +133,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     enqueuePending({ kind: 'agent-reply', messageId, ...request });
 
   const isNeeded = createTurnRelevance(opts);
-  const updateInstruction = createInstructionUpdate(opts);
+  const updateConversation = createInstructionUpdate(opts);
   const withdrawal = createRequestWithdrawal({
     ...opts,
     isAskedOfOthers: ({ threadId, employeeId, messageId }) =>
@@ -163,10 +163,9 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
    * that somebody else has is read by everybody on it. Returns whether any of it changed.
    */
   function updateInstructions(task: TurnTask): boolean {
-    const others = waitingTurns().filter(
-      (other) => other !== task && other.threadId === task.threadId,
-    );
-    return [task, ...others].map((asked) => updateInstruction(asked)).includes(true);
+    const { threadId } = task;
+    const others = waitingTurns().filter((other) => other.threadId === threadId);
+    return updateConversation(threadId, [task, ...others]);
   }
 
   /** Leaves out what the employee is asked later, and what the schedule asks of somebody else. */
@@ -249,6 +248,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       companyId,
       threadId: task.threadId,
       employeeId: task.employeeId,
+      messageId: task.messageId,
       rows: readConversation(task),
       packedContext: null,
       checkpointKind: approval ? 'approval-blocked' : 'budget-blocked',
@@ -427,19 +427,28 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
   }
 
   /**
-   * Ends a turn that nobody needs any more. That is no failure, so its caller hears
+   * Ends turns that nobody needs any more. That is no failure, so their callers hear
    * of none. Where the request alone would read as if it still held, a note follows
-   * it. A ticket that was given to somebody else is still to be done.
+   * it. A ticket that was given to somebody else is still to be done. All of it is
+   * stored first, with `change`: if that fails, the turns still wait.
    */
-  function letGo(task: PendingTask): void {
-    const { threadId } = task;
-    const noteId = runInTransaction(() => {
-      forget(task);
-      if (task.source?.kind !== 'schedule' && task.source?.kind !== 'work-scan') return null;
-      return withdrawal.callOff(task, nameOf(task.employeeId));
+  function letGo(tasks: readonly PendingTask[], change?: () => void): void {
+    const notes = runInTransaction(() => {
+      change?.();
+      return tasks.map((task) => {
+        forget(task);
+        if (task.source?.kind !== 'schedule' && task.source?.kind !== 'work-scan') return null;
+        return withdrawal.callOff(task, nameOf(task.employeeId));
+      });
     });
-    withdraw(task, new TurnStoppedError());
-    task.resolve();
+    for (const [index, task] of tasks.entries()) {
+      withdraw(task, new TurnStoppedError());
+      task.resolve();
+      announceNote(task.threadId, notes[index]);
+    }
+  }
+
+  function announceNote(threadId: string, noteId: string | null | undefined): void {
     const companyId = threadsRepo.getById(threadId)?.companyId;
     if (!noteId || !companyId) return;
     try {
@@ -487,7 +496,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         continue;
       }
       if (!isNeeded(task)) {
-        tryToEnd(task, () => letGo(task));
+        tryToEnd(task, () => letGo([task]));
         continue;
       }
       const [pauseReason] = pausesOf(task, companyId);
@@ -565,7 +574,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
         abandoned,
       ]);
       if (outcome === 'ran') task.resolve();
-      else if (outcome === 'not-needed') letGo(task);
+      else if (outcome === 'not-needed') letGo([task]);
       else holdAgain(task, companyId);
     } catch (err) {
       // `runAgent` reports the failure of a run. Before there is one, nobody else does.
@@ -751,8 +760,9 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       }
     },
 
-    callOff(what: CalledOff): void {
-      for (const task of waitingTurns()) if (isCalledOffBy(what, task)) letGo(task);
+    callOff(what: CalledOff, change?: () => void): void {
+      const isMeant = (task: PendingTask) => isCalledOffBy(what, task, payingTicketOf(task));
+      letGo(waitingTurns().filter(isMeant), change);
     },
 
     shutdown(): Promise<void> {

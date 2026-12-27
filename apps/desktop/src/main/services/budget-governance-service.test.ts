@@ -631,6 +631,64 @@ describe('a run whose cost could not be entered', () => {
     expect(spent()).toEqual({ company: 1, employee: 1 });
   });
 
+  it('counts while it still runs, and once when it has ended', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '5' });
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    let costUsd = 4;
+    service.trackRun(runId, () => costUsd);
+    expect(await admit()).toMatchObject({ allowed: true });
+    costUsd = 6;
+    expect(await admit()).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('$6.00 of $100.00'),
+    });
+    // It is nobody else's cost.
+    const other = { companyId: 'company-1', employeeId: 'employee-2' };
+    expect(await service.assertExecutionAllowed({ ...other, executionKind: 'agentic' })).toEqual(
+      expect.objectContaining({ allowed: true }),
+    );
+    // Another look at the budgets leaves the request that is waiting for an answer.
+    await service.reevaluateCompanyPause('company-1');
+    const requests = () => service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    expect(requests()).toHaveLength(1);
+
+    const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
+    runsRepo.finish(runId, { status: 'success', ...usage, costUsd: '6' });
+    await service.recordRunSpend(runId);
+    expect(await admit()).toMatchObject({ reason: expect.stringContaining('$6.00 of $100.00') });
+    expect(requests()).toHaveLength(1);
+    expect(spent()).toEqual({ company: 6, employee: 6 });
+  });
+
+  it('counts for everybody whose work the same budget pays for', async () => {
+    service.createPolicy({
+      companyId: 'company-1',
+      scopeKind: 'company',
+      scopeRefId: 'company-1',
+      hardCapUsd: '5',
+    });
+    for (const usd of [3, 2]) {
+      const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+      service.trackRun(runId, () => usd);
+    }
+    const other = { companyId: 'company-1', employeeId: 'employee-2' };
+    expect(await service.assertExecutionAllowed({ ...other, executionKind: 'agentic' })).toEqual(
+      expect.objectContaining({ allowed: false }),
+    );
+    expect(service.isCapReached(other)).toBe(true);
+    // The overview shows what is entered.
+    expect(service.getOverview('company-1').companySpendUsd).toBe('0');
+  });
+
+  it('goes on counting when its end could not be stored', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '5' });
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => 6);
+    await service.recordRunSpend(runId);
+    expect(await admit()).toMatchObject({ allowed: false });
+    expect(service.isCapReached(payer)).toBe(true);
+  });
+
   it('is entered at the next start of the app', async () => {
     finishRun();
     service = build();

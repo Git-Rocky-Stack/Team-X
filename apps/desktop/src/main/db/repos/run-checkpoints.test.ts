@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { present } from '../../test-utils/present.js';
-import { companies, employees, runCheckpoints, runs, threads } from '../schema.js';
+import { companies, employees, messages, runCheckpoints, runs, threads } from '../schema.js';
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
 import { createRunCheckpointsRepo } from './run-checkpoints.js';
@@ -126,6 +126,46 @@ describe('run checkpoints repo', () => {
           '{"checkpointId":"checkpoint-0","checkpointKind":"stopped","createdAt":9}',
       }),
     );
+  });
+
+  it('shows what a wait for an approval left only to the turn that waited', () => {
+    const wait = (createdAt: number, turn = {}) =>
+      repo.create({
+        companyId: 'company-1',
+        threadId: 'thread-1',
+        checkpointKind: 'approval-blocked',
+        progressSummary: 'Waiting.',
+        createdAt,
+        ...turn,
+      });
+    const done = repo.create({
+      companyId: 'company-1',
+      threadId: 'thread-1',
+      checkpointKind: 'completion',
+      progressSummary: 'Done.',
+      createdAt: 1,
+    });
+    ctx.db
+      .insert(messages)
+      .values({
+        id: 'message-1',
+        threadId: 'thread-1',
+        authorId: 'rocky',
+        authorKind: 'user',
+        content: 'Go',
+        createdAt: 1,
+      })
+      .run();
+    const turn = { employeeId: 'employee-1', messageId: 'message-1' };
+    const own = wait(2, turn);
+    // From an older version, which did not say what it was about.
+    const latest = wait(3, { employeeId: 'employee-1' });
+    const read = (reader?: typeof turn) =>
+      repo.getLatestByCompanyThread('company-1', 'thread-1', reader)?.id;
+    expect(read()).toBe(latest);
+    expect(read(turn)).toBe(own);
+    expect(read({ ...turn, messageId: 'message-2' })).toBe(done);
+    expect(read({ ...turn, employeeId: 'employee-2' })).toBe(done);
   });
 
   it('lists checkpoints newest-first and scoped to the requested thread', () => {

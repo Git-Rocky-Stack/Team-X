@@ -34,8 +34,9 @@ describe('schedule handlers', () => {
       ticketsRepo: { getById: () => null },
       projectsRepo: { getById: () => null },
       goalsRepo: { getById: () => null },
-      orchestrator: { callOff: () => undefined },
-      runInTransaction: (work: () => unknown) => ctx.db.transaction(work),
+      orchestrator: {
+        callOff: (_what: unknown, change?: () => void) => ctx.db.transaction(() => change?.()),
+      },
       bus: { emit },
     } as unknown as IpcHandlerDeps);
 

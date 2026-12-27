@@ -30,7 +30,6 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
     companiesRepo,
     scheduleItemsRepo,
     orchestrator,
-    runInTransaction,
     emitUserAuditEvent,
     validateLinks,
     cancelScheduleWakeup,
@@ -58,9 +57,13 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
     );
   }
 
-  /** Neither the wakeup to come nor the turn it has already asked for may start this. */
-  function callOffScheduled({ id, wakeupRequestId }: ScheduleItemRow): void {
-    orchestrator.callOff({ scheduleItemId: id });
+  /**
+   * Neither the wakeup to come nor the turn it has already asked for may start this. That
+   * turn is given up together with the `change` of the entry: when this cannot be stored,
+   * the work that is planned still comes. A wakeup that cannot be cancelled starts nothing.
+   */
+  function callOffScheduled({ id, wakeupRequestId }: ScheduleItemRow, change: () => void): void {
+    orchestrator.callOff({ scheduleItemId: id }, change);
     cancelScheduleWakeup(wakeupRequestId);
   }
 
@@ -233,14 +236,10 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
       const patchedKeys = Object.keys(patch);
       let { wakeupRequestId } = current;
       if (needsNewWakeup(current, patch)) {
-        orchestrator.callOff({ scheduleItemId: current.id });
-        // The change and the wakeup for it, or neither: what is planned always comes.
-        wakeupRequestId = runInTransaction(() => {
+        callOffScheduled(current, () => {
           scheduleItemsRepo.update(req.scheduleItemId, { ...patch, wakeupRequestId: null });
-          return attachWakeupIfNeeded(req.scheduleItemId);
+          wakeupRequestId = attachWakeupIfNeeded(req.scheduleItemId);
         });
-        // One that cannot be cancelled starts nothing: the entry waits for another by now.
-        cancelScheduleWakeup(current.wakeupRequestId);
       } else {
         scheduleItemsRepo.update(req.scheduleItemId, patch);
       }
@@ -263,13 +262,14 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
         throw new Error(`[ipc] schedule.complete: schedule item not found: ${req.scheduleItemId}`);
       }
       assertCompanyActive(companiesRepo, item.companyId, 'schedule.complete');
-      callOffScheduled(item);
       const completedAt = Date.now();
-      scheduleItemsRepo.update(req.scheduleItemId, {
-        status: 'completed',
-        completedAt,
-        wakeupRequestId: null,
-      });
+      callOffScheduled(item, () =>
+        scheduleItemsRepo.update(req.scheduleItemId, {
+          status: 'completed',
+          completedAt,
+          wakeupRequestId: null,
+        }),
+      );
       emitUserAuditEvent('schedule.completed', item.companyId, {
         scheduleItemId: req.scheduleItemId,
         title: item.title,
@@ -286,8 +286,7 @@ export function createScheduleHandlers(ctx: HandlerContext): ScheduleHandlers {
         throw new Error(`[ipc] schedule.delete: schedule item not found: ${req.scheduleItemId}`);
       }
       assertCompanyActive(companiesRepo, item.companyId, 'schedule.delete');
-      callOffScheduled(item);
-      scheduleItemsRepo.delete(req.scheduleItemId);
+      callOffScheduled(item, () => scheduleItemsRepo.delete(req.scheduleItemId));
       emitUserAuditEvent('schedule.deleted', item.companyId, {
         scheduleItemId: req.scheduleItemId,
         title: item.title,

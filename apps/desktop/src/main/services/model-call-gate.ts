@@ -85,9 +85,9 @@ export async function askBudgets<TKind extends string>(
 
 /**
  * Waits while the workspace is paused and asks the budgets, then takes the last look.
- * They are asked before every call: what an earlier one cost may have reached the line
- * where a person has to approve more. An archived workspace is not waited for: nothing
- * resumes it.
+ * They are asked before every call: what an earlier one cost, in this run or another, may
+ * have reached the line where a person has to approve more. An archived workspace is not
+ * waited for: nothing resumes it.
  */
 export async function waitForModelCall<TKind extends string>(
   checks: ModelCallChecks<TKind>,

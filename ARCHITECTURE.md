@@ -449,15 +449,20 @@ pnpm dist:linux  # Linux
   same conversation and what a wait for an approval left behind. Which message is the ticket
   itself is a row (`0045_ticket_openings`), never a guess from its words, and that message
   follows the ticket until somebody has answered it
-- **Closing a ticket calls off what waits for it at once** (`orchestrator.callOff`). Its status
-  cannot tell that later: a reopened ticket looks like one that was never closed
+- **Closing a ticket calls off what waits for it at once** (`orchestrator.callOff`), scheduled
+  work in a direct chat included. Its status cannot tell that later: a reopened ticket looks like
+  one that was never closed. Where calling off comes with a change of the record, as for a
+  schedule entry, both are stored together, and the queue follows once they are
+- **A checkpoint knows its request** (`0046_checkpoint_requests`). What a wait for an approval
+  left is read by the turn that waited, and by no other
 - **A schedule entry knows its wakeup** (`schedule_items.wakeup_request_id`). The change of an
   entry and its new wakeup are stored together, and any other wakeup starts nothing
 - **Model calls outside a turn share one last look** (`services/model-call-gate.ts`): the
   command loop, the Copilot, meeting minutes, the palette and the planner's helpers ask it
   right before the call, with nothing awaited in between. A quit closes it first. The loop and
   the Copilot also ask the budgets before every call, because one call can reach the line where
-  a person has to approve the next
+  a person has to approve the next. The ledger has a run only once it ends, so the budgets count
+  what these have cost until then as well (`budgetGovernance.trackRun`)
 - **A run names who pays for it when it opens** (`0043_run_bills`), and stays unposted until
   every budget it counts against has its cost. Admission posts what is left over first
 - **What was called off is kept from the model, not from the person**

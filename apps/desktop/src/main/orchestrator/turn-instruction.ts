@@ -63,8 +63,13 @@ interface Instruction {
   source: TurnSource;
 }
 
-/** Makes a function that brings what a turn is asked up to date. It returns whether that said something else. */
-export function createInstructionUpdate(deps: InstructionDeps): (task: TurnTask) => boolean {
+/**
+ * Makes a function that brings up to date what waiting turns of one conversation are
+ * asked. It returns whether any of that said something else.
+ */
+export function createInstructionUpdate(
+  deps: InstructionDeps,
+): (threadId: string, tasks: readonly TurnTask[]) => boolean {
   const { bus, messagesRepo, employeesRepo, threadsRepo, ticketsRepo, scheduleItemsRepo } = deps;
   const { runCheckpointService, runInTransaction } = deps;
 
@@ -87,46 +92,51 @@ export function createInstructionUpdate(deps: InstructionDeps): (task: TurnTask)
     }
   }
 
-  /** What says what to do: the request itself, and the ticket that its conversation is about. */
-  function listInstructions({ threadId, messageId, source }: TurnTask): Instruction[] {
-    const rows = messagesRepo.listByThread(threadId);
-    const found: Instruction[] = [];
-    // Of a reassignment, the request only says who has the ticket now.
-    const request = rows.find(({ id }) => id === messageId);
-    if (request && source && source.kind !== 'reassignment') {
-      found.push({ message: request, source });
-    }
-    const ticket = ticketsRepo?.getByThreadId(threadId);
-    const opening = ticket && ticketsRepo?.getOpening(ticket.id);
-    const message = rows.find(({ id }) => id === opening?.messageId);
-    if (!opening || !message || message === request) return found;
-    // What an employee has answered stays as they read it.
-    const isAnswered = rows.some(
-      (row) => row.authorKind === 'employee' && row !== message && row.content.trim().length > 0,
-    );
-    const { kind, ticketId } = opening;
-    if (!isAnswered) found.push({ message, source: { kind, ticketId } });
-    return found;
+  /** The requests that a record stands behind. Most messages are only what somebody wrote. */
+  function listRequests(tasks: readonly TurnTask[]): Instruction[] {
+    return tasks.flatMap(({ messageId, source }) => {
+      // Of a reassignment, the request only says who has the ticket now.
+      if (!source || source.kind === 'reassignment') return [];
+      const message = messagesRepo.getById(messageId);
+      return message ? [{ message, source }] : [];
+    });
   }
 
-  function update(threadId: string, instruction: Instruction): boolean {
+  /** The ticket that the conversation is about, as it was first given to somebody. */
+  function findOpening(threadId: string): Instruction | null {
+    const ticket = ticketsRepo?.getByThreadId(threadId);
+    const opening = ticket && ticketsRepo?.getOpening(ticket.id);
+    const message = opening && messagesRepo.getById(opening.messageId);
+    if (!message) return null;
+    return { message, source: { kind: opening.kind, ticketId: opening.ticketId } };
+  }
+
+  /** Whether an employee has said something about it. It then stays as they read it. */
+  const isAnswered = ({ threadId, id }: MessageRow) =>
+    messagesRepo
+      .listByThread(threadId)
+      .some(
+        (row) => row.authorKind === 'employee' && row.id !== id && row.content.trim().length > 0,
+      );
+
+  /** Null when the message says it already. */
+  function findCorrection(instruction: Instruction): string | null {
     const words = wordsFor(instruction);
-    if (words === null || words === instruction.message.content) return false;
-    const { id: messageId, content, createdAt } = instruction.message;
+    return words === instruction.message.content ? null : words;
+  }
+
+  function correct({ id: messageId, threadId, content }: MessageRow, words: string): void {
     const companyId = threadsRepo.getById(threadId)?.companyId;
     runInTransaction(() => {
       messagesRepo.updateContent(messageId, words);
-      if (!companyId) return;
-      // A turn that waited for an approval left word of what it was asked, for the next one to read.
+      // A turn that waited for an approval left word of what it was asked.
       runCheckpointService?.reviseApprovalCheckpoints({
-        companyId,
-        threadId,
-        since: createdAt,
+        messageId,
         from: describeObjective(content),
         to: describeObjective(words),
       });
     });
-    if (!companyId) return true;
+    if (!companyId) return;
     try {
       bus.emit({
         type: 'message.persisted',
@@ -138,11 +148,22 @@ export function createInstructionUpdate(deps: InstructionDeps): (task: TurnTask)
     } catch (err) {
       console.error('[orchestrator] a corrected request could not be announced:', err);
     }
-    return true;
   }
 
-  return (task) =>
-    listInstructions(task)
-      .map((instruction) => update(task.threadId, instruction))
-      .includes(true);
+  return (threadId, tasks) => {
+    const outdated = new Map<string, { message: MessageRow; words: string }>();
+    for (const request of listRequests(tasks)) {
+      const words = findCorrection(request);
+      if (words !== null) outdated.set(request.message.id, { message: request.message, words });
+    }
+    const opening = findOpening(threadId);
+    const words = opening && findCorrection(opening);
+    if (opening && words !== null && !outdated.has(opening.message.id)) {
+      // Only now, because it takes the whole conversation to tell.
+      const { message } = opening;
+      if (!isAnswered(message)) outdated.set(message.id, { message, words });
+    }
+    for (const { message, words } of outdated.values()) correct(message, words);
+    return outdated.size > 0;
+  };
 }

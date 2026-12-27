@@ -15,8 +15,11 @@ export function createTurnRelevance(deps: TurnRelevanceDeps): (task: TurnTask) =
    * Whether the ticket was closed after this was asked, so that there is nothing
    * left to do. A question about a ticket that was closed before wants its answer.
    */
-  function isDone({ threadId, messageId }: TurnTask): boolean {
-    const ticket = ticketsRepo?.getByThreadId(threadId);
+  function isDone({ threadId, messageId, source }: TurnTask): boolean {
+    const linkedId =
+      source?.kind === 'schedule' && scheduleItemsRepo?.getById(source.scheduleItemId)?.ticketId;
+    const linked = linkedId ? ticketsRepo?.getById(linkedId) : null;
+    const ticket = linked ?? ticketsRepo?.getByThreadId(threadId);
     if (ticket?.status !== 'done') return false;
     const asked = messagesRepo.listByThread(threadId).find((row) => row.id === messageId);
     return asked !== undefined && Number(ticket.closedAt) >= asked.createdAt;
@@ -58,8 +61,15 @@ export function createTurnRelevance(deps: TurnRelevanceDeps): (task: TurnTask) =
   return (task) => !isDone(task) && !isRemoved(task) && !isCalledOff(task);
 }
 
-/** Whether a turn is one of those that a person has just called off. */
-export function isCalledOffBy(what: CalledOff, { source, ...task }: TurnTask): boolean {
+/**
+ * Whether a turn is one of those that a person has just called off. `scheduledFor` is the
+ * ticket that scheduled work is for: it can wait in a direct chat as well.
+ */
+export function isCalledOffBy(
+  what: CalledOff,
+  { source, ...task }: TurnTask,
+  scheduledFor: string | null,
+): boolean {
   if ('scheduleItemId' in what) {
     return source?.kind === 'schedule' && source.scheduleItemId === what.scheduleItemId;
   }
@@ -69,8 +79,8 @@ export function isCalledOffBy(what: CalledOff, { source, ...task }: TurnTask): b
   }
   if ('finishedTicket' in what) {
     const { id, threadId } = what.finishedTicket;
-    const isForIt = source !== undefined && source.kind !== 'schedule' && source.ticketId === id;
-    return isForIt || task.threadId === threadId;
+    const ticketId = source?.kind === 'schedule' ? scheduledFor : source?.ticketId;
+    return ticketId === id || task.threadId === threadId;
   }
   return task.threadId === what.threadId && task.employeeId === what.employeeId;
 }

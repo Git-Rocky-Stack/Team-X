@@ -155,6 +155,7 @@ export interface CopilotAnalyzerServiceDeps {
       runtimeProfileId?: string | null;
       executionKind: 'copilot';
     }): Promise<{ allowed: boolean; reason: string | null }>;
+    trackRun(runId: string, spentUsd: () => number): void;
     recordRunSpend(runId: string): Promise<void>;
   };
   copilotInsightsRepo: CopilotAnalyzerInsightsRepo;

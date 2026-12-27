@@ -797,6 +797,7 @@ describe('copilot-analyzer-service — one analysis at a time', () => {
       }),
       budgetGovernance: {
         assertExecutionAllowed: async () => ({ allowed: true, reason: null }),
+        trackRun: () => undefined,
         recordRunSpend,
       },
     });

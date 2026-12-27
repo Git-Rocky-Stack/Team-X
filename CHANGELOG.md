@@ -294,7 +294,8 @@ stopped runs do what the screen says.
   The same goes for a schedule entry that is cancelled, finished, moved, deleted
   or given to someone else, and for a person taken off a ticket, also after a
   restart. A reply that you stop while it is prepared stays stopped, and what waited
-  for a closed ticket does not start when the ticket is reopened.
+  for a closed ticket, in its conversation or in a direct chat, does not start when the
+  ticket is reopened.
 - **A stopped message is not sent along with the next one.** It stayed in the
   conversation, so the employee read two requests in a row and nothing said that the
   first was off. The chat still shows it. The same goes for a message that archiving
@@ -304,12 +305,13 @@ stopped runs do what the screen says.
   on a ticket now reads it as it is, and nothing left from a wait for an approval
   repeats the old text.
 - **Scheduled work is read by the person it is for.** When two people had work waiting
-  on one ticket, the first one also read what the second was to do.
+  on one ticket, the first one also read what the second was to do. That includes work
+  that waits for a budget approval.
 - **A comment that looks like a ticket stays a comment.** One that began with
   "Ticket:" in bold did not show, and assigning the ticket replaced it with the
   description.
 - **Scheduled work starts once.** Closing the app at the wrong moment could lose it
-  or start it twice.
+  or start it twice. A change of the entry that cannot be saved leaves it as it was.
 - **A ticket that is given to somebody else starts with them only.** The first
   person's turn could still start. A comment, a new participant or a new owner is now
   also stored together with the work it starts, or not at all.
@@ -325,9 +327,10 @@ stopped runs do what the screen says.
   same. It now waits, and starts when the pause ends.
 - **Commands, the Copilot and other helpers look again before each model call.** They
   looked at the budget, at archiving and at a closing app only once, before the
-  provider was found or a pause began. A command also stops for your approval when it
-  reaches "Ask me above" between two calls. Closing the app also waits for a running
-  Copilot analysis now.
+  provider was found or a pause began. What a command or an analysis has spent so far
+  counts too, for itself and for everything else that starts: it stops for your approval
+  once it reaches "Ask me above". Closing the app also waits for a running Copilot
+  analysis now.
 - **Every cost reaches every budget it belongs to.** A run is charged to the runtime
   profile its call went through, also when the employee has another one by then. A
   cost that could not be entered is entered later, and until then no budget it counts

@@ -1,7 +1,6 @@
 /**
- * Team-X SQLite schema. Every table, column and index here is created by a
- * hand-written file in `migrations/`; `schema-indexes.test.ts` compares the
- * indexes.
+ * Team-X SQLite schema. A hand-written file in `migrations/` creates every table, column
+ * and index here; `schema-indexes.test.ts` compares the indexes.
  *
  * Design notes:
  * - Primary keys are text-typed to hold nanoid values (see packages/shared-types).
@@ -10,8 +9,7 @@
  * - Money is stored as a decimal string (`cost_usd`) to avoid float drift on
  *   fractional-cent values. Parse with `Number()` or a bigdecimal library at
  *   the edge, never inside aggregate SQL.
- * - JSON blobs are stored as text with a `_json` suffix. Callers are
- *   responsible for JSON.parse/stringify.
+ * - JSON blobs are text with a `_json` suffix. Callers parse and stringify them.
  * - Foreign keys are enforced: `createDb` runs `PRAGMA foreign_keys = ON`.
  */
 
@@ -820,6 +818,7 @@ export const runCheckpoints = sqliteTable(
       .references(() => threads.id, { onDelete: 'cascade' }),
     runId: text('run_id').references(() => runs.id, { onDelete: 'set null' }),
     employeeId: text('employee_id').references(() => employees.id, { onDelete: 'set null' }),
+    messageId: text('message_id').references(() => messages.id, { onDelete: 'set null' }),
     /** manual | completion | stopped | timeout | approval-blocked | budget-blocked | routine-completed */
     checkpointKind: text('checkpoint_kind').notNull(),
     objective: text('objective'),
@@ -840,6 +839,7 @@ export const runCheckpoints = sqliteTable(
     ),
     runIdx: index('idx_run_checkpoints_run').on(table.runId),
     employeeIdx: index('idx_run_checkpoints_employee').on(table.employeeId),
+    messageIdx: index('idx_run_checkpoints_message').on(table.messageId),
   }),
 );
 

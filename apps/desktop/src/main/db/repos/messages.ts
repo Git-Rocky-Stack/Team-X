@@ -16,7 +16,7 @@
  *
  * 3. (Future) soft-delete via a `deletedAt` column — not in Phase 1.
  *
- * Reads are `listByThread` only. The messages list is ordered ascending
+ * The messages list is ordered ascending
  * by `createdAt`, with each reply below the message it answers, so the
  * renderer can render it without re-sorting. Cross-thread queries land in Task 23+ if needed.
  *
@@ -97,6 +97,10 @@ export function createMessagesRepo<TRunResult>(db: MessagesDb<TRunResult>) {
      * by `createdAt`. A reply with a `parentId` comes right after that message.
      * Phase 1 does not paginate.
      */
+    getById(id: string): MessageRow | null {
+      return db.select().from(messages).where(eq(messages.id, id)).get() ?? null;
+    },
+
     listByThread(threadId: string): MessageRow[] {
       const rows = db
         .select()

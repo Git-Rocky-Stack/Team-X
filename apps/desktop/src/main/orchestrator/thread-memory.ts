@@ -139,6 +139,8 @@ export function createThreadMemory(deps: ThreadMemoryDeps) {
     companyId: string;
     threadId: string;
     employeeId: string;
+    /** What the turn was asked. */
+    messageId: string;
     rows: MessageRow[];
     packedContext: PackedContextSummary | null;
     runId?: string | null;
@@ -165,6 +167,7 @@ export function createThreadMemory(deps: ThreadMemoryDeps) {
         threadId: args.threadId,
         runId: args.runId ?? null,
         employeeId: args.employeeId,
+        messageId: args.messageId,
         checkpointKind: args.checkpointKind,
         objective: deriveObjectiveFromRows(args.rows, args.employeeId),
         progressSummary: args.progressSummary,

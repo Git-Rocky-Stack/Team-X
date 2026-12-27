@@ -281,6 +281,22 @@ describe('a model call by', () => {
       expect(budgets.listApprovalItems({ companyId, status: 'pending' })).toHaveLength(1);
     });
 
+    it('makes no other call once its own first one has reached the line', async () => {
+      budgets.createPolicy({
+        companyId,
+        scopeKind: 'company',
+        scopeRefId: companyId,
+        hardCapUsd: '100',
+        requireApprovalAboveUsd: '0.5',
+      });
+      duringFirst = async () => undefined;
+      expect(await call(route)).toMatch(/approv/i);
+      expect(modelCalls).toBe(1);
+      const requests = budgets.listApprovalItems({ companyId, status: 'pending' });
+      expect(requests.map(({ payload }) => payload?.currentSpendUsd)).toEqual(['1.000000']);
+      expect(budgets.getOverview(companyId).companySpendUsd).toBe('1');
+    });
+
     it('ends when its workspace is archived in a pause', async () => {
       expect(await whilePaused(archive)).toContain('archived');
       expect(modelCalls).toBe(0);

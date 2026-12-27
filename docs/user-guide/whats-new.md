@@ -74,7 +74,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **A custom server needs a default model.** Set one in **Settings → Providers**.
 - **Context7 connects to its own address.** If you had it switched on, remove it and add it again. The Supabase server template is gone, because the package it named has nothing to do with Supabase.
 - **"Test connection" sends one tiny request**, which the provider may bill.
-- **Database migrations.** `0038` to `0045` run automatically on first launch.
+- **Database migrations.** `0038` to `0046` run automatically on first launch.
 
 ---
 

@@ -143,14 +143,27 @@ describe('migration 0040: turn requests', () => {
         [id, id],
       );
     };
-    const log = (id: string, payload: string) =>
+    const log = (id: string, payload: string, type = 'ticket.commentAdded', at = 7) =>
       raw.run(
         `INSERT INTO events (id, company_id, actor_id, actor_kind, event_type, payload_json, created_at)
-         VALUES (?, 'live', 'rocky', 'user', 'ticket.commentAdded', ?, 7)`,
-        [id, payload],
+         VALUES (?, 'live', 'rocky', 'user', ?, ?, ?)`,
+        [id, type, payload, at],
       );
+    const handOver = (words: string, ending: string) =>
+      `Delegated by Iris: **Report**\n\n${words}\n\n${ending} Reply with your assessment, concrete next action, blockers, and expected handoff.`;
     discuss('assigned', ['rocky: **Ticket: Report**\n\n(no description)', 'rocky: Any news?']);
     discuss('corrected', ['rocky: **Ticket: Old title**\n\nOld words']);
+    log('given', JSON.stringify({ ticketId: 'corrected' }), 'ticket.assigned', 9);
+    // Before 1.1.1 nothing was logged about a ticket, so a comment looks like this too.
+    discuss('unproven', ['rocky: **Ticket: 12**\n\nThat is the one I mean.']);
+    discuss('answered', ['rocky: **Ticket: 12**\n\nThat one.']);
+    log('given-later', JSON.stringify({ ticketId: 'answered' }), 'ticket.assigned', 9_000_000);
+    discuss('delegated', [`iris: ${handOver('Old words', 'Begin work now.')}`]);
+    discuss('handed-over', [
+      'rocky: Hello',
+      `iris: ${handOver('Hi', 'Begin work from this ticket.')}`,
+    ]);
+    discuss('mentioned', ['iris: Delegated by Iris: **Report** is what it says.']);
     discuss('commented', ['rocky: **Ticket: 12** is the one I mean.']);
     discuss('later', ['rocky: Hello', 'rocky: **Ticket: Report**']);
     discuss('employee', ['iris: **Ticket: Report**']);
@@ -168,6 +181,8 @@ describe('migration 0040: turn requests', () => {
     expect(rows?.values).toEqual([
       ['assigned', 'assigned-0', 'assignment'],
       ['corrected', 'corrected-0', 'assignment'],
+      ['delegated', 'delegated-0', 'delegation'],
+      ['handed-over', 'handed-over-1', 'delegation'],
     ]);
   });
 });

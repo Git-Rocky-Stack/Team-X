@@ -41,14 +41,11 @@ export function createRequestWithdrawal(deps: RequestWithdrawalDeps): RequestWit
     if (source && source.kind !== 'schedule' && source.kind !== 'work-scan') return false;
 
     const thread = threadsRepo.getById(threadId);
-    const asked = messagesRepo.listByThread(threadId).find(({ id }) => id === messageId);
-    if (!thread || !asked) return true;
+    if (!thread || !messagesRepo.getById(messageId)) return true;
     const isForAll = thread.kind === 'dm' || (!isAskedOfOthers(task) && !wasAnswered(task));
     messagesRepo.withdraw(messageId, isForAll ? null : employeeId);
-    // One that waited for an approval left word of it for the next turn to go on with.
-    const { companyId } = thread;
-    const since = asked.createdAt;
-    runCheckpointService?.dropApprovalCheckpoints({ companyId, threadId, employeeId, since });
+    // One that waited for an approval left word of that.
+    runCheckpointService?.dropApprovalCheckpoints({ employeeId, messageId });
     return true;
   }
 

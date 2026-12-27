@@ -40,6 +40,13 @@ const NEW = 'What time is it?';
 type Budgets = NonNullable<BuildOrchestratorOptions['budgetGovernance']>;
 type Admission = Awaited<ReturnType<NonNullable<Budgets['assertExecutionAllowed']>>>;
 
+const ASK_FIRST: Admission = {
+  allowed: false,
+  policy: null,
+  reason: 'Ask first',
+  approvalItem: { id: 'approval-1', status: 'pending' },
+};
+
 describe.each([
   ['the whole conversation', false],
   ['a packed conversation', true],
@@ -58,6 +65,8 @@ describe.each([
   let conversations: string[];
   let answer: ProviderStreamFn;
   let admission: Admission;
+  /** Those whose own budget wants to be asked first. */
+  let blocked: Set<string>;
   /** The words the person has seen arrive. */
   let arrived: string;
 
@@ -102,6 +111,7 @@ describe.each([
     arrived = '';
     answer = say('Done.');
     admission = { allowed: true, policy: null, reason: null, approvalItem: null };
+    blocked = new Set();
     checkpoints = createRunCheckpointService({
       runCheckpointsRepo: createRunCheckpointsRepo(ctx.db),
     });
@@ -135,7 +145,8 @@ describe.each([
         },
       }),
       budgetGovernance: {
-        assertExecutionAllowed: async () => admission,
+        assertExecutionAllowed: async ({ employeeId }) =>
+          blocked.has(String(employeeId)) ? ASK_FIRST : admission,
         recordRunSpend: async () => undefined,
       },
       slots: 1,
@@ -199,6 +210,16 @@ describe.each([
     orchestrator.resume();
     expect(await readNext()).not.toContain(OLD);
     expect(shown()).toContain(OLD);
+  });
+
+  it('is found without reading the conversation again for each one that waits', async () => {
+    orchestrator.pause();
+    const reads = vi.spyOn(repos.messagesRepo, 'listByThread');
+    for (let i = 0; i < 10; i++) ask(`Question ${i}`);
+    orchestrator.resume();
+    await calls(10);
+    // A few times for each turn, however many wait behind it.
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(40);
   });
 
   it('is not read after its workspace was archived and brought back', async () => {
@@ -370,23 +391,69 @@ describe.each([
       expect(await readNext(threadId, hire('Zoe'))).not.toContain(OLD);
     });
 
+    /** Asks somebody for scheduled work on the ticket. Returns the id of the entry. */
+    function plan(assigneeId: string, title: string): string {
+      const startsAt = Date.now();
+      const scheduleItemId = repos.scheduleItemsRepo.create({
+        companyId,
+        title,
+        startsAt,
+        assigneeId,
+        ticketId,
+        createdById: HUMAN_USER_ID,
+      });
+      const words = describeScheduledWork({ title, description: '' });
+      start(threadId, write(threadId, words), assigneeId, {
+        kind: 'schedule',
+        scheduleItemId,
+        startsAt,
+      });
+      return scheduleItemId;
+    }
+    const objectives = () =>
+      checkpoints
+        .listByThread({ companyId, threadId })
+        .filter(({ checkpointKind }) => checkpointKind === 'approval-blocked')
+        .map(({ employeeId, objective }) => ({ employeeId, objective }));
+
+    it('is in no prompt of somebody else while its budget waits for an approval', async () => {
+      blocked.add(iris);
+      plan(iris, OLD);
+      await vi.waitFor(() => expect(objectives()).toHaveLength(1));
+      plan(omar, NEW);
+      await calls(1);
+      expect(read[0]).toContain(NEW);
+      expect(read[0]).not.toContain(OLD);
+      expect(read[0]).not.toContain('could not start');
+    });
+
+    it('is corrected by itself when somebody else was asked the same in the same words', async () => {
+      blocked.add(iris).add(omar);
+      const entry = plan(iris, OLD);
+      plan(omar, OLD);
+      await vi.waitFor(() => expect(objectives()).toHaveLength(2));
+      repos.scheduleItemsRepo.update(entry, { title: NEW });
+      blocked.delete(iris);
+      orchestrator.retryHeldTurns();
+      await calls(1);
+      expect(objectives()).toEqual(
+        expect.arrayContaining([
+          { employeeId: iris, objective: expect.stringContaining(NEW) },
+          { employeeId: omar, objective: expect.stringContaining(OLD) },
+        ]),
+      );
+    });
+
+    it('leaves what the same person was asked besides it when it is called off', async () => {
+      blocked.add(iris);
+      const entry = plan(iris, OLD);
+      plan(iris, NEW);
+      await vi.waitFor(() => expect(objectives()).toHaveLength(2));
+      orchestrator.callOff({ scheduleItemId: entry });
+      expect(objectives()).toEqual([{ employeeId: iris, objective: expect.stringContaining(NEW) }]);
+    });
+
     it('is not read while it waits for somebody else whom the schedule asks', async () => {
-      const plan = (assigneeId: string, title: string) => {
-        const startsAt = Date.now();
-        const scheduleItemId = repos.scheduleItemsRepo.create({
-          companyId,
-          title,
-          startsAt,
-          assigneeId,
-          ticketId,
-          createdById: HUMAN_USER_ID,
-        });
-        start(threadId, write(threadId, title), assigneeId, {
-          kind: 'schedule',
-          scheduleItemId,
-          startsAt,
-        });
-      };
       orchestrator.pause();
       plan(iris, NEW);
       plan(omar, OLD);

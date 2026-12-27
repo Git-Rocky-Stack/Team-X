@@ -195,6 +195,7 @@ export interface AgenticLoopServiceDeps {
       runtimeProfileId?: string | null;
       executionKind: 'agentic';
     }): Promise<{ allowed: boolean; reason: string | null }>;
+    trackRun(runId: string, spentUsd: () => number): void;
     recordRunSpend(runId: string): Promise<void>;
   };
   /** The last look before a model is called. */

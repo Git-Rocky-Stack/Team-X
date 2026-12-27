@@ -363,8 +363,8 @@ export interface IpcOrchestrator {
   isReplying(threadId: string): boolean;
   /** Gives up every turn that waits in a workspace. */
   dropQueuedTurns(companyId: string): void;
-  /** Ends the turns that wait for something a person has called off. */
-  callOff(what: CalledOff): void;
+  /** Ends the turns that wait for something a person has called off, and stores `change` with that. */
+  callOff(what: CalledOff, change?: () => void): void;
   updateConcurrency(args: {
     slots?: number;
     providerCaps?: Record<string, number>;

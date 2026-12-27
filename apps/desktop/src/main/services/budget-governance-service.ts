@@ -21,7 +21,7 @@ import { HUMAN_USER_ID } from '../db/human-user.js';
 import type { ApprovalItemRow, BudgetsRepo } from '../db/repos/budgets.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { RoutineRunRow } from '../db/repos/routines.js';
-import type { RunsRepo } from '../db/repos/runs.js';
+import type { RunRow, RunsRepo } from '../db/repos/runs.js';
 import type { TicketRow } from '../db/repos/tickets.js';
 
 import {
@@ -124,6 +124,11 @@ export interface BudgetGovernanceService {
   /** Whether a cap stops work for this employee now. It only looks: nothing is asked or paused. */
   isCapReached(payer: BudgetPayer): boolean;
   recordRunSpend(runId: string): Promise<void>;
+  /**
+   * Counts what an open run has cost until now, for everybody who asks, until that is
+   * entered. A run of several model calls can reach a line long before it ends.
+   */
+  trackRun(runId: string, spentUsd: () => number): void;
   /** Makes the budget pause match the budgets as they stand now. */
   reevaluateCompanyPause(companyId: string): Promise<void>;
 }
@@ -161,14 +166,38 @@ export function createBudgetGovernanceService(
     }
   }
 
-  function getSummary(policy: BudgetPolicy, referenceMs: number): BudgetPolicySummary {
+  /** What the ledger says, and `openUsd` that is not in it yet. */
+  function getSummary(policy: BudgetPolicy, referenceMs: number, openUsd = 0): BudgetPolicySummary {
     const { startAt, endAt } = currentMonthlyWindow(referenceMs);
     const { companyId, scopeKind, scopeRefId } = policy;
+    const enteredUsd = budgetsRepo.sumLedgerAmount(
+      companyId,
+      scopeKind,
+      scopeRefId,
+      startAt,
+      endAt,
+    );
     return summarizePolicy(
       policy,
-      budgetsRepo.sumLedgerAmount(companyId, scopeKind, scopeRefId, startAt, endAt),
+      openUsd > 0 ? formatUsd(Number(enteredUsd) + openUsd) : enteredUsd,
       budgetsRepo.uncertainSpend(companyId, scopeKind, scopeRefId, startAt, endAt),
     );
+  }
+
+  /** Open runs, each with what it has cost until now. */
+  const openRuns = new Map<string, () => number>();
+
+  function sumOpenRuns({ companyId, scopeKind, scopeRefId }: BudgetPolicy): number {
+    let sum = 0;
+    for (const [runId, spentUsd] of openRuns) {
+      const run = runsRepo.getById(runId);
+      const payers = run && findPayers(run);
+      if (payers?.companyId !== companyId) continue;
+      if (payers.scopes.some(([kind, refId]) => kind === scopeKind && refId === scopeRefId)) {
+        sum += spentUsd();
+      }
+    }
+    return sum;
   }
 
   function hydrateApprovalItem(row: ApprovalItemRow): ApprovalItem {
@@ -241,7 +270,7 @@ export function createBudgetGovernanceService(
   const { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause } =
     createBudgetAdmission({
       budgetsRepo,
-      getSummary,
+      getSummary: (policy, referenceMs) => getSummary(policy, referenceMs, sumOpenRuns(policy)),
       hydrateApprovalItem,
       getEmployeeName: (employeeId) => employeesRepo.getById(employeeId)?.name ?? null,
       getRuntimeProfileId: (employeeId) =>
@@ -304,6 +333,26 @@ export function createBudgetGovernanceService(
     }
   }
 
+  /** Whose budgets a run counts against. What it costs while it is open and what is entered must agree. */
+  function findPayers(run: RunRow) {
+    const employee = employeesRepo.getById(run.employeeId);
+    if (!employee) return null;
+    const { companyId } = employee;
+    const { employeeId, threadId } = run;
+    const bill = runsRepo.getBill(run.id);
+    const runtimeProfileId = bill
+      ? bill.runtimeProfileId
+      : (runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null);
+    const routineId = findRoutineId({ companyId, ticketId: bill?.ticketId, threadId });
+    const scopes: Array<[BudgetScopeKind, string | null]> = [
+      ['company', companyId],
+      ['employee', employeeId],
+      ['runtime-profile', runtimeProfileId],
+      ['routine', routineId],
+    ];
+    return { companyId, runtimeProfileId, routineId, scopes };
+  }
+
   /** What a run added to the budgets it counts against. */
   interface PostedSpend {
     policies: BudgetPolicy[];
@@ -321,10 +370,12 @@ export function createBudgetGovernanceService(
     // A running run has no final cost yet. A cancelled or failed one does: it was
     // billed too, and leaving it out would make the ledger disagree with the runs.
     if (!run || run.status === 'running') return null;
+    // From here on the row says what it cost. One that cannot be entered holds work back itself.
+    openRuns.delete(runId);
     const bill = runsRepo.getBill(runId);
     if (bill && bill.postedAt !== null) return null;
-    const employee = employeesRepo.getById(run.employeeId);
-    if (!employee) return null;
+    const payers = findPayers(run);
+    if (!payers) return null;
 
     const costStatus = run.costStatus as CostStatus;
     const recordedUsd = Number(run.costUsd);
@@ -335,18 +386,8 @@ export function createBudgetGovernanceService(
       return null;
     }
 
-    const { companyId } = employee;
+    const { companyId, runtimeProfileId, routineId, scopes } = payers;
     const { employeeId, threadId } = run;
-    const runtimeProfileId = bill
-      ? bill.runtimeProfileId
-      : (runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null);
-    const routineId = findRoutineId({ companyId, ticketId: bill?.ticketId, threadId });
-    const scopes: Array<[BudgetScopeKind, string | null]> = [
-      ['company', companyId],
-      ['employee', employeeId],
-      ['runtime-profile', runtimeProfileId],
-      ['routine', routineId],
-    ];
     // Entered late, it still counts in the month it was spent in.
     const occurredAt = Math.min(run.endedAt ?? now(), now());
     const policies = runInTransaction(() => {
@@ -527,6 +568,7 @@ export function createBudgetGovernanceService(
     assertExecutionAllowed,
     isCapReached,
     recordRunSpend,
+    trackRun: (runId, spentUsd) => void openRuns.set(runId, spentUsd),
     reevaluateCompanyPause,
   };
 }

@@ -120,7 +120,11 @@ export interface ContextAssemblerServiceDeps {
     getLatest(input: { companyId: string; threadId: string }): ThreadDigest | null;
   };
   runCheckpointService: {
-    getLatest(input: { companyId: string; threadId: string }): RunCheckpoint | null;
+    getLatest(input: {
+      companyId: string;
+      threadId: string;
+      reader?: { employeeId: string; messageId: string };
+    }): RunCheckpoint | null;
   };
   approvalInboxService?: {
     listItems(input: { companyId: string; status?: ApprovalItem['status'] }): ApprovalItem[];
@@ -219,9 +223,11 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
         });
       }
 
+      const { employeeId, taskMessageId: messageId } = input;
       const checkpoint = runCheckpointService.getLatest({
         companyId: input.companyId,
         threadId: input.threadId,
+        ...(employeeId && messageId ? { reader: { employeeId, messageId } } : {}),
       });
       if (checkpoint) {
         pushBlock(blocks, countTokens, {
