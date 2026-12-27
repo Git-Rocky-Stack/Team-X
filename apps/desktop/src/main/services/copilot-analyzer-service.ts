@@ -207,9 +207,8 @@ export function createCopilotAnalyzerService(
   ): Promise<TickResult> {
     const runRowId = startRun(tick, model);
     const usage = { tokensIn: 0, tokensOut: 0, costUsd: 0 };
-    if (runRowId) {
-      deps.budgetGovernance?.trackRun(runRowId, () => Number((model.bill?.() ?? usage).costUsd));
-    }
+    // Only calls that have ended: for one that still runs there is no more than an estimate.
+    if (runRowId) deps.budgetGovernance?.trackRun(runRowId, () => usage.costUsd);
     const ask = async (request: AnalysisPrompt): Promise<string> => {
       await waitForModelCall(deps, caller, tick.signal);
       const answering = model.complete({ ...request, signal: tick.signal });

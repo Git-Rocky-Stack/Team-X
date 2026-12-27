@@ -327,10 +327,11 @@ stopped runs do what the screen says.
   same. It now waits, and starts when the pause ends.
 - **Commands, the Copilot and other helpers look again before each model call.** They
   looked at the budget, at archiving and at a closing app only once, before the
-  provider was found or a pause began. What a command or an analysis has spent so far
-  counts too, for itself and for everything else that starts: it stops for your approval
-  once it reaches "Ask me above". Closing the app also waits for a running Copilot
-  analysis now.
+  provider was found or a pause began. What the finished calls of a command or an
+  analysis cost counts at once, for itself and for everything else that starts: it stops
+  for your approval once it reaches "Ask me above". You are asked once for each limit,
+  also when you decide while it still runs. Closing the app also waits for a running
+  Copilot analysis now.
 - **Every cost reaches every budget it belongs to.** A run is charged to the runtime
   profile its call went through, also when the employee has another one by then. A
   cost that could not be entered is entered later, and until then no budget it counts

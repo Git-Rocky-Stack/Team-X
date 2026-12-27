@@ -126,7 +126,8 @@ export interface BudgetGovernanceService {
   recordRunSpend(runId: string): Promise<void>;
   /**
    * Counts what an open run has cost until now, for everybody who asks, until that is
-   * entered. A run of several model calls can reach a line long before it ends.
+   * entered. A run of several model calls can reach a line long before it ends. Leave out
+   * what is only estimated yet.
    */
   trackRun(runId: string, spentUsd: () => number): void;
   /** Makes the budget pause match the budgets as they stand now. */
@@ -267,22 +268,21 @@ export function createBudgetGovernanceService(
     return routinesRepo.getLatestRunByTicketId(paidTicketId)?.routineId ?? null;
   }
 
-  const { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause } =
-    createBudgetAdmission({
-      budgetsRepo,
-      getSummary: (policy, referenceMs) => getSummary(policy, referenceMs, sumOpenRuns(policy)),
-      hydrateApprovalItem,
-      getEmployeeName: (employeeId) => employeesRepo.getById(employeeId)?.name ?? null,
-      getRuntimeProfileId: (employeeId) =>
-        runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null,
-      findRoutineId,
-      getBill: (runId) => runsRepo.getBill(runId),
-      settleSpend,
-      emit,
-      orchestrator,
-      now,
-      logger,
-    });
+  const { assertExecutionAllowed, isCapReached, reevaluateCompanyPause } = createBudgetAdmission({
+    budgetsRepo,
+    getSummary: (policy, referenceMs) => getSummary(policy, referenceMs, sumOpenRuns(policy)),
+    hydrateApprovalItem,
+    getEmployeeName: (employeeId) => employeesRepo.getById(employeeId)?.name ?? null,
+    getRuntimeProfileId: (employeeId) =>
+      runtimeProfilesService.getProfileForEmployee(employeeId)?.id ?? null,
+    findRoutineId,
+    getBill: (runId) => runsRepo.getBill(runId),
+    settleSpend,
+    emit,
+    orchestrator,
+    now,
+    logger,
+  });
 
   /** A changed budget may lift a pause or call for one. The change itself is already saved. */
   function followPolicyChange(companyId: string): void {
@@ -291,18 +291,14 @@ export function createBudgetGovernanceService(
     });
   }
 
-  async function evaluatePolicyThresholds(
-    policy: BudgetPolicy,
-    scopeAmountUsd: number,
-    requestedByEmployeeId?: string | null,
-  ): Promise<void> {
+  /** Says which lines of a budget were crossed by the last `scopeAmountUsd`. */
+  function announceLines(policy: BudgetPolicy, scopeAmountUsd: number): void {
     if (!policy.enabled) return;
 
     const summary = getSummary(policy, now());
     const currentSpend = Number(summary.currentSpendUsd);
     const previousSpend = Math.max(0, currentSpend - scopeAmountUsd);
     const warningSpend = Number(summary.warningSpendUsd);
-    const approvalSpend = summary.approvalSpendUsd ? Number(summary.approvalSpendUsd) : null;
     const hardCapSpend = Number(summary.hardCapUsd);
 
     const reached = (line: number) => previousSpend < line && currentSpend >= line;
@@ -317,10 +313,6 @@ export function createBudgetGovernanceService(
       });
     }
 
-    if (approvalSpend !== null && (reached(approvalSpend) || reached(hardCapSpend))) {
-      requestApproval(summary, requestedByEmployeeId);
-    }
-
     if (reached(hardCapSpend)) {
       emit<BudgetExceededPayload>('budget.exceeded', policy.companyId, policy.id, 'system', {
         budgetPolicyId: policy.id,
@@ -329,7 +321,6 @@ export function createBudgetGovernanceService(
         currentSpendUsd: currentSpend,
         hardCapUsd: hardCapSpend,
       });
-      await reevaluateCompanyPause(policy.companyId);
     }
   }
 
@@ -355,6 +346,7 @@ export function createBudgetGovernanceService(
 
   /** What a run added to the budgets it counts against. */
   interface PostedSpend {
+    companyId: string;
     policies: BudgetPolicy[];
     amountUsd: number;
     employeeId: string;
@@ -371,25 +363,25 @@ export function createBudgetGovernanceService(
     // billed too, and leaving it out would make the ledger disagree with the runs.
     if (!run || run.status === 'running') return null;
     // From here on the row says what it cost. One that cannot be entered holds work back itself.
-    openRuns.delete(runId);
+    const wasCounted = openRuns.delete(runId);
     const bill = runsRepo.getBill(runId);
     if (bill && bill.postedAt !== null) return null;
     const payers = findPayers(run);
     if (!payers) return null;
 
+    const { companyId, runtimeProfileId, routineId, scopes } = payers;
+    const { employeeId, threadId } = run;
+    // Entered late, it still counts in the month it was spent in.
+    const occurredAt = Math.min(run.endedAt ?? now(), now());
     const costStatus = run.costStatus as CostStatus;
     const recordedUsd = Number(run.costUsd);
     const amountUsd = Number.isFinite(recordedUsd) ? Math.max(0, recordedUsd) : 0;
     // A run without a price is entered at 0, so the budget can say what it leaves out.
     if (amountUsd === 0 && costStatus !== 'unknown') {
       runsRepo.markPosted(runId);
-      return null;
+      return wasCounted ? { companyId, policies: [], amountUsd, employeeId, occurredAt } : null;
     }
 
-    const { companyId, runtimeProfileId, routineId, scopes } = payers;
-    const { employeeId, threadId } = run;
-    // Entered late, it still counts in the month it was spent in.
-    const occurredAt = Math.min(run.endedAt ?? now(), now());
     const policies = runInTransaction(() => {
       const charged: BudgetPolicy[] = [];
       for (const [scopeKind, scopeRefId] of scopes) {
@@ -417,15 +409,19 @@ export function createBudgetGovernanceService(
       runsRepo.markPosted(runId);
       return charged;
     });
-    return { policies, amountUsd, employeeId, occurredAt };
+    return { companyId, policies, amountUsd, employeeId, occurredAt };
   }
 
-  /** Says which lines a run has crossed. Last month's lines are of no interest any more. */
+  /**
+   * Says which lines a run has crossed, and makes the pause and the requests match. Also when
+   * it crossed none: others may have asked while it ran, and what it cost then counted too.
+   */
   async function followSpend(posted: PostedSpend): Promise<void> {
-    if (posted.occurredAt < currentMonthlyWindow(now()).startAt) return;
-    for (const policy of posted.policies) {
-      await evaluatePolicyThresholds(policy, posted.amountUsd, posted.employeeId);
+    // Last month's lines are of no interest any more.
+    if (posted.occurredAt >= currentMonthlyWindow(now()).startAt) {
+      for (const policy of posted.policies) announceLines(policy, posted.amountUsd);
     }
+    await reevaluateCompanyPause(posted.companyId, posted.employeeId);
   }
 
   async function recordRunSpend(runId: string): Promise<void> {

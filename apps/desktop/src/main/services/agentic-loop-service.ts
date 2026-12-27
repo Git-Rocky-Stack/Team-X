@@ -354,8 +354,9 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       toolCallsCount: 0,
       traceId,
     };
-    // One call can reach the line where a person has to approve the next.
-    deps.budgetGovernance?.trackRun(runId, () => Number((state.bill?.() ?? state).costUsd));
+    // One call can reach the line where a person has to approve the next. A call that still
+    // runs has only an estimate: too high, it could pause the workspace this run waits for.
+    deps.budgetGovernance?.trackRun(runId, () => state.costUsd);
 
     const budgets = resolveBudgets();
 

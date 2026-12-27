@@ -462,7 +462,10 @@ pnpm dist:linux  # Linux
   right before the call, with nothing awaited in between. A quit closes it first. The loop and
   the Copilot also ask the budgets before every call, because one call can reach the line where
   a person has to approve the next. The ledger has a run only once it ends, so the budgets count
-  what these have cost until then as well (`budgetGovernance.trackRun`)
+  what the finished calls of these have cost until then as well (`budgetGovernance.trackRun`).
+  A call that still runs is left out: its estimate can be too high, and a run waits for a pause
+  to end. After every run, `reevaluateCompanyPause` alone makes the pause and the approval
+  requests match the budgets and what a person has decided
 - **A run names who pays for it when it opens** (`0043_run_bills`), and stays unposted until
   every budget it counts against has its cost. Admission posts what is left over first
 - **What was called off is kept from the model, not from the person**

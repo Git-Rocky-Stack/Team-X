@@ -163,6 +163,15 @@ describe('migration 0040: turn requests', () => {
       'rocky: Hello',
       `iris: ${handOver('Hi', 'Begin work from this ticket.')}`,
     ]);
+    discuss('planned', [`rocky: ${handOver('By the plan', 'Begin work now.')}`]);
+    // What an employee says is in no log. Only a handover carries the mark of one.
+    discuss('repeated', [`iris: ${handOver('As you asked', 'Begin work now.')}`]);
+    discuss('repeated-first', [
+      `iris: ${handOver('As you asked', 'Begin work now.')}`,
+      `iris: ${handOver('Hi', 'Begin work now.')}`,
+    ]);
+    raw.run(`UPDATE messages SET is_agent_initiated = 1
+      WHERE id IN ('delegated-0', 'handed-over-1', 'repeated-first-1')`);
     discuss('mentioned', ['iris: Delegated by Iris: **Report** is what it says.']);
     discuss('commented', ['rocky: **Ticket: 12** is the one I mean.']);
     discuss('later', ['rocky: Hello', 'rocky: **Ticket: Report**']);
@@ -183,6 +192,8 @@ describe('migration 0040: turn requests', () => {
       ['corrected', 'corrected-0', 'assignment'],
       ['delegated', 'delegated-0', 'delegation'],
       ['handed-over', 'handed-over-1', 'delegation'],
+      ['planned', 'planned-0', 'delegation'],
+      ['repeated-first', 'repeated-first-1', 'delegation'],
     ]);
   });
 });

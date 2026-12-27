@@ -1081,7 +1081,7 @@ Knowledge-graph relationships.
 - `0042_ticket_removals.sql`: the `ticket_removals` table, filled from the removals in the event log
 - `0043_run_bills.sql`: the `run_bills` table
 - `0044_withdrawn_messages.sql`: the `withdrawn_messages` table
-- `0045_ticket_openings.sql`: the `ticket_openings` table, filled where the message or the event log proves which one it is
+- `0045_ticket_openings.sql`: the `ticket_openings` table, filled where the message, its author or the event log proves which one it is
 - `0046_checkpoint_requests.sql`: `message_id` on `run_checkpoints`
 - **47 migrations (`0000`–`0046`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)

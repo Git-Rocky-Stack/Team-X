@@ -49,6 +49,8 @@ describe('a model call by', () => {
   let stopAll: () => Promise<void>;
   /** What happens while the first call runs, which then asks for another. */
   let duringFirst: (() => Promise<void>) | undefined;
+  /** What a call that still runs seems to cost. */
+  let estimate: string | null;
   let runsRepo: ReturnType<typeof createRunsRepo>;
   let companiesRepo: ReturnType<typeof createCompaniesRepo>;
 
@@ -87,6 +89,7 @@ describe('a model call by', () => {
     isResolving = false;
     stopAll = async () => undefined;
     duringFirst = undefined;
+    estimate = null;
   });
   afterEach(() => ctx.close());
 
@@ -113,9 +116,15 @@ describe('a model call by', () => {
     // The loop reads the tokens in `usage`, the Copilot beside it.
     return { text, usage, ...usage, costUsd: 1, provider: 'p', model: 'm', toolCalls };
   };
+  /** Every call, one that still runs included. */
+  const bill = () => ({
+    promptTokens: modelCalls,
+    completionTokens: modelCalls,
+    costUsd: estimate ?? modelCalls.toFixed(6),
+  });
   const resolveComplete = async () => {
     await resolveProvider();
-    return { complete, provider: 'p', model: 'm', runtimeProfileId: 'profile-a' };
+    return { complete, provider: 'p', model: 'm', runtimeProfileId: 'profile-a', bill };
   };
   const shared = () => ({
     runsRepo,
@@ -295,6 +304,27 @@ describe('a model call by', () => {
       const requests = budgets.listApprovalItems({ companyId, status: 'pending' });
       expect(requests.map(({ payload }) => payload?.currentSpendUsd)).toEqual(['1.000000']);
       expect(budgets.getOverview(companyId).companySpendUsd).toBe('1');
+    });
+
+    it('counts only what its finished calls cost', async () => {
+      // Until a call ends there is only an estimate, and that can be far too high.
+      estimate = '9.000000';
+      budgets.createPolicy({
+        companyId,
+        scopeKind: 'company',
+        scopeRefId: companyId,
+        hardCapUsd: '5',
+      });
+      const others: boolean[] = [];
+      duringFirst = async () => {
+        others.push(
+          (await budgets.assertExecutionAllowed({ companyId, executionKind: 'agentic' })).allowed,
+        );
+        estimate = null;
+      };
+      expect(await call(route)).toBeNull();
+      expect(others).toEqual([true]);
+      expect(modelCalls).toBe(2);
     });
 
     it('ends when its workspace is archived in a pause', async () => {

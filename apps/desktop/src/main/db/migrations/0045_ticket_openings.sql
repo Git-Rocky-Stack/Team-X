@@ -11,7 +11,8 @@
 --   what the ticket says now, or the log has an assignment at that moment. That nothing
 --   in the log calls it a comment is no proof: before 1.1.1 no comment was logged.
 -- - Handed over by a colleague or a plan: the first message that begins and ends the way
---   the app has written those since 2.0.10. Comments were logged by then.
+--   the app has written those since 2.0.10. Comments of a person were logged by then. What
+--   an employee says never was, but the handover of one is marked as its own initiative.
 -- A log entry that cannot be read is skipped.
 --
 -- Hand-authored, journaled, forward-only.
@@ -76,6 +77,7 @@ FROM (
     (
       SELECT `said`.`id` FROM `messages` AS `said`
       WHERE `said`.`thread_id` = `tickets`.`thread_id`
+        AND (`said`.`author_kind` = 'user' OR `said`.`is_agent_initiated` = 1)
         AND substr(`said`.`content`, 1, 13) = 'Delegated by '
         AND instr(`said`.`content`, ': **') > 13
         AND substr(`said`.`content`, -81) = 'Reply with your assessment, concrete next action, blockers, and expected handoff.'

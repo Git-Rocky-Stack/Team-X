@@ -10,6 +10,7 @@ import { companies, employees } from '../db/schema.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { createApprovalInboxService } from './approval-inbox-service.js';
+import type { BudgetOrchestrator } from './budget-admission.js';
 import { createBudgetGovernanceService } from './budget-governance-service.js';
 
 let ctx: TestDbHandle;
@@ -573,8 +574,9 @@ describe('a run whose cost could not be entered', () => {
   let runsRepo: ReturnType<typeof createRunsRepo>;
   let service: ReturnType<typeof build>;
 
-  const build = () =>
+  const build = (orchestrator?: BudgetOrchestrator) =>
     createBudgetGovernanceService({
+      orchestrator,
       budgetsRepo: createBudgetsRepo(ctx.db),
       employeesRepo: createEmployeesRepo(ctx.db),
       runsRepo,
@@ -678,6 +680,81 @@ describe('a run whose cost could not be entered', () => {
     expect(service.isCapReached(other)).toBe(true);
     // The overview shows what is entered.
     expect(service.getOverview('company-1').companySpendUsd).toBe('0');
+  });
+
+  describe('that others have asked about while it ran', () => {
+    const LINE = { ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '5' };
+    let isPaused: boolean;
+
+    beforeEach(() => {
+      isPaused = false;
+      service = build({
+        pauseCompany: async () => {
+          isPaused = true;
+        },
+        resumeCompany: () => {
+          isPaused = false;
+        },
+        isPausedForBudget: () => isPaused,
+      });
+    });
+
+    const requests = () => service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    /** Costs $6 as far as anybody can tell. */
+    function begin(): string {
+      const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+      service.trackRun(runId, () => 6);
+      return runId;
+    }
+    async function end(runId: string, costUsd: string): Promise<void> {
+      const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
+      runsRepo.finish(runId, { status: 'success', ...usage, costUsd });
+      await service.recordRunSpend(runId);
+    }
+    function decide(status: 'approved' | 'denied'): void {
+      const [request] = requests();
+      if (!request) throw new Error('nobody was asked');
+      createBudgetsRepo(ctx.db).resolveApprovalItem({ itemId: request.id, status });
+    }
+
+    it.each(['1', '0'])('leaves no pause behind when it cost $%s', async (costUsd) => {
+      service.createPolicy({ ...CAP, hardCapUsd: '5', autoPause: true });
+      const runId = begin();
+      expect(await admit()).toMatchObject({ allowed: false });
+      expect(isPaused).toBe(true);
+      await end(runId, costUsd);
+      expect(isPaused).toBe(false);
+    });
+
+    it.each(['1', '0'])('leaves no request behind when it cost $%s', async (costUsd) => {
+      service.createPolicy(LINE);
+      const runId = begin();
+      await admit();
+      expect(requests()).toHaveLength(1);
+      await end(runId, costUsd);
+      expect(requests()).toEqual([]);
+    });
+
+    it.each(['approved', 'denied'] as const)('asks no second time once that is %s', async (is) => {
+      service.createPolicy(LINE);
+      const runId = begin();
+      await admit();
+      decide(is);
+      await end(runId, '6');
+      expect(requests()).toEqual([]);
+      expect((await admit()).allowed).toBe(is === 'approved');
+    });
+
+    it('asks again when it reached the cap after its line was approved', async () => {
+      service.createPolicy({ ...LINE, hardCapUsd: '10' });
+      const runId = begin();
+      await admit();
+      decide('approved');
+      await end(runId, '12');
+      expect(requests()).toMatchObject([
+        { requestedByEmployeeId: 'employee-1', payload: { currentSpendUsd: '12.000000' } },
+      ]);
+    });
   });
 
   it('goes on counting when its end could not be stored', async () => {

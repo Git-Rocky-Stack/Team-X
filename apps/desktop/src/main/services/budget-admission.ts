@@ -288,20 +288,28 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
    * any other. A paused workspace starts no turn that could ask, so the pause
    * must not come without the request that ends it.
    */
-  function matchRequests(companyId: string, undecided: readonly BudgetPolicySummary[]): void {
+  function matchRequests(
+    companyId: string,
+    undecided: readonly BudgetPolicySummary[],
+    requestedByEmployeeId?: string | null,
+  ): void {
     const asking = new Set(undecided.map((policy) => policy.id));
     for (const row of budgetsRepo.listApprovalItems(companyId, 'budget-exception', 'pending')) {
       if (!asking.has(row.subjectRefId)) expireRequest(row);
     }
-    for (const policy of undecided) requestApproval(policy);
+    for (const policy of undecided) requestApproval(policy, requestedByEmployeeId);
   }
 
   /**
    * Makes the budget pause and the waiting requests match the budgets as they
    * stand, and gives turns that waited for a decision another look. Called at
-   * start-up and whenever a budget, an approval or the month changes.
+   * start-up, whenever a budget, an approval or the month changes, and after a run
+   * of `spentByEmployeeId`.
    */
-  async function reevaluateCompanyPause(companyId: string): Promise<void> {
+  async function reevaluateCompanyPause(
+    companyId: string,
+    spentByEmployeeId?: string | null,
+  ): Promise<void> {
     deps.settleSpend(companyId);
     const referenceMs = now();
     const reached = budgetsRepo
@@ -317,6 +325,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
       reached
         .filter(({ policy, decision }) => policy.approvalSpendUsd && !decision)
         .map(({ policy }) => policy),
+      spentByEmployeeId,
     );
 
     // At its cap, set to pause, and not approved past it.
@@ -424,5 +433,5 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
       );
   }
 
-  return { assertExecutionAllowed, isCapReached, requestApproval, reevaluateCompanyPause };
+  return { assertExecutionAllowed, isCapReached, reevaluateCompanyPause };
 }
