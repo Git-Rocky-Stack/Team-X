@@ -40,6 +40,13 @@ export interface BudgetSpender {
   policies: readonly BudgetPolicy[];
 }
 
+/** What entering the missing costs of a workspace came to. */
+export interface SettledSpend {
+  /** False when some of it could not be entered. */
+  isSettled: boolean;
+  spenders: readonly BudgetSpender[];
+}
+
 export interface BudgetAdmissionInput extends BudgetPayer {
   executionKind: 'routine' | 'agentic' | 'copilot';
 }
@@ -81,8 +88,8 @@ export interface BudgetAdmissionDeps {
   ): void;
   /** Who pays for a run that is open. */
   getBill(runId: string): { runtimeProfileId: string | null; ticketId: string | null } | null;
-  /** Enters what finished runs cost where that is still missing. False when it could not. */
-  settleSpend(companyId: string): boolean;
+  /** Enters what finished runs cost where that is still missing. The caller follows it up. */
+  settleSpend(companyId: string): SettledSpend;
   orchestrator?: BudgetOrchestrator;
   now(): number;
   logger: { warn(msg: string, err?: unknown): void };
@@ -320,7 +327,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     companyId: string,
     spenders: readonly BudgetSpender[] = [],
   ): Promise<void> {
-    deps.settleSpend(companyId);
+    const settled = deps.settleSpend(companyId);
     const referenceMs = now();
     const reached = budgetsRepo
       .listPoliciesByCompany(companyId)
@@ -335,7 +342,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
       reached
         .filter(({ policy, decision }) => policy.approvalSpendUsd && !decision)
         .map(({ policy }) => policy),
-      spenders,
+      [...spenders, ...settled.spenders],
     );
 
     // At its cap, set to pause, and not approved past it.
@@ -346,6 +353,17 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
     if (pausing) await pauseCompany(pausing, `${nameBudget(pausing)} is used up`);
     else orchestrator?.resumeCompany?.(companyId);
     orchestrator?.retryHeldTurns?.();
+  }
+
+  /** Brings the budgets up to date before they are asked. False when that failed. */
+  function settle(companyId: string): boolean {
+    const { isSettled, spenders } = deps.settleSpend(companyId);
+    if (spenders.length > 0) {
+      void reevaluateCompanyPause(companyId, spenders).catch((err) =>
+        logger.warn('[budgets] could not follow what a run cost', err),
+      );
+    }
+    return isSettled;
   }
 
   function collectPolicies(payer: BudgetPayer): BudgetPolicy[] {
@@ -407,7 +425,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
   async function assertExecutionAllowed(
     input: BudgetAdmissionInput,
   ): Promise<BudgetAdmissionResult> {
-    const isSettled = deps.settleSpend(input.companyId);
+    const isSettled = settle(input.companyId);
     const policies = collectPolicies(input);
     if (!isSettled && policies.length > 0) return NOT_SETTLED;
     const referenceMs = now();
@@ -430,7 +448,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
    * `assertExecutionAllowed` it only looks: it never pauses or asks.
    */
   function isCapReached(payer: BudgetPayer): boolean {
-    const isSettled = deps.settleSpend(payer.companyId);
+    const isSettled = settle(payer.companyId);
     const policies = collectPolicies(payer);
     if (!isSettled) return policies.length > 0;
     const referenceMs = now();

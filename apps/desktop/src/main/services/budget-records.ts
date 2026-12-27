@@ -28,6 +28,11 @@ export function formatUsd(value: number): string {
 /** As exact as an amount is stored. A sum of floats can miss a line it has reached. */
 export const roundUsd = (value: number): number => Number(formatUsd(value));
 
+const SMALLEST_USD = 0.000001;
+
+/** What a run counts for in a budget, while it is open and once it is entered. */
+export const chargedUsd = (costUsd: number): number => Math.max(0, roundUsd(costUsd));
+
 export function parseUsd(value: string | null | undefined, label: string): number {
   const parsed = Number(value ?? '');
   if (!Number.isFinite(parsed) || parsed < 0) {
@@ -145,7 +150,11 @@ export function summarizePolicy(
 ): BudgetPolicySummary {
   const spend = roundUsd(spentUsd);
   const hardCap = Number(policy.hardCapUsd);
-  const warningSpend = roundUsd(hardCap * (policy.warningThresholdPct / 100));
+  // Nothing spent is never a reason to warn.
+  const warningSpend = Math.max(
+    roundUsd(hardCap * (policy.warningThresholdPct / 100)),
+    Math.min(hardCap, SMALLEST_USD),
+  );
   const approvalSpend = policy.requireApprovalAboveUsd
     ? Number(policy.requireApprovalAboveUsd)
     : null;

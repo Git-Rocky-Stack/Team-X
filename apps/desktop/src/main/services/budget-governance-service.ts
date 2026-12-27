@@ -29,9 +29,11 @@ import {
   type BudgetAdmissionResult,
   type BudgetOrchestrator,
   type BudgetPayer,
+  type SettledSpend,
   createBudgetAdmission,
 } from './budget-admission.js';
 import {
+  chargedUsd,
   currentMonthlyWindow,
   formatUsd,
   normalizeThreshold,
@@ -186,18 +188,21 @@ export function createBudgetGovernanceService(
     );
   }
 
-  /** Open runs, each with what it has cost until now. */
-  const openRuns = new Map<string, () => number>();
+  /** Runs that are not stored as ended. `endedAt` is for one whose end could not be stored. */
+  const openRuns = new Map<string, { spentUsd: () => number; endedAt: number | null }>();
 
-  function sumOpenRuns({ companyId, scopeKind, scopeRefId }: BudgetPolicy): number {
+  /** Counts each run the way it will be entered: the same amount, in the same month. */
+  function sumOpenRuns(policy: BudgetPolicy, referenceMs: number): number {
+    const { companyId, scopeKind, scopeRefId } = policy;
+    const { startAt } = currentMonthlyWindow(referenceMs);
     let sum = 0;
-    for (const [runId, spentUsd] of openRuns) {
+    for (const [runId, { spentUsd, endedAt }] of openRuns) {
+      if (endedAt !== null && endedAt < startAt) continue;
       const run = runsRepo.getById(runId);
       const payers = run && findPayers(run);
       if (payers?.companyId !== companyId) continue;
       if (payers.scopes.some(([kind, refId]) => kind === scopeKind && refId === scopeRefId)) {
-        // The way it will be entered, so that nothing changes then.
-        sum += roundUsd(spentUsd());
+        sum += chargedUsd(spentUsd());
       }
     }
     return sum;
@@ -272,7 +277,8 @@ export function createBudgetGovernanceService(
 
   const { assertExecutionAllowed, isCapReached, reevaluateCompanyPause } = createBudgetAdmission({
     budgetsRepo,
-    getSummary: (policy, referenceMs) => getSummary(policy, referenceMs, sumOpenRuns(policy)),
+    getSummary: (policy, referenceMs) =>
+      getSummary(policy, referenceMs, sumOpenRuns(policy, referenceMs)),
     hydrateApprovalItem,
     getEmployeeName: (employeeId) => employeesRepo.getById(employeeId)?.name ?? null,
     getRuntimeProfileId: (employeeId) =>
@@ -376,8 +382,7 @@ export function createBudgetGovernanceService(
     // Entered late, it still counts in the month it was spent in.
     const occurredAt = Math.min(run.endedAt ?? now(), now());
     const costStatus = run.costStatus as CostStatus;
-    const recordedUsd = Number(run.costUsd);
-    const amountUsd = Number.isFinite(recordedUsd) ? Math.max(0, recordedUsd) : 0;
+    const amountUsd = chargedUsd(Number(run.costUsd));
     // A run without a price is entered at 0, so the budget can say what it leaves out.
     if (amountUsd === 0 && costStatus !== 'unknown') {
       runsRepo.markPosted(runId);
@@ -431,27 +436,24 @@ export function createBudgetGovernanceService(
   async function recordRunSpend(runId: string): Promise<void> {
     const posted = enterRunSpend(runId);
     if (posted) await reevaluateCompanyPause(posted.companyId, [posted]);
+    // Still open although it has ended: that could not be stored.
+    const open = openRuns.get(runId);
+    if (open) open.endedAt ??= now();
   }
 
   /** Enters what is missing of a workspace. Every look at a budget begins with it. */
-  function settleSpend(companyId: string): boolean {
-    let isSettled = true;
-    const settled: PostedSpend[] = [];
+  function settleSpend(companyId: string): SettledSpend {
+    const spenders: PostedSpend[] = [];
     try {
       for (const runId of runsRepo.listUnposted(companyId)) {
         const posted = enterRunSpend(runId);
-        if (posted) settled.push(posted);
+        if (posted) spenders.push(posted);
       }
+      return { isSettled: true, spenders };
     } catch (err) {
       logger.error('[budgets] what a run cost could not be entered:', err);
-      isSettled = false;
+      return { isSettled: false, spenders };
     }
-    if (settled.length > 0) {
-      void reevaluateCompanyPause(companyId, settled).catch((err) =>
-        logger.warn('[budgets] could not follow what a run cost', err),
-      );
-    }
-    return isSettled;
   }
 
   return {
@@ -570,7 +572,7 @@ export function createBudgetGovernanceService(
     assertExecutionAllowed,
     isCapReached,
     recordRunSpend,
-    trackRun: (runId, spentUsd) => void openRuns.set(runId, spentUsd),
+    trackRun: (runId, spentUsd) => void openRuns.set(runId, { spentUsd, endedAt: null }),
     reevaluateCompanyPause,
   };
 }

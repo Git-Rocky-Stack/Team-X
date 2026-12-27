@@ -577,8 +577,10 @@ describe('a run whose cost could not be entered', () => {
   const build = (
     orchestrator?: BudgetOrchestrator,
     bus?: { emit(event: { type: string; payload: unknown }): void },
+    now?: () => number,
   ) =>
     createBudgetGovernanceService({
+      now,
       orchestrator,
       bus,
       budgetsRepo: createBudgetsRepo(ctx.db),
@@ -857,6 +859,62 @@ describe('a run whose cost could not be entered', () => {
     ]);
     const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
     expect(requests.map((request) => request.requestedByEmployeeId)).toEqual(['employee-2']);
+  });
+
+  it.each([-3, Number.NaN])('takes nothing off a budget when it cost %s', async (costUsd) => {
+    service.createPolicy({ ...CAP, hardCapUsd: '5' });
+    await service.recordRunSpend(finishRun('5'));
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => costUsd);
+    expect(await admit()).toMatchObject({ allowed: false });
+    expect(service.isCapReached(payer)).toBe(true);
+  });
+
+  it('shows no warning for a tiny budget before anything is spent', () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '0.000001', warningThresholdPct: 10 });
+    const [policy] = service.getOverview('company-1').policySummaries;
+    expect(policy).toMatchObject({ alertLevel: 'ok', warningSpendUsd: '0.000001' });
+  });
+
+  it('is asked about for whoever it belongs to when another one is entered after it', async () => {
+    const [iris] = ctx.db.select().from(employees).all();
+    if (!iris) throw new Error('nobody works here');
+    ctx.db
+      .insert(employees)
+      .values({ ...iris, id: 'employee-2', name: 'Omar' })
+      .run();
+    const line = { hardCapUsd: '100', requireApprovalAboveUsd: '1' };
+    service.createPolicy({ ...CAP, ...line });
+    service.createPolicy({ ...CAP, ...line, scopeRefId: 'employee-2' });
+    const runId = finishRun('2');
+    finishRun('2', 'employee-2');
+    await service.recordRunSpend(runId);
+    const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    const asked = requests.map(({ payload, requestedByEmployeeId }) => [
+      payload?.scopeRefId,
+      requestedByEmployeeId,
+    ]);
+    expect(Object.fromEntries(asked)).toEqual({
+      'employee-1': 'employee-1',
+      'employee-2': 'employee-2',
+    });
+  });
+
+  it('counts in the month it ended in, also when that could not be stored', async () => {
+    let today = new Date(2026, 0, 31, 12).getTime();
+    service = build(undefined, undefined, () => today);
+    service.createPolicy({ ...CAP, hardCapUsd: '5' });
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => 6);
+    await service.recordRunSpend(runId);
+    expect(service.isCapReached(payer)).toBe(true);
+    today = new Date(2026, 1, 1, 12).getTime();
+    expect(service.isCapReached(payer)).toBe(false);
+    // One that still runs will end in this month.
+    const other = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(other, () => 6);
+    today = new Date(2026, 2, 1, 12).getTime();
+    expect(service.isCapReached(payer)).toBe(true);
   });
 
   it('goes on counting when its end could not be stored', async () => {

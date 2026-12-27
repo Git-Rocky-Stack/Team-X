@@ -290,6 +290,13 @@ describe('OpenRouter', () => {
     expect(sent[0]?.body.stream_options).toEqual({ include_usage: true });
   });
 
+  it('takes a charge below zero for none, so that it lowers no other', async () => {
+    serve(chatReplies({ withUsage: true, cost: -1 }).text);
+    const { usage } = await run(makeOpenRouterStream(auth));
+    expect(usage?.promptTokens).toBe(12);
+    expect(usage).not.toHaveProperty('costUsd');
+  });
+
   it.each([
     ['first', [0.012, undefined]],
     ['last', [undefined, 0.012]],

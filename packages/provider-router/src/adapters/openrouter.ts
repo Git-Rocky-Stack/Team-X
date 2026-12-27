@@ -23,7 +23,7 @@ export function makeOpenRouterStream(options: OpenRouterAdapterOptions): Provide
     model: provider.chat(model),
     readCharge: (metadata) => {
       const { cost } = (metadata?.openrouter?.usage ?? {}) as { cost?: unknown };
-      return typeof cost === 'number' ? cost : undefined;
+      return typeof cost === 'number' && cost >= 0 ? cost : undefined;
     },
   });
 }
