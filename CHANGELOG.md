@@ -306,7 +306,7 @@ stopped runs do what the screen says.
   repeats the old text.
 - **Scheduled work is read by the person it is for.** When two people had work waiting
   on one ticket, the first one also read what the second was to do. That includes work
-  that waits for a budget approval.
+  that waits for a budget approval, and work that was called off.
 - **A comment that looks like a ticket stays a comment.** One that began with
   "Ticket:" in bold did not show, and assigning the ticket replaced it with the
   description.

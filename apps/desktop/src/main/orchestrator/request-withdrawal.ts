@@ -42,7 +42,12 @@ export function createRequestWithdrawal(deps: RequestWithdrawalDeps): RequestWit
 
     const thread = threadsRepo.getById(threadId);
     if (!thread || !messagesRepo.getById(messageId)) return true;
-    const isForAll = thread.kind === 'dm' || (!isAskedOfOthers(task) && !wasAnswered(task));
+    // What the schedule asks of somebody is kept from the others for as long as it waits,
+    // so nothing they have said since is an answer to it.
+    const isForAll =
+      thread.kind === 'dm' ||
+      source?.kind === 'schedule' ||
+      (!isAskedOfOthers(task) && !wasAnswered(task));
     messagesRepo.withdraw(messageId, isForAll ? null : employeeId);
     // One that waited for an approval left word of that.
     runCheckpointService?.dropApprovalCheckpoints({ employeeId, messageId });

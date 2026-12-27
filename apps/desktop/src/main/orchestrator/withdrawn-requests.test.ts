@@ -427,6 +427,18 @@ describe.each([
       expect(read[0]).not.toContain('could not start');
     });
 
+    it('is read by nobody once it is called off, whatever was said below it', async () => {
+      blocked.add(iris);
+      const entry = plan(iris, OLD);
+      await vi.waitFor(() => expect(objectives()).toHaveLength(1));
+      // Omar never saw what Iris was asked, so this is no answer to it.
+      plan(omar, NEW);
+      await vi.waitFor(() => expect(shown(threadId)).toContain('Done.'));
+      orchestrator.callOff({ scheduleItemId: entry });
+      expect(await readNext(threadId, omar)).not.toContain(OLD);
+      expect(await readNext(threadId, hire('Zoe'))).not.toContain(OLD);
+    });
+
     it('is corrected by itself when somebody else was asked the same in the same words', async () => {
       blocked.add(iris).add(omar);
       const entry = plan(iris, OLD);
