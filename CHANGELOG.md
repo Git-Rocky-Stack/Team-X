@@ -160,6 +160,10 @@ stopped runs do what the screen says.
   messages and web pages.
 - **A role pack's signature covers every role file the app loads**, including
   ones in hidden folders.
+- **No known advisories in the dependencies.** `pnpm audit` listed 8 moderate and 2
+  low ones after the critical and high ones were gone. One was in a package that
+  comes with the app (`@hono/node-server`), in a part Team-X does not use. The rest
+  were in build and test tools.
 
 ### Fixed
 

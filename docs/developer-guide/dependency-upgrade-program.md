@@ -12,6 +12,8 @@ The gate fails on any critical or high advisory unless that advisory is listed i
 
 Overrides in the root `package.json` (`pnpm.overrides`) pin patched releases of transitive packages within their current major version. Each override names the vulnerable range it replaces. Remove an override once its parent package depends on a patched release.
 
+Two overrides cross a major version, because the patched release exists only there. `minimatch` 11 replaces 9 and 10 under electron-builder, and `esbuild` 0.25 replaces 0.18 under drizzle-kit's old loader. After a change to either, package the app once and run `pnpm exec drizzle-kit check` in `apps/desktop`.
+
 ## Done (v3.5.0)
 
 | Cohort | From | To | Evidence |
@@ -34,6 +36,7 @@ At v3.5.0, whole-graph `pnpm audit` went from 201 findings (6 critical, 90 high)
 | --- | --- | --- | --- |
 | AI SDK | `ai` 3.4; `@ai-sdk/*` 0.0.x; OpenRouter 0.0.6; `ollama-ai-provider` 0.15 | `ai` 7.1; `@ai-sdk/*` 4.0; OpenRouter 3.1; Ollama through `@ai-sdk/openai-compatible` 3.0 | `wire-format.test.ts` runs all nine adapters through the real SDK against each provider's own stream format: text, tool rounds, token counts, refusals, early disconnects. **Still open:** a recorded live smoke for Anthropic, OpenAI and Ollama. The nightly Integration workflow covers Ollama. |
 | Zod | 3 | 4.6 | Every IPC and trust-boundary schema test, role-pack validation, signed-pack verification |
+| Remaining advisories | `pnpm audit`: 8 moderate, 2 low | 0 | Full test suite, typecheck, uncached ESLint, E2E, `drizzle-kit check`. Packaged for Windows with the old and the new `minimatch`: the same 266 packages, and the packaged app boots. |
 
 ## Remaining cohorts
 
