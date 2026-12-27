@@ -327,6 +327,24 @@ describe('a model call by', () => {
       expect(modelCalls).toBe(2);
     });
 
+    it('goes on counting a failed call when its end could not be stored', async () => {
+      budgets.createPolicy({
+        companyId,
+        scopeKind: 'company',
+        scopeRefId: companyId,
+        hardCapUsd: '5',
+      });
+      vi.spyOn(runsRepo, 'finish').mockImplementation(() => {
+        throw new Error('disk full');
+      });
+      duringFirst = async () => {
+        estimate = '6.000000';
+        throw new Error('the line went dead');
+      };
+      expect(await call(route)).toContain('the line went dead');
+      expect(budgets.isCapReached({ companyId })).toBe(true);
+    });
+
     it('ends when its workspace is archived in a pause', async () => {
       expect(await whilePaused(archive)).toContain('archived');
       expect(modelCalls).toBe(0);

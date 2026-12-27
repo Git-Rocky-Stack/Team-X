@@ -574,9 +574,13 @@ describe('a run whose cost could not be entered', () => {
   let runsRepo: ReturnType<typeof createRunsRepo>;
   let service: ReturnType<typeof build>;
 
-  const build = (orchestrator?: BudgetOrchestrator) =>
+  const build = (
+    orchestrator?: BudgetOrchestrator,
+    bus?: { emit(event: { type: string; payload: unknown }): void },
+  ) =>
     createBudgetGovernanceService({
       orchestrator,
+      bus,
       budgetsRepo: createBudgetsRepo(ctx.db),
       employeesRepo: createEmployeesRepo(ctx.db),
       runsRepo,
@@ -589,8 +593,8 @@ describe('a run whose cost could not be entered', () => {
     ctx.raw.run(`CREATE TRIGGER broken BEFORE INSERT ON budget_ledger_entries
       WHEN NEW.scope_kind = 'employee' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
   const repairLedger = () => ctx.raw.run('DROP TRIGGER broken');
-  function finishRun(costUsd = '1.000000'): string {
-    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+  function finishRun(costUsd = '1.000000', employeeId = 'employee-1'): string {
+    const runId = runsRepo.start({ employeeId, provider: 'p', model: 'm' });
     runsRepo.finish(runId, {
       status: 'success',
       promptTokens: 1,
@@ -745,6 +749,25 @@ describe('a run whose cost could not be entered', () => {
       expect((await admit()).allowed).toBe(is === 'approved');
     });
 
+    it('is asked about only where it counts', async () => {
+      const [asking] = ctx.db.select().from(employees).all();
+      if (!asking) throw new Error('nobody works here');
+      ctx.db
+        .insert(employees)
+        .values({ ...asking, id: 'employee-2', name: 'Omar' })
+        .run();
+      service.createPolicy(LINE);
+      service.createPolicy({ ...LINE, scopeKind: 'company', scopeRefId: 'company-1' });
+      begin();
+      const other = runsRepo.start({ employeeId: 'employee-2', provider: 'p', model: 'm' });
+      await end(other, '1');
+      const asked = requests().map(({ payload, requestedByEmployeeId }) => [
+        payload?.scopeKind,
+        requestedByEmployeeId,
+      ]);
+      expect(Object.fromEntries(asked)).toEqual({ employee: null, company: 'employee-2' });
+    });
+
     it('asks again when it reached the cap after its line was approved', async () => {
       service.createPolicy({ ...LINE, hardCapUsd: '10' });
       const runId = begin();
@@ -755,6 +778,85 @@ describe('a run whose cost could not be entered', () => {
         { requestedByEmployeeId: 'employee-1', payload: { currentSpendUsd: '12.000000' } },
       ]);
     });
+  });
+
+  it('counts the same to the cent once it is entered', async () => {
+    // 0.1 and 0.7 make 0.7999999999999999.
+    service.createPolicy({ ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '0.8' });
+    await service.recordRunSpend(finishRun('0.1'));
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => 0.7);
+    const asked = (await admit()).approvalItem?.id;
+    expect(asked).toEqual(expect.any(String));
+    const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
+    runsRepo.finish(runId, { status: 'success', ...usage, costUsd: '0.7' });
+    await service.recordRunSpend(runId);
+    expect(await admit()).toMatchObject({ allowed: false, approvalItem: { id: asked } });
+  });
+
+  it('counts parts of a cent in several open runs the way they are entered', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '0.000001' });
+    for (const usd of [0.0000004, 0.0000004]) {
+      const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+      service.trackRun(runId, () => usd);
+    }
+    expect(await admit()).toMatchObject({ allowed: true });
+  });
+
+  it('shows a warning at exactly its line', async () => {
+    // 80% of 1.1 makes 0.8800000000000001.
+    service.createPolicy({ ...CAP, hardCapUsd: '1.1', warningThresholdPct: 80 });
+    await service.recordRunSpend(finishRun('0.88'));
+    const [policy] = service.getOverview('company-1').policySummaries;
+    expect(policy?.alertLevel).toBe('warning');
+  });
+
+  it('warns once when it began exactly at the line', async () => {
+    const warnings: number[] = [];
+    service = build(undefined, {
+      emit: ({ type, payload }) => {
+        if (type !== 'budget.warning') return;
+        warnings.push((payload as { currentSpendUsd: number }).currentSpendUsd);
+      },
+    });
+    service.createPolicy({ ...CAP, hardCapUsd: '1', warningThresholdPct: 10 });
+    await service.recordRunSpend(finishRun('0.1'));
+    // 0.3 less 0.2 makes 0.09999999999999998.
+    await service.recordRunSpend(finishRun('0.2'));
+    expect(warnings).toEqual([0.1]);
+  });
+
+  it('is told apart from another one that is entered with it', async () => {
+    const told: Array<[string, number]> = [];
+    service = build(undefined, {
+      emit: ({ type, payload }) => {
+        const { currentSpendUsd } = payload as { currentSpendUsd: number };
+        if (type === 'budget.warning' || type === 'budget.exceeded') {
+          told.push([type, currentSpendUsd]);
+        }
+      },
+    });
+    const [iris] = ctx.db.select().from(employees).all();
+    if (!iris) throw new Error('nobody works here');
+    ctx.db
+      .insert(employees)
+      .values({ ...iris, id: 'employee-2', name: 'Omar' })
+      .run();
+    const omar = { ...CAP, scopeRefId: 'employee-2', requireApprovalAboveUsd: '1' };
+    service.createPolicy({ ...omar, hardCapUsd: '100' });
+    service.createPolicy({ ...CAP, hardCapUsd: '15', warningThresholdPct: 60 });
+    await service.recordRunSpend(finishRun('6'));
+    // Together they pass both lines, and neither does alone when both are counted before it.
+    finishRun('5');
+    finishRun('5');
+    finishRun('2', 'employee-2');
+    await service.reevaluateCompanyPause('company-1');
+    expect(told).toEqual([
+      ['budget.warning', 11],
+      ['budget.exceeded', 16],
+    ]);
+    const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    expect(requests.map((request) => request.requestedByEmployeeId)).toEqual(['employee-2']);
   });
 
   it('goes on counting when its end could not be stored', async () => {

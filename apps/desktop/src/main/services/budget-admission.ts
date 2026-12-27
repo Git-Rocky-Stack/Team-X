@@ -34,6 +34,12 @@ export interface BudgetPayer {
   runId?: string | null;
 }
 
+/** Whose run has just been entered, and in which budgets. */
+export interface BudgetSpender {
+  employeeId: string;
+  policies: readonly BudgetPolicy[];
+}
+
 export interface BudgetAdmissionInput extends BudgetPayer {
   executionKind: 'routine' | 'agentic' | 'copilot';
 }
@@ -286,29 +292,33 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
   /**
    * Leaves one request for each budget that needs a decision now, and none for
    * any other. A paused workspace starts no turn that could ask, so the pause
-   * must not come without the request that ends it.
+   * must not come without the request that ends it. Only a budget that one of the
+   * `spenders` was charged to is asked about in their name.
    */
   function matchRequests(
     companyId: string,
     undecided: readonly BudgetPolicySummary[],
-    requestedByEmployeeId?: string | null,
+    spenders: readonly BudgetSpender[],
   ): void {
     const asking = new Set(undecided.map((policy) => policy.id));
     for (const row of budgetsRepo.listApprovalItems(companyId, 'budget-exception', 'pending')) {
       if (!asking.has(row.subjectRefId)) expireRequest(row);
     }
-    for (const policy of undecided) requestApproval(policy, requestedByEmployeeId);
+    for (const policy of undecided) {
+      const spender = spenders.find(({ policies }) => policies.some(({ id }) => id === policy.id));
+      requestApproval(policy, spender?.employeeId);
+    }
   }
 
   /**
    * Makes the budget pause and the waiting requests match the budgets as they
    * stand, and gives turns that waited for a decision another look. Called at
-   * start-up, whenever a budget, an approval or the month changes, and after a run
-   * of `spentByEmployeeId`.
+   * start-up, whenever a budget, an approval or the month changes, and once the runs of
+   * `spenders` are entered.
    */
   async function reevaluateCompanyPause(
     companyId: string,
-    spentByEmployeeId?: string | null,
+    spenders: readonly BudgetSpender[] = [],
   ): Promise<void> {
     deps.settleSpend(companyId);
     const referenceMs = now();
@@ -325,7 +335,7 @@ export function createBudgetAdmission(deps: BudgetAdmissionDeps) {
       reached
         .filter(({ policy, decision }) => policy.approvalSpendUsd && !decision)
         .map(({ policy }) => policy),
-      spentByEmployeeId,
+      spenders,
     );
 
     // At its cap, set to pause, and not approved past it.

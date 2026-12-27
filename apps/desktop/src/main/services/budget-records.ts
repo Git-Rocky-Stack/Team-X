@@ -25,6 +25,9 @@ export function formatUsd(value: number): string {
   return Number.isFinite(value) ? value.toFixed(6) : '0.000000';
 }
 
+/** As exact as an amount is stored. A sum of floats can miss a line it has reached. */
+export const roundUsd = (value: number): number => Number(formatUsd(value));
+
 export function parseUsd(value: string | null | undefined, label: string): number {
   const parsed = Number(value ?? '');
   if (!Number.isFinite(parsed) || parsed < 0) {
@@ -137,12 +140,12 @@ export function rowToApprovalDecision(row: ApprovalDecisionRow): ApprovalDecisio
 /** Where a policy stands this period: its spend, its lines, and what the spend leaves out. */
 export function summarizePolicy(
   policy: BudgetPolicy,
-  currentSpendUsd: string,
+  spentUsd: number,
   uncertain: UncertainSpend,
 ): BudgetPolicySummary {
-  const spend = Number(currentSpendUsd);
+  const spend = roundUsd(spentUsd);
   const hardCap = Number(policy.hardCapUsd);
-  const warningSpend = hardCap * (policy.warningThresholdPct / 100);
+  const warningSpend = roundUsd(hardCap * (policy.warningThresholdPct / 100));
   const approvalSpend = policy.requireApprovalAboveUsd
     ? Number(policy.requireApprovalAboveUsd)
     : null;

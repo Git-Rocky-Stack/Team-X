@@ -236,6 +236,8 @@ export function createCopilotAnalyzerService(
       completionTokens: usage.tokensOut,
       costUsd: formatCostUsd(usage.costUsd),
     };
+    // It counts as this until it is stored, which can fail.
+    usage.costUsd = Number(bill.costUsd);
     if (runRowId) await finishRun(tick, runRowId, outcome, bill);
     lastAnalyzedAt.set(tick.companyId, now());
     return endTick(tick, {
@@ -243,7 +245,7 @@ export function createCopilotAnalyzerService(
       usage: {
         tokensIn: bill.promptTokens,
         tokensOut: bill.completionTokens,
-        costUsd: Number(bill.costUsd),
+        costUsd: usage.costUsd,
       },
     });
   }

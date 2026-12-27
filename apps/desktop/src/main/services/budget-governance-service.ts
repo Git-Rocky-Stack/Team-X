@@ -37,6 +37,7 @@ import {
   normalizeThreshold,
   normalizeUsdInput,
   parseUsd,
+  roundUsd,
   rowToApprovalDecision,
   rowToApprovalItem,
   rowToBudgetLedgerEntry,
@@ -180,7 +181,7 @@ export function createBudgetGovernanceService(
     );
     return summarizePolicy(
       policy,
-      openUsd > 0 ? formatUsd(Number(enteredUsd) + openUsd) : enteredUsd,
+      Number(enteredUsd) + openUsd,
       budgetsRepo.uncertainSpend(companyId, scopeKind, scopeRefId, startAt, endAt),
     );
   }
@@ -195,7 +196,8 @@ export function createBudgetGovernanceService(
       const payers = run && findPayers(run);
       if (payers?.companyId !== companyId) continue;
       if (payers.scopes.some(([kind, refId]) => kind === scopeKind && refId === scopeRefId)) {
-        sum += spentUsd();
+        // The way it will be entered, so that nothing changes then.
+        sum += roundUsd(spentUsd());
       }
     }
     return sum;
@@ -297,7 +299,7 @@ export function createBudgetGovernanceService(
 
     const summary = getSummary(policy, now());
     const currentSpend = Number(summary.currentSpendUsd);
-    const previousSpend = Math.max(0, currentSpend - scopeAmountUsd);
+    const previousSpend = Math.max(0, roundUsd(currentSpend - scopeAmountUsd));
     const warningSpend = Number(summary.warningSpendUsd);
     const hardCapSpend = Number(summary.hardCapUsd);
 
@@ -412,21 +414,23 @@ export function createBudgetGovernanceService(
     return { companyId, policies, amountUsd, employeeId, occurredAt };
   }
 
-  /**
-   * Says which lines a run has crossed, and makes the pause and the requests match. Also when
-   * it crossed none: others may have asked while it ran, and what it cost then counted too.
-   */
-  async function followSpend(posted: PostedSpend): Promise<void> {
+  /** Enters a run and says which lines it has crossed, before another one is entered. */
+  function enterRunSpend(runId: string): PostedSpend | null {
+    const posted = postRunSpend(runId);
     // Last month's lines are of no interest any more.
-    if (posted.occurredAt >= currentMonthlyWindow(now()).startAt) {
+    if (posted && posted.occurredAt >= currentMonthlyWindow(now()).startAt) {
       for (const policy of posted.policies) announceLines(policy, posted.amountUsd);
     }
-    await reevaluateCompanyPause(posted.companyId, posted.employeeId);
+    return posted;
   }
 
+  /**
+   * The pause and the requests must match also when a run has crossed no line: others may
+   * have asked while it ran, and what it cost then counted too.
+   */
   async function recordRunSpend(runId: string): Promise<void> {
-    const posted = postRunSpend(runId);
-    if (posted) await followSpend(posted);
+    const posted = enterRunSpend(runId);
+    if (posted) await reevaluateCompanyPause(posted.companyId, [posted]);
   }
 
   /** Enters what is missing of a workspace. Every look at a budget begins with it. */
@@ -435,16 +439,18 @@ export function createBudgetGovernanceService(
     const settled: PostedSpend[] = [];
     try {
       for (const runId of runsRepo.listUnposted(companyId)) {
-        const posted = postRunSpend(runId);
+        const posted = enterRunSpend(runId);
         if (posted) settled.push(posted);
       }
     } catch (err) {
       logger.error('[budgets] what a run cost could not be entered:', err);
       isSettled = false;
     }
-    void (async () => {
-      for (const posted of settled) await followSpend(posted);
-    })().catch((err) => logger.warn('[budgets] could not follow what a run cost', err));
+    if (settled.length > 0) {
+      void reevaluateCompanyPause(companyId, settled).catch((err) =>
+        logger.warn('[budgets] could not follow what a run cost', err),
+      );
+    }
     return isSettled;
   }
 
