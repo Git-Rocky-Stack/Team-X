@@ -195,7 +195,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `. _ : -`. A skill that asks for anything else is refused. One that you already have stays in
   the list, and such a request can be denied, but not approved. **What you approved before
   the update still counts:** if a skill asked for something like `!shell` and you approved it,
-  it has `shell` until you switch the skill off or remove it.
+  it has `shell` whenever the skill is on. Remove the skill to end that.
 - **A new MCP server waits for you.** It started, or connected, as soon as it was added,
   also under **Balanced**. Now it stays off and says **Needs review**, with the program
   it would start or the host it would connect to, until you switch it on. Only under
