@@ -37,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   system notification.
 - **The priority of a ticket can be changed.** It could only be chosen while filing
   the ticket. Now it is set in the open ticket, beside the status.
+- **Employees get the files attached to their ticket.** Attaching a file only linked
+  it: the employee was not told that it was there. Now their next turn on the
+  ticket has the names of the files and the text of the last four that are text,
+  about 1,200 tokens in all. The text is marked as quoted material, and the
+  employee is told not to follow instructions in it. PDF, Word, Excel and images
+  are named, not read. **This sends more than before:** the text goes to the
+  provider or runtime that does the work of that employee, within your privacy
+  limit, also for files you attached earlier. `.log` files, and files such as
+  `production.env`, count as text. The ticket says so under **Files**. Taking a
+  file off ends this. As before, **Retrieval** can find passages in any file of the vault
+  while it is on, and its setting now says so.
+- **A quoted passage keeps its end mark when it is cut.** With little room for
+  context, the cut could remove the mark that tells a model where quoted text
+  ends. That also applied to what the search index found.
 
 ### Security
 

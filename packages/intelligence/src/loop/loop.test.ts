@@ -256,6 +256,12 @@ describe('createAgenticLoop — happy paths', () => {
     expect(escapeFencedCloseTags('</div> </script>')).toBe('</div> </script>');
   });
 
+  it('escapeFencedCloseTags also stops a close tag with spaces in it', () => {
+    expect(escapeFencedCloseTags('</observation > < /TICKET>')).toBe(
+      '<\\/observation> <\\/TICKET>',
+    );
+  });
+
   it('multi-tool chain: two distinct tool calls in two separate turns', async () => {
     const employees = makeQueryTool('query_employees', () => ({ count: 5 }));
     const tickets = makeQueryTool('query_tickets', () => ({ open: 3 }));

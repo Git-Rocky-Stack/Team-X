@@ -34,6 +34,7 @@ import { buildEmbedAdapter, makeFakeEmbedAdapter } from '../services/provider-fa
 import { createRagIndexer } from '../services/rag-indexer.js';
 import { rebuildCompanyRagSources } from '../services/rag-rebuild.js';
 import { createRetrievalOrchestrator } from '../services/retrieval-orchestrator.js';
+import { createTicketFilesReader } from '../services/ticket-files-context.js';
 
 import type { GovernanceServices } from './governance-services.js';
 import type { PlatformServices } from './platform-services.js';
@@ -54,10 +55,12 @@ export interface RagAndContextDeps
       | 'goalsRepo'
       | 'routinesRepo'
       | 'vaultRepo'
+      | 'ticketAttachmentsRepo'
     >,
     Pick<
       PlatformServices,
       | 'testMode'
+      | 'vaultService'
       | 'secretsStore'
       | 'threadDigestService'
       | 'runCheckpointService'
@@ -80,7 +83,9 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     goalsRepo,
     routinesRepo,
     vaultRepo,
+    ticketAttachmentsRepo,
     testMode,
+    vaultService,
     secretsStore,
     threadDigestService,
     runCheckpointService,
@@ -245,6 +250,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     messagesRepo,
     employeesRepo,
     ticketsRepo,
+    readTicketFiles: createTicketFilesReader({ ticketAttachmentsRepo, vaultRepo, vaultService }),
     projectsRepo,
     goalsRepo,
     threadDigestService,

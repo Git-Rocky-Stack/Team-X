@@ -120,6 +120,7 @@ describe.each([
       messagesRepo: repos.messagesRepo,
     });
     assembler = createContextAssemblerService({
+      readTicketFiles: async () => null,
       ...repos,
       threadDigestService,
       runCheckpointService: checkpoints,

@@ -274,13 +274,20 @@ function Attachments({ ticketId, companyId }: { ticketId: string; companyId: str
             The vault is empty. Upload a file there to attach it here.
           </p>
         ) : (
-          <LinkPicker
-            label="Attach a vault file"
-            placeholder="Attach a file from the vault"
-            options={available.map((file) => ({ value: file.id, label: file.originalName }))}
-            onPick={(fileId) => attach.mutate({ ticketId, fileId })}
-            disabled={attach.isPending}
-          />
+          <>
+            <LinkPicker
+              label="Attach a vault file"
+              placeholder="Attach a file from the vault"
+              options={available.map((file) => ({ value: file.id, label: file.originalName }))}
+              onPick={(fileId) => attach.mutate({ ticketId, fileId })}
+              disabled={attach.isPending}
+              describedBy="ticket-files-hint"
+            />
+            <p id="ticket-files-hint" className="text-caption text-muted-foreground">
+              The next time an employee works on this ticket, their provider or runtime gets these
+              names and the text of the last four text files, long ones in part.
+            </p>
+          </>
         )}
         <FormError error={attach.error ?? detach.error} />
       </div>

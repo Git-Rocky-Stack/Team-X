@@ -125,6 +125,7 @@ describe('context assembler service', () => {
     );
 
     const service = createContextAssemblerService({
+      readTicketFiles: async () => null,
       companiesRepo: {
         getById: vi.fn(() =>
           makeCompanyRow({
@@ -316,6 +317,7 @@ describe('context assembler service', () => {
       title: 'CEO',
     });
     const service = createContextAssemblerService({
+      readTicketFiles: async () => null,
       companiesRepo: {
         getById: vi.fn(() =>
           makeCompanyRow({
@@ -457,6 +459,7 @@ describe('context assembler service', () => {
   it('keeps the rest of the context when the search for evidence fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const service = createContextAssemblerService({
+      readTicketFiles: async () => null,
       companiesRepo: { getById: () => makeCompanyRow({ id: 'company-1', name: 'Alpha' }) },
       threadsRepo: {
         getById: () => ({

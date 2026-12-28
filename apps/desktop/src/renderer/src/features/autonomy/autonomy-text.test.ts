@@ -117,6 +117,7 @@ describe('context block titles', () => {
   };
   it.each([
     ['ticket', 'Ticket t1', 't1', 'Fix the installer'],
+    ['ticket', 'Attached files', null, 'Attached files'],
     ['routine', 'Routine Run Morning triage', 'run9', 'Morning triage'],
     ['approval', 'Approval authority-request', 'a1', 'Authority request'],
     ['project', 'Project Onboarding', 'p1', 'Onboarding'],

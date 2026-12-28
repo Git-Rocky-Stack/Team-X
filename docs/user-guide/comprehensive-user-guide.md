@@ -1711,6 +1711,11 @@ who Team-X wakes when a human comments.
 Vault files linked to this ticket: source material in, agent-created
 deliverables out. Pick a file from **Attach a file from the vault** to link it.
 
+The next time an employee works on the ticket, their provider or runtime gets the
+names and the text of the last four text files, about 1,200 tokens in all. PDF,
+Word, Excel and images cannot be read. See
+[What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
+
 ### Discussion Thread
 
 The full conversation history. Your messages are labeled "You"; employee
@@ -1952,7 +1957,7 @@ Press Ctrl+K → "Mark the auth bug as blocked"
 **From vault:**
 1. Open the ticket → **Files**
 2. Pick a file from **Attach a file from the vault**
-3. File appears in ticket, visible to all participants
+3. File appears in ticket. Employees get its name, and its text if it is one of the last four text files, the next time they work on the ticket
 
 **Agent-created files:**
 When an employee creates a deliverable (code, doc, design):

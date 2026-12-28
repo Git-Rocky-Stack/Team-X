@@ -117,6 +117,7 @@ describe.each([
       slots: 4,
       ...(memory && {
         contextAssemblerService: createContextAssemblerService({
+          readTicketFiles: async () => null,
           ...repos,
           threadDigestService,
           runCheckpointService,

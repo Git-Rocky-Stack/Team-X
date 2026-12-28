@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import '@/components/console/test-setup';
 
-import type { Ticket, UpdateTicketRequest } from '@team-x/shared-types';
+import type { Ticket, UpdateTicketRequest, VaultFile } from '@team-x/shared-types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
@@ -91,4 +91,26 @@ it('changes the priority of a ticket after it was filed', async () => {
   expect(update).toHaveBeenCalledExactlyOnceWith({ ticketId: 'tick-1', priority: 'critical' });
   expect(await screen.findByText(/Critical priority/)).toBeInTheDocument();
   expect(screen.getByLabelText('Priority')).toHaveDisplayValue('Critical');
+});
+
+it('says on the ticket who gets the attached files', async () => {
+  installBridge({
+    tickets: {
+      get: async () => ({
+        ...ticket(),
+        assignee: null,
+        participants: [],
+        messages: [],
+        openingMessageId: null,
+      }),
+      listAttachments: async () => [],
+    },
+    vault: { list: async () => [{ id: 'file-1', originalName: 'brief.md' } as VaultFile] },
+  });
+  renderView(<TicketDetailPanel ticketId="tick-1" employees={[]} />);
+
+  const picker = await screen.findByLabelText('Attach a vault file');
+  expect(picker).toHaveAccessibleDescription(
+    'The next time an employee works on this ticket, their provider or runtime gets these names and the text of the last four text files, long ones in part.',
+  );
 });

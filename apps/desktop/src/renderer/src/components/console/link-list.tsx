@@ -70,15 +70,25 @@ interface LinkPickerProps {
   options: { value: string; label: string }[];
   onPick: (value: string) => void;
   disabled: boolean;
+  /** The id of a text that says what linking does. */
+  describedBy?: string;
 }
 
 /** Choosing an option links it at once; there is nothing else to confirm. */
-export function LinkPicker({ label, placeholder, options, onPick, disabled }: LinkPickerProps) {
+export function LinkPicker({
+  label,
+  placeholder,
+  options,
+  onPick,
+  disabled,
+  describedBy,
+}: LinkPickerProps) {
   if (options.length === 0) return null;
   return (
     <NativeSelect
       value=""
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onChange={(event) => onPick(event.target.value)}
     >

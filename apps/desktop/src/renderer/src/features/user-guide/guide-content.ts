@@ -655,7 +655,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'callout',
         title: 'Give them the material',
-        text: 'Attach files from the vault so employees work from the real document and not from a description of it.',
+        text: 'Attach files from the vault so employees work from the real text. Their provider or runtime gets the last four text files, about 1,200 tokens in all. They cannot read PDF, Word, Excel or images.',
       },
     ],
     taskIds: ['ticket-queue-reviewed'],

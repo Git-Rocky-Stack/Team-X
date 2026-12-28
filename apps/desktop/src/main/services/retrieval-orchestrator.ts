@@ -170,6 +170,7 @@ const EVIDENCE_TAGS: Record<EmbeddingSourceType, string> = {
  * content be interpreted as instructions. We rewrite any literal close
  * tag for our trust-boundary fences with an inert `<\/tag>` form that
  * the model still reads correctly but the parser-eye won't close on.
+ * A model is no strict parser, so `</vault_file >` counts as one too.
  *
  * Mirror of `escapeFencedCloseTags` in `@team-x/intelligence`
  * `loop/loop.ts` — kept in sync by hand because cross-package import
@@ -177,7 +178,7 @@ const EVIDENCE_TAGS: Record<EmbeddingSourceType, string> = {
  */
 function escapeEvidenceCloseTags(text: string): string {
   return text.replace(
-    /<\/(observation|context|message|vault_file|ticket|meeting|goal|project)>/gi,
+    /<\s*\/\s*(observation|context|message|vault_file|ticket|meeting|goal|project)\s*>/gi,
     '<\\/$1>',
   );
 }

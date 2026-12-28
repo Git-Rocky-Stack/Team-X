@@ -93,6 +93,23 @@ Files in the vault can be linked to tickets:
 
 Attached files are listed by name in the ticket.
 
+### What Employees Get of Them
+
+The next time an employee works on the ticket, they are given:
+
+- **The names** of the attached files, up to ten
+- **The text** of the last four that are text: plain text, Markdown, CSV, JSON, XML, YAML, code and logs
+
+All texts together take up about 1,200 tokens. Longer ones are cut, and the employee is told which. PDF, Word, Excel and images cannot be read: the employee is given the name and is told so. The same goes for a file that is no longer in the vault folder.
+
+**Where the text goes:** with the work, to the provider or runtime of this employee. Your privacy limit applies as always. Look at what is in a file before you attach it: `.log` files, and files such as `production.env`, count as text.
+
+**Orders inside a file:** the text is marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. Say in the ticket or in a comment what to do with a file.
+
+**Files that are not attached:** employees can get passages of them too. While **Add context to prompts** is on (**Settings → Providers → Retrieval**, on from the start), Team-X also looks in the vault for text that fits the question, attached or not. Delete a file from the vault if no employee may ever get it.
+
+The text is the one from the upload. If you edit the file in the vault folder later, upload it again. Attaching a file wakes nobody: write a comment when you want an answer.
+
 ### Detaching Files
 
 To remove an attachment:

@@ -121,7 +121,7 @@ Team-X is local-first. There is no Team-X server and no Team-X staff with access
 - **Privacy-tier filtering:** the provider router lets you restrict which provider tiers (Local, Open-Source Cloud, Proprietary Cloud) your agents may use, so sensitive work can be pinned to local models.
 - **Append-only audit log:** every action is recorded in a local, filterable audit log you can review and export.
 
-What leaves your machine is exactly what you send to whichever LLM provider you configure, governed by that provider's own data policy. Run local Ollama models to keep everything on-device.
+What leaves your machine is what your employees and the other AI features send to the LLM providers and runtimes you configure, governed by their own data policies. For a ticket that includes [the text of files attached to it](./using-the-vault.md#what-employees-get-of-them). Run local Ollama models to keep everything on-device.
 
 ### Where is my data stored?
 
