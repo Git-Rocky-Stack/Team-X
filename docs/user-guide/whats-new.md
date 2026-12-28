@@ -21,6 +21,7 @@ These changes are in the source code. No release has them yet.
 - **The priority of a ticket can be changed** in the open ticket, and the audit log records the old and the new one.
 - **The command palette keeps the priority and the description of a new ticket.** "File a P0 bug" makes a critical ticket. Until now both were dropped.
 - **A suggestion of the Copilot is a button only when it can run.** The insight shows every text the action will use, and a task for the agent always asks you first. Any other suggestion is a line of text.
+- **Nothing inside Team-X waits for the network any more.** Records load without one, and a command is not held back to run later.
 - **A run of the Copilot can be stopped in Chat**, also after the palette is closed, and also a question from the Copilot drawer.
 - **A budget says when it cannot count everything.** Work without a known price still cannot reach a cap, but the budget no longer calls itself within budget. An external runtime can report its cost, which then counts.
 
