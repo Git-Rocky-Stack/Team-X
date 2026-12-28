@@ -56,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was lost. Now P0, urgent and blocker become critical, P1 high, P2 medium and P3
   low. A word Team-X does not know becomes medium. The palette names the priority
   and shows the description before you press **Enter**. A new project and a new goal
-  keep their description too.
+  keep their description too. If you name a lead or a goal for a project, or a date
+  for a goal, the palette says that it is not set here.
 - **The palette says who attends a meeting before it starts one.** "Call a meeting
   with Sarah and James about the launch" started one with the first active employee
   alone, and said nothing about it. The reading now names who attends, and says that

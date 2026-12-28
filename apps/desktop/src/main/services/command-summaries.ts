@@ -179,6 +179,26 @@ export function readySummary(
   }
 }
 
+/** What the model hears for a new project or goal although the palette cannot set it. */
+const NOT_SET_HERE: Partial<Record<IntentName, readonly [heard: string, name: string][]>> = {
+  create_project: [
+    ['leadQuery', 'The lead'],
+    ['goalQuery', 'The goal'],
+  ],
+  create_goal: [['deadline', 'The target date']],
+};
+
+/** A sentence about what was named in the command and is not set, or nothing. */
+export function notSetHere(intent: IntentName, heard: Record<string, string>): string {
+  const [first, second] = (NOT_SET_HERE[intent] ?? [])
+    .filter(([key]) => heard[key])
+    .map(([, name]) => name);
+  if (!first) return '';
+  return second
+    ? `. ${first} and ${second.toLowerCase()} are not set here.`
+    : `. ${first} is not set here.`;
+}
+
 /** The question asked before a command that cannot be undone. */
 export function confirmationSummary(
   intent: IntentName,

@@ -54,6 +54,7 @@ import {
   confirmationSummary,
   lookUpNames,
   namesFromResolved,
+  notSetHere,
   readySummary,
   withTitle,
 } from './command-summaries.js';
@@ -299,7 +300,9 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
             kind: 'ready',
             intent: fillResult.intent,
             entities,
-            summary: readySummary(fillResult.intent, entities, names),
+            summary:
+              readySummary(fillResult.intent, entities, names) +
+              notSetHere(fillResult.intent, normalizedIntentResult.entities),
           };
         }
         case 'needs_clarification':

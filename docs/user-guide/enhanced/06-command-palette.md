@@ -215,7 +215,7 @@
 **Entities extracted:**
 - Name (required): "Onboarding Redesign"
 - Description (optional): "to replace the old site" → sets description
-- A lead, a goal and a target date are not kept. To set them, create the project in **Projects**
+- A lead, a goal and a target date are not kept. When you name a lead or a goal, the palette says that it is not set here. To set them, create the project in **Projects**
 
 **Flow:**
 1. Intent classified as `create_project`
@@ -235,7 +235,7 @@
 **Entities extracted:**
 - Title (required): "ship MVP by end of quarter"
 - Description (optional): details beyond the title → sets description
-- A target date is not kept. To set one, create the goal in **Projects**
+- A target date is not kept, and the palette says so when you name one. To set one, create the goal in **Projects**
 
 **Flow:**
 1. Intent classified as `create_goal`

@@ -958,6 +958,37 @@ describe('a project or goal started from the palette', () => {
   );
 });
 
+describe('what a new project or goal does not get from the palette', () => {
+  it.each<[IntentName, Record<string, string>, string]>([
+    ['create_project', { name: 'Atlas', leadQuery: 'Sarah' }, 'The lead is not set here.'],
+    ['create_project', { name: 'Atlas', goalQuery: 'Q3' }, 'The goal is not set here.'],
+    [
+      'create_project',
+      { name: 'Atlas', leadQuery: 'Sarah', goalQuery: 'Q3' },
+      'The lead and the goal are not set here.',
+    ],
+    ['create_goal', { title: 'Ship v2', deadline: 'by Q3' }, 'The target date is not set here.'],
+    ['create_goal', { title: 'Ship v2', deadline: ' ' }, ''],
+    ['create_project', { name: 'Atlas' }, ''],
+    // Neither is asked for here, so nothing is said about it.
+    ['create_ticket', { title: 'Login', leadQuery: 'Sarah', deadline: 'Q3' }, ''],
+  ])('%s with %o', async (intent, entities, note) => {
+    const { svc } = buildService({
+      classifier: makeClassifier({ intent, entities }),
+      slotFiller: createSlotFiller(),
+    });
+    const read = await svc.parse('words', CTX);
+    if (read.kind !== 'ready') throw new Error(`read as ${read.kind}`);
+    const what = { create_project: 'Start project: Atlas', create_goal: 'Set goal: Ship v2' };
+    const said = intent in what ? what[intent as keyof typeof what] : 'File ticket: Login';
+    expect(read.summary).toBe(note ? `${said}. ${note}` : said);
+    // The words themselves go no further.
+    for (const key of ['leadQuery', 'goalQuery', 'deadline']) {
+      expect(read.entities).not.toHaveProperty(key);
+    }
+  });
+});
+
 describe('a meeting called from the palette', () => {
   const FORMER = { id: 'emp-0', name: 'Lee Hart', title: 'CEO', status: 'fired' };
   const ADA = { id: 'emp-1', name: 'Ada Reyes', title: 'Designer', status: 'active' };
