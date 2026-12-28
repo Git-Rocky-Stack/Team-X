@@ -381,11 +381,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Retrieval looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt. It needs a provider that can make embeddings. Switch it on in Settings, Providers, then restart Team-X.',
+        text: 'Retrieval looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, the text of vault files goes to that provider, and employees can get passages of any file, attached to their ticket or not.',
       },
       {
         kind: 'paragraph',
-        text: 'Enhanced AI builds on retrieval and does nothing while it is off. Its switches apply to every workspace.',
+        text: 'Enhanced AI builds on retrieval and does nothing until that runs. Its switches apply to every workspace.',
       },
       {
         kind: 'terms',
@@ -1032,7 +1032,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Search misses things',
-            text: 'Retrieval is off, too strict, or the index needs a rebuild.',
+            text: 'Retrieval has no provider or model, is off or too strict, or the index needs a rebuild.',
           },
           {
             term: 'Copilot is silent',

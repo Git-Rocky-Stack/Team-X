@@ -3865,10 +3865,13 @@ Open **Settings → App → Performance**:
 
 ### RAG Configuration
 
-**RAG** (Retrieval-Augmented Generation) improves agent responses with your vault data.
+**RAG** (Retrieval-Augmented Generation) looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt.
+
+**It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, the text of vault files, messages and tickets goes to that provider, and employees can get passages of any file in the workspace, attached to their ticket or not. Your privacy limit applies to the embedding provider too.
 
 **Settings → Providers → Retrieval:**
 - **Add context to prompts**: Turns retrieval on or off
+- **Embedding provider** and **Embedding model**: What makes the index. While one of them is automatic, nothing is looked up
 - **Matches per run**: How many passages to look up
 - **Match strictness**: How close a passage must be to count
 - **Context size**: Tokens the added passages may use

@@ -297,8 +297,11 @@ describe('RagIndexer', () => {
     });
   });
 
-  it('deletes embeddings when delete events arrive', async () => {
-    const deps = makeDeps();
+  it.each([
+    ['on', true],
+    ['off', false],
+  ])('deletes embeddings when delete events arrive while Retrieval is %s', async (_, isOn) => {
+    const deps = makeDeps({ isEnabled: () => isOn });
     const indexer = createRagIndexer(deps);
     indexer.start();
 

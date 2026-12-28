@@ -106,7 +106,7 @@ All texts together take up about 1,200 tokens. Longer ones are cut, and the empl
 
 **Orders inside a file:** the text is marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. Say in the ticket or in a comment what to do with a file.
 
-**Files that are not attached:** employees can get passages of them too. While **Add context to prompts** is on (**Settings → Providers → Retrieval**, on from the start), Team-X also looks in the vault for text that fits the question, attached or not. Delete a file from the vault if no employee may ever get it.
+**Files that are not attached:** Team-X puts them into no prompt, unless you set up Retrieval. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the text of vault files goes to that provider, and employees can get passages of any file in the workspace, attached or not. Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off.
 
 The text is the one from the upload. If you edit the file in the vault folder later, upload it again. Attaching a file wakes nobody: write a comment when you want an answer.
 

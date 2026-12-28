@@ -1,3 +1,5 @@
+import type { SettingsGetRagConfigResponse } from '@team-x/shared-types';
+
 import { SelectSetting, SettingRows, SwitchSetting, TextSetting } from './setting-row.js';
 import { SettingsPlate } from './settings-plate.js';
 import { useProviderOptions } from './use-provider-options.js';
@@ -8,10 +10,16 @@ import { useProviders } from '@/hooks/use-providers.js';
 import { useRagConfig } from '@/hooks/use-rag.js';
 
 /** Why none of this is running, or null while it is. */
-function inactiveReason(retrievalOff: boolean, noProvider: boolean): string | null {
+function inactiveReason(
+  retrieval: SettingsGetRagConfigResponse | undefined,
+  noProvider: boolean,
+): string | null {
   if (noProvider) return 'Nothing here runs until a provider is switched on.';
-  if (retrievalOff) {
+  if (retrieval?.ragEnabled === false) {
     return 'Nothing here runs while retrieval is off. Switch it on, then restart Team-X.';
+  }
+  if (retrieval?.embeddingProvider === 'auto' || retrieval?.embeddingModel === 'auto') {
+    return 'Nothing here runs until retrieval has a provider and a model. Choose them, then restart Team-X.';
   }
   return null;
 }
@@ -24,7 +32,7 @@ export function EnhancedAiSection() {
   const { values, set } = useSettingsDraft(configQuery.data, saveConfig.mutateAsync);
   const providerOptions = useProviderOptions(values?.llmProvider);
   const inactive = inactiveReason(
-    ragConfig?.ragEnabled === false,
+    ragConfig,
     providers !== undefined && !providers.some((provider) => provider.enabled),
   );
 

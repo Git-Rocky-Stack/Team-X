@@ -141,6 +141,27 @@ describe('switches', () => {
 });
 
 describe('Enhanced AI', () => {
+  it.each([
+    ['provider', { embeddingProvider: 'auto', embeddingModel: 'nomic-embed-text' }],
+    ['model', { embeddingProvider: 'ollama-local', embeddingModel: 'auto' }],
+  ])('says that nothing runs while retrieval has no %s', async (_, chosen) => {
+    ragConfig = { ...ragConfig, ragEnabled: true, ...chosen };
+    renderSection(<EnhancedAiSection />);
+    expect(await screen.findByText(/nothing here runs until retrieval has/i)).toBeVisible();
+  });
+
+  it('says nothing of the kind once retrieval has both', async () => {
+    ragConfig = {
+      ...ragConfig,
+      ragEnabled: true,
+      embeddingProvider: 'ollama-local',
+      embeddingModel: 'nomic-embed-text',
+    };
+    renderSection(<EnhancedAiSection />);
+    expect(await screen.findByLabelText('Query expansion')).toBeVisible();
+    expect(screen.queryByText(/nothing here runs/i)).toBeNull();
+  });
+
   it('says why nothing runs while retrieval is off, or no provider is on', async () => {
     ragConfig = { ...ragConfig, ragEnabled: false };
     const { unmount } = renderSection(<EnhancedAiSection />);

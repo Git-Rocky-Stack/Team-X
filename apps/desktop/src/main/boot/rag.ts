@@ -282,7 +282,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
 export interface RagIndexerDeps
   extends Pick<
       Repositories,
-      'threadsRepo' | 'meetingsRepo' | 'goalsRepo' | 'projectsRepo' | 'vaultRepo'
+      'embeddingsRepo' | 'threadsRepo' | 'meetingsRepo' | 'goalsRepo' | 'projectsRepo' | 'vaultRepo'
     >,
     Pick<PlatformServices, 'bus'>,
     Pick<GovernanceServices, 'ticketsRepo'>,
@@ -296,6 +296,7 @@ export function startRagIndexer(deps: RagIndexerDeps): void {
     bus,
     ragService,
     reportEmbeddingFailure,
+    embeddingsRepo,
     threadsRepo,
     meetingsRepo,
     ticketsRepo,
@@ -307,15 +308,15 @@ export function startRagIndexer(deps: RagIndexerDeps): void {
   // ---- RAG indexer: subscribes to the event bus, indexes on write --------
   //
   // Constructed after the orchestrator so `bus` is fully wired. When
-  // ragService is null the indexer's service callbacks are no-ops,
-  // so the subscription itself is cheap — `isEnabled()` short-circuits
-  // every event dispatch and nothing hits the embeddings table.
+  // ragService is null nothing is indexed, because `isEnabled()` stops it.
+  // Deletions go on: a source that is gone must not wait in the table for
+  // the day Retrieval is on again.
   const ragIndexer = createRagIndexer({
     bus,
     service: {
       indexSource: async (input) => (ragService !== null ? ragService.indexSource(input) : 0),
       retrieve: async (input) => (ragService !== null ? ragService.retrieve(input) : []),
-      deleteBySource: (id) => (ragService !== null ? ragService.deleteBySource(id) : 0),
+      deleteBySource: (id) => (ragService ?? embeddingsRepo).deleteBySource(id),
     },
     // messagesRepo has no `getById` — pull the single row directly via
     // the shared drizzle handle. Scoped inline so there is no need to

@@ -57,8 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider or runtime that does the work of that employee, within your privacy
   limit, also for files you attached earlier. `.log` files, and files such as
   `production.env`, count as text. The ticket says so under **Files**. Taking a
-  file off ends this. As before, **Retrieval** can find passages in any file of the vault
-  while it is on, and its setting now says so.
+  file off ends this. Files that are not attached stay
+  out of it, unless you set up **Retrieval** (see below).
+- **The app says what Retrieval does.** Its switch is on in a new install, but nothing
+  is looked up or sent until you choose an embedding provider and a model and restart
+  Team-X. Then the text of vault files goes to that provider, and employees can get
+  passages of any file in the workspace, attached to their ticket or not. This is how
+  it was before. The settings, the guides and the README did not say it.
+- **What you delete leaves the search index.** A file, goal or project that was deleted
+  while Retrieval was off stayed in it, and an employee could still be given its text
+  after Retrieval was switched on again. Passages of things that are gone are now
+  skipped too.
 - **A quoted passage keeps its end mark when it is cut.** With little room for
   context, the cut could remove the mark that tells a model where quoted text
   ends. That also applied to what the search index found.
