@@ -42,12 +42,13 @@ describe('makeOllamaEmbedAdapter', () => {
     ['http://localhost:11434/api/'],
     ['http://localhost:11434/'],
     ['http://localhost:11434'],
+    ['http://localhost:11434/v1'],
   ])('posts to /api/embed once for a base URL of %s', async (baseURL) => {
     expect(await requestedUrl(baseURL)).toBe('http://localhost:11434/api/embed');
   });
 
-  it('defaults to the local instance', async () => {
-    expect(await requestedUrl()).toBe('http://127.0.0.1:11434/api/embed');
+  it('defaults to the server that a chat uses', async () => {
+    expect(await requestedUrl()).toBe('http://localhost:11434/api/embed');
   });
 
   it('returns the vectors in order', async () => {
@@ -70,7 +71,7 @@ describe('makeOllamaEmbedAdapter', () => {
       fetchImpl: (async () => jsonResponse({ error: 'model "m" not found' }, 404)) as typeof fetch,
     });
     await expect(adapter.embed(['a'])).rejects.toThrow(
-      'The request to Ollama at http://127.0.0.1:11434 failed with status 404: model "m" not found',
+      'The request to Ollama at http://localhost:11434 failed with status 404: model "m" not found',
     );
   });
 
@@ -94,7 +95,7 @@ describe('makeOllamaEmbedAdapter', () => {
       timeoutMs: 20,
     });
     await expect(adapter.embed(['a'])).rejects.toThrow(
-      'No answer in time from Ollama at http://127.0.0.1:11434.',
+      'No answer in time from Ollama at http://localhost:11434.',
     );
   });
 });

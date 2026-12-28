@@ -64,7 +64,9 @@ each embedding is held against the ceiling of that moment. Under a `local`
 ceiling it also asks Ollama's `/api/show` where the model runs, refuses it unless
 the server says that it runs there, and follows no redirect. A `custom-openai`
 provider is first asked `/api/version`, and then for its list of models, to find
-an Ollama behind it. This is new after v3.6.0. A new adapter has to pass its
+an Ollama behind it. A server that answers a question with 408, 429, or 5xx cannot
+do so now: that answer is passed on as the answer to the request, and nothing is
+sent. This is new after v3.6.0. A new adapter has to pass its
 `fetch` option on, or its requests are not checked.
 
 Set the ceiling via `settings.setPrivacy`:

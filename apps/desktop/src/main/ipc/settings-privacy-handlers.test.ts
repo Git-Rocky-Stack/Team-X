@@ -157,6 +157,7 @@ describe('settings.getPrivacy IPC handler', () => {
           providerName: 'Ollama (Local)',
           model: 'gpt-oss:120b-cloud',
           use: 'default',
+          reason: 'cloud',
         },
       ]);
       expect(result.blockedProviders.map((p) => p.id)).toEqual(['anthropic', 'groq']);
@@ -179,7 +180,18 @@ describe('settings.getPrivacy IPC handler', () => {
       const baseUrl = 'https://ollama.com/api';
       const { blockedModels } = await read('local', withDefault('', { baseUrl }));
 
-      expect(blockedModels).toMatchObject([{ model: 'llama3.1:8b', use: 'default' }]);
+      expect(blockedModels).toMatchObject([
+        { model: 'llama3.1:8b', use: 'default', reason: 'cloud' },
+      ]);
+    });
+
+    it('says when it is the address that nobody can read', async () => {
+      const baseUrl = 'localhost:11434/api';
+      const { blockedModels } = await read('local', withDefault('', { baseUrl }));
+      const named = await read('local', withDefault('gpt-oss:120b-cloud', { baseUrl }));
+
+      expect(blockedModels).toMatchObject([{ model: 'llama3.1:8b', reason: 'address' }]);
+      expect(named.blockedModels).toMatchObject([{ reason: 'cloud' }]);
     });
 
     it('stops retrieval when the index is made with it', async () => {

@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The palette no longer offers to end a meeting that has ended.**
 - **The palette says who a new ticket is assigned to** before you file it, and
   offers meetings by what they are about instead of by an internal id.
+- **The search index finds Ollama where a chat does**, also when the provider has no
+  address, or one that ends in `/v1`.
 
 ### Security
 
@@ -36,13 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   search index and **Test connection**. Such a request is refused before it
   leaves Team-X, and the message says what to do.
 - **A cloud model under another name is found too.** Under Local Only, Team-X asks
-  the Ollama server where a model runs before each request, and refuses when the
-  answer is missing or unclear. It also asks an OpenAI-compatible provider in the
+  the Ollama server where a model runs before each request, and sends nothing when
+  the answer is missing or unclear. It also asks an OpenAI-compatible provider in the
   Local tier whether it is an Ollama. Any model with `cloud` in its name counts
   as a cloud model, and so does everything at `ollama.com`, however the address
   is written.
-- **A lower limit stops a turn at its next request.** The limit was checked when a
-  turn began, so the later requests of a turn with tools went out under the old
+- **A lower limit stops a turn at its next request.** A chat or a ticket was checked
+  when a turn began, so the later requests of a turn with tools went out under the old
   one. Now every request is checked, for every provider and all three limits, and
   an external runtime is checked again right before it starts. What is already
   sent, or already running, cannot be called back.

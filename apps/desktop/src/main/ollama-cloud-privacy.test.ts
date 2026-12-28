@@ -453,7 +453,7 @@ describe('Local Only and the server that Ollama runs on', () => {
   });
 
   it.each([
-    ['an error', 500, '{"error":"boom"}', 'HTTP 500'],
+    ['an error that stays', 400, '{"error":"boom"}', 'HTTP 400'],
     ['a page of another program', 200, '<html></html>', 'did not say'],
     ['a reply without the details of a model', 200, '{"ok":true}', 'did not say'],
     ['a list', 200, '[]', 'did not say'],
@@ -517,8 +517,18 @@ describe('Local Only and the server that Ollama runs on', () => {
     await new Promise((resolve) => closed.close(resolve));
     setProvider({ baseUrl: `http://127.0.0.1:${port}/api` });
     const told = await run('a chat with an employee', LOCAL);
-    expect(told).toContain(`Team-X could not ask Ollama where "${LOCAL}" runs`);
+    expect(told).toBe(
+      `Could not reach Ollama at http://127.0.0.1:${port}. Start it, then try again.`,
+    );
     expect(told).not.toContain('Local Only');
+  });
+
+  it('shows the error of a server that cannot answer now, and no way around the limit', async () => {
+    show = () => ({ status: 500, body: '{"error":{"message":"The disk is full."}}' });
+    const told = await chat();
+    expect(sent()).toEqual([]);
+    expect(told).toContain('The disk is full.');
+    expect(told).not.toMatch(/Local Only|privacy/i);
   });
 
   it('looks at the limit and the model again when the call goes out', async () => {

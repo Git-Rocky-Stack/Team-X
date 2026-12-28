@@ -6,10 +6,11 @@
  */
 
 import type { EmbedAdapter } from '../embed.js';
-import { postEmbedRequest, withoutTrailingSlashes } from './embed-request.js';
+import { postEmbedRequest } from './embed-request.js';
+import { ollamaServer } from './ollama.js';
 
 export interface OllamaEmbedAdapterOptions {
-  /** With or without the `/api` the chat provider's base URL ends in. */
+  /** As for a chat: with or without `/api`. Defaults to this computer. */
   baseURL?: string;
   model: string;
   dimension: number;
@@ -17,13 +18,8 @@ export interface OllamaEmbedAdapterOptions {
   timeoutMs?: number;
 }
 
-function embedUrl(baseURL: string): string {
-  const root = withoutTrailingSlashes(baseURL).replace(/\/api$/, '');
-  return `${root}/api/embed`;
-}
-
 export function makeOllamaEmbedAdapter(opts: OllamaEmbedAdapterOptions): EmbedAdapter {
-  const url = embedUrl(opts.baseURL ?? 'http://127.0.0.1:11434');
+  const url = `${ollamaServer(opts.baseURL)}/api/embed`;
 
   return {
     model: opts.model,

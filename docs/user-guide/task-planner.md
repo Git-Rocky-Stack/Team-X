@@ -134,7 +134,7 @@ The `task-planner.spec.ts` E2E spec asserts the write-side gate fires AND that t
 
 The Task Planner inherits every invariant the rest of the loop honors:
 
-- **Provider router is the only LLM touch-point**: the loop's `decompose_project` calls run on whatever provider the actor (typically the `system-agent`) is configured for. With Ollama at the Local privacy tier, no decomposition data leaves your machine
+- **Provider router is the only LLM touch-point**: the loop's `decompose_project` calls run on whatever provider the actor (typically the `system-agent`) is configured for. With a model that Ollama runs on this computer, no decomposition data leaves your machine
 - **Orchestrator is the only scheduler**: the pause-aware wrapper from M31 still applies. Calling a meeting mid-decomposition pauses the loop's provider calls until the meeting ends
 - **Append-only event stream**: every write surfaces six event types (`plan.proposed` / `task.delegation_pending` / `task.delegated` / `task.escalated` / `review.requested` / `review.completed`) on the bus. They show up in the **Audit** tab with planner-aware chips and per-event payload summaries (subtask count, assignee, outcome, escalation reason)
 - **Cross-company isolation**: the loop's actor resolution rejects any `employeeId` that does not belong to the requested `companyId`, so a planner run can never write to another workspace

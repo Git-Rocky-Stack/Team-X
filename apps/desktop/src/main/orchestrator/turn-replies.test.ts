@@ -73,6 +73,19 @@ describe('describeToolsUsed', () => {
     );
   });
 
+  it('marks a tool that never worked, and none that worked once', () => {
+    const results = [
+      failed('run_command'),
+      failed('read_file'),
+      called('read_file', {}),
+      called('create_document', {}),
+      failed('create_document'),
+    ];
+    expect(describeToolsUsed(results)).toBe(
+      'Before that, this turn had used these tools, and what they did stays: run command (failed), read file, create document.',
+    );
+  });
+
   it('says nothing when no tool has run', () => expect(describeToolsUsed([])).toBeNull());
 });
 

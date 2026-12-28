@@ -59,6 +59,7 @@ const CLOUD_DEFAULT = {
   providerName: 'Ollama (Local)',
   model: 'gpt-oss:120b-cloud',
   use: 'default',
+  reason: 'cloud',
 } as const;
 
 let getPrivacy: ReturnType<typeof vi.fn>;
@@ -168,6 +169,22 @@ describe('PrivacySection — blocked-provider readout', () => {
     ).toBeVisible();
     expect(within(well).queryByText('Clear')).toBeNull();
     expect(within(well).queryByText(/Employees on these providers/)).toBeNull();
+  });
+
+  it('says that it cannot read an address, and nothing of cloud models', async () => {
+    const unreadable = { ...CLOUD_DEFAULT, model: 'llama3.1:8b', reason: 'address' } as const;
+    getPrivacy.mockResolvedValue(
+      makePrivacy({ blockedProviders: [], blockedModels: [unreadable] }),
+    );
+    const { container } = renderSection();
+    const well = await blockedWell(container);
+
+    expect(
+      within(well).getByText(
+        'Team-X cannot read the address of Ollama (Local), so it cannot tell where its models run, and Local Only blocks them. Add the provider again with an address that starts with http:// or https://.',
+      ),
+    ).toBeVisible();
+    expect(within(well).queryByText(/Ollama's servers/)).toBeNull();
   });
 
   it('says what happens to retrieval when the tier refuses its model', async () => {

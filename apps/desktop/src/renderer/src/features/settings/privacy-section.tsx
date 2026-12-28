@@ -103,6 +103,9 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
   const tierLabel = TIERS.find((tier) => tier.value === maxTier)?.label ?? maxTier;
   const retrieval = blockedProviders.find((entry) => entry.id === retrievalEmbeddingProviderId);
   const retrievalModel = blockedModels.find((entry) => entry.use === 'retrieval');
+  const unreadable = new Set(
+    blockedModels.filter(({ reason }) => reason === 'address').map((entry) => entry.providerName),
+  );
   const retrievalName = retrieval?.name ?? retrievalModel?.providerName;
 
   return (
@@ -120,12 +123,17 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
               allowed provider or raise the tier.
             </p>
           ) : null}
-          {blockedModels.length > 0 ? (
+          {blockedModels.some(({ reason }) => reason === 'cloud') ? (
             <p className="max-w-[72ch] text-body-sm">
               Cloud models run on Ollama&apos;s servers, and {tierLabel} blocks them. Whoever uses
               one will refuse to run. Choose a model that runs on your own server or raise the tier.
             </p>
           ) : null}
+          {[...unreadable].map((name) => (
+            <p key={name} className="max-w-[72ch] text-body-sm">
+              {`Team-X cannot read the address of ${name}, so it cannot tell where its models run, and ${tierLabel} blocks them. Add the provider again with an address that starts with http:// or https://.`}
+            </p>
+          ))}
           {retrievalName ? (
             <p className="max-w-[72ch] text-body-sm">
               Retrieval embeds through {retrievalName}: chats keep ticket, goal, project and vault

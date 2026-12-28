@@ -93,9 +93,16 @@ function describeToolFailure({ toolName, result }: CompletedToolResult): string 
 
 /** What a turn did before a limit stopped it, for a person who reads only the reason. */
 export function describeToolsUsed(toolResults: CompletedToolResult[]): string | null {
-  const names = new Set(toolResults.map(({ toolName }) => readableToolName(toolName)));
-  if (names.size === 0) return null;
-  return `Before that, this turn had used these tools, and what they did stays: ${[...names].join(', ')}.`;
+  if (toolResults.length === 0) return null;
+  const hasWorked = new Map<string, boolean>();
+  for (const { toolName, result } of toolResults) {
+    const didFail = isRecord(result) && result.success === false;
+    hasWorked.set(toolName, hasWorked.get(toolName) || !didFail);
+  }
+  const names = [...hasWorked].map(
+    ([toolName, worked]) => `${readableToolName(toolName)}${worked ? '' : ' (failed)'}`,
+  );
+  return `Before that, this turn had used these tools, and what they did stays: ${names.join(', ')}.`;
 }
 
 const CUT_SHORT_NOTE =

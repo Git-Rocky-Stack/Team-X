@@ -18,12 +18,14 @@ import {
 
 import {
   type ModelLocation,
+  NoAnswerError,
+  NotNowError,
   RedirectedError,
   fetchWithoutRedirects,
   locateModel,
 } from './model-location.js';
 
-/** Max-tier names — mirror the Settings → Privacy option labels verbatim. */
+/** Max-tier names. They mirror the Settings → Privacy option labels verbatim. */
 const MAX_TIER_LABEL: Record<PrivacyTier, string> = {
   local: 'Local Only',
   'open-source-cloud': 'Open-Source Cloud',
@@ -52,8 +54,8 @@ const limitLabel = (maxTier: string) => MAX_TIER_LABEL[isPrivacyTier(maxTier) ? 
 
 /**
  * Thrown when Settings → Privacy's max tier forbids the provider a run (or an
- * embedding call) resolved to. The message is user-facing — it reaches the
- * dashboard verbatim through the orchestrator's `work.failed` path — so it
+ * embedding call) resolved to. The message is user-facing: it reaches the
+ * dashboard verbatim through the orchestrator's `work.failed` path. So it
  * names the provider, both tiers, and the two ways out. The structured fields
  * let callers branch without parsing the message.
  */
@@ -64,11 +66,11 @@ export class PrivacyTierViolationError extends Error {
   readonly maxTier: string;
 
   constructor(args: {
-    /** The refused provider — or, for an external runtime profile, its stand-in. */
+    /** The refused provider, or its stand-in for an external runtime profile. */
     provider: Pick<ProviderConfig, 'id' | 'name' | 'privacyTier'>;
     model: string;
     maxTier: string;
-    /** Where the user fixes it — the employee (runs) or Settings → Retrieval (embeddings). */
+    /** Where the user fixes it: the employee (runs) or Settings → Retrieval (embeddings). */
     remedyScope: 'none' | 'employee' | 'retrieval';
     purpose: 'run' | 'embedding' | 'runtime';
     /** Why the provider ranks where it does, when that is not self-evident. */
@@ -108,7 +110,7 @@ export class PrivacyTierViolationError extends Error {
   }
 }
 
-/** `true` when `provider` sits above `maxTier` — the shared, fail-closed rule. */
+/** `true` when `provider` sits above `maxTier`, by the shared, fail-closed rule. */
 export function exceedsPrivacyTier(
   provider: Pick<ProviderConfig, 'privacyTier'>,
   maxTier: string,
@@ -172,7 +174,9 @@ const OWN_SERVER_KINDS: ReadonlySet<string> = new Set(['ollama', 'custom-openai'
  * with tools, and every time the AI SDK repeats one.
  *
  * Under Local Only it also asks the server where the model runs, because a cloud model can have
- * any name, and it follows no redirect. Without a clear answer nothing goes out.
+ * any name, and it follows no redirect. Without a clear answer nothing goes out. When the server
+ * says that it cannot answer now, that is the answer to the request, so whoever sent it reads the
+ * error of the server, and may try again.
  */
 export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof fetch {
   return async (input, init) => {
@@ -191,14 +195,20 @@ export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof f
       }
       return await fetchWithoutRedirects(input, init);
     } catch (err) {
+      if (err instanceof NotNowError) return err.answer;
       throw err instanceof RedirectedError ? redirectRefusal(use, err) : err;
     }
   };
 }
 
-/** The refusal in an error of the AI SDK, which wraps one that stops a repeated request. */
-export function refusalIn(err: unknown): PrivacyTierViolationError | null {
-  if (err instanceof PrivacyTierViolationError) return err;
-  const last = (err as { lastError?: unknown } | null | undefined)?.lastError;
-  return last instanceof PrivacyTierViolationError ? last : null;
+/**
+ * What this file has to say to the person, out of an error of the AI SDK, which wraps an error that
+ * ends a repeated request. The SDK has done the repeating, so it is not left to a caller to see a
+ * lost connection in it and begin again.
+ */
+export function toldBy(err: unknown): Error | null {
+  const last = (err as { lastError?: unknown } | null | undefined)?.lastError ?? err;
+  if (last instanceof PrivacyTierViolationError) return last;
+  const { cause } = (last ?? {}) as { cause?: unknown };
+  return cause instanceof NoAnswerError ? new Error(cause.message, { cause: err }) : null;
 }

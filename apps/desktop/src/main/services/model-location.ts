@@ -4,7 +4,7 @@
  * Ollama passes a request for one of its cloud models on to ollama.com, and such a model can have
  * any name: `ollama cp` and a Modelfile give it one. Only the server knows what is behind a name.
  * So it is asked before work goes to it. The questions carry the name of the model, the key of the
- * provider, and nothing else.
+ * provider when the server wants it, and nothing else.
  */
 
 import { ollamaServer, withoutTrailingSlashes } from '@team-x/provider-router';
@@ -23,13 +23,18 @@ export type ModelLocation =
 export interface ModelQuestion {
   provider: Pick<ProviderConfig, 'kind' | 'name' | 'baseUrl'>;
   model: string;
-  /** What the provider gets with a chat. A proxy may want it with every question. */
+  /** What the provider gets with a chat. */
   apiKey?: string;
   signal?: AbortSignal;
 }
 
-/** A server that has the answer at hand gives it at once. */
-const ANSWER_TIMEOUT_MS = 10_000;
+/**
+ * For all questions of one request together: as long as a chat may wait for its first word. A server
+ * that writes one answer at a time keeps both waiting. It is a little less than the 120 seconds of
+ * a whole turn (`run-agent.ts`), so that the person reads what to do, and not only that it took
+ * too long. A shorter clock of the request itself ends the question too.
+ */
+const ANSWER_TIMEOUT_MS = 110_000;
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
@@ -43,6 +48,24 @@ export class RedirectedError extends Error {
     super(`Redirected to ${target ?? 'another address'}.`);
     this.name = 'RedirectedError';
     this.target = target;
+  }
+}
+
+/** The server cannot answer now. It would say the same to the work, so this is the answer to it. */
+export class NotNowError extends Error {
+  constructor(readonly answer: Response) {
+    super(`The server answered with HTTP ${answer.status}.`);
+    this.name = 'NotNowError';
+  }
+}
+
+const isNotNow = (status: number) => status === 408 || status === 429 || status >= 500;
+
+/** No answer came. The message says what to do, and the cause what went wrong. */
+export class NoAnswerError extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = 'NoAnswerError';
   }
 }
 
@@ -60,18 +83,18 @@ export const fetchWithoutRedirects: typeof fetch = async (input, init) => {
  *
  * Do not ask about a name that `isOllamaCloudModel` knows: Ollama passes that question on.
  *
- * Throws when the server cannot be reached, with the network error as the cause, so that a caller
- * treats it like a chat that did not get through.
+ * Throws a `NoAnswerError` when the server cannot be reached, with the network error as the cause,
+ * so that the AI SDK repeats it like a chat that did not get through, and a `NotNowError` when the
+ * server says that it cannot answer now.
  */
 export async function locateModel(question: ModelQuestion): Promise<ModelLocation> {
-  if (question.provider.kind === 'ollama') return locateOllamaModel(question, 'Ollama');
+  const ask = createAsk(question);
+  if (question.provider.kind === 'ollama') return locateOllamaModel(question, ask);
 
-  const { name, baseUrl } = question.provider;
-  const base = withoutTrailingSlashes(baseUrl ?? '');
-  const kindOfServer = `${name} what kind of server it is`;
-  const version = await ask(question, kindOfServer, `${ollamaServer(base)}/api/version`);
+  const base = withoutTrailingSlashes(question.provider.baseUrl ?? '');
+  const version = await ask(`${ollamaServer(base)}/api/version`);
   if (typeof parseRecord(version.text)?.version === 'string') {
-    return locateOllamaModel(question, name);
+    return locateOllamaModel(question, ask);
   }
   // A server without such a page says so, or shows its usual one. Anything else says nothing.
   if (!version.ok && version.status !== 404 && version.status !== 405) {
@@ -79,7 +102,7 @@ export async function locateModel(question: ModelQuestion): Promise<ModelLocatio
   }
 
   // A proxy can hide that page of an Ollama. The list of models comes the way a chat goes.
-  const list = await ask(question, kindOfServer, `${base}/models`);
+  const list = await ask(`${base}/models`, { isForChats: true });
   const models = list.ok ? listedModels(list.text) : [];
   if (models.length === 0) {
     return unknown(
@@ -94,12 +117,27 @@ export async function locateModel(question: ModelQuestion): Promise<ModelLocatio
   return { at: 'server' };
 }
 
+/** `isForChats`: a page of the API that the chat uses, which gets the key with every request. */
+type Ask = (url: string, how?: { body?: object; isForChats?: boolean }) => Promise<Answer>;
+
+interface Answer {
+  ok: boolean;
+  status: number;
+  text: string;
+}
+
 /** Ollama looks the name up here as it does for a chat, and it loads nothing. */
-async function locateOllamaModel(question: ModelQuestion, server: string): Promise<ModelLocation> {
-  const { provider, model } = question;
-  const url = `${ollamaServer(provider.baseUrl)}/api/show`;
-  const answer = await ask(question, `${server} where "${model}" runs`, url, { model });
-  if (answer.status === 404) return unknown('The Ollama server has no model of that name.');
+async function locateOllamaModel(
+  { provider, model }: ModelQuestion,
+  ask: Ask,
+): Promise<ModelLocation> {
+  const answer = await ask(`${ollamaServer(provider.baseUrl)}/api/show`, { body: { model } });
+  if (provider.kind === 'ollama' && answer.status === 404) {
+    return unknown('The Ollama server has no model of that name.');
+  }
+  if (provider.kind !== 'ollama' && (answer.status === 404 || answer.status === 405)) {
+    return unknown('It answers like an Ollama, but /api/show does not know this model.');
+  }
   if (!answer.ok) return unknown(`The Ollama server answered with HTTP ${answer.status}.`);
 
   const shown = parseRecord(answer.text);
@@ -111,32 +149,53 @@ async function locateOllamaModel(question: ModelQuestion, server: string): Promi
 
 const unknown = (why: string): ModelLocation => ({ at: 'unknown', why });
 
-/** `what` completes "Team-X could not ask ...", for a server that did not answer. */
-async function ask(
-  { apiKey, signal }: ModelQuestion,
-  what: string,
-  url: string,
-  body?: object,
-): Promise<{ ok: boolean; status: number; text: string }> {
+/** Asks the server of one question, with one clock for all it asks. */
+function createAsk({ provider, apiKey, signal }: ModelQuestion): Ask {
   const timeout = AbortSignal.timeout(ANSWER_TIMEOUT_MS);
-  try {
-    const response = await fetchWithoutRedirects(url, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        ...(body ? { 'content-type': 'application/json' } : {}),
-        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-    return { ok: response.ok, status: response.status, text: await response.text() };
-  } catch (err) {
-    if (err instanceof RedirectedError) throw err;
-    const said = timeout.aborted
-      ? `no answer within ${ANSWER_TIMEOUT_MS / 1000} seconds`
-      : redactUrlSecrets(messageOf(err), url, sanitizeEndpointForLog(url));
-    throw new Error(`Team-X could not ask ${what}: ${said}.`, { cause: err });
+  const until = signal ? AbortSignal.any([signal, timeout]) : timeout;
+
+  return async (url, { body, isForChats = false } = {}) => {
+    const send = (key?: string) =>
+      fetchWithoutRedirects(url, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          ...(body ? { 'content-type': 'application/json' } : {}),
+          ...(key ? { authorization: `Bearer ${key}` } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: until,
+      });
+    try {
+      let response = await send(isForChats ? apiKey : undefined);
+      if (!isForChats && apiKey && (response.status === 401 || response.status === 403)) {
+        await response.body?.cancel();
+        response = await send(apiKey);
+      }
+      if (isNotNow(response.status)) throw new NotNowError(response);
+      return { ok: response.ok, status: response.status, text: await response.text() };
+    } catch (err) {
+      if (err instanceof RedirectedError || err instanceof NotNowError) throw err;
+      const name = provider.kind === 'ollama' ? 'Ollama' : provider.name;
+      // Not the path or the password in an address: they can hold a secret.
+      const server = `${name} at ${new URL(url).origin}`;
+      throw new NoAnswerError(
+        until.aborted
+          ? `${server} did not answer in time. Check that it is running and not busy, then try again.`
+          : `Could not reach ${server}${whatToDo(err, url)}`,
+        err,
+      );
+    }
+  };
+}
+
+/** Completes "Could not reach ...", with what a person needs who has to fix it. */
+function whatToDo(err: unknown, url: string): string {
+  const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+  if ((cause as { code?: unknown } | null)?.code === 'ECONNREFUSED') {
+    return '. Start it, then try again.';
   }
+  const said = redactUrlSecrets(messageOf(cause), url, sanitizeEndpointForLog(url));
+  return `: ${said}. Check the address, and that the server is running, then try again.`;
 }
 
 interface ListedModel {

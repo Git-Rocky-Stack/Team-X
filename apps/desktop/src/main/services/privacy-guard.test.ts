@@ -5,7 +5,12 @@
  * port. What counts is what arrives there.
  */
 
-import { type IncomingHttpHeaders, type Server, createServer } from 'node:http';
+import {
+  type IncomingHttpHeaders,
+  type RequestListener,
+  type Server,
+  createServer,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { buildProviderTools } from '@team-x/provider-router';
@@ -28,6 +33,8 @@ interface Reply {
   status?: number;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Ends the connection without an answer. */
+  hangUp?: boolean;
 }
 
 let server: Server;
@@ -55,6 +62,7 @@ beforeAll(async () => {
       got.push(request);
       await hold;
       const reply = answers[request.path]?.(request) ?? { status: 404, body: { detail: 'No' } };
+      if (reply.hangUp) return req.socket.destroy();
       res.writeHead(reply.status ?? 200, reply.headers);
       res.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body ?? {}));
     });
@@ -266,14 +274,18 @@ describe('a limit that is lowered while a turn runs', () => {
     expect(told(turn.error)).toContain('gpt-oss:120b at ollama.com');
   });
 
-  it('asks Ollama before every request of a turn, so a model that is swapped is found', async () => {
+  it.each([
+    ['Ollama', () => ollama()],
+    ['an OpenAI-compatible server', () => compatible()],
+  ])('asks %s before every request of a turn, so a swapped model is found', async (_who, at) => {
     let turns = 0;
+    answers['/api/version'] = VERSION;
     answers['/v1/chat/completions'] = () => {
       turns += 1;
       return turns < 3 ? TOOL_CALL : TEXT;
     };
     answers['/api/show'] = () => (turns < 2 ? HERE() : AT_OLLAMA_COM());
-    const turn = await chat(ollama(), () => 'read');
+    const turn = await chat(at(), () => 'read');
     expect(work()).toHaveLength(2);
     expect(turn.results).toEqual(['read', 'read']);
     expect(told(turn.error)).toContain('gpt-oss:120b at ollama.com');
@@ -298,6 +310,25 @@ describe('a limit that is lowered while a turn runs', () => {
 /** The kinds that have no address of their own. */
 function at(kind: ProviderKind) {
   return kind === 'custom-openai' ? { baseUrl: 'https://models.example.com/v1' } : {};
+}
+
+const LOOKS_LIKE_ONE = 'It answers like an Ollama, but /api/show does not know this model.';
+
+/** What a server answers that can do it later, and the questions it can be asked. */
+const LATER = [408, 429, 500, 502, 503, 504].flatMap((status) =>
+  ['/api/version', '/api/show', '/v1/models'].map((question) => [status, question] as const),
+);
+
+/** The address of a server that is off, and the way to turn it on. */
+async function serverThatIsOff() {
+  const off = createServer(server.listeners('request')[0] as RequestListener);
+  const listen = (port: number) =>
+    new Promise<void>((resolve) => off.listen(port, '127.0.0.1', resolve));
+  const close = () => new Promise((resolve) => off.close(resolve));
+  await listen(0);
+  const { port } = off.address() as AddressInfo;
+  await close();
+  return { origin: `http://127.0.0.1:${port}`, start: () => listen(port), close };
 }
 
 /** An employee and the search index send work the same way, so each case below runs for both. */
@@ -326,9 +357,23 @@ describe.each(SENDERS)(
       answers['/v1/models'] = LM_STUDIO;
       await expect(send(compatible())).resolves.toBeNull();
       expect(paths()).toEqual(['/api/version', '/v1/models', path]);
-      expect(got.map(({ headers }) => headers.authorization)).toEqual(
-        Array(3).fill('Bearer the-key'),
-      );
+      // The first page is one that a chat never asks for, so it does not get the key.
+      expect(got.map(({ headers }) => headers.authorization)).toEqual([
+        undefined,
+        'Bearer the-key',
+        'Bearer the-key',
+      ]);
+    });
+
+    it.each([401, 403])('shows the key to a server that wants it, with HTTP %i', async (status) => {
+      const locked =
+        (reply: () => Reply) =>
+        ({ headers }: Request) =>
+          headers.authorization === 'Bearer the-key' ? reply() : { status };
+      answers['/api/version'] = locked(VERSION);
+      answers['/api/show'] = locked(HERE);
+      await expect(send(compatible())).resolves.toBeNull();
+      expect(paths()).toEqual(['/api/version', '/api/version', '/api/show', '/api/show', path]);
     });
 
     it.each([
@@ -366,9 +411,10 @@ describe.each(SENDERS)(
     });
 
     it.each([
-      ['does not know the model', { status: 404 }, 'has no model of that name'],
+      ['does not know the model', { status: 404 }, LOOKS_LIKE_ONE],
+      ['has no such page', { status: 405 }, LOOKS_LIKE_ONE],
       ['does not say', { body: { ok: true } }, 'did not say'],
-      ['fails', { status: 500 }, 'HTTP 500'],
+      ['wants another key', { status: 401 }, 'HTTP 401'],
     ])('sends nothing when an Ollama %s', async (_what, reply, why) => {
       answers['/api/version'] = VERSION;
       answers['/api/show'] = () => reply;
@@ -376,7 +422,7 @@ describe.each(SENDERS)(
       expect(work()).toEqual([]);
     });
 
-    it.each([401, 403, 429, 500, 502, 503])(
+    it.each([400, 401, 403])(
       'sends nothing when the question what it is gets HTTP %i',
       async (status) => {
         answers['/api/version'] = () => ({ status });
@@ -407,7 +453,7 @@ describe.each(SENDERS)(
       ['an empty list', { body: { data: [] } }],
       ['a list without names', { body: { data: [{ object: 'model' }, null] } }],
       ['another shape', { body: { data: 'none' } }],
-      ['an error', { status: 500, body: { data: [{ id: 'a' }] } }],
+      ['an error', { status: 401, body: { data: [{ id: 'a' }] } }],
     ])('sends nothing to a server that shows nothing of itself: %s', async (_what, reply) => {
       answers['/v1/models'] = () => reply;
       expect(told(await send(compatible()))).toContain('did not say what kind of server it is');
@@ -422,28 +468,79 @@ describe.each(SENDERS)(
       expect(paths()).toEqual(['/box/api/version', '/box/api/show']);
     });
 
-    it('sends nothing to a server that is off', async () => {
-      const closed = createServer();
-      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-      const { port } = closed.address() as AddressInfo;
-      await new Promise((resolve) => closed.close(resolve));
-      const error = await send(compatible(`http://127.0.0.1:${port}/v1`));
-      expect((error as Error).message).toContain('Team-X could not ask My server');
+    it.each(LATER)(
+      'gives back HTTP %i, which a server says to %s, and sends nothing',
+      async (status, question) => {
+        const busy = {
+          status,
+          headers: { 'retry-after-ms': '1' },
+          body: { error: { message: 'Loading model' } },
+        };
+        if (question === '/api/show') answers['/api/version'] = VERSION;
+        answers[question] = () => busy;
+        const error = await send(compatible());
+        expect(error).not.toBeInstanceOf(PrivacyTierViolationError);
+        expect((error as Error).message).toContain('Loading model');
+        expect((error as Error).message).not.toMatch(/privacy|Local Only/i);
+        expect(paths()).toContain(question);
+        expect(work()).toEqual([]);
+      },
+    );
+
+    it.each([
+      ['Ollama', (at: string) => ({ ...ollama(), baseUrl: `${at}/api` })],
+      ['My server', (at: string) => compatible(`${at}/v1`)],
+    ])(
+      'says that %s is off, and what to do',
+      async (name, provider) => {
+        const off = await serverThatIsOff();
+        const error = await send(provider(off.origin));
+        expect((error as Error).message).toBe(
+          `Could not reach ${name} at ${off.origin}. Start it, then try again.`,
+        );
+        expect(work()).toEqual([]);
+      },
+      20_000,
+    );
+
+    it('keeps what is secret in the address out of the message', async () => {
+      const off = await serverThatIsOff();
+      const error = await send(compatible(`${off.origin}/hunter2/v1`));
+      expect((error as Error).message).toContain(`at ${off.origin}. Start it`);
+      const withPassword = off.origin.replace('://', '://ann:hunter2@');
+      const other = await send(compatible(`${withPassword}/v1`));
+      expect((other as Error).message).toContain(`Could not reach My server at ${off.origin}`);
+      expect((other as Error).message).not.toContain('hunter2');
+    }, 20_000);
+
+    it('says why another connection failed', async () => {
+      answers['/api/version'] = () => ({ hangUp: true });
+      const error = await send(compatible());
+      expect((error as Error).message).toBe(
+        `Could not reach My server at ${origin}: other side closed. Check the address, and that the server is running, then try again.`,
+      );
       expect(work()).toEqual([]);
     }, 20_000);
 
-    it('sends nothing to a server that does not answer in time', async () => {
+    it('waits for all questions of a request as long as a chat waits, and then says what to do', async () => {
       const soon = AbortSignal.timeout.bind(AbortSignal);
-      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => soon(ms === 10_000 ? 20 : ms));
+      const clocks = vi
+        .spyOn(AbortSignal, 'timeout')
+        .mockImplementation((ms) => soon(ms === 110_000 ? 20 : ms));
       let release: (() => void) | undefined;
-      hold = new Promise((resolve) => {
+      const never = new Promise<void>((resolve) => {
         release = resolve;
       });
+      answers['/api/version'] = () => {
+        hold = never;
+        return { status: 404 };
+      };
       const error = await send(compatible());
       release?.();
       expect((error as Error).message).toBe(
-        'Team-X could not ask My server what kind of server it is: no answer within 10 seconds.',
+        `My server at ${origin} did not answer in time. Check that it is running and not busy, then try again.`,
       );
+      expect(clocks.mock.calls.filter(([ms]) => ms === 110_000)).toHaveLength(1);
       expect(work()).toEqual([]);
     });
 
@@ -457,6 +554,131 @@ describe.each(SENDERS)(
     );
   },
 );
+
+describe('a server that cannot answer yet', () => {
+  const LOADING = { ...BUSY, body: { error: { message: 'Loading model' } } };
+  /** Says once that it cannot answer, and from then on `reply`. */
+  const once = (reply: () => Reply) => {
+    let asked = 0;
+    return () => {
+      asked += 1;
+      return asked === 1 ? LOADING : reply();
+    };
+  };
+
+  it.each([
+    ['Ollama', '/api/show', () => ollama()],
+    ['an Ollama that is OpenAI-compatible', '/api/version', () => compatible()],
+    ['an Ollama that is OpenAI-compatible', '/api/show', () => compatible()],
+  ])('gets the work of %s once, after %s has an answer', async (_who, question, at) => {
+    answers['/api/version'] = VERSION;
+    answers['/api/show'] = HERE;
+    answers[question] = once(answers[question] as () => Reply);
+    const { text, error } = await chat(at());
+    expect(error).toBeNull();
+    expect(text).toBe('Fine.');
+    expect(work()).toHaveLength(1);
+  });
+
+  it('gets the work once when it is another server that has loaded its model', async () => {
+    let asked = 0;
+    answers['/api/version'] = () => {
+      asked += 1;
+      return asked === 1 ? LOADING : { status: 404 };
+    };
+    answers['/v1/models'] = LM_STUDIO;
+    expect((await chat(compatible())).text).toBe('Fine.');
+    expect(work()).toHaveLength(1);
+  });
+
+  it.each([
+    ['Ollama', '/api/show', () => ollama()],
+    ['an OpenAI-compatible server', '/api/version', () => compatible()],
+    ['an OpenAI-compatible server', '/api/show', () => compatible()],
+  ])('gets nothing when %s then has a cloud model, after %s', async (_who, question, at) => {
+    answers['/api/version'] = VERSION;
+    answers['/api/show'] = AT_OLLAMA_COM;
+    answers[question] = once(answers[question] as () => Reply);
+    const { error } = await chat(at());
+    expect(told(error)).toContain('gpt-oss:120b at ollama.com');
+    expect(work()).toEqual([]);
+  });
+
+  it('gets nothing when its list then turns out to be the one of an Ollama', async () => {
+    answers['/v1/models'] = once(listOf({ id: 'my-notes', object: 'model', owned_by: 'library' }));
+    expect(told((await chat(compatible())).error)).toContain('the way Ollama does');
+    expect(work()).toEqual([]);
+  });
+
+  it.each([
+    ['Ollama', (at: string) => ({ ...ollama(), baseUrl: at })],
+    ['an OpenAI-compatible server', (at: string) => compatible(`${at}/v1`)],
+  ])(
+    'gets the work when %s is started between two tries',
+    async (_who, provider) => {
+      const late = await serverThatIsOff();
+      answers['/api/version'] = VERSION;
+      answers['/api/show'] = HERE;
+      const real = globalThis.fetch;
+      let failed = 0;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        try {
+          return await real(input, init);
+        } catch (error) {
+          failed += 1;
+          if (failed === 1) await late.start();
+          throw error;
+        }
+      });
+      const { text } = await chat(provider(late.origin));
+      await late.close();
+      expect(failed).toBe(1);
+      expect(text).toBe('Fine.');
+      expect(work()).toHaveLength(1);
+    },
+    20_000,
+  );
+});
+
+describe('the address that is asked, and the one that gets the work', () => {
+  it.each([undefined, 'http://127.0.0.1:11434/v1', 'http://box.lan:11434/api/'])(
+    'are the same server for an Ollama at %s',
+    async (baseUrl) => {
+      const real = globalThis.fetch;
+      const asked: URL[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        const url = new URL(String(input));
+        asked.push(url);
+        return real(`${origin}${url.pathname}`, init);
+      });
+      answers['/api/show'] = HERE;
+      answers['/api/embed'] = () => ({ body: { embeddings: [[1, 0, 0]] } });
+      expect((await chat({ ...ollama(), baseUrl })).error).toBeNull();
+      await (await embed({ ...ollama(), baseUrl })).embed([SECRET]);
+      expect(asked.map(({ pathname }) => pathname)).toEqual([
+        '/api/show',
+        '/v1/chat/completions',
+        '/api/show',
+        '/api/embed',
+      ]);
+      expect(new Set(asked.map((url) => url.origin)).size).toBe(1);
+    },
+  );
+});
+
+it('says that the search index got no answer when its own time is over first', async () => {
+  const soon = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => soon(ms === 32_000 ? 20 : ms));
+  let release: (() => void) | undefined;
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const error = await (await embed(ollama())).embed([SECRET]).catch((err) => err);
+  release?.();
+  expect(error.message).toBe(
+    `Ollama at ${origin} did not answer in time. Check that it is running and not busy, then try again.`,
+  );
+});
 
 it('ends with the reason of the stop when a turn is stopped while the server is asked', async () => {
   const reason = new Error('The run was stopped.');

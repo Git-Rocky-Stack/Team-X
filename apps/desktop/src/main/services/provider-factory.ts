@@ -37,7 +37,7 @@ import {
   assertTierAllows,
   exceedsPrivacyTier,
   guardedFetch,
-  refusalIn,
+  toldBy,
 } from './privacy-guard.js';
 import {
   DEFAULT_ANTHROPIC_ID,
@@ -186,7 +186,7 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
       try {
         yield* stream(args);
       } catch (err) {
-        throw refusalIn(err) ?? err;
+        throw toldBy(err) ?? err;
       }
     };
   }
