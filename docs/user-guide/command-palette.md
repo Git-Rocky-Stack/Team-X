@@ -51,7 +51,7 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 
 `create_ticket` also takes a priority, an assignee and a description when you name them. "P0", "urgent" and "blocker" count as Critical, "P1" as High, "P2" as Medium and "P3" as Low. A word it does not know becomes Medium. The palette shows all of it before you press `Enter`.
 
-`call_meeting` reads only what the meeting is about. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**.
+`call_meeting` reads only what the meeting is about. The meeting starts with the first active employee alone, who also chairs it. The palette names them before you run it, and says that all other work waits until you end the meeting. To choose who attends, call it from **Meetings**.
 
 File creation is handled by employee execution tools, not by a dedicated palette intent. Ask an employee in chat or on a ticket for deliverables such as Markdown briefs, XLSX trackers, DOCX reports, or PPTX updates. Created files appear in the employee workspace and, when vault storage is available, in **Files** and **Autonomy > Artifacts**.
 

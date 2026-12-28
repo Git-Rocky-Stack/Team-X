@@ -305,7 +305,8 @@ The routine exceeded budget due to retry storms during the MCP failure. This is 
 
 **Operator schedules:** 
 ```
-Ctrl+K → "Call a meeting: Incident post-mortem for cascading failures"
+Meetings → Call Meeting
+Agenda: Incident post-mortem for cascading failures
 ```
 
 **Participants:** All team members plus operator

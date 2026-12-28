@@ -43,7 +43,12 @@ import {
 } from '@team-x/intelligence';
 import { nanoid } from 'nanoid';
 
-import { dispatch, missingRequiredEntity, ticketPriority } from './command-dispatch.js';
+import {
+  dispatch,
+  meetingChair,
+  missingRequiredEntity,
+  ticketPriority,
+} from './command-dispatch.js';
 import { rowToEntry, writeHistoryAndEvent } from './command-history.js';
 import {
   confirmationSummary,
@@ -275,15 +280,22 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
           if (optionalResolution.kind === 'needs_clarification') {
             return { ...optionalResolution, pending };
           }
+          let { entities } = optionalResolution;
+          let names = namesFromResolved(resolved);
+          if (fillResult.intent === 'call_meeting') {
+            // The id goes with the command, so whoever the reading names is who attends.
+            const chair = meetingChair(await deps.handlers.employeesList({ companyId }));
+            if (chair) {
+              entities = { ...entities, chairId: chair.id };
+              const chosen = { employeeId: chair.id };
+              names = await lookUpNames(companyId, chosen, deps.handlers, deps.resolver);
+            }
+          }
           return {
             kind: 'ready',
             intent: fillResult.intent,
-            entities: optionalResolution.entities,
-            summary: readySummary(
-              fillResult.intent,
-              optionalResolution.entities,
-              namesFromResolved(resolved),
-            ),
+            entities,
+            summary: readySummary(fillResult.intent, entities, names),
           };
         }
         case 'needs_clarification':

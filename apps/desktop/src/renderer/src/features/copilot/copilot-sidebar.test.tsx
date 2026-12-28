@@ -326,9 +326,13 @@ describe('what an insight suggests', () => {
   });
 
   it('says why it did not run', async () => {
-    execute.mockResolvedValue({ kind: 'error', code: 'handler_error', message: 'No employees.' });
-    await openDrawer([suggesting('Meet', 'call_meeting', { agenda: 'Blocked tickets' })]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Meet' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('No employees.');
+    execute.mockResolvedValue({
+      kind: 'error',
+      code: 'handler_error',
+      message: 'The database is locked.',
+    });
+    await openDrawer([suggesting('Look', 'search_vault', { query: 'api spec' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Look' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The database is locked.');
   });
 });

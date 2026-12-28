@@ -258,7 +258,7 @@
 
 **Entities extracted:**
 - Agenda (required): "design review" → sets meeting agenda
-- Participants are not read. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**
+- Participants are not read. The meeting starts with the first active employee alone, who also chairs it. The palette names them before you run it, and says that all other work waits until you end the meeting. To choose who attends, call it from **Meetings**
 
 **Flow:**
 1. Intent classified as `call_meeting`

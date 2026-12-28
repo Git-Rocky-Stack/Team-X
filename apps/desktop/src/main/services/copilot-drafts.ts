@@ -45,7 +45,7 @@ const MAX_DESCRIPTION_CHARS = 1000;
 
 /**
  * What a suggestion may start, with the texts it may fill in, as the model is told about them.
- * The model never sees an id, so nothing here needs one, and nothing here ends or removes anything.
+ * Nothing here needs an id, and nothing here ends, removes or holds up anything.
  */
 const SUGGESTED_ACTIONS: ReadonlyMap<string, Record<string, string>> = new Map(
   Object.entries<Record<string, string>>({
@@ -56,7 +56,6 @@ const SUGGESTED_ACTIONS: ReadonlyMap<string, Record<string, string>> = new Map(
     },
     create_project: { name: 'required', description: 'optional' },
     create_goal: { title: 'required', description: 'optional' },
-    call_meeting: { agenda: 'required' },
     search_vault: { query: 'required, the words to look for' },
     show_view: {
       view: 'required, one of dashboard, org, projects, tickets, meetings, chat, files, telemetry, audit, autonomy, models, settings',

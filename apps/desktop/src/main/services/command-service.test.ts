@@ -927,6 +927,58 @@ describe('a ticket filed from the palette', () => {
   );
 });
 
+describe('a meeting called from the palette', () => {
+  const FORMER = { id: 'emp-0', name: 'Lee Hart', title: 'CEO', status: 'fired' };
+  const ADA = { id: 'emp-1', name: 'Ada Reyes', title: 'Designer', status: 'active' };
+  const read = async (employees: { id: string; name: string; title: string; status: string }[]) => {
+    const list = vi.fn(async () => employees);
+    const { svc, handlers } = buildService({
+      classifier: makeClassifier({
+        intent: 'call_meeting',
+        entities: { agenda: 'the launch', attendeesQuery: 'Sarah and James' },
+      }),
+      slotFiller: createSlotFiller(),
+      handlers: makeHandlers({ employeesList: list }),
+    });
+    const result = await svc.parse('call a meeting with Sarah and James about the launch', CTX);
+    if (result.kind !== 'ready') throw new Error(`read as ${result.kind}`);
+    return { result, svc, handlers, list };
+  };
+
+  it('says before it runs who attends, and that other work waits', async () => {
+    const { result, svc, handlers, list } = await read([FORMER, ADA]);
+    expect(result.summary).toBe(
+      'Call meeting: the launch. Only Ada Reyes attends. All other work in this workspace waits until you end the meeting. To choose who attends, call it in Meetings.',
+    );
+
+    // Someone hired meanwhile can be first on the list. The one the person read about attends.
+    list.mockResolvedValue([{ ...ADA, id: 'emp-2', name: 'Bo Lind' }, ADA]);
+    const done = await svc.execute({ ...result, companyId: 'co-1' });
+    expect(done.kind).toBe('ok');
+    expect(handlers.meetingsCall).toHaveBeenCalledExactlyOnceWith({
+      companyId: 'co-1',
+      agenda: 'the launch',
+      chairId: 'emp-1',
+      attendeeIds: ['emp-1'],
+    });
+  });
+
+  it('tells apart two employees with the same name', async () => {
+    const { result } = await read([ADA, { ...ADA, id: 'emp-2', title: 'Engineer' }]);
+    expect(result.summary).toContain('Only Ada Reyes (Designer) attends.');
+  });
+
+  it('says that nobody can attend', async () => {
+    const { result, svc, handlers } = await read([FORMER]);
+    expect(result.summary).toBe(
+      'Call meeting: the launch. Nobody can attend, because there are no active employees.',
+    );
+    const done = await svc.execute({ ...result, companyId: 'co-1' });
+    expect(done).toMatchObject({ kind: 'error', message: expect.stringContaining('Hire someone') });
+    expect(handlers.meetingsCall).not.toHaveBeenCalled();
+  });
+});
+
 describe('a manager or assignee the palette cannot place', () => {
   const ask = async (found: ResolvedEntity<unknown>) => {
     const { svc } = buildService({

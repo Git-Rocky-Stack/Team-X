@@ -21,7 +21,7 @@ These fourteen commands run directly. The words in brackets are yours to fill in
 | Reopen a ticket | "Reopen [ticket]" | |
 | Create a project | "Start a project called [name]" | |
 | Create a goal | "Add a goal: [title]" | |
-| Call a meeting | "Call a meeting with [employees] about [topic]" | |
+| Call a meeting (only the first active employee attends) | "Call a meeting about [topic]" | |
 | End a meeting | "End the meeting" | Yes |
 | Check on someone or something | "What is [employee] working on?" | |
 | Open a view | "Open the audit log" | |

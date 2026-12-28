@@ -160,8 +160,12 @@ export function readySummary(
       return `Start project: ${entities.name}`;
     case 'create_goal':
       return `Set goal: ${entities.title}`;
-    case 'call_meeting':
-      return `Call meeting: ${entities.agenda}`;
+    case 'call_meeting': {
+      const meeting = `Call meeting: ${entities.agenda}.`;
+      return entities.chairId
+        ? `${meeting} Only ${names.employee ?? 'the first active employee'} attends. All other work in this workspace waits until you end the meeting. To choose who attends, call it in Meetings.`
+        : `${meeting} Nobody can attend, because there are no active employees.`;
+    }
     case 'check_status':
       return 'Check team status';
     case 'show_view':

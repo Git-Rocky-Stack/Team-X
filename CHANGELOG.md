@@ -56,11 +56,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was lost. Now P0, urgent and blocker become critical, P1 high, P2 medium and P3
   low. A word Team-X does not know becomes medium. The palette names the priority
   and shows the description before you press **Enter**.
+- **The palette says who attends a meeting before it starts one.** "Call a meeting
+  with Sarah and James about the launch" started one with the first active employee
+  alone, and said nothing about it. The reading now names who attends, and says that
+  all other work in the workspace waits until you end the meeting. To choose who
+  attends, call it in **Meetings**.
 - **A suggestion of the Copilot is a button only when it can run.** Most of these
   buttons ended in "missing required entity", because the Copilot was never told
-  which actions exist or what they need. Now it can suggest eight: file a ticket,
-  start a project, set a goal, call a meeting, search Files, open a view, check the
-  team's status, or hand a task to the agent. The insight shows every text the action
+  which actions exist or what they need. Now it can suggest seven: file a ticket,
+  start a project, set a goal, search Files, open a view, check the team's status,
+  or hand a task to the agent. The insight shows every text the action
   will use before you press the button. A suggestion that cannot run is a line of
   text, also in insights that were stored before. **A task for the agent always asks
   you first**, because a model wrote it.

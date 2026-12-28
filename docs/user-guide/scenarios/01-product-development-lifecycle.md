@@ -1088,9 +1088,9 @@ James, can you check CloudFront cache hit ratio tomorrow? If it's
 
 **Operator Action:** Schedule retrospective meeting.
 
-**Command Palette:**
+**Meetings → Call Meeting:**
 ```
-Ctrl+K → "Call a meeting: TeamFlow Analytics MVP Retro"
+Agenda: TeamFlow Analytics MVP Retro
 ```
 
 **Meeting Participants:** All team members

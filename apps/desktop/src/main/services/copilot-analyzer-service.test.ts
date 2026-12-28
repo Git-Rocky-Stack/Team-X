@@ -702,7 +702,6 @@ describe('the action of an insight', () => {
     ['create_ticket', { title: 'Fix login', priority: 'P0' }],
     ['create_project', { name: 'Atlas' }],
     ['create_goal', { title: 'Ship v4' }],
-    ['call_meeting', { agenda: 'Blocked tickets' }],
     ['search_vault', { query: 'api spec' }],
     ['show_view', { view: 'telemetry' }],
     ['check_status', undefined],

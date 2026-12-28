@@ -1024,7 +1024,7 @@ When troubleshooting, use multiple subviews together:
 
 **Entities extracted:**
 - Agenda (required): "design review" → sets meeting agenda
-- Participants are not read. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**
+- Participants are not read. The meeting starts with the first active employee alone, who also chairs it. The palette names them before you run it, and says that all other work waits until you end the meeting. To choose who attends, call it from **Meetings**
 
 **Flow:**
 1. Intent classified as `call_meeting`
@@ -2319,8 +2319,9 @@ Team-X includes Chromium spelling in editable text areas:
 
 **Via Command Palette:**
 ```
-Ctrl+K → "Call an all-hands with the engineering team"
+Ctrl+K → "Call a meeting about the launch"
 ```
+This starts a meeting with the first active employee alone, and the palette names them before you run it. To choose who attends, use the Meetings tab.
 
 **Via Meetings Tab:**
 1. Click **Meetings** in the left rail

@@ -95,10 +95,10 @@ past insights, or change any write-side permission.
 
 ## Acting on an insight
 
-The Copilot can suggest eight actions: file a ticket, start a project, set a
-goal, call a meeting, search Files, open a view, check the team's status, or hand
-a task to the agent. There is no button to hire, fire, promote, assign, close,
-reopen or end anything.
+The Copilot can suggest seven actions: file a ticket, start a project, set a
+goal, search Files, open a view, check the team's status, or hand a task to the
+agent. There is no button to hire, fire, promote, assign, close, reopen or end
+anything, and none to call a meeting, because a meeting holds up all other work.
 
 - **A task for the agent** always asks first, in the insight itself, with
   **Cancel** and **Confirm**. A model wrote the task, and the agent can create
