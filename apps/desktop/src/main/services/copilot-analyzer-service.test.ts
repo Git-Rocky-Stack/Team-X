@@ -52,6 +52,7 @@ import {
   MAX_CRITICAL_DRAFTS_PER_TICK,
   applyCriticalCeiling,
   parseDrafts,
+  suggestedActionGuide,
   weightInsightDrafts,
 } from './copilot-drafts.js';
 import { buildAnalysisPrompt, summarizeEventWindow } from './copilot-prompts.js';
@@ -381,6 +382,14 @@ describe('copilot-analyzer-service — weightInsightDrafts', () => {
 
     expect(result.map((x) => x.title)).toEqual(['d1', 'd2', 'd3', 'd4', 'd5']);
   });
+});
+
+it('tells the model which actions it may suggest, and what each needs', async () => {
+  const { resolved, calls } = resolvedFromScripts([validDraftsJson(0)]);
+  const { deps } = baseDeps({ resolveComplete: resolved });
+  await createCopilotAnalyzerService(deps).tick('co-1');
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.system).toContain(suggestedActionGuide());
 });
 
 describe('copilot-analyzer-service — buildAnalysisPrompt determinism', () => {

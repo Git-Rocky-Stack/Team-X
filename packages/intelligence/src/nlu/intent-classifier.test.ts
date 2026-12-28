@@ -269,6 +269,21 @@ describe('createIntentClassifier — context plumbing', () => {
     expect(args.user).toContain('Recent intents: call_meeting, check_status');
   });
 
+  it.each([
+    ['create_ticket', ['priority', 'description']],
+    ['create_project', ['description']],
+    ['create_goal', ['description']],
+  ])('asks the model for what %s can keep', async (intent, kept) => {
+    const complete = vi.fn<ClassifyCompleteFn>(async () =>
+      jsonBody({ intent: 'show_view', entities: { view: 'tickets' }, confidence: 0.99 }),
+    );
+    await createIntentClassifier({ complete }).classify('show tickets', { companyId: 'c1' });
+    const system = complete.mock.calls[0]?.[0].system ?? '';
+    const block = system.split(/^- /m).find((part) => part.startsWith(`${intent}:`)) ?? '';
+    const optional = block.match(/^ *Optional entities: (.*)$/m)?.[1]?.split(', ');
+    expect(optional).toEqual(expect.arrayContaining(kept));
+  });
+
   it('includes all 15 intents in the system prompt', async () => {
     const complete = vi.fn<ClassifyCompleteFn>(async () =>
       jsonBody({ intent: 'show_view', entities: { view: 'tickets' }, confidence: 0.99 }),
