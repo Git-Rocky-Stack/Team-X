@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   will use before you press the button. A suggestion that cannot run is a line of
   text, also in insights that were stored before. **A task for the agent always asks
   you first**, because a model wrote it.
+- **A run of the Copilot can be stopped after the palette is closed.** Its
+  conversation in Chat now has **Stop** while it works. A question you ask in the
+  Copilot drawer could not be stopped at all until now. If there is nothing left to
+  stop, Team-X says so.
 - **Employees get the files attached to their ticket.** Attaching a file only linked
   it: the employee was not told that it was there. Now their next turn on the
   ticket has the names of the files and the text of the last four that are text,

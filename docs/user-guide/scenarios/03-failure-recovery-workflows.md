@@ -264,7 +264,7 @@ Done:
 - 2 loops auto-recovered (OpenAI responding again)
 - 1 loop still stuck: stop and retry
 
-**Action:** Click **Stop** in the palette where the run is open, then ask again. A run also ends by itself at **Seconds per run** (Settings → Agents → Run limits).
+**Action:** Click **Stop** in the palette, or in the Copilot's conversation in Chat, then ask again. A run also ends by itself at **Seconds per run** (Settings → Agents → Run limits).
 
 **Result:** All stuck loops cleared. System recovered.
 

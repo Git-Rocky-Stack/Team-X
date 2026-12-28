@@ -1,9 +1,9 @@
 import { type DashboardAgentRun, formatAgentRunPhase } from '../agent-runs-projections.js';
-import type { UseDashboardAgentRunsResult } from '../use-dashboard-agent-runs.js';
 
 import { DashboardPanel, PanelLink } from './panel.js';
 
 import { Glass, Lamp, type LampTone } from '@/components/console/index.js';
+import type { UseDashboardAgentRunsResult } from '@/hooks/use-dashboard-agent-runs.js';
 import { formatCost } from '@/lib/cost.js';
 import { formatCompact, formatDuration, plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';

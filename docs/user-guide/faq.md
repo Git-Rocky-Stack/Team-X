@@ -278,7 +278,7 @@ Task Planner proposes, and each ticket is created when you approve it:
 
 Yes, in two places:
 
-- **A command palette run:** Click **Stop** in the palette
+- **A command palette run or a question to the Copilot:** Click **Stop** in the palette, or in the Copilot's conversation in Chat
 - **An employee's reply:** Click **Stop** in the chat with that employee. The next message you sent then gets its turn. When nothing is being written, **Stop** gives up the messages that wait. They stay in the chat, and are not sent along with your next message
 
 **Partial work is preserved:** Artifacts created before cancellation remain.
@@ -458,7 +458,7 @@ terminal output and your `lsb_release -a`.
 
 1. **Wait:** Some tasks legitimately take time (large code generation, data analysis)
 2. **Check provider status:** Anthropic/OpenAI status pages
-3. **Stop the run:** Click **Stop** in the palette, or in the employee's chat
+3. **Stop the run:** Click **Stop** in the palette, in the Copilot's conversation in Chat, or in the employee's chat
 4. **Review logs:** Agent run log shows where it got stuck
 5. **Retry with different provider:** Sometimes provider-specific issues
 

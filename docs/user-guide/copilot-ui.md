@@ -134,7 +134,8 @@ On submit:
    palette-driven complex requests.
 
 While the loop runs you'll see the streaming `plan → tool_call →
-tool_result → answer` step log inside the drawer. The answer is
+tool_result → answer` step log inside the drawer, and **Stop** below it
+ends the run. The answer is
 persisted to the thread so you can revisit it later without
 re-running the loop.
 

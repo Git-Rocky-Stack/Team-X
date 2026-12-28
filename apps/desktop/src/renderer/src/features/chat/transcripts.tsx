@@ -1,15 +1,19 @@
 import type { Employee, Thread } from '@team-x/shared-types';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { ThreadHeader } from './thread-header.js';
 import { threadDisplayName } from './thread-list.js';
 import { ThreadMessages } from './thread-messages.js';
 
 import { DetailFooter } from '@/components/console/index.js';
+import { FormError } from '@/components/ui/form-error.js';
+import { StopRunButton } from '@/features/command/stop-run-button.js';
 import { type AgentStreamResult, useAgentStepStream } from '@/hooks/use-agent-step-stream.js';
+import { useDashboardAgentRuns } from '@/hooks/use-dashboard-agent-runs.js';
 import { plural } from '@/lib/format.js';
 import { runEndReason } from '@/lib/run-end-reason.js';
 import { cn } from '@/lib/utils.js';
+import { useAppStore } from '@/store/app-store.js';
 
 interface TranscriptProps {
   threadId: string;
@@ -49,12 +53,44 @@ export function CopilotTranscript({ threadId, thread, employees }: TranscriptPro
         threadId={threadId}
       />
       <ThreadMessages threadId={threadId} employees={employees} />
-      {result?.kind === 'failed' ? (
-        <ReadOnlyNote fault>{result.payload.message}</ReadOnlyNote>
-      ) : (
-        <ReadOnlyNote>Copilot transcript is read only in the drawer.</ReadOnlyNote>
-      )}
+      {/* A key of its own, so that another conversation looks for its run again. */}
+      <CopilotFooter key={threadId} threadId={threadId} result={result} />
     </>
+  );
+}
+
+/** Stop while a run is going in this conversation, otherwise a note on why nobody writes here. */
+function CopilotFooter({
+  threadId,
+  result,
+}: {
+  threadId: string;
+  result: AgentStreamResult | null;
+}) {
+  const { runs } = useDashboardAgentRuns(useAppStore((s) => s.companyId));
+  const [newest] = runs
+    .filter((run) => run.threadId === threadId && run.status === 'running')
+    .sort((a, b) => b.startedAt - a.startedAt);
+  if (newest) return <RunningNote key={newest.runId} runId={newest.runId} />;
+  // Stopped by a person is no fault. The header says it.
+  if (result?.kind === 'failed' && result.payload.reason !== 'canceled') {
+    return <ReadOnlyNote fault>{result.payload.message}</ReadOnlyNote>;
+  }
+  return <ReadOnlyNote>Copilot transcript is read only in the drawer.</ReadOnlyNote>;
+}
+
+function RunningNote({ runId }: { runId: string }) {
+  const [stopError, setStopError] = useState<Error | null>(null);
+  return (
+    <DetailFooter>
+      <div className="space-y-3">
+        <FormError error={stopError} />
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-caption text-muted-foreground">The Copilot is working.</p>
+          <StopRunButton runId={runId} onError={setStopError} />
+        </div>
+      </div>
+    </DetailFooter>
   );
 }
 

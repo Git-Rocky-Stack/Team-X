@@ -19,7 +19,7 @@ Use this page for the core command-palette loop. Task Planner, Copilot Service, 
 - **ReAct scheduling**: the loop plans, acts (calls a tool), observes the result, and iterates. You see each step stream in live as a labeled row in the palette
 - **Hard budgets**: every run terminates deterministically: either it hits a grounded answer or it exhausts step / token / wall-clock budgets (defaults 8 steps / 8000 tokens / 120 seconds, all configurable)
 - **Persisted thread**: every run writes to a dedicated thread on a hidden `system-agent` pseudo-employee. Threads are listed under **Copilot** in Chat. You can close the palette and come back to the transcript later
-- **Cancellable**: the palette's **Stop** button aborts an in-flight run via `AbortController`; the terminal step is recorded as `canceled` and the audit log captures the abort
+- **Cancellable**: **Stop**, in the palette or in the Copilot's conversation in Chat, aborts an in-flight run via `AbortController`; the terminal step is recorded as `canceled` and the audit log captures the abort
 - **Local-first**: the loop runs on whatever provider your company has configured. With a model that Ollama runs on this computer, nothing leaves it. Invariant #7 stands
 
 ## When the Loop Triggers
@@ -149,11 +149,11 @@ All three are clamped server-side on write; the UI surfaces inline validation er
 
 ## Stopping a Run
 
-The palette's **Stop** button (visible in the `streaming` state) fires the `command.stop` IPC channel, which aborts the run's `AbortController`. The next loop step, whether mid-provider-call or mid-tool-call, emits `{ kind: 'error', reason: 'canceled' }` and the run terminates with status `canceled`.
+The **Stop** button fires the `command.stop` IPC channel, which aborts the run's `AbortController`. The next loop step, whether mid-provider-call or mid-tool-call, emits `{ kind: 'error', reason: 'canceled' }` and the run terminates with status `canceled`. The button is in the palette and in the Copilot's conversation in Chat, both only while the run is going.
 
 The `agentic.failed` bus event fires with `reason: 'canceled'`. The audit log records the abort. The persisted thread retains every step up to the abort point. You can re-ask by pressing `Cmd+K` again; there's no re-use of the previous state.
 
-You can also close the palette with `Esc` while a run is streaming. The loop continues running in the background; the persisted thread is created regardless. Open its thread under **Copilot** in Chat to see the full transcript when it finishes.
+You can also close the palette with `Esc` while a run is streaming. The loop continues running in the background; the persisted thread is created regardless. Open its thread under **Copilot** in Chat to follow it, to stop it, or to read the full transcript when it finishes.
 
 ## Privacy and Runtime
 

@@ -103,7 +103,7 @@
    - Architecture planning: 15-40 minutes
 
 3. **Cancel the run:**
-   - A command palette run: click **Stop** in the palette
+   - A command palette run or a question to the Copilot: click **Stop** in the palette, or in the Copilot's conversation in Chat
    - An employee's reply: click **Stop** in the chat with that employee
 
 4. **Review run logs:**

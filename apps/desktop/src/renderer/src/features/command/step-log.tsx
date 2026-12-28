@@ -1,13 +1,13 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { StepCard } from './step-card.js';
+import { StopRunButton } from './stop-run-button.js';
 
 import { Lamp } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { useAgentStepStream } from '@/hooks/use-agent-step-stream.js';
 import { formatUsd, plural } from '@/lib/format.js';
-import { ipc } from '@/lib/ipc.js';
 import { runEndReason } from '@/lib/run-end-reason.js';
 
 interface StepLogProps {
@@ -22,8 +22,7 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
   // The run id lets the hook fetch steps that finished before it subscribed.
   const { steps, result } = useAgentStepStream(threadId, runId);
   const listRef = useRef<HTMLUListElement>(null);
-  const [stopping, setStopping] = useState(false);
-  const [stopError, setStopError] = useState<unknown>(null);
+  const [stopError, setStopError] = useState<Error | null>(null);
   const running = result === null;
 
   // Follow new steps while the run is going; leave the reader alone once it has ended.
@@ -57,19 +56,6 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
         ? Math.min(current + 1, cards.length - 1)
         : Math.max((current === -1 ? cards.length : current) - 1, 0);
     cards[next]?.focus();
-  }
-
-  async function stop() {
-    setStopping(true);
-    setStopError(null);
-    try {
-      // The run's own closing event, not this call, is what ends the transcript.
-      await ipc.command.stop({ runId });
-    } catch (error) {
-      setStopError(error);
-    } finally {
-      setStopping(false);
-    }
   }
 
   return (
@@ -112,7 +98,7 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
         ) : null}
       </ul>
 
-      <FormError error={stopError} />
+      {running ? <FormError error={stopError} /> : null}
 
       <footer className="flex items-center justify-between gap-4">
         <p className="text-caption tabular-nums text-muted-foreground">
@@ -122,15 +108,7 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
         </p>
         <div className="flex gap-2">
           {running ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={stop}
-              disabled={stopping}
-              aria-label="Stop agentic run"
-            >
-              {stopping ? 'Stopping' : 'Stop'}
-            </Button>
+            <StopRunButton runId={runId} onError={setStopError} />
           ) : (
             <>
               <Button size="sm" variant="outline" onClick={onDismiss}>

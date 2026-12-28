@@ -176,7 +176,7 @@ Open **Autonomy > Approvals** to decide. Each approval creates the ticket and st
 
 **"The Copilot thread shows the planner run, but my dashboard kanban hasn't updated."** Known regression class: IPC channels that mutate state must emit a bus event (architectural invariant #11). The `task.delegated` event triggers ticket-list invalidation in `use-ticket-list.ts`. If the kanban is stale, the bus event likely didn't fire (check the Audit tab: if the event row exists, the renderer-side cache is the bug; if not, the tool implementation didn't emit). Refresh the dashboard or switch tabs and back as a workaround.
 
-**"How do I stop a planner run mid-decomposition?"** Same as M31: click **Stop** in the palette while the run is going. The `command.stop` IPC channel fires the `AbortController`. Requests already in the approval inbox stay there for you to approve or reject, and nothing new is added. The terminal step is `error { reason: 'canceled' }` and `agentic.failed { reason: 'canceled' }` fires on the bus.
+**"How do I stop a planner run mid-decomposition?"** Same as M31: click **Stop** in the palette, or in the Copilot's conversation in Chat, while the run is going. The `command.stop` IPC channel fires the `AbortController`. Requests already in the approval inbox stay there for you to approve or reject, and nothing new is added. The terminal step is `error { reason: 'canceled' }` and `agentic.failed { reason: 'canceled' }` fires on the bus.
 
 **"Can I write my own planner tool?"** Not yet. The three tools are built in on purpose, not loaded from a plugin, so they bypass the MCP host and can't accidentally spawn external write paths. Custom planner tools are not part of the Phase 6 surface.
 
