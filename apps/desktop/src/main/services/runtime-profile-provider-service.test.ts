@@ -164,6 +164,28 @@ describe('runtime profile provider service', () => {
     expect(result.model).toBe('llama3.1:8b');
   });
 
+  it('lets a runtime outside Team-X keep its own model', async () => {
+    const providerFactory = { create: vi.fn(), resolveForEmployee: vi.fn() };
+    const service = createRuntimeProfileProviderService({
+      runtimeProfilesService: { getProfileForEmployee: () => makeProfile('codex', {}) } as never,
+      providerFactory: providerFactory as never,
+      externalRuntimeAdapters: {
+        createResolvedProvider: () => ({
+          providerName: 'runtime:codex',
+          providerKind: 'runtime',
+          model: 'codex',
+          stream: vi.fn(),
+        }),
+      },
+    });
+
+    const result = await service.resolveForEmployee(makeEmployee(), { model: 'llama3.1:8b' });
+
+    expect(result).toMatchObject({ providerName: 'runtime:codex', model: 'codex' });
+    expect(providerFactory.create).not.toHaveBeenCalled();
+    expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
+  });
+
   it('falls back to the normal provider path when an adapter-backed profile has no executable transport', async () => {
     const employee = makeEmployee();
     const providerFactory = {
@@ -191,7 +213,7 @@ describe('runtime profile provider service', () => {
 
     const result = await service.resolveForEmployee(employee);
 
-    expect(providerFactory.resolveForEmployee).toHaveBeenCalledWith(employee);
+    expect(providerFactory.resolveForEmployee).toHaveBeenCalledWith(employee, undefined);
     expect(result.providerName).toBe('anthropic');
   });
 });

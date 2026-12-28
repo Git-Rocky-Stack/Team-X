@@ -39,6 +39,7 @@ import {
   assertTierAllows,
   exceedsPrivacyTier,
   guardedFetch,
+  guardedFetchForSdk,
   toldBy,
 } from './privacy-guard.js';
 import {
@@ -142,6 +143,14 @@ export interface ProviderFactoryDeps {
   getMaxPrivacyTier?: () => PrivacyTier;
 }
 
+/**
+ * The model that a runtime profile or Enhanced AI puts in the place of the employee's own. It goes
+ * to whoever resolves, because the privacy limit judges the model that will run, and no other.
+ */
+export interface ModelInstead {
+  model: string;
+}
+
 export interface ProviderFactory {
   /**
    * Construct a `ResolvedProvider` for an explicit (`providerId`,
@@ -166,7 +175,7 @@ export interface ProviderFactory {
    * provider — a disallowed pick is refused, never silently re-routed, so
    * the user learns why their employee did not run.
    */
-  resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider>;
+  resolveForEmployee(employee: EmployeeRow, instead?: ModelInstead): Promise<ResolvedProvider>;
 }
 
 export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactory {
@@ -215,7 +224,7 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     const optionsWith = (apiKey?: string) => ({
       model,
       ...(baseURL ? { baseURL } : {}),
-      ...(use ? { fetch: guardedFetch(use, apiKey) } : {}),
+      ...(use ? { fetch: guardedFetchForSdk(use, apiKey) } : {}),
     });
     if (kind === 'ollama') return makeOllamaStream(optionsWith());
 
@@ -328,8 +337,12 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
-  async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
+  async function resolveForEmployee(
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ): Promise<ResolvedProvider> {
     const provider = await pickConfigured(employee.providerPref, employee.companyId);
+    if (instead) return create({ providerId: provider.id, model: instead.model });
     const model = modelFor(provider, employee.modelPref);
     // Nobody sees or changes an employee of the app itself, such as the one behind Copilot.
     const stream = await buildAllowedStream(provider, model, {

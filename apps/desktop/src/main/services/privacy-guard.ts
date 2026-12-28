@@ -249,6 +249,23 @@ export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof f
 }
 
 /**
+ * `guardedFetch` for the AI SDK, which sends a request again only after an error that looks like
+ * the one of `fetch` itself. So an unanswered question about the model ends as the failed `fetch`
+ * that it was, with what to tell the person as the cause, where `toldBy` finds it.
+ */
+export function guardedFetchForSdk(readUse: () => ModelUse, apiKey?: string): typeof fetch {
+  const send = guardedFetch(readUse, apiKey);
+  return async (input, init) => {
+    try {
+      return await send(input, init);
+    } catch (err) {
+      const failed = err instanceof NoAnswerError ? err.cause : null;
+      throw failed instanceof TypeError ? new TypeError(failed.message, { cause: err }) : err;
+    }
+  };
+}
+
+/**
  * What this file has to say to the person, out of an error of the AI SDK, which wraps an error that
  * ends a repeated request. The SDK has done the repeating, so it is not left to a caller to see a
  * lost connection in it and begin again.

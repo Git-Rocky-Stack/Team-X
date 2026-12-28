@@ -8,7 +8,7 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 import type { ExternalRuntimeAdapters } from './external-runtime-adapters.js';
 import { nonLocalHostReason } from './local-gguf/local-network.js';
 import { PrivacyTierViolationError, exceedsPrivacyTier } from './privacy-guard.js';
-import type { ProviderFactory } from './provider-factory.js';
+import type { ModelInstead, ProviderFactory } from './provider-factory.js';
 import type { RuntimeProfilesService } from './runtime-profiles-service.js';
 
 /** How the refusal message names each external runtime kind. */
@@ -97,7 +97,11 @@ async function classifyRuntimeTier(
 }
 
 export interface RuntimeProfileProviderService {
-  resolveForEmployee(employee: EmployeeRow): Promise<{
+  /** `instead` counts for work inside Team-X. A runtime outside it picks its own model. */
+  resolveForEmployee(
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ): Promise<{
     providerName: string;
     providerKind?: string;
     model: string;
@@ -139,28 +143,25 @@ export function createRuntimeProfileProviderService(
     });
   }
 
-  async function resolveThrough(profile: RuntimeProfile | null, employee: EmployeeRow) {
+  async function resolveThrough(
+    profile: RuntimeProfile | null,
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ) {
     if (!profile || !profile.enabled) {
-      return providerFactory.resolveForEmployee(employee);
+      return providerFactory.resolveForEmployee(employee, instead);
     }
 
     if (profile.kind === 'teamx-internal') {
       const providerId = getOptionalString(profile.config, 'providerId');
-      const model = getOptionalString(profile.config, 'model');
+      const model = instead?.model ?? getOptionalString(profile.config, 'model');
       if (providerId) {
         return providerFactory.create({
           providerId,
           ...(model ? { model } : {}),
         });
       }
-      if (model) {
-        const fallback = await providerFactory.resolveForEmployee(employee);
-        return providerFactory.create({
-          providerId: fallback.providerName,
-          model,
-        });
-      }
-      return providerFactory.resolveForEmployee(employee);
+      return providerFactory.resolveForEmployee(employee, model ? { model } : undefined);
     }
 
     // When cloud is not allowed, whatever runs must stay on the LAN at the
@@ -182,13 +183,13 @@ export function createRuntimeProfileProviderService(
       return adapted;
     }
 
-    return providerFactory.resolveForEmployee(employee);
+    return providerFactory.resolveForEmployee(employee, instead);
   }
 
   return {
-    async resolveForEmployee(employee) {
+    async resolveForEmployee(employee, instead) {
       const profile = runtimeProfilesService.getProfileForEmployee(employee.id);
-      const resolved = await resolveThrough(profile, employee);
+      const resolved = await resolveThrough(profile, employee, instead);
       return { ...resolved, runtimeProfileId: profile?.id ?? null };
     },
   };

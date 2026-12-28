@@ -15,7 +15,6 @@ import { type EnhancedAiService, createEnhancedAiService } from '../services/enh
 import { runGovernedCompletion } from '../services/governed-completion.js';
 
 import { calcCost } from './cost.js';
-import type { GovernanceServices } from './governance-services.js';
 import type { PlatformServices } from './platform-services.js';
 import type { ProviderRouting } from './provider-routing.js';
 import type { RagAndContext } from './rag.js';
@@ -25,7 +24,6 @@ import { runtime } from './runtime-state.js';
 export interface EnhancedAiDeps
   extends Pick<Repositories, 'settingsRepo' | 'companiesRepo' | 'employeesRepo' | 'runsRepo'>,
     Pick<PlatformServices, 'modelCallGate'>,
-    Pick<GovernanceServices, 'providersService'>,
     Pick<ProviderRouting, 'resolveProvider' | 'providerFactory'>,
     Pick<RagAndContext, 'ragService'> {
   db: TeamXDb;
@@ -39,7 +37,6 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
     companiesRepo,
     employeesRepo,
     runsRepo,
-    providersService,
     resolveProvider,
     providerFactory,
     ragService,
@@ -81,16 +78,8 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
         ...(llmModelPref !== 'auto' ? { model: llmModelPref } : {}),
       });
     } else {
-      // Model chosen, provider on auto: apply the model to the provider
-      // the system agent resolves to — unless that is an external
-      // runtime (`runtime:<kind>`), which is not in the provider registry
-      // and picks its own model. Passing that name to the factory threw
-      // "provider not found" and failed every Enhanced AI call.
-      const own = await resolveProvider(actorRow);
-      resolved =
-        providersService.get(own.providerName) !== null
-          ? await providerFactory.create({ providerId: own.providerName, model: llmModelPref })
-          : own;
+      // Model chosen, provider on auto: the model runs on the provider of the system agent.
+      resolved = await resolveProvider(actorRow, { model: llmModelPref });
     }
     const budget = runtime.budgetGovernanceServiceInstance;
     return runGovernedCompletion(

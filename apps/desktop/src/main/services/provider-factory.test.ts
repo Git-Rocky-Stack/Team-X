@@ -412,6 +412,17 @@ describe('createProviderFactory', () => {
       expect(calls.makeAnthropic[0]?.model).toBe('claude-opus-4-6');
     });
 
+    it('asks for no other model when it is given one', async () => {
+      providers.set(CUSTOM_ROW);
+      secrets.set('office', 'sk-office');
+      const employee = makeEmployee({ providerPref: 'office', modelPref: null });
+
+      const resolved = await factory.resolveForEmployee(employee, { model: 'qwen3-32b' });
+
+      expect(resolved).toMatchObject({ providerName: 'office', model: 'qwen3-32b' });
+      expect(calls.makeCompat[0]?.model).toBe('qwen3-32b');
+    });
+
     it('uses the per-kind default model when employee.modelPref is null', async () => {
       providers.set(ANTHROPIC_ROW);
       secrets.set('anthropic', 'sk-ant');

@@ -18,6 +18,7 @@ import type { TicketOpening } from '../db/repos/tickets.js';
 import type { TurnRequestsRepo, TurnSource } from '../db/repos/turn-requests.js';
 import type { ContextAssemblerService } from '../services/context-assembler-service.js';
 import type { ContextPackerService } from '../services/context-packer-service.js';
+import type { ModelInstead } from '../services/provider-factory.js';
 import type { RunCheckpointService } from '../services/run-checkpoint-service.js';
 import type { ThreadDigestService } from '../services/thread-digest-service.js';
 import type { ResolveToolAccess } from '../services/tool-permissions.js';
@@ -162,7 +163,10 @@ export type ResolveSystemPrompt = (args: {
  * applying the privacy-tier rule and loading API keys from the keychain.
  * Test mode wires a canned stream; unit tests inject a stub async generator.
  */
-export type ResolveProvider = (employee: EmployeeRow) => Promise<ResolvedProvider>;
+export type ResolveProvider = (
+  employee: EmployeeRow,
+  instead?: ModelInstead,
+) => Promise<ResolvedProvider>;
 
 export interface ResolvedProvider {
   providerName: string;
