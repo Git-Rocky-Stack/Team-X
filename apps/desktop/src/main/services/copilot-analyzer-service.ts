@@ -32,6 +32,7 @@ import {
   applyCriticalCeiling,
   clampExpiresInHours,
   parseDrafts,
+  runnableAction,
   weightInsightDrafts,
 } from './copilot-drafts.js';
 import { buildAnalysisPrompt, buildNudgePrompt } from './copilot-prompts.js';
@@ -325,6 +326,7 @@ export function createCopilotAnalyzerService(
     };
     for (const draft of weightInsightDrafts(capped.drafts, categoryWeights)) {
       const expiresAt = tick.startedAt + clampExpiresInHours(draft.expiresInHours) * HOUR_MS;
+      const action = runnableAction(draft);
       try {
         const stored = deps.copilotInsightsRepo.upsertWithDedup(
           {
@@ -334,10 +336,8 @@ export function createCopilotAnalyzerService(
             title: draft.title,
             detail: draft.body,
             actionSuggestion: draft.actionSuggestion ?? null,
-            actionIntent: draft.actionIntent ?? null,
-            actionEntitiesJson: draft.relatedEntities
-              ? JSON.stringify(draft.relatedEntities)
-              : null,
+            actionIntent: action?.intent ?? null,
+            actionEntitiesJson: action ? JSON.stringify(action.entities) : null,
             expiresAt,
             now: tick.startedAt,
           },

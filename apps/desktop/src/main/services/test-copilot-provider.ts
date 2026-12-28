@@ -101,11 +101,7 @@ const CANNED_COPILOT_TABLE: Readonly<Record<string, string>> = Object.freeze({
   // parses via `parseDrafts` into a single `InsightDraft` that the
   // analyzer persists through `CopilotInsightsRepo.insert`. Exactly
   // one draft keeps the spec's assertion surface small.
-  // `actionIntent` + `actionSuggestion` are `z.string().optional()` —
-  // JSON `null` fails validation (null is not a string), so we omit
-  // them entirely and let zod treat them as `undefined`. The analyzer
-  // repo's `CopilotInsightInput` builder already handles the missing
-  // fields by projecting them as nullable columns.
+  // It names no `actionIntent`, so the card shows the suggestion as text.
   'strategia-x': JSON.stringify([
     {
       category: 'operational',

@@ -137,6 +137,44 @@ describe('copilot.insights', () => {
     );
   });
 
+  it('offers a stored action only when it can run, and keeps the suggestion', async () => {
+    const actionOf = async (overrides: Partial<CopilotInsightHandlerRow>) => {
+      const listActive = () => [row(overrides)];
+      const { insights } = await buildCopilotHandlers(
+        makeDeps({
+          copilotInsightsRepo: { listActive, getById: () => null, dismiss: () => undefined },
+        }),
+      ).insights({ companyId: 'c1' });
+      expect(insights[0]?.actionSuggestion).toBe('Reassign the oldest to Bob.');
+      return [insights[0]?.actionIntent, insights[0]?.actionEntitiesJson];
+    };
+
+    // What earlier versions stored: an intent that needs an id, or one without what it needs.
+    expect(await actionOf({})).toEqual([null, null]);
+    expect(
+      await actionOf({
+        actionIntent: 'create_ticket',
+        actionEntitiesJson: '{"ticketIds":["t42"]}',
+      }),
+    ).toEqual([null, null]);
+    expect(await actionOf({ actionIntent: 'create_ticket', actionEntitiesJson: '{no' })).toEqual([
+      null,
+      null,
+    ]);
+    expect(await actionOf({ actionIntent: null, actionEntitiesJson: null })).toEqual([null, null]);
+
+    expect(
+      await actionOf({
+        actionIntent: 'create_ticket',
+        actionEntitiesJson: '{"title":"Free Bob","assigneeId":"bob"}',
+      }),
+    ).toEqual(['create_ticket', '{"title":"Free Bob"}']);
+    expect(await actionOf({ actionIntent: 'complex_request', actionEntitiesJson: null })).toEqual([
+      'complex_request',
+      '{}',
+    ]);
+  });
+
   it('throws when companyId is missing', async () => {
     const handlers = buildCopilotHandlers(makeDeps());
     await expect(
