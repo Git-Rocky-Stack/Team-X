@@ -267,6 +267,7 @@ describe('createAgenticLoop — happy paths', () => {
     ['</observation', '<\\/observation'],
     ['<\u200b/\u2060observation\u200b>', '<\\/observation>'],
     ['</obser\u200bvation>', '<\\/obser\u200bvation>'],
+    ['<\u2800/obser\u2028vation>', '<\\/obser\u2028vation>'],
   ])('escapeFencedCloseTags also stops %j', (mark, escaped) => {
     expect(escapeFencedCloseTags(`a${mark} b`)).toBe(`a${escaped} b`);
   });

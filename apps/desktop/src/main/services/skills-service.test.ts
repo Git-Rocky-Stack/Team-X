@@ -691,6 +691,7 @@ describe('skills-service', () => {
       ['a capability', { requestedCapabilities: ['she\u00adll'] }],
       ['a folder', { requestedPaths: ['C:/Projects/\u202eahplA'] }],
       ['a folder over two lines', { requestedPaths: ['C:/\nC:/Projects'] }],
+      ['a folder over two lines, by a sign of its own', { requestedPaths: ['C:/Pro\u2028jects'] }],
     ])('is not a skill with characters nobody sees in %s', async (_name, manifest) => {
       await expect(install('balanced', {}, manifest)).rejects.toThrow(
         /characters that nobody sees/,

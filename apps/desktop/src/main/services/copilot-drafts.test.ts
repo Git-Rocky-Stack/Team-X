@@ -73,6 +73,8 @@ describe('runnableAction', () => {
     ['a soft hyphen', '\u00ad'],
     ['a tag letter', '\u{e0041}'],
     ['an empty letter', '\u3164'],
+    ['an empty Braille letter', '\u2800'],
+    ['a line separator', '\u2028'],
   ])('drops the action when one of its texts hides %s', (_what, hidden) => {
     const texts = { title: 'Fix login', description: 'It is blank.', priority: 'high' };
     expect(act('create_ticket', texts)).not.toBeNull();

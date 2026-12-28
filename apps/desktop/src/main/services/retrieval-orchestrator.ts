@@ -164,7 +164,7 @@ const EVIDENCE_TAGS: Record<EmbeddingSourceType, string> = {
 };
 
 /** What a reader does not see: a mark with such characters in it still looks like one. */
-const HIDDEN = '\\p{C}\\p{Default_Ignorable_Code_Point}';
+const HIDDEN = '\\p{C}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800';
 const FENCE_NAMES = [
   'observation',
   'context',

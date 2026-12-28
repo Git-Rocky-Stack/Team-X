@@ -507,9 +507,10 @@ function formatObservation(toolName: string, result: unknown): string {
 
 /**
  * What a reader does not see, for a character class with the `u` flag. A mark with such characters in
- * it still looks like one. `\p{C}` also holds the line break and the tab.
+ * it still looks like one. `\p{C}` also holds the line break and the tab. A line separator breaks no
+ * line on the screen, and U+2800 is a Braille letter without dots.
  */
-export const HIDDEN_CHARACTERS = '\\p{C}\\p{Default_Ignorable_Code_Point}';
+export const HIDDEN_CHARACTERS = '\\p{C}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800';
 const FENCE_NAMES = [
   'observation',
   'context',
