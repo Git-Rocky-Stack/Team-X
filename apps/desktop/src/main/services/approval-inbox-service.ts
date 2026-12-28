@@ -19,6 +19,8 @@ import type {
 import type { createProjectsRepo } from '../db/repos/projects.js';
 import type { TicketsRepo } from '../db/repos/tickets.js';
 
+import { hasHidden, leadsOut, withHiddenShown } from './readable-text.js';
+
 export interface ListApprovalInboxItemsInput {
   companyId: string;
   kind?: ApprovalItemKind;
@@ -162,6 +164,19 @@ function budgetRowToApprovalItem(
       resolvedAt: row.resolvedAt,
     },
     budgetsRepo,
+  );
+}
+
+/** Up to v3.6.0 a skill could ask for what installing one refuses now, and its requests still wait. */
+function assertApprovable({ resourceKind, resourceId }: AuthorityRequestRow): void {
+  const problem = hasHidden(resourceId)
+    ? 'with characters that nobody sees'
+    : resourceKind === 'path' && leadsOut(resourceId)
+      ? 'and ".." leads out of that folder'
+      : null;
+  if (!problem) return;
+  throw new Error(
+    `[approvals] This request asks for "${withHiddenShown(resourceId)}", ${problem}. Deny it, or remove the skill in Settings, Extensions.`,
   );
 }
 
@@ -427,6 +442,7 @@ export function createApprovalInboxService({
         reviewedAt: Date.now(),
       };
       if (input.decision === 'approved') {
+        assertApprovable(request);
         grantId = authorityRepo.approveRequest(review, {
           scopeKind: 'extension',
           scopeId: request.extensionId,

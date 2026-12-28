@@ -181,7 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A skill cannot bring in files from elsewhere.** A link in its folder could lead to any file
   on your computer, and the text of that file went to the model. Such a skill is refused, and
   so is one with invisible characters in its name or its permissions, or one that asks for a
-  folder by way of `..`.
+  folder by way of `..`. A request of that kind which an earlier version left behind can be
+  denied, but not approved.
 - **A new MCP server waits for you.** It started, or connected, as soon as it was added,
   also under **Balanced**. Now it stays off and says **Needs review**, with the program
   it would start or the host it would connect to, until you switch it on. Only under

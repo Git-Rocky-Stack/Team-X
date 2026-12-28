@@ -7,7 +7,7 @@ import type { Stats } from 'node:fs';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-import { HIDDEN_CHARACTERS } from '@team-x/intelligence';
+import { hasHidden, leadsOut, withoutHidden } from './readable-text.js';
 
 /** The part of `fetch` that reading a skill needs. */
 export type SkillFetch = (
@@ -44,18 +44,14 @@ function slugify(value: string): string {
     .slice(0, 48);
 }
 
-const HIDDEN = new RegExp(`[${HIDDEN_CHARACTERS}]`, 'gu');
-
-/** A person decides by what they read, so what counts must not hold more than that. */
 function assertReadable(what: string, ...values: string[]): void {
-  if (values.some((value) => value.search(HIDDEN) >= 0)) {
+  if (values.some(hasHidden)) {
     throw new Error(`[skills] ${what} of this skill has characters that nobody sees`);
   }
 }
 
-/** `C:/Projects/Alpha/../..` reads like a project and is the whole drive. */
 function assertDirect(folder: string): void {
-  if (folder.split(/[\\/]/).some((name) => /^\.\.[. ]*$/.test(name))) {
+  if (leadsOut(folder)) {
     throw new Error(
       `[skills] this skill asks for ${folder}. A skill must name the folder itself, without "..".`,
     );
@@ -132,7 +128,7 @@ function parseSkillManifest(raw: string): ParsedSkillManifest {
     name,
     slug: slugify(slugValue),
     version: typeof manifest.version === 'string' ? manifest.version.trim() || null : null,
-    description: description.replace(HIDDEN, '').trim() || null,
+    description: withoutHidden(description).trim() || null,
     promptFile,
     instructionFiles: instructionFiles.filter((path) => path !== promptFile),
     toolRecommendations: dedupeStrings(manifest.toolRecommendations),

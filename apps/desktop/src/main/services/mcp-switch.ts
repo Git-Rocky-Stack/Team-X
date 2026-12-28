@@ -4,12 +4,11 @@
  * removed meanwhile would be running afterwards.
  */
 
-import { HIDDEN_CHARACTERS } from '@team-x/intelligence';
-
 import { parseRecord } from '../db/json-columns.js';
 import type { McpServerRow, McpServersRepo } from '../db/repos/mcp-servers.js';
 
 import type { McpHost } from './mcp-host.js';
+import { withHiddenShown } from './readable-text.js';
 
 export interface McpSwitchDeps {
   mcpHost: Pick<McpHost, 'getServer' | 'connectToServer' | 'disconnectServer'>;
@@ -79,12 +78,6 @@ export function createMcpSwitch({ mcpHost, mcpServersRepo }: McpSwitchDeps) {
     },
   };
 }
-
-const HIDDEN = new RegExp(`[${HIDDEN_CHARACTERS}]`, 'gu');
-
-/** A path can hold characters that nobody sees, or that turn the letters around. */
-const withHiddenShown = (text: string) =>
-  text.replace(HIDDEN, (character) => `\\u{${character.codePointAt(0)?.toString(16)}}`);
 
 /**
  * What a server starts or reaches, for a person who decides about it: the path of

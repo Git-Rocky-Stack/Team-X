@@ -188,7 +188,7 @@ describe('approval inbox service', () => {
   });
 
   describe('one request for a permission', () => {
-    function ask() {
+    function ask(resourceId = 'shell', resourceKind: 'capability' | 'path' = 'capability') {
       const extensionsRepo = createExtensionsRepo(ctx.db);
       const authorityRepo = createAuthorityRepo(ctx.db);
       const service = createApprovalInboxService({
@@ -205,8 +205,8 @@ describe('approval inbox service', () => {
       });
       const requestId = authorityRepo.createRequest({
         extensionId,
-        resourceKind: 'capability',
-        resourceId: 'shell',
+        resourceKind,
+        resourceId,
         requestedPermission: 'allow',
       });
       return {
@@ -247,6 +247,51 @@ describe('approval inbox service', () => {
       ctx.raw.run('DROP TRIGGER full');
       expect(status()).toBe('pending');
       expect(permissions()).toBe(0);
+    });
+
+    // Up to v3.6.0 a skill with such a wish could be installed, and its requests still wait.
+    it.each([
+      [
+        'a folder that leads out of itself',
+        'C:/Projects/Alpha/../..',
+        'path',
+        'This request asks for "C:/Projects/Alpha/../..", and ".." leads out of that folder',
+      ],
+      [
+        'a folder that says ".." with a space behind it',
+        'C:\\Projects\\Alpha\\.. ',
+        'path',
+        'This request asks for "C:\\Projects\\Alpha\\.. ", and ".." leads out of that folder',
+      ],
+      [
+        'a folder with a character that turns the letters around',
+        'C:/Projects/\u202Eahpla',
+        'path',
+        'This request asks for "C:/Projects/\\u{202e}ahpla", with characters that nobody sees',
+      ],
+      [
+        'a capability with a character that nobody sees',
+        'shell\u200B',
+        'capability',
+        'This request asks for "shell\\u{200b}", with characters that nobody sees',
+      ],
+    ] as const)('is not approved for %s, and can be denied', async (_name, wish, kind, problem) => {
+      const { decide, permissions, status } = ask(wish, kind);
+      await expect(decide('approved')).rejects.toThrow(
+        `[approvals] ${problem}. Deny it, or remove the skill in Settings, Extensions.`,
+      );
+      expect([status(), permissions()]).toEqual(['pending', 0]);
+      await decide('denied');
+      expect([status(), permissions()]).toEqual(['denied', 0]);
+    });
+
+    it.each([
+      ['C:/Projects/Alpha..Beta/..cache', 'path'],
+      ['../not-a-folder', 'capability'],
+    ] as const)('is approved for %s, which only looks a little like that', async (wish, kind) => {
+      const { decide, permissions } = ask(wish, kind);
+      await decide('approved');
+      expect(permissions()).toBe(1);
     });
   });
 });

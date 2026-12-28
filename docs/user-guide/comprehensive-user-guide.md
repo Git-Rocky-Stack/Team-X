@@ -3803,6 +3803,8 @@ Add a `sha256` to an entry to accept only that exact file. The server is then re
 2. Review each pending request
 3. **Approve** or **Deny** it
 
+A skill from an earlier version may ask for a folder by way of `..`, which leads somewhere else, or with characters that nobody sees. Such a request can only be denied.
+
 **Extension permissions** sets what employees may do in the workspace, with the tools of extensions and with Team-X's own:
 
 | Level | Allows |
