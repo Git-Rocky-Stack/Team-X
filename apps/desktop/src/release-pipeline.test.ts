@@ -40,7 +40,7 @@ describe('release.yml — signing', () => {
     expect(s).toContain('export_if_set');
     expect(s).toContain('CSC_IDENTITY_AUTO_DISCOVERY=false');
     // Every signing secret flows through this step, not straight into the build.
-    for (const secret of ['CSC_LINK', 'WIN_CSC_LINK', 'AZURE_CLIENT_SECRET', 'APPLE_ID']) {
+    for (const secret of ['CSC_LINK', 'WIN_CSC_LINK', 'APPLE_ID']) {
       expect(s).toContain(`secrets.${secret}`);
     }
     expect(step('Build + Package (${{ matrix.platform }})')).not.toContain('secrets.CSC_LINK');
@@ -59,6 +59,41 @@ describe('release.yml — signing', () => {
     expect(mac).toContain('codesign --verify --deep --strict');
     expect(mac).toContain('spctl --assess');
     expect(mac).toContain('stapler validate');
+  });
+
+  it('signs in to Azure without a stored password, right before it packages', () => {
+    expect(workflow).not.toContain('AZURE_CLIENT_SECRET');
+    const login = step('Sign in to Azure');
+    // This action runs beside the right to sign, so its code is pinned.
+    expect(login).toMatch(/uses: azure\/login@[0-9a-f]{40} # v/);
+    expect(login).toContain("if: steps.signing.outputs.mode == 'azure-trusted-signing'");
+    // GitHub's identity lasts minutes and packaging takes longer, so the token comes first.
+    const order = ['Test', 'Sign in to Azure', 'Get the signing token', 'Build + Package'].map(
+      (name) => workflow.indexOf(`- name: ${name}`),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(Math.min(...order)).toBeGreaterThan(-1);
+    // Signing about 180 files doubles the packaging time: the job takes half an hour.
+    const build = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+    expect(Number(/timeout-minutes: (\d+)/.exec(build)?.[1])).toBeGreaterThanOrEqual(45);
+  });
+
+  it('may sign only on main, where only reviewed code is', () => {
+    const build = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+    expect(build).toContain(
+      "environment: ${{ matrix.platform == 'win' && github.ref == 'refs/heads/main' && 'release' || '' }}",
+    );
+    expect(build).toMatch(/permissions:\n {6}contents: read\n {6}id-token: write\n/);
+    // Elsewhere there is no identity to sign with, and a dry run goes on unsigned.
+    expect(step('Configure code signing')).toContain(
+      "MAY_SIGN: ${{ github.ref == 'refs/heads/main' }}",
+    );
+  });
+
+  it('checks that the publisher is the one installed apps will accept updates from', () => {
+    const s = step('Verify code signatures (Windows)');
+    expect(s).toContain("GetNameInfo('SimpleName', $false)");
+    expect(s).toContain('app-update.yml');
   });
 
   it('tells release readers when a platform shipped unsigned', () => {

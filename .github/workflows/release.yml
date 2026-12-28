@@ -55,8 +55,15 @@ jobs:
   build:
     name: Build ${{ matrix.os }}
     needs: plan
+    # Azure lets only a job of the `release` environment sign, and only `main` may
+    # use that environment. A dry run from another branch builds unsigned.
+    environment: ${{ matrix.platform == 'win' && github.ref == 'refs/heads/main' && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Signing about 180 files doubles the packaging time on Windows.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -160,7 +167,7 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          MAY_SIGN: ${{ github.ref == 'refs/heads/main' }}
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
           AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
@@ -185,11 +192,11 @@ jobs:
               fi
               ;;
             win)
-              if [ -n "$AZURE_SIGNING_ENDPOINT" ]; then
-                for v in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER; do
+              if [ -n "$AZURE_SIGNING_ENDPOINT" ] && [ "$MAY_SIGN" = true ]; then
+                for v in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER; do
                   if [ -z "${!v}" ]; then echo "::error::Azure Trusted Signing is configured but ${v} is empty."; exit 1; fi
                 done
-                export_if_set AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER
+                export_if_set AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER
                 mode=azure-trusted-signing
               elif [ -n "$WIN_CSC_LINK" ]; then
                 export_if_set WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
@@ -204,6 +211,25 @@ jobs:
           esac
           echo "mode=${mode}" >> "$GITHUB_OUTPUT"
           echo "Code signing for ${PLATFORM}: ${mode}"
+
+      # No password is stored. Azure trusts the short-lived identity GitHub gives
+      # this job, which may only sign with the one certificate profile.
+      - name: Sign in to Azure
+        if: steps.signing.outputs.mode == 'azure-trusted-signing'
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      # GitHub's identity is good for minutes and packaging takes longer, so the
+      # signing token is fetched now. The Azure CLI keeps it for electron-builder.
+      - name: Get the signing token
+        if: steps.signing.outputs.mode == 'azure-trusted-signing'
+        shell: pwsh
+        run: |
+          az account get-access-token --resource https://codesigning.azure.net --output none
+          if ($LASTEXITCODE -ne 0) { throw 'Azure gave no token for signing.' }
 
       - name: Build + Package (${{ matrix.platform }})
         shell: bash
@@ -249,7 +275,24 @@ jobs:
             Write-Host ("{0,-12} {1}" -f $sig.Status, $f.FullName)
             if ($sig.Status -ne 'Valid') { $bad += $f.FullName }
           }
-          if ($bad.Count -eq 0) { Write-Host "All $($files.Count) Windows executables carry a valid Authenticode signature."; exit 0 }
+          if ($bad.Count -eq 0) {
+            # An installed app takes an update only from the publisher its app-update.yml
+            # names, so both must be the name on the certificate.
+            $publisher = $env:AZURE_SIGNING_PUBLISHER
+            if ($publisher) {
+              foreach ($f in $files) {
+                $signer = (Get-AuthenticodeSignature -FilePath $f.FullName).SignerCertificate.GetNameInfo('SimpleName', $false)
+                if ($signer -cne $publisher) { throw "$($f.Name) is signed by '$signer', not by '$publisher'." }
+              }
+              $updates = @(Get-ChildItem release -Recurse -File -Filter 'app-update.yml')
+              if ($updates.Count -eq 0) { throw 'No app-update.yml in the packaged app.' }
+              foreach ($u in $updates) {
+                if ((Get-Content $u.FullName -Raw) -notmatch [regex]::Escape($publisher)) { throw "$($u.FullName) does not name the publisher '$publisher'." }
+              }
+            }
+            Write-Host "All $($files.Count) Windows executables carry a valid Authenticode signature."
+            exit 0
+          }
           if ($env:SIGNING_MODE -ne 'unsigned') { throw "Signing was configured ($env:SIGNING_MODE) but $($bad.Count) file(s) are not validly signed." }
           if ($env:ALLOW_UNSIGNED -eq 'true') {
             Write-Host "::warning::Shipping UNSIGNED Windows installers (TEAMX_ALLOW_UNSIGNED_RELEASE=true)."

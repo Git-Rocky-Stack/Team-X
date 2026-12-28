@@ -47,17 +47,20 @@ If the certificate is present but any of the notarization secrets are missing, t
 
 ### Windows: pick one
 
-**Azure Trusted Signing** is recommended. Since 2023, new OV and EV certificates are issued on hardware tokens and cannot be exported as a `.pfx`, which makes Trusted Signing the practical choice for CI.
+**Azure Trusted Signing** (now called Artifact Signing) is what Team-X uses. Since 2023, new OV and EV certificates are issued on hardware tokens and cannot be exported as a `.pfx`, which makes Trusted Signing the practical choice for CI.
 
 | Kind | Name | Value |
 | --- | --- | --- |
-| Secret | `AZURE_TENANT_ID` | Entra tenant of the signing app registration |
-| Secret | `AZURE_CLIENT_ID` | App registration (client) ID |
-| Secret | `AZURE_CLIENT_SECRET` | Client secret |
+| Secret | `AZURE_TENANT_ID` | Entra tenant of the signing identity |
+| Secret | `AZURE_CLIENT_ID` | Client ID of the signing identity |
 | Variable | `AZURE_SIGNING_ENDPOINT` | e.g. `https://eus.codesigning.azure.net/` |
 | Variable | `AZURE_SIGNING_ACCOUNT` | Trusted Signing account name |
 | Variable | `AZURE_SIGNING_PROFILE` | Certificate profile name |
 | Variable | `AZURE_SIGNING_PUBLISHER` | Publisher name exactly as on the certificate |
+
+**No password or key is stored.** Azure trusts the short-lived identity GitHub gives a job of the `release` environment in this repository. Only `main` may use that environment, and `AZURE_SIGNING_ENDPOINT` is kept in it (**Settings → Environments → release**), so no other job sees it. The identity, `teamx-github-release`, has one right: Artifact Signing Certificate Profile Signer on the one certificate profile. A dry run from another branch therefore builds unsigned installers, and one on `main` signs them.
+
+**Keep the publisher name.** An installed app takes an update only from the publisher its `app-update.yml` names. The release fails if the certificate and that file disagree. Once a signed version is out, every later one must be signed under the same name.
 
 **An exportable `.pfx`** works if you already have one:
 

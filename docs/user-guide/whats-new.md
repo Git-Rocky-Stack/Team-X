@@ -51,6 +51,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **Switching off proactive work ends a scan.** The reply that is running finishes, and no other starts.
 - **Your message arrives whole.** One that is longer than **Context for every agent turn** allows is refused with a reason. Its end used to be cut off.
 - **Meetings take turns.** Everyone speaks once, the chair first, and once more after each thing you say.
+- **The Windows installers are signed**, so Windows shows who published them. It may still ask before the first run, until enough people have installed this release.
 - **An archived workspace can be restored**, from **Settings → Data**. Messages that waited for an answer when you archived it are dropped, and schedule entries and routines whose time has passed do not start.
 
 ### Models and costs
