@@ -204,9 +204,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A server that you switch off or remove while it is still connecting does not run on.**
 - **A permission for an MCP server with a name in Cyrillic, Chinese or Arabic opens only that
   server.** Only Latin letters and digits were compared, so a permission for one such server
-  opened the tools of all of them. Now the whole name counts, in any script. A denial still
-  closes everything that it closed before: denying one such server closes the others too,
-  unless their names differ in Latin letters or digits.
+  opened the tools of all of them. Now all letters and digits of a name count, in any
+  script. Signs and emoji do not. A denial still closes everything that it closed before:
+  denying one such server closes the others too, unless their names differ in Latin letters
+  or digits.
 - **The question before a run that writes can no longer be skipped.** `command.execute`
   had a switch for that, `skipConfirmation`. Nothing in the app used it, and it is gone:
   once the question is asked, the run starts only when a person confirms it. Which
