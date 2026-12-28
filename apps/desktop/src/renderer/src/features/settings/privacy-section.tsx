@@ -137,9 +137,10 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
           {retrievalName ? (
             <p className="max-w-[72ch] text-body-sm">
               Retrieval embeds through {retrievalName}: chats keep ticket, goal, project and vault
-              context, but searching by meaning stops and new content is not indexed. Choose an
-              allowed embedding {retrieval ? 'provider' : 'model'} under Providers, or raise the
-              tier and rebuild the index.
+              context, but searching by meaning stops and new content is not indexed.{' '}
+              {retrievalModel?.reason === 'address'
+                ? 'Once you have added the provider again, choose it as the embedding provider under Providers and rebuild the index.'
+                : `Choose an allowed embedding ${retrieval ? 'provider' : 'model'} under Providers, or raise the tier and rebuild the index.`}
             </p>
           ) : null}
           <ul className="divide-y divide-hairline border-t border-hairline">

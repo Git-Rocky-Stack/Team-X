@@ -64,6 +64,17 @@ export const DEFAULT_MODEL_BY_KIND: Partial<Record<ProviderKind, string>> = {
   // because the target endpoint's model catalog is unknown.
 };
 
+const DEFAULT_MODEL_SETTING = 'default model in Settings, Providers';
+
+/** The adapters would take the address of OpenAI for it, and send the work and the key there. */
+const hasNoServer = ({ kind, baseUrl }: ProviderConfig) =>
+  kind === 'custom-openai' && !baseUrl?.trim();
+
+const noServerError = ({ name }: ProviderConfig) =>
+  new Error(
+    `${name} has no server address. Add the provider again in Settings, Providers, with its address.`,
+  );
+
 type KeyedStreamMaker = (options: {
   apiKey: string;
   model: string;
@@ -170,14 +181,14 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
   async function buildAllowedStream(
     provider: ProviderConfig,
     model: string,
-    remedyScope: 'none' | 'employee',
+    remedy: Pick<ModelUse, 'remedyScope' | 'modelSetting'>,
   ): Promise<ProviderStreamFn> {
     if (getMaxPrivacyTier === undefined) return buildStream(provider, model);
     const use = (): ModelUse => ({
       provider,
       model,
       maxTier: getMaxPrivacyTier(),
-      remedyScope,
+      ...remedy,
       purpose: 'run',
     });
     assertTierAllows(use());
@@ -212,9 +223,7 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     if (!makeStream) throw new Error(`[provider-factory] ${provider.name} is not supported.`);
     const apiKey = await secretsStore.getApiKey(provider.id);
     if (!apiKey) throw new Error(`[provider-factory] ${provider.name} has no API key.`);
-    if (kind === 'custom-openai' && !baseURL?.trim()) {
-      throw new Error(`[provider-factory] ${provider.name} has no server address.`);
-    }
+    if (hasNoServer(provider)) throw noServerError(provider);
     return makeStream({ apiKey, ...optionsWith(apiKey) });
   }
 
@@ -311,14 +320,23 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
       );
     }
     const model = defaultModelFor(provider, args.model);
-    const stream = await buildAllowedStream(provider, model, 'none');
+    const stream = await buildAllowedStream(provider, model, {
+      remedyScope: 'none',
+      modelSetting: args.model ? 'model' : DEFAULT_MODEL_SETTING,
+    });
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
   async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
     const provider = await pickConfigured(employee.providerPref, employee.companyId);
     const model = defaultModelFor(provider, employee.modelPref);
-    const stream = await buildAllowedStream(provider, model, 'employee');
+    // Nobody sees or changes an employee of the app itself, such as the one behind Copilot.
+    const stream = await buildAllowedStream(provider, model, {
+      remedyScope: employee.isSystem ? 'none' : 'employee',
+      modelSetting: employee.modelPref
+        ? `model for ${employee.name} in Org, under Details`
+        : DEFAULT_MODEL_SETTING,
+    });
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
@@ -538,6 +556,7 @@ export async function buildEmbedAdapter(args: {
     maxTier: getMaxPrivacyTier(),
     remedyScope: 'retrieval',
     purpose: 'embedding',
+    modelSetting: 'embedding model in Settings, Providers, under Retrieval',
   });
   const adapter = await buildRawEmbedAdapter(config, args, use);
   return (
@@ -560,7 +579,7 @@ async function buildRawEmbedAdapter(
   const optionsWith = (apiKey?: string) => ({
     model: args.model,
     dimension: args.dimension,
-    ...(config.baseUrl === undefined ? {} : { baseURL: config.baseUrl }),
+    ...(config.baseUrl ? { baseURL: config.baseUrl } : {}),
     ...(use ? { fetchImpl: guardedFetch(use, apiKey) } : {}),
   });
   if (config.kind === 'ollama') return makeOllamaEmbedAdapter(optionsWith());
@@ -568,6 +587,10 @@ async function buildRawEmbedAdapter(
   if (config.kind === 'openai' || config.kind === 'custom-openai') {
     const apiKey = await args.secretsStore.getApiKey(config.id);
     if (apiKey === null || apiKey.length === 0) return null;
+    if (hasNoServer(config)) {
+      const { model, dimension } = args;
+      return { model, dimension, embed: () => Promise.reject(noServerError(config)) };
+    }
     return makeOpenAIEmbedAdapter({ apiKey, ...optionsWith(apiKey) });
   }
 

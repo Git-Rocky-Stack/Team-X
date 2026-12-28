@@ -43,6 +43,17 @@ describe('providers.testConnection', () => {
     expect(probeProvider).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, ''])(
+    'looks for Ollama on this computer when its address is %j',
+    async (at) => {
+      const fetch = vi.fn(async () => Response.json({ models: [] }));
+      vi.stubGlobal('fetch', fetch);
+      const { test } = setup({ ...ANTHROPIC, kind: 'ollama', baseUrl: at });
+      await expect(test()).resolves.toMatchObject({ ok: true });
+      expect(fetch).toHaveBeenCalledWith('http://localhost:11434/api/tags', { method: 'GET' });
+    },
+  );
+
   it('reads the model list of Ollama instead of loading a model', async () => {
     const fetch = vi.fn(async () => Response.json({ models: [{ name: 'llama3.1:8b' }] }));
     vi.stubGlobal('fetch', fetch);

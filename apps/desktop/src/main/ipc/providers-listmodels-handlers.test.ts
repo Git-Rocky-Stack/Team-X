@@ -115,3 +115,16 @@ describe('IPC providers.listModels — never-reject contract', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });
+
+it('looks for Ollama on this computer when its address is empty', async () => {
+  const listed = Response.json({ models: [{ name: 'llama3.1:8b' }] });
+  const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(listed);
+  const provider = { id: 'p', name: 'Ollama', kind: 'ollama', privacyTier: 'local' } as const;
+  const handlers = buildHandlers(() => ({ ...provider, enabled: true, baseUrl: '' }));
+
+  await expect(handlers.providersListModels({ providerId: 'p' })).resolves.toMatchObject({
+    models: ['llama3.1:8b'],
+    status: 'ok',
+  });
+  expect(String(fetched.mock.calls[0]?.[0])).toBe('http://localhost:11434/api/tags');
+});

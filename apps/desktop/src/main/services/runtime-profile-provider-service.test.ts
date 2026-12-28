@@ -342,6 +342,19 @@ describe('runtime profile provider service — privacy tier', () => {
     );
   });
 
+  // A higher limit would not help: no request can go to such an address.
+  it.each(['127.0.0.1:8787', 'localhost:8787/run', 'ftp://box/run', undefined])(
+    'refuses an HTTP runtime at %s, and says nothing of the limit',
+    async (baseUrl) => {
+      const { service } = harness(makeProfile('http', { baseUrl }), 'local');
+      const refused = service.resolveForEmployee(makeEmployee());
+      await expect(refused).rejects.toBeInstanceOf(PrivacyTierViolationError);
+      await expect(refused).rejects.toThrow(
+        /^Team-X cannot read the address of Profile http, so this request was not sent\. In Autonomy, Runtimes, give it a Base URL that starts with http:\/\/ or https:\/\/\.$/,
+      );
+    },
+  );
+
   it('refuses a public HTTP runtime under Open-Source Cloud', async () => {
     const { service } = harness(
       makeProfile('http', { baseUrl: 'https://agents.example.com' }),

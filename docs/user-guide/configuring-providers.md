@@ -85,7 +85,7 @@ Under **Local Only**, a request to a cloud model is refused before it leaves Tea
 - **By address.** Everything at `ollama.com` counts as one, and so does a model at an address that Team-X cannot read.
 - **By asking the server.** A cloud model can have any name, for example after `ollama cp`. So before each request Team-X asks your Ollama server where the model runs. It first asks an **OpenAI-compatible** provider in the Local tier whether it is an Ollama. Without a clear answer the request is not sent.
 
-If your Ollama is behind a proxy, the proxy has to pass on `/api/version` and `/api/show` too, not only `/v1`. The same holds for a server that only looks like an Ollama: if it has `/api/version` and its `/api/show` does not know a model, that model is refused. Every other server has to list its models at `/v1/models`. Under Local Only, Team-X does not follow a redirect of a Local provider either.
+If your Ollama is behind a proxy, the proxy has to pass on `/api/version` and `/api/show` too, not only `/v1`. The same holds for a server that only looks like an Ollama: if it has `/api/version` and its `/api/show` does not know a model, that model is refused. Every other server has to list its models at `/v1/models`. If a proxy in front of it passes on only `/v1`, it has to answer `/api/version` with 404, 405 or 501: any other error stops the work under Local Only. Under Local Only, Team-X does not follow a redirect of a Local provider either.
 
 In **Settings > Providers**, the model list of Ollama marks them as **blocked**. **Settings > Privacy** lists a default model with a cloud name, and an embedding model that has one.
 

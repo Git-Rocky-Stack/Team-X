@@ -17,6 +17,8 @@ import { buildProviderTools } from '@team-x/provider-router';
 import type { PrivacyTier, ProviderConfig, ProviderKind } from '@team-x/shared-types';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { EmployeeRow } from '../db/repos/employees.js';
+
 import { PrivacyTierViolationError } from './privacy-guard.js';
 import { buildEmbedAdapter, createProviderFactory } from './provider-factory.js';
 import type { ProvidersService } from './providers.js';
@@ -101,6 +103,7 @@ const BUSY: Reply = { status: 503, headers: { 'retry-after-ms': '1' } };
 
 const VERSION = () => ({ body: { version: '0.40.13' } });
 const HERE = () => ({ body: { details: { family: 'llama' } } });
+const NO_SUCH_MODEL = () => ({ status: 404, body: { error: "model 'x' not found" } });
 const AT_OLLAMA_COM = () => ({
   body: { details: {}, remote_model: 'gpt-oss:120b', remote_host: 'https://ollama.com:443' },
 });
@@ -151,15 +154,27 @@ async function chat(provider: Partial<ProviderConfig>, execute?: () => unknown) 
   return seen;
 }
 
-async function embed(provider: Partial<ProviderConfig>) {
+async function embed(provider: Partial<ProviderConfig>, model = MODEL) {
   const adapter = await buildEmbedAdapter({
     ...deps(provider),
     provider: 'p',
-    model: MODEL,
+    model,
     dimension: 3,
   });
   if (!adapter) throw new Error('no adapter');
   return adapter;
+}
+
+/** Why somebody who works for the company, or a helper of the app itself, gets no answer. */
+async function replyError(provider: Partial<ProviderConfig>, who: Partial<EmployeeRow>) {
+  const employee = { companyId: 'c', providerPref: 'p', modelPref: null, ...who } as EmployeeRow;
+  try {
+    const { stream } = await createProviderFactory(deps(provider)).resolveForEmployee(employee);
+    for await (const _ of stream({ system: '', messages: [{ role: 'user', content: SECRET }] }));
+    return null;
+  } catch (error) {
+    return error;
+  }
 }
 
 /** A refusal, in the words a person reads. */
@@ -376,9 +391,42 @@ describe.each(SENDERS)(
       expect(paths()).toEqual(['/api/version', '/api/version', '/api/show', '/api/show', path]);
     });
 
+    it.each([302, 307])(
+      'shows the key to a server that sends whoever has none to a login page, with HTTP %i',
+      async (status) => {
+        const locked =
+          (reply: () => Reply) =>
+          ({ headers }: Request) =>
+            headers.authorization === 'Bearer the-key'
+              ? reply()
+              : { status, headers: { location: '/login' } };
+        answers['/api/version'] = locked(VERSION);
+        answers['/api/show'] = locked(HERE);
+        await expect(send(compatible())).resolves.toBeNull();
+        expect(paths()).toEqual(['/api/version', '/api/version', '/api/show', '/api/show', path]);
+      },
+    );
+
+    it('refuses when it is redirected with the key too, which no other address gets', async () => {
+      const real = globalThis.fetch;
+      const asked: Array<[string, string | null]> = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        asked.push([String(input), new Headers(init?.headers).get('authorization')]);
+        return real(input, init);
+      });
+      const location = 'https://login.example.com/?next=1';
+      answers['/api/version'] = () => ({ status: 302, headers: { location } });
+      expect(told(await send(compatible()))).toContain('redirects to https://login.example.com.');
+      expect(asked).toEqual([
+        [`${origin}/api/version`, null],
+        [`${origin}/api/version`, 'Bearer the-key'],
+      ]);
+    });
+
     it.each([
       ['a page of its own', { body: { error: 'Unexpected endpoint' } }],
       ['HTTP 405', { status: 405 }],
+      ['HTTP 501', { status: 501 }],
     ])('reaches one that answers a strange address with %s', async (_what, reply) => {
       answers['/api/version'] = () => reply;
       answers['/v1/models'] = LM_STUDIO;
@@ -413,6 +461,7 @@ describe.each(SENDERS)(
     it.each([
       ['does not know the model', { status: 404 }, LOOKS_LIKE_ONE],
       ['has no such page', { status: 405 }, LOOKS_LIKE_ONE],
+      ['does not know such a page', { status: 501 }, LOOKS_LIKE_ONE],
       ['does not say', { body: { ok: true } }, 'did not say'],
       ['wants another key', { status: 401 }, 'HTTP 401'],
     ])('sends nothing when an Ollama %s', async (_what, reply, why) => {
@@ -449,6 +498,7 @@ describe.each(SENDERS)(
 
     it.each([
       ['no list', { status: 404 }],
+      ['a page it does not know', { status: 501 }],
       ['a page', { body: '<html></html>' }],
       ['an empty list', { body: { data: [] } }],
       ['a list without names', { body: { data: [{ object: 'model' }, null] } }],
@@ -508,9 +558,10 @@ describe.each(SENDERS)(
       const error = await send(compatible(`${off.origin}/hunter2/v1`));
       expect((error as Error).message).toContain(`at ${off.origin}. Start it`);
       const withPassword = off.origin.replace('://', '://ann:hunter2@');
-      const other = await send(compatible(`${withPassword}/v1`));
-      expect((other as Error).message).toContain(`Could not reach My server at ${off.origin}`);
-      expect((other as Error).message).not.toContain('hunter2');
+      const other = await send(compatible(`${withPassword}/hunter3/v1`));
+      expect((other as Error).message).toContain(`Could not reach My server at ${off.origin}: `);
+      expect((other as Error).message).toContain('includes credentials');
+      expect((other as Error).message).not.toMatch(/hunter|\bann\b|\/v1|\/api/);
     }, 20_000);
 
     it('says why another connection failed', async () => {
@@ -641,7 +692,7 @@ describe('a server that cannot answer yet', () => {
 });
 
 describe('the address that is asked, and the one that gets the work', () => {
-  it.each([undefined, 'http://127.0.0.1:11434/v1', 'http://box.lan:11434/api/'])(
+  it.each([undefined, '', 'http://127.0.0.1:11434/v1', 'http://box.lan:11434/api/'])(
     'are the same server for an Ollama at %s',
     async (baseUrl) => {
       const real = globalThis.fetch;
@@ -662,9 +713,33 @@ describe('the address that is asked, and the one that gets the work', () => {
         '/api/embed',
       ]);
       expect(new Set(asked.map((url) => url.origin)).size).toBe(1);
+      if (!baseUrl) expect(asked[0]?.origin).toBe('http://localhost:11434');
     },
   );
 });
+
+describe.each(['local', 'open-source-cloud', 'proprietary-cloud'] as const)(
+  'an OpenAI-compatible provider without an address under %s',
+  (tier) => {
+    // The adapter of the search index would take the address of OpenAI for it.
+    it.each([undefined, ''])('says so and sends nothing when it is %j', async (baseUrl) => {
+      limit = tier;
+      const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+      const provider = { ...compatible(), baseUrl };
+      const adapter = await embed(provider);
+      const errors = [
+        (await chat(provider)).error,
+        await adapter.embed([SECRET]).catch((error) => error),
+      ];
+      expect(fetched).not.toHaveBeenCalled();
+      for (const error of errors) {
+        expect((error as Error).message).toBe(
+          'My server has no server address. Add the provider again in Settings, Providers, with its address.',
+        );
+      }
+    });
+  },
+);
 
 it('says that the search index got no answer when its own time is over first', async () => {
   const soon = AbortSignal.timeout.bind(AbortSignal);
@@ -698,6 +773,124 @@ it('ends with the reason of the stop when a turn is stopped while the server is 
   expect(paths()).toEqual(['/api/version']);
 });
 
+/** Who sends work, how their screen calls the model, and what they are told when it is refused. */
+const PLACES: Array<
+  [string, string, (provider: Partial<ProviderConfig>, model: string) => Promise<unknown>]
+> = [
+  [
+    'an employee with a model of their own',
+    'model for Iris in Org, under Details',
+    (provider, modelPref) => replyError(provider, { name: 'Iris', modelPref }),
+  ],
+  [
+    'an employee on the default model',
+    'default model in Settings, Providers',
+    (provider, defaultModel) => replyError({ ...provider, defaultModel }, { name: 'Iris' }),
+  ],
+  [
+    'Copilot or the palette',
+    'default model in Settings, Providers',
+    (provider, defaultModel) =>
+      replyError({ ...provider, defaultModel }, { name: 'System agent', isSystem: true }),
+  ],
+  [
+    'whoever tests the connection',
+    'default model in Settings, Providers',
+    async (provider, defaultModel) => (await chat({ ...provider, defaultModel })).error,
+  ],
+  [
+    'Enhanced AI with a model of its own',
+    'model',
+    (provider, model) =>
+      createProviderFactory(deps(provider))
+        .create({ providerId: 'p', model })
+        .then(async ({ stream }) => {
+          const messages = [{ role: 'user' as const, content: SECRET }];
+          for await (const _ of stream({ system: '', messages }));
+        })
+        .catch((error) => error),
+  ],
+  [
+    'the search index',
+    'embedding model in Settings, Providers, under Retrieval',
+    async (provider, model) =>
+      (await embed(provider, model)).embed([SECRET]).catch((error: unknown) => error),
+  ],
+];
+
+// Whoever raises the limit opens Team-X to the cloud for everybody. So it is no advice where the
+// request would fail all the same.
+describe.each(PLACES)('what a higher limit cannot help, told to %s', (who, choice, ask) => {
+  it('names a model that Ollama does not have', async () => {
+    answers['/api/show'] = NO_SUCH_MODEL;
+    expect(told(await ask(ollama(), 'qwen3:4b'))).toBe(
+      `My server has no model named "qwen3:4b", so this request was not sent. Install it in Ollama, or choose another ${choice}.`,
+    );
+    expect(paths()).toEqual(['/api/show']);
+  });
+
+  it.each(['my-notes', 'my-notes-cloud'])(
+    'names an address that cannot be read, with the model %s',
+    async (model) => {
+      expect(told(await ask(compatible('box.lan:1234/v1'), model))).toBe(
+        'Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers, with an address that starts with http:// or https://.',
+      );
+      expect(got).toEqual([]);
+    },
+  );
+
+  it.each([ollama, compatible])('names a blank name of a model', async (provider) => {
+    expect(told(await ask(provider(), '  '))).toBe(
+      `The model name for My server is blank, so this request was not sent. Enter the ${choice}.`,
+    );
+    expect(got).toEqual([]);
+  });
+
+  it('still names the limit for a cloud model, and an employee only to who works for you', async () => {
+    const said = told(await ask(ollama(), 'gpt-oss:120b-cloud'));
+    expect(said).toMatch(/Settings, Privacy allows Local Only, .*, or raise the privacy tier\.$/);
+    expect(said.includes('For this employee')).toBe(who.startsWith('an employee'));
+  });
+});
+
+describe('what a higher limit does help', () => {
+  const REDIRECT = () => ({ status: 307, headers: { location: 'https://box.lan/' } });
+  it.each<[string, Partial<ProviderConfig>, typeof answers]>([
+    ['a provider in the cloud', { kind: 'groq', privacyTier: 'open-source-cloud' }, {}],
+    ['a cloud model by its name', { defaultModel: 'gpt-oss:120b-cloud' }, {}],
+    ['the address of the cloud', { baseUrl: 'https://ollama.com/v1' }, {}],
+    ['a renamed one', {}, { '/api/version': VERSION, '/api/show': AT_OLLAMA_COM }],
+    ['a redirect', {}, { '/api/version': REDIRECT }],
+    ['a server that only looks like an Ollama', {}, { '/api/version': VERSION }],
+    ['a server that answers with an error', {}, { '/api/version': () => ({ status: 400 }) }],
+    ['a server without a list of models', {}, {}],
+    ['an Ollama whose proxy keeps /api/show to itself', { kind: 'ollama' }, {}],
+    [
+      'an Ollama behind a proxy',
+      {},
+      { '/v1/models': listOf({ id: 'a', object: 'model', owned_by: 'library' }) },
+    ],
+  ])('is named for %s', async (_what, provider, replies) => {
+    Object.assign(answers, replies);
+    const { error } = await chat({ ...compatible(), ...provider });
+    expect(told(error)).toMatch(/ or raise the privacy tier\.$/);
+    expect(work()).toEqual([]);
+  });
+
+  it('is not named for a provider that every limit refuses', async () => {
+    limit = 'proprietary-cloud';
+    const provider = { ...compatible(), privacyTier: 'mystery' as PrivacyTier };
+    expect(told((await chat(provider)).error)).toBe(
+      'Provider "My server (my-notes)" is Unclassified-tier, but Settings, Privacy allows All Providers. Choose a provider with a recognised privacy tier.',
+    );
+    const adapter = await embed(provider);
+    expect(told(await adapter.embed([SECRET]).catch((error) => error))).toMatch(
+      / Choose a provider with a recognised privacy tier in Settings, Retrieval\.$/,
+    );
+    expect(got).toEqual([]);
+  });
+});
+
 describe('redirects of a Local provider', () => {
   const to =
     (location: string, status = 307) =>
@@ -725,6 +918,12 @@ describe('redirects of a Local provider', () => {
     const { error } = await chat(ollama());
     expect(told(error)).toContain('redirects to https://ollama.com. ');
     expect(told(error)).not.toContain('hidden');
+  });
+
+  it('asks an Ollama that redirects the question only once, since it has no key', async () => {
+    answers['/api/show'] = to('/login', 302);
+    expect(told((await chat(ollama())).error)).toContain(`redirects to ${origin}.`);
+    expect(paths()).toEqual(['/api/show']);
   });
 
   it('says so when the server does not say where it leads', async () => {
@@ -782,7 +981,7 @@ describe('other spellings of ollama.com under Local Only', () => {
   it('says that it cannot read an address', async () => {
     const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
     const { error } = await chat(compatible('ollama.com/v1'));
-    expect(told(error)).toMatch(/^Team-X cannot read the address of My server, so it cannot tell/);
+    expect(told(error)).toMatch(/^Team-X cannot read the address of My server, so this request/);
     expect(fetched).not.toHaveBeenCalled();
   });
 

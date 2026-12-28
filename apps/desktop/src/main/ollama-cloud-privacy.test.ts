@@ -429,6 +429,34 @@ describe.each(Object.keys(PATHS))('Local Only: %s', (path) => {
     expect(told).toContain(`"${model}"`);
     expect(told).toContain('Local Only');
   });
+
+  it('says that Ollama does not have a model, and nothing of the limit', async () => {
+    const told = await run(path, 'qwen3:4b');
+    expect(sent()).toEqual([]);
+    expect(told).toContain('Ollama (Local) has no model named "qwen3:4b", so this request was not');
+    expect(told).not.toMatch(/Local Only|privacy|this employee/i);
+  });
+});
+
+// On a new computer nobody has chosen a model, and Ollama may not have the usual one.
+it.each([
+  'a chat with an employee',
+  'the minutes of a meeting',
+  'the planner and Copilot chat',
+  'the insights of Copilot',
+  'the command palette',
+])('says where to choose another default model: %s', async (path) => {
+  show = () => ({ status: 404, body: '{"error":"model not found"}' });
+  expect(await run(path, '')).toBe(
+    `Ollama (Local) has no model named "${LOCAL}", so this request was not sent. Install it in Ollama, or choose another default model in Settings, Providers.`,
+  );
+  expect(sent()).toEqual([]);
+});
+
+it('names whoever writes the minutes, who is not in sight there', async () => {
+  expect(await run('the minutes of a meeting', 'qwen3:4b')).toMatch(
+    /choose another model for Iris in Org, under Details\.$/,
+  );
 });
 
 describe('Local Only and the server that Ollama runs on', () => {
@@ -443,13 +471,6 @@ describe('Local Only and the server that Ollama runs on', () => {
   it('does not ask about a name that says it, which would go to ollama.com', async () => {
     await run('a chat with an employee', CLOUD);
     expect(got).toEqual([]);
-  });
-
-  it('refuses a model the server does not have', async () => {
-    const told = await run('a chat with an employee', 'qwen3:4b');
-    expect(sent()).toEqual([]);
-    expect(told).toContain('"qwen3:4b"');
-    expect(told).toContain('has no model of that name');
   });
 
   it.each([
@@ -506,8 +527,8 @@ describe('Local Only and the server that Ollama runs on', () => {
   it('refuses a blank name', async () => {
     const told = await run('a chat with an employee', '   ');
     expect(got).toEqual([]);
-    expect(told).toContain('no model');
-    expect(told).toContain('Local Only');
+    expect(told).toContain('The model name for Ollama (Local) is blank');
+    expect(told).not.toContain('Local Only');
   });
 
   it('tells a server that is off from a refusal', async () => {

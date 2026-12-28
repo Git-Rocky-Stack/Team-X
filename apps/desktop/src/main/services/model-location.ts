@@ -12,11 +12,12 @@ import type { ProviderConfig } from '@team-x/shared-types';
 
 import { parseRecord } from '../db/json-columns.js';
 
-import { redactUrlSecrets, sanitizeEndpointForLog } from './ollama-models.js';
+import { redactUrlSecrets } from './ollama-models.js';
 
-/** On the server that was asked, somewhere else, or nobody can say. */
+/** On the server that was asked, somewhere else, not installed at all, or nobody can say. */
 export type ModelLocation =
   | { at: 'server' }
+  | { at: 'missing' }
   | { at: 'elsewhere'; model: string | null; host: string | null }
   | { at: 'unknown'; why: string };
 
@@ -59,7 +60,10 @@ export class NotNowError extends Error {
   }
 }
 
-const isNotNow = (status: number) => status === 408 || status === 429 || status >= 500;
+/** The server does not know such a page, or not this way of asking. Trying again changes nothing. */
+const isNoSuchPage = (status: number) => status === 404 || status === 405 || status === 501;
+const isNotNow = (status: number) =>
+  status === 408 || status === 429 || (status >= 500 && !isNoSuchPage(status));
 
 /** No answer came. The message says what to do, and the cause what went wrong. */
 export class NoAnswerError extends Error {
@@ -97,7 +101,7 @@ export async function locateModel(question: ModelQuestion): Promise<ModelLocatio
     return locateOllamaModel(question, ask);
   }
   // A server without such a page says so, or shows its usual one. Anything else says nothing.
-  if (!version.ok && version.status !== 404 && version.status !== 405) {
+  if (!version.ok && !isNoSuchPage(version.status)) {
     return unknown(`Asked what kind of server it is, it answered with HTTP ${version.status}.`);
   }
 
@@ -131,16 +135,17 @@ async function locateOllamaModel(
   { provider, model }: ModelQuestion,
   ask: Ask,
 ): Promise<ModelLocation> {
-  const answer = await ask(`${ollamaServer(provider.baseUrl)}/api/show`, { body: { model } });
-  if (provider.kind === 'ollama' && answer.status === 404) {
-    return unknown('The Ollama server has no model of that name.');
-  }
-  if (provider.kind !== 'ollama' && (answer.status === 404 || answer.status === 405)) {
+  // An empty address means what no address does: the usual one of Ollama.
+  const server = ollamaServer(provider.baseUrl || undefined);
+  const answer = await ask(`${server}/api/show`, { body: { model } });
+  const shown = parseRecord(answer.text);
+  // Ollama says so with an error of its own. A proxy that hides the page has another one.
+  if (provider.kind === 'ollama' && answer.status === 404 && shown?.error) return { at: 'missing' };
+  if (provider.kind !== 'ollama' && isNoSuchPage(answer.status)) {
     return unknown('It answers like an Ollama, but /api/show does not know this model.');
   }
   if (!answer.ok) return unknown(`The Ollama server answered with HTTP ${answer.status}.`);
 
-  const shown = parseRecord(answer.text);
   if (!shown?.details) return unknown('The Ollama server did not say where it runs that model.');
   const { remote_host: host, remote_model: remoteModel } = shown;
   if (!host && !remoteModel) return { at: 'server' };
@@ -165,12 +170,24 @@ function createAsk({ provider, apiKey, signal }: ModelQuestion): Ask {
         ...(body ? { body: JSON.stringify(body) } : {}),
         signal: until,
       });
-    try {
-      let response = await send(isForChats ? apiKey : undefined);
-      if (!isForChats && apiKey && (response.status === 401 || response.status === 403)) {
+    /** Null when the server wants to see a key first: it says so, or it sends us to a login page. */
+    const sendWithoutKey = async () => {
+      try {
+        const response = await send();
+        if (response.status !== 401 && response.status !== 403) return response;
         await response.body?.cancel();
-        response = await send(apiKey);
+        return null;
+      } catch (err) {
+        if (err instanceof RedirectedError) return null;
+        throw err;
       }
+    };
+    try {
+      // The key goes to the address that was asked, and never to where a redirect leads.
+      const response =
+        isForChats || !apiKey
+          ? await send(apiKey)
+          : ((await sendWithoutKey()) ?? (await send(apiKey)));
       if (isNotNow(response.status)) throw new NotNowError(response);
       return { ok: response.ok, status: response.status, text: await response.text() };
     } catch (err) {
@@ -194,7 +211,7 @@ function whatToDo(err: unknown, url: string): string {
   if ((cause as { code?: unknown } | null)?.code === 'ECONNREFUSED') {
     return '. Start it, then try again.';
   }
-  const said = redactUrlSecrets(messageOf(cause), url, sanitizeEndpointForLog(url));
+  const said = redactUrlSecrets(messageOf(cause), url, new URL(url).origin);
   return `: ${said}. Check the address, and that the server is running, then try again.`;
 }
 

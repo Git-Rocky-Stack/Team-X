@@ -89,8 +89,12 @@ export class PrivacyTierViolationError extends Error {
       args.remedyScope === 'employee'
         ? ' for this employee'
         : args.remedyScope === 'retrieval'
-          ? ' in Settings, Retrieval,'
+          ? ' in Settings, Retrieval'
           : '';
+    // Every limit refuses a tier that nobody knows.
+    const orRaise = isPrivacyTier(provider.privacyTier)
+      ? `${args.remedyScope === 'retrieval' ? ',' : ''} or raise the privacy tier`
+      : '';
     const subject =
       args.purpose === 'embedding'
         ? 'Embedding provider'
@@ -100,7 +104,7 @@ export class PrivacyTierViolationError extends Error {
     const reason = args.reason ? ` ${args.reason}` : '';
     super(
       args.message ??
-        `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${limitLabel(maxTier)}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
+        `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${limitLabel(maxTier)}.${reason} Choose ${alternative}${scope}${orRaise}.`,
     );
     this.name = 'PrivacyTierViolationError';
     this.providerId = provider.id;
@@ -125,6 +129,8 @@ export interface ModelUse {
   maxTier: string;
   remedyScope: 'none' | 'employee' | 'retrieval';
   purpose: 'run' | 'embedding';
+  /** What names the model, and where: it completes "choose another ...". */
+  modelSetting: string;
 }
 
 /** Refuses a provider above the limit, and a model that its name or address puts above it. */
@@ -132,20 +138,37 @@ export function assertTierAllows(use: ModelUse): void {
   const { provider, model, maxTier } = use;
   if (exceedsPrivacyTier(provider, maxTier)) throw new PrivacyTierViolationError(use);
   if (!exceedsTier(modelPrivacyTier(provider, model), maxTier)) return;
-  throw modelRefusal(use, whyCloud(use));
+  if (addressPlace(provider.baseUrl) === 'unreadable') {
+    throw brokenRefusal(
+      use,
+      `Team-X cannot read the address of ${provider.name}`,
+      'Add the provider again in Settings, Providers, with an address that starts with http:// or https://.',
+    );
+  }
+  if (!model.trim()) {
+    throw brokenRefusal(
+      use,
+      `The model name for ${provider.name} is blank`,
+      `Enter the ${use.modelSetting}.`,
+    );
+  }
+  throw modelRefusal(
+    use,
+    isOllamaCloudModel(model)
+      ? `"${model}" of ${provider.name} counts as a cloud model, because its name says "cloud".`
+      : `${provider.name} has the address of Ollama's cloud, so "${model}" does not run on your own server.`,
+  );
 }
 
-function whyCloud({ provider, model }: ModelUse): string {
-  if (!model.trim()) {
-    return `${provider.name} got no model name, so Team-X cannot tell where it would run.`;
-  }
-  if (isOllamaCloudModel(model)) {
-    return `"${model}" of ${provider.name} counts as a cloud model, because its name says "cloud".`;
-  }
-  return addressPlace(provider.baseUrl) === 'unreadable'
-    ? `Team-X cannot read the address of ${provider.name}, so it cannot tell where "${model}" would run.`
-    : `${provider.name} has the address of Ollama's cloud, so "${model}" does not run on your own server.`;
-}
+/**
+ * For what fails under every limit. It says nothing of the limit: whoever raised it would open
+ * Team-X to the cloud for everybody, and still get no answer.
+ */
+const brokenRefusal = (use: ModelUse, problem: string, remedy: string) =>
+  new PrivacyTierViolationError({
+    ...use,
+    message: `${problem}, so this request was not sent. ${remedy}`,
+  });
 
 const modelRefusal = (use: ModelUse, reason: string) =>
   new PrivacyTierViolationError({
@@ -160,10 +183,21 @@ const redirectRefusal = (use: ModelUse, { target }: RedirectedError) =>
     message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, give the provider its address, or raise the privacy tier.`,
   });
 
-function whyNotHere(model: string, location: Exclude<ModelLocation, { at: 'server' }>) {
-  if (location.at === 'unknown') return `Team-X cannot tell where ${model} runs. ${location.why}`;
+function notHere(use: ModelUse, location: Exclude<ModelLocation, { at: 'server' }>) {
+  const { provider } = use;
+  if (location.at === 'missing') {
+    return brokenRefusal(
+      use,
+      `${provider.name} has no model named "${use.model}"`,
+      `Install it in Ollama, or choose another ${use.modelSetting}.`,
+    );
+  }
+  const model = `"${use.model}" of ${provider.name}`;
+  if (location.at === 'unknown') {
+    return modelRefusal(use, `Team-X cannot tell where ${model} runs. ${location.why}`);
+  }
   const behind = [location.model, location.host && `at ${location.host}`].filter(Boolean).join(' ');
-  return `${model} is a cloud model under another name: ${behind}.`;
+  return modelRefusal(use, `${model} is a cloud model under another name: ${behind}.`);
 }
 
 /** The kinds that a person runs a server of. The others have one place to run. */
@@ -189,9 +223,7 @@ export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof f
       if (OWN_SERVER_KINDS.has(provider.kind)) {
         const signal = init?.signal ?? undefined;
         const location = await locateModel({ provider, model, apiKey, signal });
-        if (location.at !== 'server') {
-          throw modelRefusal(use, whyNotHere(`"${model}" of ${provider.name}`, location));
-        }
+        if (location.at !== 'server') throw notHere(use, location);
       }
       return await fetchWithoutRedirects(input, init);
     } catch (err) {

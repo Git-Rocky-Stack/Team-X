@@ -191,7 +191,8 @@ describe('settings.getPrivacy IPC handler', () => {
       const named = await read('local', withDefault('gpt-oss:120b-cloud', { baseUrl }));
 
       expect(blockedModels).toMatchObject([{ model: 'llama3.1:8b', reason: 'address' }]);
-      expect(named.blockedModels).toMatchObject([{ reason: 'cloud' }]);
+      // A higher limit lets a cloud model through, but not to an address like that.
+      expect(named.blockedModels).toMatchObject([{ reason: 'address' }]);
     });
 
     it('stops retrieval when the index is made with it', async () => {

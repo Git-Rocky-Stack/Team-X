@@ -12,7 +12,6 @@ import {
   STRATEGY_SLOTS,
   addressPlace,
   exceedsPrivacyTier,
-  isOllamaCloudModel,
   modelPrivacyTier,
 } from '@team-x/shared-types';
 import type {
@@ -210,8 +209,8 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
       ) => {
         if (!model || !p.enabled || !isAllowed(p)) return;
         if (!exceedsPrivacyTier(modelPrivacyTier(p, model), maxTier)) return;
-        const isUnreadable = !isOllamaCloudModel(model) && addressPlace(p.baseUrl) === 'unreadable';
-        const reason = isUnreadable ? 'address' : 'cloud';
+        // The address first, as in `assertTierAllows`: no limit helps while nobody can read it.
+        const reason = addressPlace(p.baseUrl) === 'unreadable' ? 'address' : 'cloud';
         blockedModels.push({ providerId: p.id, providerName: p.name, model, use, reason });
       };
       for (const p of providers) {

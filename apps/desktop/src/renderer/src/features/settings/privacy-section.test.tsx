@@ -199,7 +199,30 @@ describe('PrivacySection — blocked-provider readout', () => {
     const well = await blockedWell(container);
 
     expect(within(well).getByText(/Retrieval embeds through Ollama \(Local\)/)).toBeVisible();
+    expect(
+      within(well).getByText(/embedding model under Providers, or raise the tier/),
+    ).toBeVisible();
     expect(within(well).getByText('Retrieval')).toBeVisible();
+  });
+
+  it('does not advise a higher tier when retrieval has an address that cannot be read', async () => {
+    const unreadable = { model: 'nomic-embed-text', use: 'retrieval', reason: 'address' } as const;
+    getPrivacy.mockResolvedValue(
+      makePrivacy({
+        blockedProviders: [],
+        blockedModels: [{ ...CLOUD_DEFAULT, ...unreadable }],
+        retrievalEmbeddingProviderId: 'ollama-local',
+      }),
+    );
+    const { container } = renderSection();
+    const well = await blockedWell(container);
+
+    expect(
+      within(well).getByText(
+        /Once you have added the provider again, choose it as the embedding provider under Providers and rebuild the index\.$/,
+      ),
+    ).toBeVisible();
+    expect(within(well).queryByText(/raise the tier/)).toBeNull();
   });
 
   it('is read again after the model of the search index has changed', async () => {

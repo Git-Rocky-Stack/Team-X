@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sent, or already running, cannot be called back.
 - **A Local provider cannot redirect work elsewhere under Local Only.** Team-X
   refuses to follow, and says where the redirect leads.
+- **The search index does not take OpenAI for your own server.** v3.5.0 let you add
+  an OpenAI-compatible provider without an address. When the search index used it,
+  the text and the key of the provider went to `api.openai.com`, under Local Only
+  too, and in v3.6.0 as well. Now nothing is sent, and the message says that the
+  address is missing.
 - **The guide says what Local Only cannot see**, such as a cloud provider that was
   added as Local. See
   [Configuring Providers](docs/user-guide/configuring-providers.md#what-local-only-cannot-see).
