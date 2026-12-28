@@ -521,9 +521,18 @@ const FOR_RETRIEVAL: ChosenPlace = {
   afterwards: 'Then restart Team-X.',
 };
 
-/** An adapter that knows the privacy limit. */
+/** Once Team-X runs, tickets, goals, projects and file names are still matched by their words. */
+const GONE_SINCE: ChosenPlace = { ...FOR_RETRIEVAL, outcome: 'nothing is looked up by meaning' };
+
+/** What was on at the start needs no restart when it is switched on again. */
+const OFF_SINCE: ChosenPlace = {
+  ...GONE_SINCE,
+  afterwards: 'After you choose another one, restart Team-X.',
+};
+
+/** An adapter that knows its provider and the privacy limit as they are now. */
 export interface LimitedEmbedAdapter extends EmbedAdapter {
-  /** Why the limit forbids its provider or model right now, or null. It asks no server. */
+  /** Why it may not be used right now, or null. It asks no server. */
   refusal(): string | null;
 }
 
@@ -540,14 +549,13 @@ export interface LimitedEmbedAdapter extends EmbedAdapter {
  * via the Phase 5 adapter surface. Cloud providers require a key; local
  * Ollama does not.
  *
- * Privacy tier: embedding sends the indexed / queried text to the provider,
- * so the same Settings → Privacy rule as `ProviderFactory` applies. When
- * `getMaxPrivacyTier` is passed, the returned adapter re-reads it on EVERY
- * `embed()` call and rejects with `PrivacyTierViolationError` before any
- * text reaches a provider above the tier. Checked per call rather than at
- * build time because the RAG composition root builds the adapter once at
- * boot and keeps it, and the tier can change meanwhile. `refusal()` says what
- * the next call would be told.
+ * The RAG composition root builds the adapter once at boot and keeps it, so
+ * what can change meanwhile is read on EVERY `embed()` call, before any text
+ * leaves: whether the provider is still there and switched on, and, when
+ * `getMaxPrivacyTier` is passed, the privacy limit, because embedding sends the
+ * indexed / queried text to the provider. `refusal()` says what the next call
+ * would be told. The address, the key, the model and the choice of another
+ * provider are those of the start.
  */
 export async function buildEmbedAdapter(args: {
   provider: string;
@@ -561,29 +569,38 @@ export async function buildEmbedAdapter(args: {
   if (!config) throw missingProvider(args.provider, FOR_RETRIEVAL);
   if (!config.enabled) throw switchedOffProvider(config.name, FOR_RETRIEVAL);
 
-  const { getMaxPrivacyTier } = args;
-  if (getMaxPrivacyTier === undefined) {
-    return { ...(await buildRawEmbedAdapter(config, args)), refusal: () => null };
-  }
+  const assertStillThere = (): void => {
+    const now = args.providersService.get(args.provider);
+    if (!now) throw missingProvider(args.provider, GONE_SINCE);
+    if (!now.enabled) throw switchedOffProvider(now.name, OFF_SINCE);
+  };
 
-  const use = (): ModelUse => ({
-    provider: config,
-    model: args.model,
-    maxTier: getMaxPrivacyTier(),
-    remedyScope: 'retrieval',
-    purpose: 'embedding',
-    modelSetting: 'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
-  });
+  const { getMaxPrivacyTier } = args;
+  const use =
+    getMaxPrivacyTier &&
+    ((): ModelUse => {
+      assertStillThere();
+      return {
+        provider: config,
+        model: args.model,
+        maxTier: getMaxPrivacyTier(),
+        remedyScope: 'retrieval',
+        purpose: 'embedding',
+        modelSetting: 'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
+      };
+    });
+  const assertUsable = use ? () => assertTierAllows(use()) : assertStillThere;
+
   const adapter = await buildRawEmbedAdapter(config, args, use);
   return {
     ...adapter,
     embed: async (texts) => {
-      assertTierAllows(use());
+      assertUsable();
       return adapter.embed(texts);
     },
     refusal: () => {
       try {
-        assertTierAllows(use());
+        assertUsable();
         return null;
       } catch (err) {
         return (err as Error).message;

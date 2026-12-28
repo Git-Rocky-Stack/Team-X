@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { ChosenProviderUnusableError } from './chosen-provider.js';
 import { PrivacyTierViolationError } from './privacy-guard.js';
 import {
   type ProviderFactoryCompaniesRepo,
@@ -142,8 +143,9 @@ class FakeProvidersService implements ProvidersService {
     throw new Error('the factory only reads providers');
   }
 
-  remove(): never {
-    throw new Error('the factory only reads providers');
+  /** For a test that takes one away. The factory only reads providers. */
+  async remove(id: string): Promise<void> {
+    this.rows.delete(id);
   }
 }
 
@@ -765,6 +767,36 @@ describe('privacy-tier enforcement', () => {
       await expect(adapter?.embed(['b'])).rejects.toBeInstanceOf(PrivacyTierViolationError);
       expect(calls.embedded).toEqual([{ adapter: 'openai', texts: ['a'] }]);
     });
+
+    it.each([true, false])(
+      'stops at once when its provider is switched off or removed (with a tier getter: %s)',
+      async (withGetter) => {
+        maxTier = 'proprietary-cloud';
+        const adapter = await build('openai', withGetter);
+        const switchedOff =
+          'OpenAI is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X.';
+        const missing =
+          'The provider "openai" is not in Settings, Providers, so nothing is looked up by meaning. Choose another provider as Embedding provider in Settings, Providers, under Retrieval. If you add this one again, switch it on and choose it there too. Then restart Team-X.';
+
+        providers.set({ ...OPENAI_ROW, enabled: false });
+        await expect(adapter.embed(['a'])).rejects.toThrow(
+          new ChosenProviderUnusableError(switchedOff),
+        );
+        expect(adapter.refusal()).toBe(switchedOff);
+
+        // Switched on again it works without a restart.
+        providers.set(OPENAI_ROW);
+        expect(adapter.refusal()).toBeNull();
+        await expect(adapter.embed(['b'])).resolves.toHaveLength(1);
+
+        await providers.remove('openai');
+        await expect(adapter.embed(['c'])).rejects.toThrow(
+          new ChosenProviderUnusableError(missing),
+        );
+        expect(adapter.refusal()).toBe(missing);
+        expect(calls.embedded).toEqual([{ adapter: 'openai', texts: ['b'] }]);
+      },
+    );
 
     it('keeps today’s behaviour when no tier getter is passed', async () => {
       const adapter = await build('openai', false);

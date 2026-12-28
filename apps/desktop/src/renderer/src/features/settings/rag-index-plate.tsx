@@ -31,7 +31,8 @@ export function RagIndexPlate() {
   const statsQuery = useRagStats(companyId);
   const rebuildIndex = useRebuildRag(companyId);
   const deleteIndex = useDeleteRag(companyId);
-  const running = statsQuery.data?.enabled;
+  const index = statsQuery.data;
+  const running = index?.enabled && !index.problem;
 
   return (
     <Plate

@@ -40,6 +40,8 @@ export function useUpdateProvider() {
       qc.invalidateQueries({ queryKey: ['providers'] });
       // Its default model may be one that the privacy tier blocks.
       qc.invalidateQueries({ queryKey: ['settings', 'privacy'] });
+      // Search index says when its provider is switched off or gone.
+      qc.invalidateQueries({ queryKey: ['rag-stats'] });
     },
   });
 }
@@ -50,6 +52,7 @@ export function useRemoveProvider() {
     mutationFn: (providerId: string) => ipc.providers.remove(providerId),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['providers'] });
+      qc.invalidateQueries({ queryKey: ['rag-stats'] });
     },
   });
 }

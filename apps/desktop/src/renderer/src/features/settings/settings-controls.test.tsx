@@ -222,18 +222,20 @@ describe('the search index', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/no embedding provider is allowed/i);
   });
 
-  it('says why nothing is looked up when the chosen provider cannot be used', async () => {
-    const problem = 'OpenAI is switched off, so nothing is looked up. Then restart Team-X.';
-    rag.stats.mockResolvedValue({
-      enabled: false,
-      embeddingCount: 42,
-      lastIndexedAt: null,
-      problem,
-    });
-    renderSection(<RagSection />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(problem);
-    expect(screen.getByText('Off')).toBeVisible();
-  });
+  it.each([
+    ['since the start', false],
+    ['since a moment ago', true],
+  ])(
+    'is off, and says why, when the chosen provider cannot be used %s',
+    async (_since, enabled) => {
+      const problem = 'OpenAI is switched off, so nothing is looked up. Then restart Team-X.';
+      rag.stats.mockResolvedValue({ enabled, embeddingCount: 42, lastIndexedAt: null, problem });
+      renderSection(<RagSection />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(problem);
+      expect(screen.getByText('Off')).toBeVisible();
+      expect(screen.queryByText('Running')).toBeNull();
+    },
+  );
 
   it('deletes only after a second press, and reports what it did', async () => {
     renderSection(<RagSection />);

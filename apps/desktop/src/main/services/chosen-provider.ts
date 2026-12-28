@@ -97,7 +97,7 @@ export const unfitProvider = (problem: string, place: ChosenPlace) =>
 export const thenChoose = (chosenAt = 'where this one was chosen') =>
   `switch it on, and choose it ${chosenAt}`;
 
-/** The search index reads its provider and its model once, when Team-X starts (`boot/rag.ts`). */
+/** The search index takes its provider, address and model once, when Team-X starts (`boot/rag.ts`). */
 export const THEN_CHOOSE_FOR_INDEX = 'switch it on, choose it under Retrieval, and restart Team-X';
 
 /** The adapters would take the address of OpenAI for it, and send the work and the key there. */

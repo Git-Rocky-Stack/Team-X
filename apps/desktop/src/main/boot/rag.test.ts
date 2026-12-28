@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TeamXDb } from '../db/client.js';
+import { createRunsRepo } from '../db/repos/runs.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { type HandlerContext, createHandlerContext } from '../ipc/handlers/context.js';
@@ -15,6 +16,7 @@ import type { IpcHandlerDeps } from '../ipc/handlers/deps.js';
 import { createPlanningHandlers } from '../ipc/handlers/planning.js';
 import { createProvidersDataHandlers } from '../ipc/handlers/providers-data.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
+import { buildOrchestrator } from '../orchestrator/index.js';
 import { createVaultService } from '../services/vault.js';
 
 import { type EnhancedAiDeps, bootEnhancedAi } from './enhanced-ai.js';
@@ -129,7 +131,11 @@ describe('what Search index says of a provider that is on', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  async function start(provider: Partial<ProviderConfig>, model: string) {
+  async function start(
+    provider: Partial<ProviderConfig> | (() => Partial<ProviderConfig> | null),
+    model: string,
+  ) {
+    const read = typeof provider === 'function' ? provider : () => provider;
     repos.settingsRepo.set('rag_enabled', true);
     repos.settingsRepo.set('embedding_provider', 'p');
     repos.settingsRepo.set('embedding_model', model);
@@ -138,9 +144,16 @@ describe('what Search index says of a provider that is on', () => {
       ticketsRepo,
       vaultService,
       testMode: false,
-      providersService: { get: () => ({ id: 'p', enabled: true, ...provider }) },
+      providersService: {
+        get: () => {
+          const saved = read();
+          return saved && { id: 'p', enabled: true, ...saved };
+        },
+      },
       secretsStore: { getApiKey: async () => key },
       getMaxPrivacyTier: () => limit,
+      threadDigestService: { getLatest: () => null },
+      runCheckpointService: { getLatest: () => null },
     } as unknown as RagAndContextDeps);
     registerRagIpcHandlers({ ...repos, ...context, ticketsRepo } as unknown as RagIpcDeps);
     return context;
@@ -183,6 +196,116 @@ describe('what Search index says of a provider that is on', () => {
     await start(ollama, 'nomic-embed-text');
     expect(await problem()).toBeNull();
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  describe('while Team-X runs', () => {
+    const OLLAMA = {
+      kind: 'ollama',
+      name: 'Ollama',
+      privacyTier: 'local',
+      baseUrl: 'http://box/api',
+    };
+    const OFF =
+      'Ollama is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X.';
+    let saved: Partial<ProviderConfig> | null;
+    const embedded = () =>
+      fetched.mock.calls.filter(([url]) => String(url).endsWith('/embed')).length;
+
+    async function startOn(provider: object) {
+      saved = provider as Partial<ProviderConfig>;
+      fetched.mockImplementation(async (url: unknown) => {
+        if (String(url).endsWith('/embed')) return Response.json({ embeddings: [[1, 0, 0]] });
+        return Response.json({ details: { family: 'nomic-bert' } });
+      });
+      repos.settingsRepo.set('embedding_dimension', 3);
+      return start(() => saved && { ...saved }, 'nomic-embed-text');
+    }
+
+    it('gets no text while it is switched off, and none after it is removed', async () => {
+      const { ragService } = await startOn(OLLAMA);
+      const lookUp = () => ragService?.retrieve({ companyId, query: 'q', topK: 1, threshold: 0 });
+      await lookUp();
+      expect(embedded()).toBe(1);
+
+      saved = { ...OLLAMA, enabled: false } as Partial<ProviderConfig>;
+      await expect(lookUp()).rejects.toThrow(OFF);
+      expect(await problem()).toBe(OFF);
+      await expect(ask('rag.rebuildAll')).rejects.toThrow(OFF);
+
+      saved = OLLAMA as Partial<ProviderConfig>;
+      expect(await problem()).toBeNull();
+      await lookUp();
+      expect(embedded()).toBe(2);
+
+      saved = null;
+      await expect(lookUp()).rejects.toThrow('The provider "p" is not in Settings, Providers');
+      expect(embedded()).toBe(2);
+    });
+
+    it('stops no chat: the employee answers with what its words alone find', async () => {
+      const logged = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+      const { contextAssemblerService, contextPackerService } = await startOn(OLLAMA);
+      const employeeId = repos.employeesRepo.create({
+        companyId,
+        rolePackId: 'pack',
+        roleId: 'ic',
+        roleMdSha: 'sha',
+        level: 'ic',
+        name: 'Iris',
+        title: 'Engineer',
+      });
+      ticketsRepo.create({
+        companyId,
+        title: 'Repair the payment tests',
+        description: '',
+        priority: 'medium',
+        reporterId: 'user',
+        reporterKind: 'user',
+      });
+      /** What the model gets besides the conversation. */
+      let read = '';
+      const orchestrator = buildOrchestrator({
+        ...repos,
+        // The one of the app asks the open database for prices.
+        runsRepo: createRunsRepo(ctx.db),
+        bus,
+        contextAssemblerService,
+        contextPackerService,
+        runInTransaction: (work) => ctx.db.transaction(work),
+        calcCost: () => '0',
+        resolveSystemPrompt: async () => 'system',
+        resolveProvider: async () => ({
+          providerName: 'other',
+          model: 'm',
+          stream: async function* ({ system }) {
+            read = system ?? '';
+            yield { delta: 'The build is green.' };
+            yield { done: true, usage: { promptTokens: 1, completionTokens: 1 } };
+          },
+        }),
+        slots: 1,
+      });
+      async function ask(content: string) {
+        const threadId = repos.threadsRepo.create({ companyId, kind: 'dm', createdBy: employeeId });
+        const message = { threadId, authorId: 'rocky', authorKind: 'user', content } as const;
+        const userMessageId = repos.messagesRepo.append(message);
+        await orchestrator.enqueueChat({ threadId, employeeId, userMessageId });
+        return repos.messagesRepo.listByThread(threadId).at(-1)?.content;
+      }
+      expect(await ask('Is the build green?')).toBe('The build is green.');
+      const before = embedded();
+      expect(before).toBeGreaterThan(0);
+
+      saved = { ...OLLAMA, enabled: false } as Partial<ProviderConfig>;
+      expect(await ask('And the payment tests?')).toBe('The build is green.');
+      expect(read).toContain('Repair the payment tests');
+      expect(embedded()).toBe(before);
+      const failed = bus.replaySince(0).filter(({ type }) => type === 'work.failed');
+      expect(failed).toEqual([]);
+      expect(logged.mock.calls.map(([text]) => String(text))).toEqual([
+        expect.stringContaining(OFF),
+      ]);
+    });
   });
 });
 

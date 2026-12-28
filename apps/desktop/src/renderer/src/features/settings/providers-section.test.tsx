@@ -15,6 +15,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useRagStats } from '../../hooks/use-rag.js';
+
 import { PROVIDER_KINDS } from './provider-kinds.js';
 import { ProvidersSection } from './providers-section.js';
 import { renderWithBridge } from './test-kit.js';
@@ -123,6 +125,28 @@ describe('a provider row', () => {
     expect(await row.findByText(/two employees still use it/i)).toBeVisible();
     expect(bridge.remove).toHaveBeenCalledWith('anthropic');
     await waitFor(() => expect(bridge.list.mock.calls.length).toBeGreaterThan(readsBefore));
+  });
+
+  it('has Search index ask again whether its provider can be used, after a switch and a removal', async () => {
+    const stats = vi.fn(async () => ({ problem: null }));
+    function SearchIndex() {
+      useRagStats('c1');
+      return null;
+    }
+    renderWithBridge(
+      <>
+        <ProvidersSection />
+        <SearchIndex />
+      </>,
+      { providers: bridge, settings, rag: { stats } },
+    );
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enable Ollama (Local)' }));
+    await waitFor(() => expect(stats).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Configure Ollama (Local)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove provider' }));
+    await waitFor(() => expect(stats).toHaveBeenCalledTimes(3));
   });
 });
 
