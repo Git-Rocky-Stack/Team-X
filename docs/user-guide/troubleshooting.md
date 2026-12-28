@@ -62,6 +62,8 @@ Team-X has no Apple certificate yet, so macOS stops the first start of every dow
 shasum -a 256 ~/Downloads/Team-X-*.dmg
 ```
 
+If the two differ, delete the file and download it again.
+
 **"Team-X" Not Opened. Apple could not verify "Team-X" is free of malware that may harm your Mac or compromise your privacy.**
 
 1. Press **Done**.
@@ -72,6 +74,8 @@ shasum -a 256 ~/Downloads/Team-X-*.dmg
 **"Team-X" is damaged and can't be opened. You should move it to the Trash.**
 
 This is v3.6.0 on a Mac with Apple Silicon. If the checksum is right, the download is fine: the app was built with an incomplete signature, and macOS offers no **Open Anyway** for that.
+
+If a later version says this, do not run the command below. Delete the app and download it again.
 
 1. Press **Cancel**.
 2. Run this in Terminal. It takes the download mark off Team-X, and off nothing else:

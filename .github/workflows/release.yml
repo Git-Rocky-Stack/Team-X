@@ -185,6 +185,9 @@ jobs:
                   echo "::error::Developer ID certificate present but notarization credentials are incomplete (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID)."
                   exit 1
                 fi
+              elif [ -n "$CSC_LINK" ] || [ -n "$CSC_KEY_PASSWORD" ]; then
+                echo "::error::Only one of CSC_LINK and CSC_KEY_PASSWORD is set. Set both, or neither for a build without a certificate."
+                exit 1
               else
                 # No certificate: say so explicitly instead of letting
                 # electron-builder probe the runner keychain.

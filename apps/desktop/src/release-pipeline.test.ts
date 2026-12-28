@@ -133,7 +133,9 @@ describe.skipIf(process.platform === 'win32')(
         writeFileSync(join(dir, 'bin', tool), `#!/bin/sh\n${line}\n`, { mode: 0o755 });
       }
       const PATH = `${join(dir, 'bin')}:${process.env.PATH}`;
-      return spawnSync('bash', ['-c', script], {
+      // With the options GitHub gives to `shell: bash`.
+      const options = ['--noprofile', '--norc', '-eo', 'pipefail'];
+      return spawnSync('bash', [...options, '-c', script], {
         cwd: dir,
         encoding: 'utf8',
         env: { PATH, ...env },
@@ -161,6 +163,37 @@ describe.skipIf(process.platform === 'win32')(
       expect(gate('exit 0', '').status).toBe(1);
     });
 
+    it('stops when half of a certificate is set', () => {
+      const secrets = [
+        'CSC_LINK',
+        'CSC_KEY_PASSWORD',
+        'APPLE_ID',
+        'APPLE_APP_SPECIFIC_PASSWORD',
+        'APPLE_TEAM_ID',
+      ];
+      const configure = (set: string[]) => {
+        rmSync(dir, { recursive: true, force: true });
+        const values = secrets.map((name) => [name, set.includes(name) ? 'x' : '']);
+        const { status } = runStep(
+          'Configure code signing',
+          {},
+          {
+            PLATFORM: 'mac',
+            GITHUB_ENV: 'env.txt',
+            GITHUB_OUTPUT: 'output.txt',
+            ...Object.fromEntries(values),
+          },
+        );
+        const output = join(dir, 'output.txt');
+        return status === 0 ? readFileSync(output, 'utf8').trim() : status;
+      };
+      expect(configure([])).toBe('mode=unsigned');
+      expect(configure(secrets)).toBe('mode=developer-id');
+      expect(configure(['CSC_LINK'])).toBe(1);
+      expect(configure(['CSC_KEY_PASSWORD'])).toBe(1);
+      expect(configure(['CSC_LINK', 'CSC_KEY_PASSWORD'])).toBe(1);
+    });
+
     it('signs without a certificate only when there is none', () => {
       const packaging = (SIGNING_MODE: string) =>
         runStep(
@@ -173,6 +206,13 @@ describe.skipIf(process.platform === 'win32')(
       const signed = packaging('developer-id');
       expect(signed).toContain('electron-builder --mac --publish never');
       expect(signed).not.toContain('-c.mac');
+      // Both steps are told what the first one decided.
+      for (const name of [
+        'Build + Package (${{ matrix.platform }})',
+        'Verify code signatures (macOS)',
+      ]) {
+        expect(step(name)).toContain('SIGNING_MODE: ${{ steps.signing.outputs.mode }}');
+      }
     });
   },
 );
@@ -186,6 +226,7 @@ describe('release.yml — install smoke', () => {
     const mac = step('Install, launch, uninstall (macOS)');
     expect(mac).toContain('hdiutil attach');
     expect(mac).toContain('kill -0');
+    expect(mac).toContain('codesign --verify --deep --strict "${app}"');
   });
 
   it('still boots the AppImage with FUSE 2 absent', () => {
