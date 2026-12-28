@@ -27,7 +27,7 @@ You can set:
 - **Priority**: low, medium, high, or critical
 - **Start date/time**
 - Optional **end date/time**
-- Optional **reminder date/time**. At that time the entry shows in your **Queue** at the top of the window and lights the Queue lamp. Click it to open the entry. If Team-X is closed at that time, it shows at the next start. There is no system notification. The type **reminder** alone does not remind you: set a reminder date
+- Optional **reminder date/time**. At that time the entry shows in your **Queue** at the top of the window and lights the Queue lamp. Click the entry in the Queue to open it. The Queue shows reminders of the workspace that is open. If Team-X is closed at that time, it shows at the next start. There is no system notification. The type **reminder** alone does not remind you: set a reminder date
 - Optional **assignee**
 - Optional link to a ticket, project, or goal
 

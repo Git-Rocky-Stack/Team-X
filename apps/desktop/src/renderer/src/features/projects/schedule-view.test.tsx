@@ -147,7 +147,7 @@ it('says where a reminder appears', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Schedule Work' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Schedule work' }));
   expect(dialog.getByLabelText('Reminder date')).toHaveAccessibleDescription(
-    'It shows in your Queue at this time.',
+    'It shows in your Queue at this time. The Queue shows reminders of the workspace that is open.',
   );
 });
 

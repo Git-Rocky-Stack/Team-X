@@ -252,7 +252,7 @@ export function ScheduleFields({
         <Field
           label="Reminder date"
           htmlFor={`${idPrefix}-reminder-date`}
-          hint="It shows in your Queue at this time."
+          hint="It shows in your Queue at this time. The Queue shows reminders of the workspace that is open."
         >
           <Input
             id={`${idPrefix}-reminder-date`}

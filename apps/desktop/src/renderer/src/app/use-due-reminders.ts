@@ -18,6 +18,9 @@ export function useDueReminders(companyId: string | null, readState: BoardQueueR
   const { data: entries = NO_ENTRIES, refetch } = useScheduleItems(companyId);
   const [now, setNow] = useState(() => Date.now());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the clock may have been set back since the last look
+  useEffect(() => setNow(Date.now()), [entries]);
+
   useEffect(() => {
     const next = nextReminderAt(entries, now);
     if (next === null) return;

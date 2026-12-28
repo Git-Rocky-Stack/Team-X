@@ -42,9 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the pointer is on it.
 - **Reminders appear.** A schedule entry could carry a reminder, and nothing ever
   came of it. At its time it now shows in your Queue and lights the Queue lamp.
-  Click it to open the entry. It goes when you open it, mark all read, or mark the
-  entry done. One whose time passes while Team-X is closed shows at the next
-  start, and so do older reminders of entries that are still open. Team-X sends no
+  Click the entry in the Queue to open it. The reminder goes when you open it, mark
+  all read, or mark the entry done. One whose time passes while Team-X is closed
+  shows at the next start, and so do older reminders of entries that are still open.
+  **The Queue shows reminders of the workspace that is open.** Team-X sends no
   system notification.
 - **The priority of a ticket can be changed.** It could only be chosen while filing
   the ticket. Now it is set in the open ticket, beside the status.

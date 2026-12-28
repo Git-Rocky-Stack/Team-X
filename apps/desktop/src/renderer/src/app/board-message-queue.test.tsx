@@ -109,14 +109,15 @@ describe('reminders in the queue', () => {
   const shown = (at: number) => formatDateTime(at).replace(/\s+/g, ' ');
 
   function open(entries: ReturnType<typeof scheduleEntry>[]) {
-    installBridge({
+    const bridge = installBridge({
       chat: { listThreads: async () => [] },
       tickets: { list: async () => [] },
       employees: { list: async () => [] },
-      schedule: { list: async () => entries },
+      schedule: { list: async () => [...entries] },
     });
     useAppStore.setState({ companyId: 'co-1' });
     renderView(<BoardMessageQueue />);
+    return bridge;
   }
 
   beforeEach(() => void vi.useFakeTimers({ now: NOON, shouldAdvanceTime: true }));
@@ -145,6 +146,34 @@ describe('reminders in the queue', () => {
     fireEvent.click(await pad(/^Open Board Message Queue$/));
     expect(await screen.findByText('Nothing is waiting')).toBeInTheDocument();
     expect(screen.queryByText('Review the launch')).toBeNull();
+  });
+
+  it('shows a reminder from the time the computer slept within a minute of waking', async () => {
+    open([scheduleEntry({ reminderAt: NOON + HOUR })]);
+    await later(MINUTE);
+    expect(await pad(/^Open Board Message Queue$/)).toBeInTheDocument();
+    // Asleep, the clock goes on and the timers stand still.
+    vi.setSystemTime(NOON + 2 * HOUR);
+    await later(MINUTE);
+    expect(await pad(/1 unread/)).toBeInTheDocument();
+  });
+
+  it('goes by the clock again after it was set back', async () => {
+    const entries = [scheduleEntry({ reminderAt: NOON + HOUR })];
+    const bridge = open(entries);
+    await later(2 * HOUR);
+    expect(await pad(/1 unread/)).toBeInTheDocument();
+
+    vi.setSystemTime(NOON);
+    entries.push(
+      scheduleEntry({ id: 'item-2', title: 'Call the bank', reminderAt: NOON + 30 * MINUTE }),
+    );
+    bridge.emit({ type: 'schedule.created', companyId: 'co-1' });
+    await later(MINUTE / 60);
+    expect(await pad(/^Open Board Message Queue$/)).toBeInTheDocument();
+    await later(30 * MINUTE);
+    fireEvent.click(await pad(/1 unread/));
+    expect(await pad(/Call the bank/)).toBeInTheDocument();
   });
 
   it('shows what came due while the app was closed, also with a read state from before', async () => {

@@ -519,7 +519,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Queue',
-            text: 'The pad at the top of the window collects messages from employees, blocked tickets, review requests and reminders.',
+            text: 'The pad at the top of the window collects messages from employees, blocked tickets, review requests and reminders of the workspace that is open.',
           },
         ],
       },
@@ -687,7 +687,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. Give it a reminder date, and it shows in your Queue at that time. If you assign it, the employee is woken at the start time and reads the entry as it is then. Open an entry to edit it, mark it done or delete it. The last two also call off its work, if that has not started.',
+        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. Give it a reminder date, and it shows in your Queue at that time. The Queue shows reminders of the workspace that is open. If you assign it, the employee is woken at the start time and reads the entry as it is then. Open an entry to edit it, mark it done or delete it. The last two also call off its work, if that has not started.',
       },
       {
         kind: 'callout',
