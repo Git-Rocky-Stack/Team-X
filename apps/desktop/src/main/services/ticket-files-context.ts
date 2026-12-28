@@ -63,7 +63,7 @@ function shareOut(lengths: number[]): number[] {
  * `.env`, `production.env`, `.env.local.txt`: a file that is there to hold passwords. It could be
  * attached before anything was sent, so nobody decided that its text goes out.
  */
-const holdsPasswords = (name: string) => /\.env(?!\p{L})/iu.test(withoutHidden(name));
+const holdsPasswords = (name: string) => /\.env(?!\p{Script=Latin})/iu.test(withoutHidden(name));
 
 const quote = (id: string, contentText: string): string =>
   formatEvidenceLine({ sourceType: 'vault_file', sourceId: id, contentText });
