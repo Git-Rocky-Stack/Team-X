@@ -73,6 +73,9 @@ describe('release.yml — signing', () => {
     );
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(Math.min(...order)).toBeGreaterThan(-1);
+    // Signing about 180 files doubles the packaging time: the job takes half an hour.
+    const build = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+    expect(Number(/timeout-minutes: (\d+)/.exec(build)?.[1])).toBeGreaterThanOrEqual(45);
   });
 
   it('may sign only on main, where only reviewed code is', () => {
