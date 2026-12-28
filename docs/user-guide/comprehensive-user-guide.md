@@ -3267,7 +3267,7 @@ The loop prevents duplicate tickets for the same signal:
 4. Click **Create Runtime**
 5. The runtime appears under **Profiles**
 
-Click a runtime to edit it, run its health check with **Check Now**, take it out of use, or delete it. The work of its employees stops while it is off. When you delete it, they work with their own provider from the next turn on, within your privacy limit, so choose that provider first.
+Click a runtime to edit it, run its health check with **Check Now**, take it out of use, or delete it. When you delete it, its employees work with their own provider from the next turn on, within your privacy limit, so choose that provider first.
 
 ### Binding Employees to Profiles
 
