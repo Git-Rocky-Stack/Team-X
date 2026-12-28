@@ -748,7 +748,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           {
             term: 'Skill',
-            text: 'A way of working, written down once. Install one from a folder, GitHub or a web address.',
+            text: 'A way of working, written down once. Install one from a folder, GitHub or a web address. When it says Needs review, read what it asks for, then switch it on.',
           },
           {
             term: 'MCP server',
@@ -1020,7 +1020,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Extension does nothing',
-            text: 'A permission it needs was never approved. Look in Settings, Extensions.',
+            text: 'It is off, or a permission it needs was never approved. Look in Settings, Extensions.',
           },
           {
             term: 'Routine did not run',

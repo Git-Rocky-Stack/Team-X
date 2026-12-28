@@ -248,7 +248,7 @@ await invoke('extensions.installLocalSkill', {
 });
 ```
 
-The folder is read once; the contents are copied into the workspace's skills directory. Subsequent edits to the source folder do not affect the installed copy. To pick up changes, reinstall.
+The folder is read once; the contents are copied into the workspace's skills directory. Subsequent edits to the source folder do not affect the installed copy. To pick up changes, reinstall. A file that a link leads to outside the folder is refused.
 
 ### GitHub source
 
@@ -276,7 +276,7 @@ await invoke('extensions.upsertSkillAssignment', {
 });
 ```
 
-Pass `employeeId: null` to make the Skill available to every employee in the company. Disabling an assignment retains the install but removes the Skill from the assigned employee's capability list. Removing the Skill entirely:
+Pass `employeeId: null` to switch the Skill on or off for the whole workspace, as the switch in **Settings → Extensions** does. Switching it on is also its review: a Skill that waits is in no prompt, whatever an assignment for one employee says. With an `employeeId`, the call decides for that employee while the Skill is on. The installed files stay. Removing the Skill entirely:
 
 ```typescript
 await invoke('extensions.removeSkill', {

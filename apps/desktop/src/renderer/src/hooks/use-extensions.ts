@@ -152,6 +152,21 @@ export function useInstallGithubSkill(companyId: string | null) {
   });
 }
 
+/** On or off for the whole workspace. Switching a new one on is its review. */
+export function useToggleSkill(companyId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ extensionId, enabled }: { extensionId: string; enabled: boolean }) =>
+      ipc.extensions.upsertSkillAssignment({ companyId, extensionId, employeeId: null, enabled }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['authority', companyId] });
+      qc.invalidateQueries({ queryKey: ['effective-authority', companyId] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
+      return qc.invalidateQueries({ queryKey: ['extensions', companyId] });
+    },
+  });
+}
+
 export function useRemoveSkill(companyId: string | null) {
   const qc = useQueryClient();
   return useMutation({

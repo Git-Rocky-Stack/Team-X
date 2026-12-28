@@ -1,7 +1,11 @@
 import { readFile, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
-import type { ExtensionsAutonomyMode, SkillAssignment } from '@team-x/shared-types';
+import {
+  type ExtensionsAutonomyMode,
+  SAFE_LEVEL_GRANTS,
+  type SkillAssignment,
+} from '@team-x/shared-types';
 
 import { parseRecord } from '../db/json-columns.js';
 import type {
@@ -74,35 +78,24 @@ export interface SkillsService {
   materializePromptBundle(input: SkillPromptBundleInput): Promise<string>;
 }
 
-const SENSITIVE_CAPABILITIES = new Set([
-  'shell',
-  'network',
-  'process.spawn',
-  'filesystem.write',
-  'filesystem.execute',
-  'skills.install',
-  'skills.update',
-  'mcp.manage',
-]);
+/** What even the Safe level allows. Any other name waits, also one that Team-X does not know. */
+const HARMLESS_CAPABILITIES = new Set(
+  SAFE_LEVEL_GRANTS.filter(({ resourceKind }) => resourceKind === 'capability').map(
+    ({ resourceId }) => resourceId,
+  ),
+);
 
 function resolveAutonomyDecision(
   autonomyMode: ExtensionsAutonomyMode,
   manifest: ParsedSkillManifest,
-): { enabled: boolean; trustState: 'trusted' | 'pending-review' | 'denied' } {
-  const hasSensitiveRequest =
-    manifest.requestedPaths.length > 0 ||
-    manifest.requestedCapabilities.some((capability) => SENSITIVE_CAPABILITIES.has(capability));
+): { enabled: boolean; trustState: 'trusted' | 'pending-review' } {
+  const isHarmless =
+    manifest.requestedPaths.length === 0 &&
+    manifest.requestedCapabilities.every((capability) => HARMLESS_CAPABILITIES.has(capability));
 
-  if (autonomyMode === 'conservative') {
-    return { enabled: false, trustState: 'pending-review' };
-  }
-  if (autonomyMode === 'autonomous') {
-    return { enabled: true, trustState: 'trusted' };
-  }
-  return {
-    enabled: true,
-    trustState: hasSensitiveRequest ? 'pending-review' : 'trusted',
-  };
+  return autonomyMode === 'autonomous' || (autonomyMode === 'balanced' && isHarmless)
+    ? { enabled: true, trustState: 'trusted' }
+    : { enabled: false, trustState: 'pending-review' };
 }
 
 function rowToSkillAssignment(row: SkillAssignmentRow): SkillAssignment {
@@ -177,6 +170,18 @@ export function createSkillsService(deps: SkillsServiceDeps): SkillsService {
   const logger = deps.log ?? {
     warn: (message: string, err?: unknown) => console.warn(message, err),
   };
+
+  function skillOf(companyId: string, extensionId: string): ExtensionRow {
+    const extension = deps.extensionsRepo.getById(extensionId);
+    if (!extension) throw new Error(`[skills] skill not found: ${extensionId}`);
+    if (extension.kind !== 'skill') {
+      throw new Error(`[skills] extension is not a skill: ${extensionId}`);
+    }
+    if (extension.companyId !== companyId) {
+      throw new Error(`[skills] skill ${extensionId} does not belong to company ${companyId}`);
+    }
+    return extension;
+  }
 
   async function installFromSource(
     companyId: string,
@@ -277,14 +282,7 @@ export function createSkillsService(deps: SkillsServiceDeps): SkillsService {
     async removeSkill({ companyId, extensionId }) {
       if (!companyId) throw new Error('[skills] companyId is required');
       if (!extensionId) throw new Error('[skills] extensionId is required');
-      const extension = deps.extensionsRepo.getById(extensionId);
-      if (!extension) throw new Error(`[skills] skill not found: ${extensionId}`);
-      if (extension.kind !== 'skill') {
-        throw new Error(`[skills] extension is not a skill: ${extensionId}`);
-      }
-      if (extension.companyId !== companyId) {
-        throw new Error(`[skills] skill ${extensionId} does not belong to company ${companyId}`);
-      }
+      const extension = skillOf(companyId, extensionId);
 
       deps.authorityRepo.deleteGrantsByScope('extension', extensionId);
       deps.extensionsRepo.delete(extensionId);
@@ -304,13 +302,27 @@ export function createSkillsService(deps: SkillsServiceDeps): SkillsService {
     },
 
     upsertAssignment({ companyId, extensionId, employeeId, enabled }) {
-      return deps.skillAssignmentsRepo.upsert({
-        extensionId,
-        companyId,
-        employeeId: employeeId ?? null,
-        enabled,
-        source: employeeId ? 'employee-override' : 'workspace-default',
-      });
+      const extension = skillOf(companyId, extensionId);
+      if (enabled && !parseSnapshotDir(extension.manifestJson)) {
+        throw new Error('[skills] Its files did not come with the import. Install it again.');
+      }
+      const assign = () =>
+        deps.skillAssignmentsRepo.upsert({
+          extensionId,
+          companyId,
+          employeeId: employeeId ?? null,
+          enabled,
+          source: employeeId ? 'employee-override' : 'workspace-default',
+        });
+      // Giving it to one employee is no review: that is the switch for the whole workspace.
+      if (employeeId) return assign();
+
+      // Two writes, in the order in which only one of them means "off".
+      if (!enabled) deps.extensionsRepo.update(extensionId, { enabled: false });
+      const assignmentId = assign();
+      if (enabled)
+        deps.extensionsRepo.update(extensionId, { enabled: true, trustState: 'trusted' });
+      return assignmentId;
     },
 
     deleteAssignment(assignmentId: string) {
@@ -320,7 +332,7 @@ export function createSkillsService(deps: SkillsServiceDeps): SkillsService {
     async materializePromptBundle({ companyId, employeeId }) {
       const skillExtensions = deps.extensionsRepo
         .listSkillsByCompany(companyId)
-        .filter((extension) => extension.enabled && extension.trustState !== 'denied');
+        .filter((extension) => extension.enabled && extension.trustState === 'trusted');
       if (skillExtensions.length === 0) return '';
 
       const assignments = deps.skillAssignmentsRepo.listByCompany(companyId);

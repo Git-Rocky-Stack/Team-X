@@ -330,6 +330,13 @@
       "when": 1779945600000,
       "tag": "0046_checkpoint_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1780032000000,
+      "tag": "0047_skill_review",
+      "breakpoints": true
     }
   ]
 }

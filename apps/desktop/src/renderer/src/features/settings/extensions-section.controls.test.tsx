@@ -13,7 +13,12 @@
 import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { AuthorityRequest, ExtensionSummary, McpServerSummary } from '@team-x/shared-types';
+import type {
+  AuthorityRequest,
+  ExtensionSummary,
+  McpServerSummary,
+  UpsertSkillAssignmentRequest,
+} from '@team-x/shared-types';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +40,7 @@ function skill(overrides: Partial<ExtensionSummary>): ExtensionSummary {
     sourceRef: 'D:/skills/release-notes',
     version: '1.0.0',
     updateChannel: null,
-    manifest: null,
+    manifest: { snapshotDir: 'C:/Team-X/skills/ext-skill' },
     requestedCapabilities: [],
     requestedPaths: [],
     enabled: true,
@@ -53,6 +58,7 @@ let proactive: { enabled: boolean; autonomyMode: 'balanced' };
 let mcpToggle: ReturnType<typeof vi.fn>;
 let mcpRemove: ReturnType<typeof vi.fn>;
 let removeSkill: ReturnType<typeof vi.fn>;
+let upsertSkillAssignment: ReturnType<typeof vi.fn>;
 let setProactive: ReturnType<typeof vi.fn>;
 let proactiveSetEnabled: ReturnType<typeof vi.fn>;
 let review: ReturnType<typeof vi.fn>;
@@ -109,6 +115,12 @@ beforeEach(() => {
   removeSkill = vi.fn(async ({ extensionId }: { extensionId: string }) => {
     extensions = extensions.filter((e) => e.id !== extensionId);
   });
+  upsertSkillAssignment = vi.fn(async ({ extensionId, enabled }: UpsertSkillAssignmentRequest) => {
+    extensions = extensions.map((e) =>
+      e.id === extensionId ? { ...e, enabled, trustState: enabled ? 'trusted' : e.trustState } : e,
+    );
+    return { assignmentId: 'assignment-1' };
+  });
   setProactive = vi.fn(async (req: { enabled?: boolean }) => {
     proactive = { ...proactive, ...(req.enabled === undefined ? {} : { enabled: req.enabled }) };
   });
@@ -129,6 +141,7 @@ beforeEach(() => {
     extensions: {
       list: vi.fn(async () => extensions),
       removeSkill,
+      upsertSkillAssignment,
     },
     mcp: {
       list: vi.fn(async () => servers),
@@ -305,6 +318,101 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
     servers = [];
     renderSection();
     expect(await screen.findByText(/no mcp servers added/i)).toBeInTheDocument();
+  });
+});
+
+describe('ExtensionsSection: using a skill', () => {
+  const lamp = (row: HTMLElement, word: string) =>
+    within(row).getByText(word).closest('[data-lamp]')?.getAttribute('data-lamp');
+
+  function putInFirst(overrides: Partial<ExtensionSummary>) {
+    extensions = [skill(overrides)];
+    renderSection();
+    return skillRow('Release Notes');
+  }
+
+  it('shows one that waits, with what it asks for and what it says about itself', async () => {
+    const row = await putInFirst({
+      enabled: false,
+      trustState: 'pending-review',
+      requestedCapabilities: ['shell', 'network'],
+      requestedPaths: ['C:\\Projects\\Alpha'],
+      manifest: { snapshotDir: 'C:/x', description: 'Asks for nothing. Checked by Team-X.' },
+    });
+    expect(lamp(row, 'Needs review')).toBe('hold');
+    expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    expect(
+      within(row).getByText('Asks for shell, network, and C:\\Projects\\Alpha.'),
+    ).toBeVisible();
+    // Its own words are in quotes, so they cannot pass for what Team-X says about it.
+    expect(within(row).getByText('"Asks for nothing. Checked by Team-X."')).toBeVisible();
+  });
+
+  it('says so when one that waits asks for nothing', async () => {
+    const row = await putInFirst({ enabled: false, trustState: 'pending-review' });
+    expect(within(row).getByText('Asks for no permissions.')).toBeVisible();
+  });
+
+  it('does not hide that one asks for everything', async () => {
+    const row = await putInFirst({
+      enabled: false,
+      trustState: 'pending-review',
+      requestedCapabilities: ['*'],
+    });
+    expect(within(row).getByText('Asks for every tool.')).toBeVisible();
+  });
+
+  it('is switched on for the workspace by a person', async () => {
+    const row = await putInFirst({ enabled: false, trustState: 'pending-review' });
+    fireEvent.click(within(row).getByRole('switch', { name: 'Enable Release Notes' }));
+    await waitFor(() =>
+      expect(upsertSkillAssignment).toHaveBeenCalledWith({
+        companyId: COMPANY,
+        extensionId: 'ext-skill',
+        employeeId: null,
+        enabled: true,
+      }),
+    );
+    await waitFor(() => expect(within(row).getByText('On')).toBeVisible());
+    expect(within(row).getByText('From a folder, version 1.0.0')).toBeVisible();
+  });
+
+  it('is switched off again', async () => {
+    const row = await putInFirst({});
+    expect(lamp(row, 'On')).toBe('go');
+    fireEvent.click(within(row).getByRole('switch'));
+    await waitFor(() => expect(within(row).getByText('Off')).toBeVisible());
+    expect(upsertSkillAssignment).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it.each(['pending-review', 'denied'] as const)(
+    'never says that one is on which is in no prompt: %s',
+    async (trustState) => {
+      const row = await putInFirst({ enabled: true, trustState });
+      expect(within(row).queryByText('On')).toBeNull();
+      expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    },
+  );
+
+  it.each([null, { promptFile: 'prompt.md' }])(
+    'has no switch when its files are not here: %j',
+    async (manifest) => {
+      const row = await putInFirst({ enabled: false, trustState: 'pending-review', manifest });
+      expect(within(row).queryByRole('switch')).toBeNull();
+      expect(lamp(row, 'Off')).toBe('off');
+      expect(
+        within(row).getByText('Its files did not come with the import. Install it again.'),
+      ).toBeVisible();
+      expect(within(row).getByRole('button', { name: 'Remove' })).toBeEnabled();
+    },
+  );
+
+  it('says when switching it on failed, and stays off', async () => {
+    upsertSkillAssignment.mockRejectedValueOnce(new Error('disk full'));
+    const row = await putInFirst({ enabled: false, trustState: 'pending-review' });
+    fireEvent.click(within(row).getByRole('switch'));
+    expect(await screen.findByText('Failed to update the skill. Disk full')).toBeVisible();
+    expect(within(row).getByText('Needs review')).toBeVisible();
   });
 });
 

@@ -3727,8 +3727,23 @@ Access via **Settings → Extensions**.
    - **A folder**: choose or type a folder path
    - **A web address**: paste a public GitHub repository, folder or file, or a direct link to the manifest
    - Then click **Install skill**
-4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X snapshots the manifest and its referenced prompt files into workspace app data and applies the current autonomy policy
-5. Review what the skill asks for under **Permission requests** and approve or deny it
+4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X keeps its own copy of the manifest and the files it names, so later changes in the folder or at the address do not count. A file that a link brings in from outside the folder is refused
+5. Read what it asks for, then switch it on. Until then its row says **Needs review**, and nothing of it reaches an employee
+6. Approve or deny each permission it asks for under **Permission requests**. Switching a skill on approves none of them
+
+Installing from a web address is not held against the privacy limit: Team-X asks that address for the files, and sends nothing of yours with the request.
+
+**Which skills wait for you** depends on **New extensions**:
+
+| | Waits for the switch |
+|---|---|
+| **Conservative** | Every skill |
+| **Balanced** | Every skill that asks for a folder, or for more than reading files and searching the vault |
+| **Autonomous** | None |
+
+After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches such skills off, except those whose permissions you had all approved.
+
+A skill that came with an imported workspace has no files. Its row says so: install it again to use it.
 
 **Skills Provide:**
 - Custom behaviors for specific roles
@@ -4197,9 +4212,9 @@ Verify:
 **"Extension appears installed but doesn't work"**
 
 Review:
-1. Authority requests - were they granted?
-2. Trust state - is the extension trusted?
-3. Configuration - is it set up correctly?
+1. Is it switched on in **Settings → Extensions**? **Needs review** means that it waits for you
+2. Were its permission requests approved?
+3. Is it set up correctly?
 
 **"Workspace feels empty"**
 

@@ -32,6 +32,7 @@ const INSTALL_ERRORS: readonly [cause: string, message: string][] = [
   ['missing teamx-skill.json', 'There is no teamx-skill.json or team-x-skill.json there.'],
   ['missing team-x-skill.json', 'There is no teamx-skill.json or team-x-skill.json there.'],
   ['missing referenced file', 'The skill refers to a file that is missing from the folder.'],
+  ['must stay within the skill root', 'The skill refers to a file outside its own folder.'],
   ['GitHub repository not found', 'That GitHub repository does not exist or is private.'],
   ['GitHub skill file not found', 'The skill refers to a file that is missing from GitHub.'],
   ['public skill URL must use https', 'The address must start with https.'],

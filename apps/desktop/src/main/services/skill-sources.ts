@@ -4,8 +4,10 @@
  */
 
 import type { Stats } from 'node:fs';
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+
+import { HIDDEN_CHARACTERS } from '@team-x/intelligence';
 
 /** The part of `fetch` that reading a skill needs. */
 export type SkillFetch = (
@@ -27,8 +29,6 @@ export interface ParsedSkillManifest {
 
 export interface LoadedSkillSource {
   manifest: ParsedSkillManifest;
-  manifestFileName: string;
-  readTextFile(path: string): Promise<string>;
   snapshotTo(targetDir: string): Promise<void>;
   sourceMetadata: Record<string, unknown>;
 }
@@ -44,6 +44,24 @@ function slugify(value: string): string {
     .slice(0, 48);
 }
 
+const HIDDEN = new RegExp(`[${HIDDEN_CHARACTERS}]`, 'gu');
+
+/** A person decides by what they read, so what counts must not hold more than that. */
+function assertReadable(what: string, ...values: string[]): void {
+  if (values.some((value) => value.search(HIDDEN) >= 0)) {
+    throw new Error(`[skills] ${what} of this skill has characters that nobody sees`);
+  }
+}
+
+/** `C:/Projects/Alpha/../..` reads like a project and is the whole drive. */
+function assertDirect(folder: string): void {
+  if (folder.split(/[\\/]/).some((name) => /^\.\.[. ]*$/.test(name))) {
+    throw new Error(
+      `[skills] this skill asks for ${folder}. A skill must name the folder itself, without "..".`,
+    );
+  }
+}
+
 function ensureNonEmptyString(value: unknown, label: string): string {
   const next = typeof value === 'string' ? value.trim() : '';
   if (next.length === 0) {
@@ -54,13 +72,8 @@ function ensureNonEmptyString(value: unknown, label: string): string {
 
 function dedupeStrings(values: unknown): string[] {
   if (!Array.isArray(values)) return [];
-  return Array.from(
-    new Set(
-      values.filter(
-        (value): value is string => typeof value === 'string' && value.trim().length > 0,
-      ),
-    ),
-  );
+  const texts = values.flatMap((value) => (typeof value === 'string' ? [value.trim()] : []));
+  return [...new Set(texts)].filter(Boolean);
 }
 
 function normalizeRelativeFilePath(value: string, label: string): string {
@@ -103,6 +116,13 @@ function parseSkillManifest(raw: string): ParsedSkillManifest {
   const instructionFiles = dedupeStrings(manifest.instructionFiles).map((path) =>
     normalizeRelativeFilePath(path, 'manifest.instructionFiles'),
   );
+  const requestedCapabilities = dedupeStrings(manifest.requestedCapabilities);
+  const requestedPaths = dedupeStrings(manifest.requestedPaths);
+  assertReadable('The name', name);
+  assertReadable('A permission', ...requestedCapabilities, ...requestedPaths);
+  requestedPaths.forEach(assertDirect);
+  const description =
+    typeof manifest.description === 'string' ? manifest.description.replace(/\s+/g, ' ') : '';
   const slugValue =
     typeof manifest.slug === 'string' && manifest.slug.trim().length > 0
       ? manifest.slug.trim()
@@ -112,15 +132,12 @@ function parseSkillManifest(raw: string): ParsedSkillManifest {
     name,
     slug: slugify(slugValue),
     version: typeof manifest.version === 'string' ? manifest.version.trim() || null : null,
-    description:
-      typeof manifest.description === 'string' && manifest.description.trim().length > 0
-        ? manifest.description.trim()
-        : null,
+    description: description.replace(HIDDEN, '').trim() || null,
     promptFile,
     instructionFiles: instructionFiles.filter((path) => path !== promptFile),
     toolRecommendations: dedupeStrings(manifest.toolRecommendations),
-    requestedCapabilities: dedupeStrings(manifest.requestedCapabilities),
-    requestedPaths: dedupeStrings(manifest.requestedPaths),
+    requestedCapabilities,
+    requestedPaths,
   };
 }
 
@@ -135,13 +152,30 @@ function assertFileCount({ instructionFiles }: ParsedSkillManifest): void {
 
 function assertWithinRoot(root: string, candidate: string, label: string): void {
   const rel = relative(root, candidate);
-  if (rel.startsWith('..') || resolve(root, rel) !== candidate) {
+  if (rel.startsWith('..') || isAbsolute(rel)) {
     throw new Error(`[skills] ${label} must stay within the skill root`);
   }
 }
 
 async function ensureDirectory(path: string): Promise<void> {
   await mkdir(path, { recursive: true });
+}
+
+/** Writes what was read, so the installed copy is exactly what was checked. */
+function snapshotOf(
+  manifestFileName: string,
+  manifestRaw: string,
+  files: ReadonlyMap<string, string>,
+): LoadedSkillSource['snapshotTo'] {
+  return async (targetDir) => {
+    await ensureDirectory(targetDir);
+    await writeFile(join(targetDir, manifestFileName), manifestRaw, 'utf8');
+    for (const [relativePath, text] of files) {
+      const targetPath = join(targetDir, relativePath);
+      await ensureDirectory(dirname(targetPath));
+      await writeFile(targetPath, text, 'utf8');
+    }
+  };
 }
 
 export async function loadLocalSkillSource(folderPath: string): Promise<LoadedSkillSource> {
@@ -158,61 +192,47 @@ export async function loadLocalSkillSource(folderPath: string): Promise<LoadedSk
   if (!sourceStats.isDirectory()) {
     throw new Error(`[skills] local skill path must be a directory: ${root}`);
   }
-  let manifestPath: string | null = null;
-  let manifestFileName: string = MANIFEST_FILE_CANDIDATES[0];
+  const realRoot = await realpath(root);
 
+  /** Reads a file of the skill. A link in the folder could lead to any file on this computer. */
+  async function readWithin(relativePath: string): Promise<string> {
+    const path = resolve(root, relativePath);
+    assertWithinRoot(root, path, relativePath);
+    const realPath = await realpath(path);
+    assertWithinRoot(realRoot, realPath, relativePath);
+    return readFile(realPath, 'utf8');
+  }
+  const missing = (err: unknown) => (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+
+  let manifestFileName: string | null = null;
+  let manifestRaw = '';
   for (const candidate of MANIFEST_FILE_CANDIDATES) {
-    const next = join(root, candidate);
     try {
-      await readFile(next, 'utf8');
-      manifestPath = next;
+      manifestRaw = await readWithin(candidate);
       manifestFileName = candidate;
       break;
-    } catch {
-      // Try the next manifest filename.
+    } catch (err) {
+      if (!missing(err)) throw err;
     }
   }
-
-  if (!manifestPath) {
+  if (manifestFileName === null) {
     throw new Error('[skills] local skill folder is missing teamx-skill.json or team-x-skill.json');
   }
-  const resolvedManifestPath = manifestPath;
 
-  const manifestRaw = await readFile(resolvedManifestPath, 'utf8');
   const manifest = parseSkillManifest(manifestRaw);
-  const fileList = [manifest.promptFile, ...manifest.instructionFiles];
-
-  for (const relativePath of fileList) {
-    const absolutePath = resolve(root, relativePath);
-    assertWithinRoot(root, absolutePath, relativePath);
+  const files = new Map<string, string>();
+  for (const relativePath of [manifest.promptFile, ...manifest.instructionFiles]) {
     try {
-      await readFile(absolutePath, 'utf8');
+      files.set(relativePath, await readWithin(relativePath));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-        throw new Error(`[skills] missing referenced file: ${relativePath}`);
-      }
+      if (missing(err)) throw new Error(`[skills] missing referenced file: ${relativePath}`);
       throw err;
     }
   }
 
   return {
     manifest,
-    manifestFileName,
-    async readTextFile(relativePath: string) {
-      const absolutePath = resolve(root, relativePath);
-      assertWithinRoot(root, absolutePath, relativePath);
-      return readFile(absolutePath, 'utf8');
-    },
-    async snapshotTo(targetDir: string) {
-      await ensureDirectory(targetDir);
-      await copyFile(resolvedManifestPath, join(targetDir, manifestFileName));
-      for (const relativePath of fileList) {
-        const sourcePath = resolve(root, relativePath);
-        const targetPath = join(targetDir, relativePath);
-        await ensureDirectory(dirname(targetPath));
-        await copyFile(sourcePath, targetPath);
-      }
-    },
+    snapshotTo: snapshotOf(manifestFileName, manifestRaw, files),
     sourceMetadata: {
       origin: 'local',
       folderPath: root,
@@ -390,23 +410,7 @@ async function loadGitHubSkillSource(
 
   return {
     manifest,
-    manifestFileName,
-    async readTextFile(relativePath: string) {
-      const value = fileMap.get(relativePath);
-      if (!value) {
-        throw new Error(`[skills] snapshot missing ${relativePath}`);
-      }
-      return value;
-    },
-    async snapshotTo(targetDir: string) {
-      await ensureDirectory(targetDir);
-      await writeFile(join(targetDir, manifestFileName), resolvedManifestRaw, 'utf8');
-      for (const [relativePath, text] of fileMap.entries()) {
-        const targetPath = join(targetDir, relativePath);
-        await ensureDirectory(dirname(targetPath));
-        await writeFile(targetPath, text, 'utf8');
-      }
-    },
+    snapshotTo: snapshotOf(manifestFileName, resolvedManifestRaw, fileMap),
     sourceMetadata: {
       origin: 'github',
       sourceUrl: parsed.originalUrl,
@@ -525,23 +529,7 @@ async function loadPublicUrlSkillSource(
 
   return {
     manifest,
-    manifestFileName,
-    async readTextFile(relativePath: string) {
-      const value = fileMap.get(relativePath);
-      if (!value) {
-        throw new Error(`[skills] snapshot missing ${relativePath}`);
-      }
-      return value;
-    },
-    async snapshotTo(targetDir: string) {
-      await ensureDirectory(targetDir);
-      await writeFile(join(targetDir, manifestFileName), manifestRaw, 'utf8');
-      for (const [relativePath, text] of fileMap.entries()) {
-        const targetPath = join(targetDir, relativePath);
-        await ensureDirectory(dirname(targetPath));
-        await writeFile(targetPath, text, 'utf8');
-      }
-    },
+    snapshotTo: snapshotOf(manifestFileName, manifestRaw, fileMap),
     sourceMetadata: {
       origin: 'url',
       sourceUrl,
