@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unless the employee sets a longer one, the two minutes for a whole turn, and **Stop**.
 - **A turn that runs out of its two minutes during a tool says so.** It blamed the
   provider. Now the reply names the tool that was still running.
+- **The Team list says who has an error and who is blocked.** The guide promised both
+  lamps, but only **Working** was ever lit, so an employee whose provider had no key
+  looked idle. **Error** is red from a turn that failed until the next turn of that
+  employee starts, also after a restart. **Blocked** is amber while one of their
+  tickets is blocked. A turn that you stopped, or that a pause, a budget or an
+  approval holds back, is no error. The Floor, Mission Control and the head of a
+  conversation show the same, and the Floor counts each of them.
 - **Stopped work is no longer called Failed.** Mission Control, the timeline, the
   audit log and the window of a command showed work that somebody stopped, or that
   ended because Team-X was closed, as failed with a red lamp. They say **Stopped**
@@ -302,6 +309,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation corrections
 
+- **What the lamp of an employee means.** The guide listed a lamp "Meeting", which
+  does not exist, and called an employee without a usable provider blocked. The turn
+  fails, and the employee shows **Error**.
 - **Team-X needs macOS 13 or later.** The FAQ, quick start and troubleshooting
   guides said macOS 11. The Electron version in `apps/desktop/package.json`
   runs on Ventura and up.

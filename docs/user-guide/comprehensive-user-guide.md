@@ -270,7 +270,7 @@ Open **Org** in the left rail to see the full hierarchy:
 Each employee has:
 - **Name and Title**: Their identity in the org
 - **Role Specification**: The system prompt that guides their behavior
-- **Status**: Idle, Working, Meeting, Blocked, or Error
+- **Status**: Idle, Working, Blocked, or Error
 - **Live Activity**: What they're working on right now
 - **Telemetry**: Tokens used, cost incurred, latency
 
@@ -453,9 +453,11 @@ A lamp with a word beside it shows live activity. The same words are used in the
 | Lamp | State | Typical Cause | Action |
 |------|-------|---------------|--------|
 | **Working** (blue) | Live | Employee is thinking, streaming, or calling a tool | None (work in progress) |
-| **Blocked** (amber) | Waiting for a person | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
-| **Error** (red) | Fault | Run failed, provider disconnected, or runtime error | Open the employee's chat and review recent runs; check provider connection |
+| **Blocked** (amber) | Waiting for a person | A ticket assigned to the employee is blocked | Open the ticket and see what it waits for. The lamp goes when none of their tickets is blocked |
+| **Error** (red) | Fault | The last turn failed: the provider is missing, has no key or did not answer, or a run broke off | Read the reason in the conversation or the Audit view, and fix it. The lamp goes when the employee's next turn starts, and stays until then, also after a restart |
 | **Idle** (unlit; left out of lists) | Resting | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
+
+When several are true, the lamp shows the first of these: Working, Error, Blocked. A turn that you stopped is no error, and neither is one that a pause or a budget holds back.
 
 #### Quick Actions
 
@@ -572,7 +574,7 @@ Live output from every working employee, side by side. Each pane shows the end o
 Everyone in the workspace, grouped by seniority. Each desk shows:
 
 - Name and title
-- A status lamp with its word: Working, Meeting, Blocked, Error or Idle
+- A status lamp with its word: Working, Error, Blocked or Idle
 
 Click a desk to open that employee's chat.
 

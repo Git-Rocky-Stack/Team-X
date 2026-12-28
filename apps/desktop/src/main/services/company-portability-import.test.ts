@@ -836,6 +836,17 @@ describe('people who were fired', () => {
     ]);
   });
 
+  it('stay former employees, while an error stays behind', async () => {
+    const companyId = await importParts({
+      employees: [employee('ada', { status: 'fired' }), employee('grace', { status: 'error' })],
+    });
+    expect(
+      app.employeesRepo
+        .listByCompany(companyId, { includeFired: true })
+        .map(({ status }) => status),
+    ).toEqual(['fired', 'idle']);
+  });
+
   it('get no work, runtime, budget or place in the org chart', async () => {
     const companyId = await importParts({
       employees: [employee('ada', { status: 'fired' }), employee('grace')],

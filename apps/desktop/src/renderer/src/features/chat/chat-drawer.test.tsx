@@ -136,6 +136,19 @@ describe('direct chat', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
+
+  it('says beside the name that the last turn failed', async () => {
+    useAppStore.setState({
+      companyId: 'co-1',
+      // What a turn that has ended leaves behind.
+      employeeLive: {
+        'emp-ada': { status: 'idle', currentStream: '', lastThreadId: null, lastMessageId: null },
+      },
+    });
+    useAppStore.getState().setSelectedEmployee('emp-ada');
+    renderView(<ChatDrawer employees={[employee({ status: 'error' })]} />);
+    expect(await screen.findByText('Error')).toHaveAttribute('data-lamp', 'fault');
+  });
 });
 
 describe('thread index', () => {

@@ -8,9 +8,9 @@ import { useDirectChat } from './use-direct-chat.js';
 
 import { DetailBody, Lamp, SubviewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
+import { useEmployeeStatus } from '@/hooks/use-employee-status.js';
 import { employeeStatus } from '@/lib/employee-labels.js';
 import { errorMessage } from '@/lib/errors.js';
-import { useAppStore } from '@/store/app-store.js';
 
 interface DirectChatPanelProps {
   employee: Employee;
@@ -20,8 +20,7 @@ interface DirectChatPanelProps {
 /** The user's own thread with one employee. Mount it once per employee. */
 export function DirectChatPanel({ employee, employees }: DirectChatPanelProps) {
   const chat = useDirectChat(employee.id);
-  const status = useAppStore((s) => s.employeeLive[employee.id]?.status) ?? employee.status;
-  const { lamp } = employeeStatus(status);
+  const { lamp } = employeeStatus(useEmployeeStatus()(employee));
 
   return (
     <>

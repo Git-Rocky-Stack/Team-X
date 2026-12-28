@@ -115,7 +115,8 @@ function importEmployees({ companyId, packageData, deps, people, staff }: Import
       level: employee.level,
       name: employee.name,
       title: employee.title,
-      status: employee.status,
+      // An error is about a turn in the workspace that the package came from.
+      status: employee.status === 'error' ? 'idle' : employee.status,
       ...(keepsModel ? { modelPref: employee.modelPref, providerPref: employee.providerPref } : {}),
       avatar: employee.avatar,
       toolsAllowed: role?.tools_allowed ?? [],

@@ -12,10 +12,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Employee } from '@team-x/shared-types';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { FloorView } from './dashboard/floor-view.js';
+
+import { installBridge, renderView } from '@/test/harness';
 
 const currentDirname = dirname(fileURLToPath(import.meta.url));
 // apps/desktop/src/renderer/src/features -> repo root is up 6 directories.
@@ -54,7 +56,8 @@ function hiredVp(): Employee {
 
 describe('a hired Senior Management employee', () => {
   it('sits with senior management on the floor, not with the unrecognized levels', () => {
-    render(<FloorView employees={[hiredVp()]} />);
+    installBridge();
+    renderView(<FloorView employees={[hiredVp()]} />);
     expect(screen.getByRole('heading', { name: 'Senior management' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Other' })).toBeNull();
   });

@@ -1,8 +1,9 @@
 import type { Employee } from '@team-x/shared-types';
 import { describe, expect, it } from 'vitest';
 
-import { countIdle, countThinking } from './live-state-counts.js';
+import { countThinking, describeStatuses } from './live-state-counts.js';
 
+import { currentStatus } from '@/lib/employee-labels.js';
 import type { EmployeeLiveState } from '@/store/app-store.js';
 
 // The helper only reads `employee.id`, so a minimal cast keeps the fixtures
@@ -17,13 +18,22 @@ const thinking: EmployeeLiveState = {
 };
 const idle: EmployeeLiveState = { ...thinking, status: 'idle' };
 
+// Everyone who was not at work was counted as idle, also after an error. The Floor now counts
+// the state of each person on the roster, so these cases read its sentence instead.
+const sentence = (employees: Employee[], live: Record<string, EmployeeLiveState>) =>
+  describeStatuses(
+    employees.map((employee) =>
+      currentStatus(employee, live[employee.id]?.status === 'thinking', false),
+    ),
+  );
+
 describe('live-state counts (scoped to the active roster)', () => {
   it('counts only roster employees that are thinking', () => {
     const employees = [emp('a'), emp('b'), emp('c')];
     const live: Record<string, EmployeeLiveState> = { a: thinking, b: idle };
 
     expect(countThinking(employees, live)).toBe(1);
-    expect(countIdle(employees, live)).toBe(2);
+    expect(sentence(employees, live)).toBe('1 employee working, 2 idle.');
   });
 
   it('ignores live state for employees outside the roster (cross-workspace leak)', () => {
@@ -39,10 +49,10 @@ describe('live-state counts (scoped to the active roster)', () => {
     };
 
     expect(countThinking(employees, live)).toBe(0);
-    expect(countIdle(employees, live)).toBe(2);
+    expect(sentence(employees, live)).toBe('Everyone is idle.');
   });
 
-  it('never returns a negative idle count when stale thinking entries exceed the roster', () => {
+  it('counts nobody else when stale thinking entries exceed the roster', () => {
     const employees = [emp('a')];
     const live: Record<string, EmployeeLiveState> = {
       'stale-1': thinking,
@@ -51,8 +61,7 @@ describe('live-state counts (scoped to the active roster)', () => {
     };
 
     expect(countThinking(employees, live)).toBe(0);
-    expect(countIdle(employees, live)).toBe(1);
-    expect(countIdle(employees, live)).toBeGreaterThanOrEqual(0);
+    expect(sentence(employees, live)).toBe('Everyone is idle.');
   });
 
   it('keeps the VU ratio (thinking / total) within the 0–1 domain', () => {
@@ -66,5 +75,15 @@ describe('live-state counts (scoped to the active roster)', () => {
     const ratio = countThinking(employees, live) / employees.length;
     expect(ratio).toBeLessThanOrEqual(1);
     expect(ratio).toBeGreaterThanOrEqual(0);
+  });
+
+  it('names every state that somebody is in, and leaves out the others', () => {
+    expect(describeStatuses(['thinking', 'thinking', 'error', 'blocked', 'idle'])).toBe(
+      '2 employees working, 1 with an error, 1 blocked, 1 idle.',
+    );
+    expect(describeStatuses(['error', 'idle', 'idle'])).toBe('1 employee with an error, 2 idle.');
+    expect(describeStatuses(['blocked', 'blocked'])).toBe('2 employees blocked.');
+    expect(describeStatuses(['idle', 'idle'])).toBe('Everyone is idle.');
+    expect(describeStatuses([])).toBe('Everyone is idle.');
   });
 });

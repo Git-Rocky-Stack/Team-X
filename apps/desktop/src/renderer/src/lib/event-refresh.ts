@@ -52,6 +52,8 @@ const QUERIES = {
     ['routine-runs', companyId],
   ],
   schedule: ({ companyId }) => [['schedule', companyId]],
+  /** Whether the last turn of each failed. Their names and places have not changed. */
+  staff: ({ companyId }) => [['employees', companyId]],
   threads: ({ companyId }) => [['threads', companyId]],
   tickets: ({ companyId }) => [['tickets', companyId], ['ticket-detail']],
   usage: () => [['telemetry']],
@@ -78,13 +80,22 @@ type Query = keyof typeof QUERIES;
  */
 const REFRESHES: Record<EventType, readonly Query[]> = {
   'work.queued': ['waiting'],
-  'work.started': ['waiting'],
+  'work.started': ['waiting', 'staff'],
   'token.delta': [],
   'thread.created': ['threads'],
   'message.persisted': ['conversation', 'waiting', 'threads', 'tickets'],
   'message.agent_to_agent': ['conversation', 'waiting', 'threads', 'tickets'],
   'work.completed': ['conversation', 'waiting', 'threads', 'tickets', 'usage', 'budgets', 'memory'],
-  'work.failed': ['conversation', 'waiting', 'threads', 'tickets', 'usage', 'budgets', 'memory'],
+  'work.failed': [
+    'conversation',
+    'waiting',
+    'staff',
+    'threads',
+    'tickets',
+    'usage',
+    'budgets',
+    'memory',
+  ],
   'employee.status_changed': ['people'],
   'tool.called': [],
   'tool.result': [],

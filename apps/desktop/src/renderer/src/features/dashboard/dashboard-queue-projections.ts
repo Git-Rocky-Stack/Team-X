@@ -2,6 +2,8 @@ import type { Employee, EmployeeStatus, Ticket } from '@team-x/shared-types';
 
 import type { EmployeeLiveState } from '../../store/app-store.js';
 
+import { currentStatus } from '@/lib/employee-labels.js';
+
 export interface DashboardQueueCounts {
   open: number;
   inProgress: number;
@@ -49,16 +51,6 @@ function countTicket(counts: DashboardQueueCounts, { status }: Ticket): void {
   }
 }
 
-function resolveLiveStatus(
-  employee: Employee,
-  live: EmployeeLiveState | undefined,
-): DashboardQueueRow['liveStatus'] {
-  if (employee.status === 'blocked' || employee.status === 'error') {
-    return employee.status;
-  }
-  return live?.status ?? employee.status;
-}
-
 function queuePressure(counts: DashboardQueueCounts): number {
   return counts.open + counts.inProgress + counts.blocked;
 }
@@ -90,7 +82,7 @@ export function projectDashboardQueueRows(
         name: employee.name,
         title: employee.title,
         level: employee.level,
-        liveStatus: resolveLiveStatus(employee, live),
+        liveStatus: currentStatus(employee, live?.status === 'thinking', counts.blocked > 0),
         liveActivity: live?.currentStream?.trim() ? live.currentStream.slice(-140) : null,
         queuePressure: queuePressure(counts),
         counts,

@@ -43,6 +43,7 @@ import type {
 } from './contracts.js';
 import {
   DROPPED_BY_ARCHIVE_MESSAGE,
+  HeldBackError,
   NOT_SAVED_MESSAGE,
   describeDeparture,
   describeHold,
@@ -231,7 +232,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     if (admission.allowed) return true;
     if (!pending.includes(task)) return false;
     if (task.meetingPrompt !== undefined) {
-      refuse(task, companyId, new Error(admission.reason ?? 'A budget does not allow it.'));
+      refuse(task, companyId, new HeldBackError(admission.reason ?? 'A budget does not allow it.'));
       return false;
     }
 
@@ -270,7 +271,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
     });
 
     if (approval) hold(task, companyId, 'budget-approval');
-    else refuse(task, companyId, new Error(reason));
+    else refuse(task, companyId, new HeldBackError(reason));
     return false;
   }
 
@@ -292,6 +293,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
           employeeId: task.employeeId,
           messageId: task.messageId,
           error: err instanceof Error ? err.message : String(err),
+          ...(err instanceof HeldBackError ? { heldBack: true } : {}),
         },
       });
       markWorkFailureReported(err);
@@ -421,7 +423,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       giveUp(task, new TurnStoppedError());
       return;
     }
-    const reason = new Error(DROPPED_BY_ARCHIVE_MESSAGE);
+    const reason = new HeldBackError(DROPPED_BY_ARCHIVE_MESSAGE);
     giveUp(task, reason);
     reportRefusedTurn(task, companyId, reason);
   }
@@ -491,7 +493,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       const { companyId } = thread;
       if (isArchived(companyId)) {
         if (task.meetingPrompt !== undefined) {
-          refuse(task, companyId, new Error('This workspace is archived.'));
+          refuse(task, companyId, new HeldBackError('This workspace is archived.'));
         } else tryToEnd(task, () => dropForArchive(companyId, task));
         continue;
       }
@@ -501,7 +503,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       }
       const [pauseReason] = pausesOf(task, companyId);
       if (pauseReason && task.meetingPrompt !== undefined) {
-        refuse(task, companyId, new Error(describePause(pauseReason)));
+        refuse(task, companyId, new HeldBackError(describePause(pauseReason)));
       }
       if (pauseReason) continue;
 

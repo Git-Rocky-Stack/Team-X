@@ -61,7 +61,7 @@ export function EmployeeQueuesPanel({
           <tbody>
             {rows.map((row) => {
               const { idle, lamp } = employeeStatus(row.liveStatus);
-              const detail = idle ? row.title : row.liveActivity;
+              const detail = row.liveStatus === 'thinking' ? row.liveActivity : row.title;
               return (
                 <tr key={row.employeeId} data-dashboard-queue-row={row.employeeId}>
                   <td className="w-full">

@@ -111,6 +111,14 @@ describe('dashboard-queue-projections', () => {
     expect(rows[0]?.counts.inProgress).toBe(1);
     expect(rows[1]?.employeeId).toBe('emp-b');
     expect(rows[1]?.counts.blocked).toBe(1);
+    // It was idle here, although the same row says that one of its tickets is blocked.
+    expect(rows[1]?.liveStatus).toBe('blocked');
+  });
+
+  it('shows an employee at work, whatever went wrong before', () => {
+    const failed = employees.map((employee): Employee => ({ ...employee, status: 'error' }));
+    const rows = projectDashboardQueueRows(failed, tickets, employeeLive);
+    expect(rows.map(({ liveStatus }) => liveStatus)).toEqual(['thinking', 'error']);
   });
 
   it('summarizes dashboard queue totals across every employee row', () => {

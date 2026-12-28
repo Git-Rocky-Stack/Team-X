@@ -13,8 +13,9 @@
  * figures.
  */
 
-import type { Employee } from '@team-x/shared-types';
+import type { Employee, EmployeeStatus } from '@team-x/shared-types';
 
+import { plural } from '@/lib/format.js';
 import type { EmployeeLiveState } from '@/store/app-store.js';
 import type { Turns } from '@/store/turns.js';
 
@@ -26,16 +27,25 @@ export function countThinking(
   return employees.filter((employee) => employeeLive[employee.id]?.status === 'thinking').length;
 }
 
-/**
- * Number of idle employees in the roster — the complement of
- * {@link countThinking}. Because both sides are scoped to `employees`, the
- * result is always in `[0, employees.length]` and can never go negative.
- */
-export function countIdle(
-  employees: Employee[],
-  employeeLive: Record<string, EmployeeLiveState>,
-): number {
-  return employees.length - countThinking(employees, employeeLive);
+const STATUS_WORDS = [
+  ['thinking', 'working'],
+  ['error', 'with an error'],
+  ['blocked', 'blocked'],
+  ['idle', 'idle'],
+] as const;
+
+/** What the roster is doing, for example "1 employee working, 1 blocked, 3 idle." */
+export function describeStatuses(statuses: readonly EmployeeStatus[]): string {
+  const counts = STATUS_WORDS.map(([status, words]) => ({
+    count: statuses.filter((candidate) => candidate === status).length,
+    words,
+  })).filter(({ count }) => count > 0);
+  const [first, ...others] = counts;
+  if (!first || first.words === 'idle') return 'Everyone is idle.';
+  return `${[
+    `${plural(first.count, 'employee')} ${first.words}`,
+    ...others.map(({ count, words }) => `${count} ${words}`),
+  ].join(', ')}.`;
 }
 
 /** Turns the given employees are on right now. One person can have several. */

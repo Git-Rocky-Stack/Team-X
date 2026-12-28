@@ -9,7 +9,7 @@ import { Sidenav } from './sidenav';
 import { TeamRail } from './team-rail';
 
 import { useAppStore } from '@/store/app-store';
-import { company, employee, installBridge, renderView } from '@/test/harness';
+import { company, employee, installBridge, renderView, ticket } from '@/test/harness';
 
 beforeEach(() => {
   installBridge({ companies: { list: async () => [company()] } });
@@ -85,6 +85,34 @@ describe('TeamRail', () => {
     const [title] = screen.getAllByText('Chief Technology Officer');
     expect(title?.parentElement).toContainElement(document.querySelector('aside .led'));
     expect(title?.parentElement).not.toHaveTextContent('Ada Reyes');
+  });
+
+  it('shows whose last turn failed and who has a blocked ticket', async () => {
+    installBridge({
+      tickets: {
+        list: async () => [
+          ticket({ assigneeId: 'emp-bo', status: 'blocked' }),
+          ticket({ id: 'ticket-2', assigneeId: 'emp-ada', status: 'blocked' }),
+          ticket({ id: 'ticket-3', assigneeId: 'emp-cy', status: 'done' }),
+        ],
+      },
+    });
+    useAppStore.setState({ companyId: 'co-1' });
+    renderView(
+      <TeamRail
+        employees={[
+          employee({ status: 'error' }),
+          employee({ id: 'emp-bo', name: 'Bo Lind' }),
+          employee({ id: 'emp-cy', name: 'Cy Moe' }),
+        ]}
+        onHireClick={vi.fn()}
+      />,
+    );
+    await screen.findByRole('button', { name: /^Bo Lind, .+\. Blocked\. Click/ });
+    expect(screen.getByRole('button', { name: /^Ada Reyes, .+\. Error\. Click/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Cy Moe, .+\. Idle\. Click/ })).toBeVisible();
+    expect(screen.getByText('Blocked')).toHaveAttribute('data-lamp', 'hold');
+    expect(screen.getByText('Error')).toHaveAttribute('data-lamp', 'fault');
   });
 
   it('points an empty team at hiring', async () => {

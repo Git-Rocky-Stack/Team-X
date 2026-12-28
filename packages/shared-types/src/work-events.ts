@@ -35,6 +35,8 @@ export interface WorkFailedPayload {
   error: string;
   /** Someone stopped the turn, or the app closed. Nothing went wrong. */
   stopped?: true;
+  /** A pause, a budget or an archived workspace refused the turn. Its employee failed at nothing. */
+  heldBack?: true;
 }
 
 /** The error of a turn that a person stopped. The log of v3.6.0 and before knows it only by this. */

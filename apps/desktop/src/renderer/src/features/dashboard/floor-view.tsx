@@ -1,16 +1,15 @@
-import type { Employee } from '@team-x/shared-types';
+import type { Employee, EmployeeStatus } from '@team-x/shared-types';
 
-import { countIdle, countThinking } from './live-state-counts.js';
+import { describeStatuses } from './live-state-counts.js';
 
 import { Lamp, Plate, ViewHeader, ViewState } from '@/components/console/index.js';
+import { useEmployeeStatus } from '@/hooks/use-employee-status.js';
 import { employeeStatus, groupByLevel } from '@/lib/employee-labels.js';
-import { plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
-function FloorCell({ employee }: { employee: Employee }) {
+function FloorCell({ employee, status }: { employee: Employee; status: EmployeeStatus }) {
   const setSelected = useAppStore((s) => s.setSelectedEmployee);
-  const liveState = useAppStore((s) => s.employeeLive[employee.id]);
-  const { word, lamp } = employeeStatus(liveState?.status ?? employee.status);
+  const { word, lamp } = employeeStatus(status);
 
   return (
     <button
@@ -30,21 +29,11 @@ function FloorCell({ employee }: { employee: Employee }) {
 
 /** Everyone at their desk, by seniority. Select a desk to open its chat. */
 export function FloorView({ employees }: { employees: Employee[] }) {
-  const employeeLive = useAppStore((s) => s.employeeLive);
-  // Counts come from this workspace's roster. The live map also holds other
-  // workspaces, and counting it directly once drove the idle total negative.
-  const thinking = countThinking(employees, employeeLive);
+  const statusOf = useEmployeeStatus();
 
   return (
     <div className="rack">
-      <ViewHeader
-        title="Floor"
-        description={
-          thinking > 0
-            ? `${plural(thinking, 'employee')} working, ${countIdle(employees, employeeLive)} idle.`
-            : 'Everyone is idle.'
-        }
-      />
+      <ViewHeader title="Floor" description={describeStatuses(employees.map(statusOf))} />
       {employees.length === 0 ? (
         <ViewState
           state="empty"
@@ -60,7 +49,7 @@ export function FloorView({ employees }: { employees: Employee[] }) {
             bodyClassName="grid grid-cols-[repeat(auto-fill,minmax(224px,1fr))] content-start gap-2"
           >
             {members.map((employee) => (
-              <FloorCell key={employee.id} employee={employee} />
+              <FloorCell key={employee.id} employee={employee} status={statusOf(employee)} />
             ))}
           </Plate>
         ))
