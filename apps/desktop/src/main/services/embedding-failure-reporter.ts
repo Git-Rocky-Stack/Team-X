@@ -21,7 +21,7 @@ export function createEmbeddingFailureReporter(
     if (lastReason.get(scope) !== err.message) {
       lastReason.set(scope, err.message);
       warn(
-        `[rag] ${scope}: ${err.message} Until then, retrieval runs without semantic search and new content is not indexed (Rebuild, in Settings, Retrieval, catches up afterwards).`,
+        `[rag] ${scope}: ${err.message} Until then, retrieval runs without semantic search and new content is not indexed (Rebuild, in Settings, Providers, under Search index, catches up afterwards).`,
       );
     }
     return true;

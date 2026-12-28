@@ -131,7 +131,7 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
           ) : null}
           {[...unreadable].map((name) => (
             <p key={name} className="max-w-[72ch] text-body-sm">
-              {`Team-X cannot read the address of ${name}, so it cannot tell where its models run, and ${tierLabel} blocks them. Add the provider again with an address that starts with http:// or https://.`}
+              {`Team-X cannot read the address of ${name}, so it cannot tell where its models run, and ${tierLabel} blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. For Ollama, any text will do as the API key.`}
             </p>
           ))}
           {retrievalName ? (
@@ -139,8 +139,8 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
               Retrieval embeds through {retrievalName}: chats keep ticket, goal, project and vault
               context, but searching by meaning stops and new content is not indexed.{' '}
               {retrievalModel?.reason === 'address'
-                ? 'Once you have added the provider again, choose it as the embedding provider under Providers and rebuild the index.'
-                : `Choose an allowed embedding ${retrieval ? 'provider' : 'model'} under Providers, or raise the tier and rebuild the index.`}
+                ? 'Once you have added the provider again, choose it as the embedding provider under Providers, restart Team-X, and rebuild the index.'
+                : `Choose an allowed embedding ${retrieval ? 'provider' : 'model'} under Providers and restart Team-X, or raise the tier. Then rebuild the index.`}
             </p>
           ) : null}
           <ul className="divide-y divide-hairline border-t border-hairline">

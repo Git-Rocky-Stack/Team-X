@@ -474,7 +474,7 @@ describe('Local Only and the server that Ollama runs on', () => {
   });
 
   it.each([
-    ['an error that stays', 400, '{"error":"boom"}', 'HTTP 400'],
+    ['an error that is not one of Ollama', 400, 'Bad Request', 'HTTP 400'],
     ['a page of another program', 200, '<html></html>', 'did not say'],
     ['a reply without the details of a model', 200, '{"ok":true}', 'did not say'],
     ['a list', 200, '[]', 'did not say'],

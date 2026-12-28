@@ -139,8 +139,10 @@ async function locateOllamaModel(
   const server = ollamaServer(provider.baseUrl || undefined);
   const answer = await ask(`${server}/api/show`, { body: { model } });
   const shown = parseRecord(answer.text);
-  // Ollama says so with an error of its own. A proxy that hides the page has another one.
-  if (provider.kind === 'ollama' && answer.status === 404 && shown?.error) return { at: 'missing' };
+  // Ollama says so with an error of its own: 404, or 400 for a name that no model can have. A proxy
+  // that hides the page has another one.
+  const isMissing = (answer.status === 404 || answer.status === 400) && shown?.error;
+  if (provider.kind === 'ollama' && isMissing) return { at: 'missing' };
   if (provider.kind !== 'ollama' && isNoSuchPage(answer.status)) {
     return unknown('It answers like an Ollama, but /api/show does not know this model.');
   }

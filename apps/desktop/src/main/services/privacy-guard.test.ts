@@ -198,6 +198,23 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/**
+ * The clock of `ms`, which runs out when the stand-in has got the question `path`. A real one could
+ * run out before, and then the question reached the stand-in in the next test.
+ */
+function clockOf(ms: number) {
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  const clock = new AbortController();
+  const clocks = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation((asked) => (asked === ms ? clock.signal : real(asked)));
+  const runOut = async (path: string) => {
+    await vi.waitFor(() => expect(paths()).toContain(path), { timeout: 4_000, interval: 5 });
+    clock.abort(new DOMException('The clock ran out.', 'TimeoutError'));
+  };
+  return [clocks, runOut] as const;
+}
+
 /** Every provider, and the limits that forbid it. */
 const LOWERED: Array<[ProviderKind, PrivacyTier, PrivacyTier]> = [
   ['anthropic', 'proprietary-cloud', 'open-source-cloud'],
@@ -445,14 +462,17 @@ describe.each(SENDERS)(
     it('sends nothing to a cloud model that an Ollama has under another name', async () => {
       answers['/api/version'] = VERSION;
       answers['/api/show'] = AT_OLLAMA_COM;
-      const purpose = path.endsWith('embeddings')
-        ? 'In Settings, Retrieval, choose an embedding model'
-        : 'Choose a model';
+      const [purpose, restart] = path.endsWith('embeddings')
+        ? [
+            'In Settings, Providers, under Retrieval, choose an embedding model',
+            ' and restart Team-X',
+          ]
+        : ['Choose a model', ''];
       expect(told(await send(compatible()))).toBe(
         [
           '"my-notes" of My server is a cloud model under another name: gpt-oss:120b at ollama.com.',
           'Settings, Privacy allows Local Only, so this request was not sent.',
-          `${purpose} that runs on your own server, or raise the privacy tier.`,
+          `${purpose} that runs on your own server${restart}, or raise the privacy tier.`,
         ].join(' '),
       );
       expect(paths()).toEqual(['/api/version', '/api/show']);
@@ -574,10 +594,7 @@ describe.each(SENDERS)(
     }, 20_000);
 
     it('waits for all questions of a request as long as a chat waits, and then says what to do', async () => {
-      const soon = AbortSignal.timeout.bind(AbortSignal);
-      const clocks = vi
-        .spyOn(AbortSignal, 'timeout')
-        .mockImplementation((ms) => soon(ms === 110_000 ? 20 : ms));
+      const [clocks, runOut] = clockOf(110_000);
       let release: (() => void) | undefined;
       const never = new Promise<void>((resolve) => {
         release = resolve;
@@ -586,7 +603,9 @@ describe.each(SENDERS)(
         hold = never;
         return { status: 404 };
       };
-      const error = await send(compatible());
+      const sent = send(compatible());
+      await runOut('/v1/models');
+      const error = await sent;
       release?.();
       expect((error as Error).message).toBe(
         `My server at ${origin} did not answer in time. Check that it is running and not busy, then try again.`,
@@ -727,28 +746,26 @@ describe.each(['local', 'open-source-cloud', 'proprietary-cloud'] as const)(
       const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
       const provider = { ...compatible(), baseUrl };
       const adapter = await embed(provider);
-      const errors = [
-        (await chat(provider)).error,
-        await adapter.embed([SECRET]).catch((error) => error),
-      ];
+      const { error } = await chat(provider);
+      const unindexed = await adapter.embed([SECRET]).catch((err) => err);
       expect(fetched).not.toHaveBeenCalled();
-      for (const error of errors) {
-        expect((error as Error).message).toBe(
-          'My server has no server address. Add the provider again in Settings, Providers, with its address.',
-        );
-      }
+      const said =
+        'My server has no server address. Add the provider again in Settings, Providers, with its address.';
+      expect((error as Error).message).toBe(said);
+      expect(unindexed.message).toBe(`${said} Then choose it under Retrieval and restart Team-X.`);
     });
   },
 );
 
 it('says that the search index got no answer when its own time is over first', async () => {
-  const soon = AbortSignal.timeout.bind(AbortSignal);
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => soon(ms === 32_000 ? 20 : ms));
+  const [, runOut] = clockOf(32_000);
   let release: (() => void) | undefined;
   hold = new Promise((resolve) => {
     release = resolve;
   });
-  const error = await (await embed(ollama())).embed([SECRET]).catch((err) => err);
+  const sent = (await embed(ollama())).embed([SECRET]).catch((err) => err);
+  await runOut('/api/show');
+  const error = await sent;
   release?.();
   expect(error.message).toBe(
     `Ollama at ${origin} did not answer in time. Check that it is running and not busy, then try again.`,
@@ -812,7 +829,7 @@ const PLACES: Array<
   ],
   [
     'the search index',
-    'embedding model in Settings, Providers, under Retrieval',
+    'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
     async (provider, model) =>
       (await embed(provider, model)).embed([SECRET]).catch((error: unknown) => error),
   ],
@@ -829,15 +846,28 @@ describe.each(PLACES)('what a higher limit cannot help, told to %s', (who, choic
     expect(paths()).toEqual(['/api/show']);
   });
 
-  it.each(['my-notes', 'my-notes-cloud'])(
-    'names an address that cannot be read, with the model %s',
-    async (model) => {
-      expect(told(await ask(compatible('box.lan:1234/v1'), model))).toBe(
-        'Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers, with an address that starts with http:// or https://.',
-      );
-      expect(got).toEqual([]);
-    },
-  );
+  it('names a model whose name Ollama does not take', async () => {
+    answers['/api/show'] = () => ({ status: 400, body: { error: 'invalid model name' } });
+    expect(told(await ask(ollama(), 'llama 3.1'))).toBe(
+      `My server has no model named "llama 3.1", so this request was not sent. Install it in Ollama, or choose another ${choice}.`,
+    );
+    expect(paths()).toEqual(['/api/show']);
+  });
+
+  // "Add provider" asks for an address only for this type, and an Ollama answers it at /v1. The
+  // type starts at another tier, and Team-X does not use it for the search index without a key.
+  it.each([
+    ['my-notes', compatible, ''],
+    ['my-notes-cloud', compatible, ''],
+    ['my-notes', ollama, ' For Ollama, any text will do as the API key.'],
+  ])('names an address that cannot be read, with the model %s', async (model, provider, key) => {
+    const then =
+      who === 'the search index' ? ' Then choose it under Retrieval and restart Team-X.' : '';
+    expect(told(await ask({ ...provider(), baseUrl: 'box.lan:1234/v1' }, model))).toBe(
+      `Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://.${key}${then}`,
+    );
+    expect(got).toEqual([]);
+  });
 
   it.each([ollama, compatible])('names a blank name of a model', async (provider) => {
     expect(told(await ask(provider(), '  '))).toBe(
@@ -866,6 +896,11 @@ describe('what a higher limit does help', () => {
     ['a server without a list of models', {}, {}],
     ['an Ollama whose proxy keeps /api/show to itself', { kind: 'ollama' }, {}],
     [
+      'an Ollama whose proxy does not take the question',
+      { kind: 'ollama' },
+      { '/api/show': () => ({ status: 400, body: { detail: 'No' } }) },
+    ],
+    [
       'an Ollama behind a proxy',
       {},
       { '/v1/models': listOf({ id: 'a', object: 'model', owned_by: 'library' }) },
@@ -885,7 +920,7 @@ describe('what a higher limit does help', () => {
     );
     const adapter = await embed(provider);
     expect(told(await adapter.embed([SECRET]).catch((error) => error))).toMatch(
-      / Choose a provider with a recognised privacy tier in Settings, Retrieval\.$/,
+      / Choose a provider with a recognised privacy tier in Settings, Providers, under Retrieval, and restart Team-X\.$/,
     );
     expect(got).toEqual([]);
   });
@@ -907,8 +942,24 @@ describe('redirects of a Local provider', () => {
       [
         `My server redirects to ${origin}.`,
         'Settings, Privacy allows Local Only, so Team-X did not follow.',
-        'If that is your own server too, give the provider its address, or raise the privacy tier.',
+        'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local, or raise the privacy tier.',
+        'For Ollama, any text will do as the API key.',
       ].join(' '),
+    );
+  });
+
+  it('says how to use the other address for a chat and for the search index', async () => {
+    answers['/api/version'] = to('/elsewhere');
+    const add =
+      'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local';
+    expect(told((await chat(compatible())).error)).toMatch(
+      new RegExp(` ${add}, or raise the privacy tier\\.$`),
+    );
+    const adapter = await embed(compatible());
+    expect(told(await adapter.embed([SECRET]).catch((err) => err))).toMatch(
+      new RegExp(
+        ` ${add}, choose it under Retrieval, and restart Team-X, or raise the privacy tier\\.$`,
+      ),
     );
   });
 

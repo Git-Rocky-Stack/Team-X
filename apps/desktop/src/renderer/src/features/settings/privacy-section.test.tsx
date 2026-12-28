@@ -181,7 +181,7 @@ describe('PrivacySection — blocked-provider readout', () => {
 
     expect(
       within(well).getByText(
-        'Team-X cannot read the address of Ollama (Local), so it cannot tell where its models run, and Local Only blocks them. Add the provider again with an address that starts with http:// or https://.',
+        'Team-X cannot read the address of Ollama (Local), so it cannot tell where its models run, and Local Only blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. For Ollama, any text will do as the API key.',
       ),
     ).toBeVisible();
     expect(within(well).queryByText(/Ollama's servers/)).toBeNull();
@@ -200,7 +200,9 @@ describe('PrivacySection — blocked-provider readout', () => {
 
     expect(within(well).getByText(/Retrieval embeds through Ollama \(Local\)/)).toBeVisible();
     expect(
-      within(well).getByText(/embedding model under Providers, or raise the tier/),
+      within(well).getByText(
+        /Choose an allowed embedding model under Providers and restart Team-X, or raise the tier\. Then rebuild the index\.$/,
+      ),
     ).toBeVisible();
     expect(within(well).getByText('Retrieval')).toBeVisible();
   });
@@ -219,7 +221,7 @@ describe('PrivacySection — blocked-provider readout', () => {
 
     expect(
       within(well).getByText(
-        /Once you have added the provider again, choose it as the embedding provider under Providers and rebuild the index\.$/,
+        /Once you have added the provider again, choose it as the embedding provider under Providers, restart Team-X, and rebuild the index\.$/,
       ),
     ).toBeVisible();
     expect(within(well).queryByText(/raise the tier/)).toBeNull();

@@ -43,8 +43,19 @@ const ALLOWED_ALTERNATIVE: Record<PrivacyTier, string> = {
 const OTHER_MODEL = {
   none: 'Choose a model that runs on your own server',
   employee: 'For this employee, choose a model that runs on your own server',
-  retrieval: 'In Settings, Retrieval, choose an embedding model that runs on your own server',
+  retrieval:
+    'In Settings, Providers, under Retrieval, choose an embedding model that runs on your own server and restart Team-X',
 };
+
+/** The search index reads its provider and its model once, when Team-X starts (`boot/rag.ts`). */
+export const THEN_USE_FOR_INDEX = ' Then choose it under Retrieval and restart Team-X.';
+
+/** The one type that "Add provider" asks for an address. An Ollama answers it at /v1. */
+const AS_OWN_SERVER = 'in Settings, Providers as OpenAI-compatible, with the tier Local';
+
+/** Without a key Team-X takes no provider of that type, and nobody has one for an Ollama. */
+const keyNote = ({ kind }: ProviderConfig) =>
+  kind === 'ollama' ? ' For Ollama, any text will do as the API key.' : '';
 
 function isPrivacyTier(value: string): value is PrivacyTier {
   return Object.hasOwn(PRIVACY_TIER_RANK, value);
@@ -70,7 +81,7 @@ export class PrivacyTierViolationError extends Error {
     provider: Pick<ProviderConfig, 'id' | 'name' | 'privacyTier'>;
     model: string;
     maxTier: string;
-    /** Where the user fixes it: the employee (runs) or Settings → Retrieval (embeddings). */
+    /** Where the user fixes it: the employee, or Retrieval in Settings, Providers (embeddings). */
     remedyScope: 'none' | 'employee' | 'retrieval';
     purpose: 'run' | 'embedding' | 'runtime';
     /** Why the provider ranks where it does, when that is not self-evident. */
@@ -89,7 +100,7 @@ export class PrivacyTierViolationError extends Error {
       args.remedyScope === 'employee'
         ? ' for this employee'
         : args.remedyScope === 'retrieval'
-          ? ' in Settings, Retrieval'
+          ? ' in Settings, Providers, under Retrieval, and restart Team-X'
           : '';
     // Every limit refuses a tier that nobody knows.
     const orRaise = isPrivacyTier(provider.privacyTier)
@@ -142,7 +153,7 @@ export function assertTierAllows(use: ModelUse): void {
     throw brokenRefusal(
       use,
       `Team-X cannot read the address of ${provider.name}`,
-      'Add the provider again in Settings, Providers, with an address that starts with http:// or https://.',
+      `Add the provider again ${AS_OWN_SERVER} and an address that starts with http:// or https://.${keyNote(provider)}${use.remedyScope === 'retrieval' ? THEN_USE_FOR_INDEX : ''}`,
     );
   }
   if (!model.trim()) {
@@ -180,7 +191,7 @@ const modelRefusal = (use: ModelUse, reason: string) =>
 const redirectRefusal = (use: ModelUse, { target }: RedirectedError) =>
   new PrivacyTierViolationError({
     ...use,
-    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, give the provider its address, or raise the privacy tier.`,
+    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, add it ${AS_OWN_SERVER}${use.remedyScope === 'retrieval' ? ', choose it under Retrieval, and restart Team-X' : ''}, or raise the privacy tier.${keyNote(use.provider)}`,
   });
 
 function notHere(use: ModelUse, location: Exclude<ModelLocation, { at: 'server' }>) {

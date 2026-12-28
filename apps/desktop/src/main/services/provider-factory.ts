@@ -34,6 +34,7 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 
 import {
   type ModelUse,
+  THEN_USE_FOR_INDEX,
   assertTierAllows,
   exceedsPrivacyTier,
   guardedFetch,
@@ -70,10 +71,8 @@ const DEFAULT_MODEL_SETTING = 'default model in Settings, Providers';
 const hasNoServer = ({ kind, baseUrl }: ProviderConfig) =>
   kind === 'custom-openai' && !baseUrl?.trim();
 
-const noServerError = ({ name }: ProviderConfig) =>
-  new Error(
-    `${name} has no server address. Add the provider again in Settings, Providers, with its address.`,
-  );
+const noServer = ({ name }: ProviderConfig) =>
+  `${name} has no server address. Add the provider again in Settings, Providers, with its address.`;
 
 type KeyedStreamMaker = (options: {
   apiKey: string;
@@ -223,7 +222,6 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     if (!makeStream) throw new Error(`[provider-factory] ${provider.name} is not supported.`);
     const apiKey = await secretsStore.getApiKey(provider.id);
     if (!apiKey) throw new Error(`[provider-factory] ${provider.name} has no API key.`);
-    if (hasNoServer(provider)) throw noServerError(provider);
     return makeStream({ apiKey, ...optionsWith(apiKey) });
   }
 
@@ -292,7 +290,9 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
    * The model to run: the one asked for, else the provider's own default, else
    * the default of its kind. A custom server has no default of its kind.
    */
-  function defaultModelFor(provider: ProviderConfig, override?: string | null): string {
+  function modelFor(provider: ProviderConfig, override?: string | null): string {
+    // First, since what v3.5.0 saved without an address has no default model either.
+    if (hasNoServer(provider)) throw new Error(noServer(provider));
     if (typeof override === 'string' && override.length > 0) return override;
     if (typeof provider.defaultModel === 'string' && provider.defaultModel.length > 0) {
       return provider.defaultModel;
@@ -319,7 +319,7 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
         `[provider-factory] provider "${args.providerId}" is not configured (no API key in keychain)`,
       );
     }
-    const model = defaultModelFor(provider, args.model);
+    const model = modelFor(provider, args.model);
     const stream = await buildAllowedStream(provider, model, {
       remedyScope: 'none',
       modelSetting: args.model ? 'model' : DEFAULT_MODEL_SETTING,
@@ -329,7 +329,7 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
 
   async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
     const provider = await pickConfigured(employee.providerPref, employee.companyId);
-    const model = defaultModelFor(provider, employee.modelPref);
+    const model = modelFor(provider, employee.modelPref);
     // Nobody sees or changes an employee of the app itself, such as the one behind Copilot.
     const stream = await buildAllowedStream(provider, model, {
       remedyScope: employee.isSystem ? 'none' : 'employee',
@@ -556,7 +556,7 @@ export async function buildEmbedAdapter(args: {
     maxTier: getMaxPrivacyTier(),
     remedyScope: 'retrieval',
     purpose: 'embedding',
-    modelSetting: 'embedding model in Settings, Providers, under Retrieval',
+    modelSetting: 'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
   });
   const adapter = await buildRawEmbedAdapter(config, args, use);
   return (
@@ -589,7 +589,8 @@ async function buildRawEmbedAdapter(
     if (apiKey === null || apiKey.length === 0) return null;
     if (hasNoServer(config)) {
       const { model, dimension } = args;
-      return { model, dimension, embed: () => Promise.reject(noServerError(config)) };
+      const problem = new Error(noServer(config) + THEN_USE_FOR_INDEX);
+      return { model, dimension, embed: () => Promise.reject(problem) };
     }
     return makeOpenAIEmbedAdapter({ apiKey, ...optionsWith(apiKey) });
   }
