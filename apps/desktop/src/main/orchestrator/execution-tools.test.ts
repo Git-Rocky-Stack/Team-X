@@ -353,7 +353,9 @@ describe('the rules an employee works under', () => {
     ]) {
       await expect(use(tools, 'filesystem', args)).resolves.toMatchObject({
         success: false,
-        error: expect.stringContaining('not allowed'),
+        // The level of the workspace can be the reason as well as the role, so it blames neither.
+        error:
+          'This employee is not allowed to write files. A person can allow it in Settings, Extensions, unless the role forbids it.',
       });
     }
     expect(await readFile(join(tempDir, 'plan.md'), 'utf-8')).toBe('v1');

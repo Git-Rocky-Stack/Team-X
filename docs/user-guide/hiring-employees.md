@@ -34,7 +34,7 @@ The new employee appears in the Team rail, in the org chart, and is immediately 
 
 ### The CEO and the Shell
 
-The CEO can run shell commands and git, unless the workspace is on the Safe level. To keep the CEO to planning and delegating, turn off **CEO may run shell commands** in **Settings → Extensions → Extension permissions**. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
+A new workspace starts on the **Safe** level, where nobody has the shell or git. On **Standard** and **Advanced** the CEO has both. To keep the CEO to planning and delegating, turn off **CEO may run shell commands** in **Settings → Extensions → Extension permissions**. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
 
 ### What Happens on Hire
 

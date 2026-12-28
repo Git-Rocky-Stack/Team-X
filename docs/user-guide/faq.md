@@ -189,7 +189,7 @@ Yes, at two levels:
 
 ### Can the CEO run shell commands?
 
-Yes, unless you turn it off. The CEO has the shell and git with no permission level chosen, and on **Standard** and **Advanced**. On **Safe** nobody has them.
+Not in a new workspace. It starts on the **Safe** permission level, where nobody has the shell or git. On **Standard** and **Advanced** the CEO has both, and also in an older workspace with no level chosen.
 
 To take them away, open **Settings → Extensions → Extension permissions** and turn off **CEO may run shell commands**. It applies to this workspace, from the CEO's next turn, and no other permission brings the shell back until you turn it on again. Everyone else keeps what they have.
 
@@ -212,7 +212,7 @@ Yes! Employees can:
 
 1. **Approval workflows:** Write-side operations require your confirmation
 2. **Audit trail:** Review all actions in Audit Trail
-3. **Version control:** Employees work with git, so mistakes are revertible
+3. **Version control:** On **Standard** and **Advanced** employees can work with git, so mistakes are revertible
 4. **Corrective feedback:** Tell employees what went wrong, they learn
 
 **If something breaks:**

@@ -18,6 +18,7 @@
  * accessors land in later tasks alongside the first consumers.
  */
 
+import { SAFE_LEVEL_GRANTS } from '@team-x/shared-types';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
@@ -25,6 +26,7 @@ import { nanoid } from 'nanoid';
 import type { Schema } from '../client.js';
 import {
   events,
+  authorityGrants,
   commandHistory,
   companies,
   copilotInsights,
@@ -99,24 +101,44 @@ export function createCompaniesRepo<TRunResult>(db: CompaniesDb<TRunResult>) {
     /**
      * Insert a new company and return its generated id. Throws if the
      * slug violates the unique-index constraint.
+     *
+     * It starts on the Safe permission level, which is written with it: without
+     * a permission nothing would be limited.
      */
     create(input: CreateCompanyInput): string {
       const id = nanoid();
       const workspaceOriginId = input.workspaceOriginId ?? id;
       const companyOriginId = input.companyOriginId ?? id;
-      db.insert(companies)
-        .values({
-          id,
-          name: input.name,
-          slug: input.slug,
-          createdAt: Date.now(),
-          settingsJson: JSON.stringify(input.settings ?? {}),
-          icon: input.icon ?? null,
-          theme: input.theme ?? 'dark',
-          workspaceOriginId,
-          companyOriginId,
-        })
-        .run();
+      const now = Date.now();
+      db.transaction((tx) => {
+        tx.insert(companies)
+          .values({
+            id,
+            name: input.name,
+            slug: input.slug,
+            createdAt: now,
+            settingsJson: JSON.stringify(input.settings ?? {}),
+            icon: input.icon ?? null,
+            theme: input.theme ?? 'dark',
+            workspaceOriginId,
+            companyOriginId,
+          })
+          .run();
+        for (const { resourceKind, resourceId } of SAFE_LEVEL_GRANTS) {
+          tx.insert(authorityGrants)
+            .values({
+              id: nanoid(),
+              scopeKind: 'company',
+              scopeId: id,
+              resourceKind,
+              resourceId,
+              permission: 'allow',
+              createdAt: now,
+              updatedAt: now,
+            })
+            .run();
+        }
+      });
       return id;
     },
 

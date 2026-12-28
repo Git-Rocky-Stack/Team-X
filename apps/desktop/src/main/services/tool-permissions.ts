@@ -228,6 +228,13 @@ export function toolRefusal(tool: ToolRef, { allowed, denied }: ToolRules): Tool
   return null;
 }
 
+/**
+ * What a refused call says. The role, the level of the workspace or a choice of a person can be the
+ * reason, so it blames none of them, and names the one place where a person changes it.
+ */
+export const notAllowedMessage = (action: string): string =>
+  `This employee is not allowed to ${action}. A person can allow it in Settings, Extensions, unless the role forbids it.`;
+
 /** The path in a `file:` address, or null for any other text. An address nobody can read stays as it is. */
 function pathOfFileAddress(value: string): string | null {
   const address = value.replace(/[\t\n\r]/g, '').replace(/^view-source:/i, '');

@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A new workspace starts on the Safe permission level**, also the one that Team-X makes
+  at its first start. Until now only one from a template or an import did. A blank one had
+  only the limits of each role, so everyone had the shell and git, and everyone but the
+  CEO could write files. On Safe, employees may read Documents, and nobody writes files or has
+  the shell or git. Most tools of an MCP server stay closed too. **Choose Standard for files and commands, or
+  Advanced for the tools of MCP servers, in Settings → Extensions.** Workspaces you
+  already have do not change.
+- **A refused tool says what is true, and where to change it.** It said "Your role is not
+  allowed", also when the level of the workspace was the reason. Now it says that the
+  employee is not allowed to write files, for example, and that a person can allow it in
+  Settings, Extensions, unless the role forbids it.
 - **A budget says when it cannot count everything.** Work on a model without a known
   price, or on an external runtime, is entered at $0, and the budget still showed
   **Within budget**. Now it shows **Cannot count all** in amber, and the **Budget**

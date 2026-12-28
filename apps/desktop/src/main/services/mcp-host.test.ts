@@ -490,6 +490,10 @@ describe('McpHost', () => {
   });
 
   describe('callTool — tools_allowed / tools_denied enforcement', () => {
+    // The level of the workspace can be the reason as well as the role, so it blames neither.
+    const NOT_ALLOWED =
+      "This employee is not allowed to use the tool 'read_file'. A person can allow it in Settings, Extensions, unless the role forbids it.";
+
     async function setupHostWithTool() {
       const repos = makeFakeRepos();
       mockListTools.mockResolvedValueOnce({
@@ -524,7 +528,7 @@ describe('McpHost', () => {
 
       expect(result.success).toBe(false);
       expect(result.status).toBe('denied');
-      expect(result.error).toMatch(/denied/i);
+      expect(result.error).toBe(NOT_ALLOWED);
       // Tool call should still be recorded for audit
       expect(repos.toolCallsRepo.create).toHaveBeenCalledTimes(1);
     });
@@ -584,7 +588,7 @@ describe('McpHost', () => {
 
       expect(result.success).toBe(false);
       expect(result.status).toBe('denied');
-      expect(result.error).toMatch(/not allowed/i);
+      expect(result.error).toBe(NOT_ALLOWED);
     });
 
     it('allows a tool when tools_allowed is empty (no allowlist)', async () => {

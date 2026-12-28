@@ -206,7 +206,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           'Add a provider in Settings, Providers. Ollama runs on this machine and needs no key. A cloud provider needs its key, which is kept in your system keychain. Test the connection before you rely on it.',
           'Hire an employee. Press Hire at the top of the team list on the right, choose a role and type a name.',
-          'Create a ticket and assign it. The employee starts as soon as the ticket is filed.',
+          'Create a ticket and assign it. The employee starts as soon as the ticket is filed. A new workspace is on Safe: for files or commands, first choose Standard in Settings, Extensions.',
           'Watch Mission Control. It shows who is working, what is waiting and what is blocked.',
         ],
       },
@@ -711,7 +711,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Employees can write text, Markdown, CSV, JSON, HTML, Word, Excel and PowerPoint files. A request for an older Office format gives you the current one.',
+        text: 'When the workspace is on Standard or Advanced, employees can write text, Markdown, CSV, JSON, HTML, Word, Excel and PowerPoint files. A request for an older Office format gives you the current one.',
       },
       {
         kind: 'terms',
@@ -758,7 +758,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace, and what you approve comes on top.',
+        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace, and what you approve comes on top. A new workspace starts on Safe.',
       },
       {
         kind: 'terms',
@@ -773,7 +773,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'The CEO can run shell commands and git on Standard, on Advanced, and before you choose a preset. Turn off "CEO may run shell commands" to keep both from them. Nobody else is affected.',
+        text: 'The CEO can run shell commands and git on Standard, on Advanced, and in an older workspace without a preset. Turn off "CEO may run shell commands" to keep both from them. Nobody else is affected.',
       },
       {
         kind: 'callout',

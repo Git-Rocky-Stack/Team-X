@@ -562,6 +562,29 @@ describe('an imported workspace starts on the Safe level', () => {
     expect(refusal(companyId, 'shell')).toBe('explicit-deny');
   });
 
+  it('also from a template, which keeps what it denies', async () => {
+    const template = packageWith({
+      extensions: { authorityGrants: [grant('allow', '*'), grant('deny', 'shell')] },
+    });
+    template.manifest.mode = 'template';
+    const packagePath = join(folder, 'template.teamx-package.json');
+    await writeFile(packagePath, JSON.stringify(template), 'utf8');
+
+    const installed = await app.service.installTemplate({ packagePath });
+    const { companyId } = await app.service.importAsNewCompany({
+      packagePath: installed.packagePath,
+    });
+    expect(stored(companyId)).toEqual([
+      ...safe,
+      {
+        scopeKind: 'company',
+        resourceKind: 'capability',
+        resourceId: 'shell',
+        permission: 'deny',
+      },
+    ]);
+  });
+
   it('and says so, with the place to change it', async () => {
     const { plan } = await app.service.previewImport({ packagePath: await save({}) });
     const item = plan?.items.find(({ id }) => id === 'permissions');

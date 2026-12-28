@@ -109,6 +109,10 @@ Employees are AI agents with curated roles. Each employee has specialized skills
 
 Alex appears in the Team rail. An idle employee has no lamp; one who is busy shows a blue **Working** lamp. Click the name to open a chat.
 
+### Decide What Employees May Do
+
+A new workspace starts on the **Safe** permission level: employees may read Documents, but not write files or run commands. Alex can still answer with the code in the ticket. To get files, and tests that were really run, choose **Standard** in **Settings → Extensions → Extension permissions** first.
+
 ---
 
 ## Step 4: Create Your First Ticket (3 minutes)
@@ -151,7 +155,7 @@ There is nothing to start. An assigned employee begins work as soon as the ticke
 
 ### Review the Work
 
-1. Read the answer in the ticket. Files Alex created are in **Files** and in **Autonomy → Artifacts**
+1. Read the answer in the ticket. On **Standard**, files Alex created are in **Files** and in **Autonomy → Artifacts**
 2. To ask for changes, write in **Add a comment** and press `Ctrl+Enter` / `Cmd+Enter`
 3. When you are happy, change **Status** to **Done**
 

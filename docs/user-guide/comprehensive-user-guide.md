@@ -164,6 +164,8 @@ A **workspace** holds one company. It is an isolated operational environment. Ea
    - **Finish**: Dark or Light (blank workspaces only)
 4. Click **Create workspace**
 
+A new workspace starts on the **Safe** permission level. Employees may read Documents, but nobody writes files or has the shell or git. When their work needs that, choose **Standard** in **Settings → Extensions → Extension permissions**. See [Authority Grants](#authority-grants).
+
 Team-X automatically bootstraps two system agents in each workspace:
 - **system-agent**: Handles complex reasoning questions
 - **system-copilot**: Provides proactive insights
@@ -3769,7 +3771,7 @@ A skill that came with an imported workspace has no files. Its row says so: inst
 4. Click **Add server**
 5. Switch it on. Until then the row says **Needs review** and names the program it would start or the host it would connect to, and nothing starts or connects
 
-The switch is your approval. A server that is on is on for every employee of the workspace, also after a restart. Only when **New extensions** is set to **Autonomous** does a new server start at once. **Test connection** starts or reaches the server once and ends it again, also before you have added it. This is new after v3.6.0, which started every new server at once.
+The switch is your approval. A server that is on is on for every employee of the workspace, also after a restart. On the **Safe** and **Standard** levels employees get only those of its tools that do what the level allows, such as reading a file. For its other tools the workspace needs **Advanced**, unless the role of an employee names the server, as the role of the CEO does with Context7. Only when **New extensions** is set to **Autonomous** does a new server start at once. **Test connection** starts or reaches the server once and ends it again, also before you have added it. This is new after v3.6.0, which started every new server at once.
 
 **Allow a program (local servers only):**
 
@@ -3815,7 +3817,7 @@ A skill from an earlier version may ask for a folder by way of `..`, which leads
 | **Standard** | Read and write in Documents, Desktop and Downloads, run shell commands |
 | **Advanced** | Everything, in any folder until you allow one |
 
-Safe and Standard keep web pages closed, except for the CEO, whose role allows them. **Open web pages** opens them to everyone. With no level chosen, employees have what their role gives them.
+Safe and Standard keep web pages closed, except for the CEO, whose role allows them. **Open web pages** opens them to everyone. A new workspace starts on **Safe**. One from before keeps what it has, which can be no level at all: then employees have what their role gives them.
 
 **CEO may run shell commands** is on in every workspace. It decides whether the CEO has the shell and git, so they can check a build or read a log for themselves:
 

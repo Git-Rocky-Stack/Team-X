@@ -3,14 +3,13 @@
  * else, so nothing in it may act before a person turns it on.
  */
 
-import {
-  type AuthorityGrant,
-  type BudgetPolicy,
-  type CompanyPackage,
-  type ExtensionSummary,
-  type RuntimeProfileSummary,
-  SAFE_LEVEL_GRANTS,
-  type Ticket,
+import type {
+  AuthorityGrant,
+  BudgetPolicy,
+  CompanyPackage,
+  ExtensionSummary,
+  RuntimeProfileSummary,
+  Ticket,
 } from '@team-x/shared-types';
 
 import { FIRED_STATUS } from '../../db/repos/employees.js';
@@ -372,17 +371,12 @@ function importSkillAssignments(context: ImportContext): void {
   }
 }
 
-/** What the package allows is ignored. What it denies stays denied on top of the Safe level. */
+/**
+ * What the package allows is ignored. What it denies stays denied, on top of the Safe level that
+ * every new workspace starts on.
+ */
 function importPermissions(context: ImportContext): void {
-  const { companyId, packageData, deps } = context;
-  for (const safe of SAFE_LEVEL_GRANTS) {
-    deps.authorityRepo.createGrant({
-      scopeKind: 'company',
-      scopeId: companyId,
-      ...safe,
-      permission: 'allow',
-    });
-  }
+  const { packageData, deps } = context;
   for (const grant of packageData.extensions?.authorityGrants ?? []) {
     const scopeId = permissionScope(grant, context);
     if (!scopeId || (grant.permission !== 'deny' && grant.permission !== 'prompt')) continue;
