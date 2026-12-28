@@ -57,6 +57,7 @@ let setProactive: ReturnType<typeof vi.fn>;
 let proactiveSetEnabled: ReturnType<typeof vi.fn>;
 let review: ReturnType<typeof vi.fn>;
 let setExtensions: ReturnType<typeof vi.fn>;
+let getExtensions: ReturnType<typeof vi.fn>;
 let requests: AuthorityRequest[];
 let client: QueryClient;
 
@@ -76,6 +77,8 @@ beforeEach(() => {
       name: 'Filesystem MCP',
       transport: 'stdio',
       enabled: true,
+      trustState: 'trusted',
+      target: 'C:\\Program Files\\nodejs\\node.exe',
       lastHealth: '2026-10-01T00:00:00.000Z',
       toolCount: 4,
     },
@@ -85,6 +88,8 @@ beforeEach(() => {
       name: 'Global Template',
       transport: 'stdio',
       enabled: false,
+      trustState: 'pending-review',
+      target: null,
       lastHealth: null,
       toolCount: 0,
     },
@@ -109,13 +114,14 @@ beforeEach(() => {
   });
   proactiveSetEnabled = vi.fn(async () => undefined);
   setExtensions = vi.fn(async () => undefined);
+  getExtensions = vi.fn(async () => ({ autonomyMode: 'balanced' }));
   requests = [];
   review = vi.fn(async () => {
     requests = [];
   });
   (window as unknown as { teamx: unknown }).teamx = {
     settings: {
-      getExtensions: vi.fn(async () => ({ autonomyMode: 'balanced' })),
+      getExtensions,
       setExtensions,
       getProactive: vi.fn(async () => ({ ...proactive })),
       setProactive,
@@ -197,6 +203,72 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
 
     fireEvent.click(toggle);
     await waitFor(() => expect(mcpToggle).toHaveBeenLastCalledWith('mcp-fs', true));
+  });
+
+  describe('a new server', () => {
+    const waiting: McpServerSummary = {
+      id: 'mcp-new',
+      companyId: COMPANY,
+      name: 'Search',
+      transport: 'sse',
+      enabled: false,
+      trustState: 'pending-review',
+      target: 'https://search.test',
+      lastHealth: null,
+      toolCount: 0,
+    };
+
+    it.each([
+      [{}, 'Connects to https://search.test when you switch it on.'],
+      [{ target: null }, 'Connects to an address that Team-X cannot read.'],
+      [
+        { transport: 'stdio', target: 'C:\\node.exe' },
+        'Starts C:\\node.exe when you switch it on.',
+      ],
+      [{ transport: 'stdio', target: null }, 'Has no program to start.'],
+    ] as const)('waits, and says what switching it on would do', async (setup, hint) => {
+      servers = [{ ...waiting, ...setup }];
+      renderSection();
+      const row = await mcpRow('Search');
+
+      expect(within(row).getByText('Needs review').closest('[data-lamp]')).toHaveAttribute(
+        'data-lamp',
+        'hold',
+      );
+      expect(within(row).getByText(hint)).toBeVisible();
+      expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('is switched on by a person', async () => {
+      servers = [waiting];
+      renderSection();
+      fireEvent.click(within(await mcpRow('Search')).getByRole('switch'));
+      await waitFor(() => expect(mcpToggle).toHaveBeenCalledWith('mcp-new', true));
+      await waitFor(() => expect(screen.queryByText('Needs review')).toBeNull());
+    });
+
+    it('is only off once it was reviewed', async () => {
+      servers = [{ ...waiting, trustState: 'trusted' }];
+      renderSection();
+      const row = await mcpRow('Search');
+      expect(within(row).getByText('Off')).toBeVisible();
+      expect(within(row).getByText('Remote, 0 tools')).toBeVisible();
+    });
+
+    it.each([
+      ['balanced', 'It stays off until you switch it on.'],
+      ['conservative', 'It stays off until you switch it on.'],
+      ['autonomous', 'It starts at once, because New extensions is set to Autonomous.'],
+    ])('is said to wait or to start, where it is added: %s', async (autonomyMode, sentence) => {
+      getExtensions.mockResolvedValue({ autonomyMode });
+      renderSection();
+      fireEvent.click(await screen.findByRole('button', { name: 'Add server' }));
+      expect(
+        await screen.findByText(
+          `Gives employees in this workspace the tools the server offers. ${sentence}`,
+        ),
+      ).toBeVisible();
+    });
   });
 
   it('removes a server only after an explicit confirm', async () => {
@@ -349,6 +421,15 @@ describe('ExtensionsSection — installing', () => {
 });
 
 describe('ExtensionsSection — how new extensions start', () => {
+  it('says what Balanced does with a server and with a skill', async () => {
+    renderSection();
+    expect(
+      await screen.findByText(
+        'Skills without sensitive permissions switch on by themselves. MCP servers and all other skills wait for you.',
+      ),
+    ).toBeVisible();
+  });
+
   it('saves the chosen autonomy mode', async () => {
     renderSection();
     fireEvent.click(await screen.findByRole('radio', { name: 'Conservative' }));

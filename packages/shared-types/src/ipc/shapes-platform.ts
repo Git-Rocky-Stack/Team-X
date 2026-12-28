@@ -125,6 +125,10 @@ export interface McpServerSummary {
   name: string;
   transport: 'stdio' | 'sse';
   enabled: boolean;
+  /** `pending-review` until a person switches it on for the first time. */
+  trustState: 'trusted' | 'pending-review' | 'denied';
+  /** The program it starts, or the host it reaches. Null when its setup names neither. */
+  target: string | null;
   lastHealth: string | null;
   toolCount: number;
 }

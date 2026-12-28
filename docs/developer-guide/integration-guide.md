@@ -178,14 +178,16 @@ await invoke('mcp.addServer', {
   name: 'GitHub MCP',
   transport: 'stdio',
   configJson: JSON.stringify({
-    command: 'node',
-    args: ['/path/to/github-mcp-server/dist/index.js'],
-    env: { GITHUB_TOKEN: '${env:GITHUB_TOKEN}' },
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: ['C:\\Servers\\github-mcp-server\\dist\\index.js'],
+    env: { GITHUB_TOKEN: 'your token' },
   }),
 });
 ```
 
-The `configJson` is opaque to Team-X. It is forwarded verbatim to the transport layer. Any environment-variable interpolation syntax (such as the `env` block in the example above) is the transport's responsibility, not Team-X's. Credentials passed via `env` are never persisted; Team-X re-reads them from the host environment when the server is restarted.
+A new server is off, and nothing starts or connects, until a person switches it on in **Settings → Extensions** or a call of `mcp.toggle` does. With **New extensions** set to **Autonomous** it starts at once. This is new after v3.6.0, which started every new server at once.
+
+Team-X reads `command`, `args` and `env` from `configJson` and nothing else. It stores the whole object in its local database as you pass it, so a key in `env` is stored there in plain text. Placeholders such as `${env:NAME}` are not expanded.
 
 ### Hand-rolled SSE registration
 

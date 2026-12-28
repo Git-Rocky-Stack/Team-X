@@ -22,7 +22,7 @@ const MODES: { value: ExtensionsAutonomyMode; label: string; hint: string }[] = 
   {
     value: 'balanced',
     label: 'Balanced',
-    hint: 'Low-risk extensions switch on by themselves. Sensitive permissions wait for you.',
+    hint: 'Skills without sensitive permissions switch on by themselves. MCP servers and all other skills wait for you.',
   },
   {
     value: 'autonomous',

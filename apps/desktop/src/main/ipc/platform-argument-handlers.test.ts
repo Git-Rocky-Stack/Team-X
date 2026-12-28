@@ -12,6 +12,7 @@ describe('server and provider arguments', () => {
     mcpServersRepo: { create: createServer, getById: () => null },
     providersService: { add, update },
     secretsStore: { setApiKey },
+    settingsRepo: { getExtensions: () => ({ autonomyMode: 'balanced' }) },
     bus: { emit: vi.fn() },
   } as unknown as IpcHandlerDeps);
 
@@ -30,7 +31,7 @@ describe('server and provider arguments', () => {
 
   it('are stored when they are right', async () => {
     await send('mcpAddServer', { ...server, name: ' Files ' });
-    expect(createServer).toHaveBeenCalledWith(server);
+    expect(createServer).toHaveBeenCalledWith({ ...server, enabled: false });
     await send('providersAdd', { ...provider, configJson: '{"baseUrl":"http://x"}' });
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: 'Mine' }));
     await send('providersUpdate', { providerId: 'p', enabled: false });

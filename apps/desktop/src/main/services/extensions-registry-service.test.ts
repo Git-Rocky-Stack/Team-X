@@ -58,6 +58,7 @@ describe('extensions registry service', () => {
         command: 'npx',
         args: ['-y', '@team-x/filesystem-mcp'],
       }),
+      enabled: true,
     });
 
     const serverId = mcpServersRepo.create({
@@ -67,6 +68,7 @@ describe('extensions registry service', () => {
       configJson: JSON.stringify({
         url: 'https://mcp.context7.com/sse',
       }),
+      enabled: true,
     });
     mcpServersRepo.updateEnabled(serverId, false);
 
@@ -108,6 +110,7 @@ describe('extensions registry service', () => {
       name: 'Legacy Bridge',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'legacy-mcp' }),
+      enabled: true,
     });
 
     const first = registry.syncMcpServer(serverId);
@@ -150,6 +153,7 @@ describe('extensions registry service', () => {
       name: 'Context7',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'npx', args: ['-y', '@upstash/context7-mcp@latest'] }),
+      enabled: true,
     });
 
     const installed = registry.syncMcpServer(serverId, {
@@ -197,6 +201,7 @@ describe('extensions registry service', () => {
       name: 'Disposable Bridge',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'disposable-mcp' }),
+      enabled: true,
     });
     const bridged = registry.syncMcpServer(serverId);
 
@@ -220,12 +225,14 @@ describe('extensions registry service', () => {
       name: 'Workspace Bridge',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'workspace-mcp' }),
+      enabled: true,
     });
     mcpServersRepo.create({
       companyId: null,
       name: 'Context7',
       transport: 'sse',
       configJson: JSON.stringify({ url: 'https://mcp.context7.com/sse' }),
+      enabled: true,
     });
 
     expect(registry.backfillMcpServers()).toBe(2);

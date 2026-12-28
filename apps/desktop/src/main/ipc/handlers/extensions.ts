@@ -3,9 +3,14 @@
  * requests.
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
-import type { CreateAuthorityGrantRequest, EventType } from '@team-x/shared-types';
+import type {
+  CreateAuthorityGrantRequest,
+  EventType,
+  McpServerSummary,
+} from '@team-x/shared-types';
 
 import type { AuthorityGrantRow } from '../../db/repos/extensions.js';
+import { createMcpSwitch, mcpTarget } from '../../services/mcp-switch.js';
 
 import {
   optionalChoice,
@@ -80,9 +85,14 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
     skillsService,
     authorityRepo,
     authorityResolver,
+    settingsRepo,
     emitUserAuditEvent,
     handlers,
   } = ctx;
+  const mcpSwitch = createMcpSwitch({ mcpHost, mcpServersRepo });
+  /** A server is a program or an address from someone else, so a person switches it on. */
+  const newServersStart = () => settingsRepo.getExtensions?.().autonomyMode === 'autonomous';
+
   return {
     // -----------------------------------------------------------------------
     // MCP management handlers
@@ -94,6 +104,11 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
         throw new Error('[ipc] mcp.list: companyId is required');
       }
       const servers = mcpServersRepo.listRuntimeByCompany(companyId);
+      const trustStates = new Map(
+        extensionsRegistry
+          ?.listByCompany(companyId)
+          .map(({ runtimeRefId, trustState }) => [runtimeRefId, trustState]),
+      );
       return servers.map((server) => {
         const connected = mcpHost.getServer(server.id);
         return {
@@ -102,6 +117,9 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
           name: server.name,
           transport: server.transport as 'stdio' | 'sse',
           enabled: server.enabled,
+          trustState: (trustStates.get(server.id) ??
+            'pending-review') as McpServerSummary['trustState'],
+          target: mcpTarget(server),
           lastHealth: server.lastHealth,
           toolCount: connected?.tools.length ?? 0,
         };
@@ -150,32 +168,7 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
     },
 
     async mcpToggle({ serverId, enabled }) {
-      const config = mcpServersRepo.getById(serverId);
-      if (!config) {
-        throw new Error(`[ipc] mcp.toggle: server config not found: ${serverId}`);
-      }
-      const server = mcpHost.getServer(serverId);
-
-      if (enabled && !server?.connected) {
-        // Reconnect
-        await mcpHost.connectToServer({
-          id: config.id,
-          companyId: config.companyId,
-          name: config.name,
-          transport: config.transport as 'stdio' | 'sse',
-          configJson: config.configJson,
-          // The row still says disabled — it is updated below. The host skips
-          // disabled servers in `listTools`, so passing the stale value would
-          // start the process while hiding its tools until the next launch.
-          enabled: true,
-          lastHealth: config.lastHealth,
-        });
-      } else if (!enabled && server?.connected) {
-        // Disconnect
-        await mcpHost.disconnectServer(serverId);
-      }
-
-      mcpServersRepo.updateEnabled(serverId, enabled);
+      const config = await mcpSwitch.set(serverId, enabled);
       extensionsRegistry?.syncMcpServer(serverId);
       if (config.companyId) {
         emitUserAuditEvent('mcp.toggled', config.companyId, {
@@ -201,30 +194,9 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
         channel,
         'configJson',
       );
-      const serverId = mcpServersRepo.create({
-        companyId,
-        name,
-        transport,
-        configJson,
-      });
-
-      // Try to connect immediately
-      const config = mcpServersRepo.getById(serverId);
-      if (config) {
-        await mcpHost
-          .connectToServer({
-            id: config.id,
-            companyId: config.companyId,
-            name: config.name,
-            transport: config.transport as 'stdio' | 'sse',
-            configJson: config.configJson,
-            enabled: config.enabled,
-            lastHealth: config.lastHealth,
-          })
-          .catch((err) => {
-            console.error(`[ipc] mcp.addServer: failed to connect to ${name}:`, err);
-          });
-      }
+      const enabled = newServersStart();
+      const serverId = mcpServersRepo.create({ companyId, name, transport, configJson, enabled });
+      if (enabled) await mcpSwitch.start(serverId);
 
       extensionsRegistry?.syncMcpServer(serverId);
       if (companyId) {
@@ -266,32 +238,15 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
         return { serverId: existingInstall.runtimeRefId };
       }
 
+      const enabled = newServersStart();
       const serverId = mcpServersRepo.create({
         companyId,
         name: template.name,
         transport: template.transport as 'stdio' | 'sse',
         configJson: template.configJson,
+        enabled,
       });
-
-      const config = mcpServersRepo.getById(serverId);
-      if (config) {
-        await mcpHost
-          .connectToServer({
-            id: config.id,
-            companyId: config.companyId,
-            name: config.name,
-            transport: config.transport as 'stdio' | 'sse',
-            configJson: config.configJson,
-            enabled: config.enabled,
-            lastHealth: config.lastHealth,
-          })
-          .catch((err) => {
-            console.error(
-              `[ipc] mcp.installTemplate: failed to connect template ${template.name}:`,
-              err,
-            );
-          });
-      }
+      if (enabled) await mcpSwitch.start(serverId);
 
       const templateExtension = extensionsRegistry
         ?.listByCompany(companyId)
@@ -320,9 +275,7 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
     },
 
     async mcpRemoveServer({ serverId }) {
-      const existing = mcpServersRepo.getById(serverId);
-      await mcpHost.disconnectServer(serverId);
-      mcpServersRepo.delete(serverId);
+      const existing = await mcpSwitch.remove(serverId);
       const removedExtension = extensionsRegistry?.removeMcpServer(serverId) ?? null;
       if (removedExtension) {
         authorityRepo?.deleteGrantsByScope('extension', removedExtension.id);

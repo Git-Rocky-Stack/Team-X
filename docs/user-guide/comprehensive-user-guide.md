@@ -3746,6 +3746,9 @@ Access via **Settings → Extensions**.
 2. Under **MCP servers**, click **Add server**
 3. Choose **Start from**: a template, or your own settings. Enter the **Name**, how it **Runs**, then a **Command**, **Arguments** and **Environment** for a local server, or an **Address** for a remote one
 4. Click **Add server**
+5. Switch it on. Until then the row says **Needs review** and names the program it would start or the host it would connect to, and nothing starts or connects
+
+The switch is your approval. A server that is on is on for every employee of the workspace, also after a restart. Only when **New extensions** is set to **Autonomous** does a new server start at once. **Test connection** starts or reaches the server once and ends it again, also before you have added it. This is new after v3.6.0, which started every new server at once.
 
 **Allow a program (local servers only):**
 
@@ -3767,12 +3770,10 @@ The list is read each time a server starts, so Team-X does not need a restart.
 
 Add a `sha256` to an entry to accept only that exact file. The server is then refused after the program updates, until you change the value.
 
-**Authority Review:**
-After adding it, review what the server can access:
-- Filesystem paths
-- Network endpoints
-- Tool capabilities
-- Data access
+**Before you switch it on:**
+- Know who made the program, or who runs the server. A local server is a program with your own rights on this computer: Team-X cannot limit what it does by itself
+- A remote server receives what employees send to its tools
+- What employees may do with its tools is set under [Authority Grants](#authority-grants)
 
 ### Authority Grants
 

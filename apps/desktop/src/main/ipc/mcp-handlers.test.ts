@@ -49,6 +49,7 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
         name: string;
         transport: 'stdio' | 'sse';
         configJson: string;
+        enabled: boolean;
       }) => {
         const created = {
           id: 'server-2',
@@ -56,7 +57,7 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
           name: input.name,
           transport: input.transport,
           configJson: input.configJson,
-          enabled: true,
+          enabled: input.enabled,
           lastHealth: null,
           installedAt: 3,
         };
@@ -145,6 +146,8 @@ describe('MCP IPC handlers', () => {
         name: 'Filesystem MCP',
         transport: 'stdio',
         enabled: false,
+        trustState: 'pending-review',
+        target: 'npx',
         lastHealth: null,
         toolCount: 0,
       },
@@ -280,16 +283,10 @@ describe('MCP IPC handlers', () => {
       name: 'Context7',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'npx', args: ['-y', '@upstash/context7-mcp@latest'] }),
+      enabled: false,
     });
-    expect(deps.mcpHost.connectToServer).toHaveBeenCalledWith({
-      id: 'server-2',
-      companyId: 'company-1',
-      name: 'Context7',
-      transport: 'stdio',
-      configJson: JSON.stringify({ command: 'npx', args: ['-y', '@upstash/context7-mcp@latest'] }),
-      enabled: true,
-      lastHealth: null,
-    });
+    // It used to connect here, before anybody had switched it on (`mcp-start-handlers.test.ts`).
+    expect(deps.mcpHost.connectToServer).not.toHaveBeenCalled();
     expect(deps.extensionsRegistry?.syncMcpServer).toHaveBeenCalledWith(
       'server-2',
       expect.objectContaining({

@@ -752,7 +752,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'MCP server',
-            text: 'A program that offers tools, such as access to files or a database. Test it before you add it.',
+            text: 'A program that offers tools, such as access to files or a database. It stays off until you switch it on, unless New extensions is set to Autonomous.',
           },
         ],
       },

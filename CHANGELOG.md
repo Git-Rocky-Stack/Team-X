@@ -144,6 +144,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until an imported runtime is on.
 - **Settings says why nothing is looked up.** When the provider of **Retrieval**
   cannot be used, **Search index** shows the reason, and **Rebuild** says it too.
+- **A new MCP server waits for you.** It started, or connected, as soon as it was added,
+  also under **Balanced**. Now it stays off and says **Needs review**, with the program
+  it would start or the host it would connect to, until you switch it on. Only under
+  **Autonomous** it starts at once. Servers you have already stay as they are.
+- **A server that you switch off or remove while it is still connecting does not run on.**
 - **The question before a run that writes can no longer be skipped.** `command.execute`
   had a switch for that, `skipConfirmation`. Nothing in the app used it, and it is gone:
   once the question is asked, the run starts only when a person confirms it. Which

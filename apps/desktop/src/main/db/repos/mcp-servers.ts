@@ -27,6 +27,8 @@ export interface CreateMcpServerInput {
   name: string;
   transport: 'stdio' | 'sse';
   configJson: string;
+  /** Whether it may start. Someone has to say so, since a server is a program or an address. */
+  enabled: boolean;
 }
 
 export interface CreateToolCallInput {
@@ -51,7 +53,7 @@ export function createMcpServersRepo<TRunResult>(db: McpDb<TRunResult>) {
           name: input.name,
           transport: input.transport,
           configJson: input.configJson,
-          enabled: true,
+          enabled: input.enabled,
           installedAt: Date.now(),
         })
         .run();
