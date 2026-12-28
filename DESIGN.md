@@ -200,7 +200,7 @@ Motion shows that something happened. It never plays on its own.
 | A lamp comes on | Strikes and settles, 1.1s, once |
 | Unacknowledged | Blinks once a second until acknowledged |
 | Key pressed | Travels 1px, at once |
-| Hover | Brightens, 120ms. The blue and the red key glow wider instead, so their white text keeps a contrast of 4.5 or more |
+| Hover | Brightens, 120ms. The blue and the red key glow wider instead, so their white text keeps a contrast of 4.5 or more. With forced colours they get a 2px line |
 | Dialog or menu | Rises 8px and fades in, 160ms. The command palette opens at once, because a shortcut opens it all day |
 | Drawer | Slides 32px and fades in, 200ms |
 

@@ -95,15 +95,26 @@ function readFace(style: Map<string, string>) {
   return { alpha, sheenEnd, radius, centre, middle };
 }
 
-/** The lowest contrast of white over the rows that the capitals cover, in the lightest column. */
+/** The colour a key gives its text: the one it names, or the variable behind it. */
+function textColour(style: Map<string, string>): Rgb {
+  const colour = style
+    .get('color')
+    ?.replace(/var\((--[\w-]+)\)/, (_, name) => style.get(name) ?? '');
+  const channels = colour?.match(/^rgb\((\d+) (\d+) (\d+)\)$/)?.slice(1);
+  if (!channels) throw new Error(`The text of a key is ${colour}, which cannot be read here`);
+  return channels.map(Number) as Rgb;
+}
+
+/** The lowest contrast of the text over the rows that the capitals cover, in the lightest column. */
 function lowestContrast(key: Key, height: number, states: State[] = []): number {
   const style = styleOf(key, states);
   const face = readFace(style);
   const [hot, mid, rim] = ['--face-hot', '--face-mid', '--face-rim'].map((token) =>
     hex(style, token),
   ) as [Rgb, Rgb, Rgb];
-  const brightness = Number(style.get('filter')?.match(/^brightness\(([\d.]+)\)$/)?.[1] ?? 1);
-  expect(style.get('--foreground')).toBe('255 255 255');
+  // A filter changes the face and the text in a way that is not worked out here, so there is none.
+  expect(style.get('filter') ?? 'none').toBe('none');
+  const text = textColour(style);
 
   // Capitals of 11px Segoe UI on a line of 11px: from 3.15px above its middle to 4.55px below.
   const border = 3;
@@ -120,8 +131,8 @@ function lowestContrast(key: Key, height: number, states: State[] = []): number 
         ? mix(hot, mid, fall / face.middle)
         : mix(mid, rim, Math.min(1, (fall - face.middle) / (100 - face.middle)));
     const sheen = face.alpha * Math.max(0, 1 - y / face.sheenEnd);
-    const ground = mix(spot, [255, 255, 255], sheen).map((c) => Math.min(255, c * brightness));
-    lowest = Math.min(lowest, 1.05 / (luminance(ground as Rgb) + 0.05));
+    const ground = mix(spot, [255, 255, 255], sheen);
+    lowest = Math.min(lowest, (luminance(text) + 0.05) / (luminance(ground) + 0.05));
   }
   return lowest;
 }
@@ -165,6 +176,18 @@ describe.each(KEYS)('the %s key', (_name, key) => {
     expect(ground(['hover'])).toBe(ground([]));
     expect(ground(['hover', 'disabled'])).toBe('transparent');
   });
+});
+
+it('gives the blue and the red key a line under the pointer where the system sets the colours', () => {
+  // Forced colours draw no shadow, so the glow is not there.
+  const lines: string[] = [];
+  postcss.parse(css).walkAtRules('media', (media) => {
+    if (media.params !== '(forced-colors: active)') return;
+    media.walkDecls('outline', ({ parent, value }) => {
+      lines.push(`${(parent as Rule).selector} ${value}`);
+    });
+  });
+  expect(lines).toEqual([':is(.pad-lit, .pad-fault):hover:enabled 2px solid Highlight']);
 });
 
 it('still brightens the black key under the pointer', () => {

@@ -38,7 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offers meetings by what they are about instead of by an internal id.
 - **The blue and the red key stay readable under the pointer.** They got brighter,
   which left too little contrast for their white text. Now the glow around them
-  widens. On a display, a red key that waits for the second press stays red while
+  widens. With a contrast theme of the system, which draws no glow, they get a line
+  instead. On a display, a red key that waits for the second press stays red while
   the pointer is on it.
 - **Reminders appear.** A schedule entry could carry a reminder, and nothing ever
   came of it. At its time it now shows in your Queue and lights the Queue lamp.
