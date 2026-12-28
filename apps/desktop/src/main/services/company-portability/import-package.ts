@@ -106,7 +106,8 @@ function importEmployees({ companyId, packageData, deps, people, staff }: Import
   for (const employee of packageData.employees ?? []) {
     const role = deps.roleLookup.getSpec(employee.roleId)?.frontmatter;
     // The name of a model means nothing to another provider.
-    const keepsModel = !employee.providerPref || isHere(employee.providerPref, deps);
+    const chosen = employee.providerPref || packageData.company.settings.defaultProviderId;
+    const keepsModel = !chosen || isHere(chosen, deps);
     const id = deps.employeesRepo.create({
       companyId,
       rolePackId: employee.rolePackId ?? 'strategia-official',

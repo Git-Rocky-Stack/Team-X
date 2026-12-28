@@ -51,6 +51,7 @@ import {
   assertTierAllows,
   exceedsPrivacyTier,
   guardedFetch,
+  guardedFetchForSdk,
   toldBy,
 } from './privacy-guard.js';
 import {
@@ -150,6 +151,16 @@ export interface ProviderFactoryDeps {
   getMaxPrivacyTier?: () => PrivacyTier;
 }
 
+/**
+ * The model that a runtime profile or Enhanced AI puts in the place of the employee's own. It goes
+ * to whoever resolves, because the privacy limit judges the model that will run, and no other.
+ */
+export interface ModelInstead {
+  model: string;
+  /** Where it was chosen: it completes "choose another ...". */
+  modelSetting: string;
+}
+
 export interface ProviderFactory {
   /**
    * The provider that the caller names: "Test connection" in the settings,
@@ -172,7 +183,7 @@ export interface ProviderFactory {
    * choice, the first built-in one that is ready and allowed serves. Fits
    * `ResolveProvider` of `orchestrator/index.ts`.
    */
-  resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider>;
+  resolveForEmployee(employee: EmployeeRow, instead?: ModelInstead): Promise<ResolvedProvider>;
 }
 
 export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactory {
@@ -225,7 +236,7 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     const optionsWith = (apiKey?: string) => ({
       model,
       ...(baseURL ? { baseURL } : {}),
-      ...(use ? { fetch: guardedFetch(use, apiKey) } : {}),
+      ...(use ? { fetch: guardedFetchForSdk(use, apiKey) } : {}),
     });
     if (kind === 'ollama') return makeOllamaStream(optionsWith());
 
@@ -310,11 +321,15 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   };
 
-  async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
+  async function resolveForEmployee(
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ): Promise<ResolvedProvider> {
     const choice = choiceFor(employee);
     // A built-in provider that is added again gets another id, so somebody has to choose it.
     const chosenAt = choice?.chosenAt ?? AS_WORKSPACE_DEFAULT;
     const provider = choice ? findChosen(choice.providerId, choice) : await pickBuiltIn();
+    if (instead) return create({ providerId: provider.id, chosenAt, ...instead });
     const model = modelFor(provider, employee.modelPref, { chosenAt });
     // Nobody sees or changes an employee of the app itself, such as the one behind Copilot.
     const stream = await buildAllowedStream(provider, model, {

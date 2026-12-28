@@ -11,12 +11,10 @@ import {
   createEnhancedAiMemoryRepo,
 } from '../db/repos/enhanced-ai-memory.js';
 import type { ResolveProvider } from '../orchestrator/index.js';
-import { AS_WORKSPACE_DEFAULT } from '../services/chosen-provider.js';
 import { type EnhancedAiService, createEnhancedAiService } from '../services/enhanced-ai.js';
 import { runGovernedCompletion } from '../services/governed-completion.js';
 
 import { calcCost } from './cost.js';
-import type { GovernanceServices } from './governance-services.js';
 import type { PlatformServices } from './platform-services.js';
 import type { ProviderRouting } from './provider-routing.js';
 import type { RagAndContext } from './rag.js';
@@ -28,7 +26,6 @@ const HELPER_MODEL = 'Helper model in Settings, Providers, under Enhanced AI';
 export interface EnhancedAiDeps
   extends Pick<Repositories, 'settingsRepo' | 'companiesRepo' | 'employeesRepo' | 'runsRepo'>,
     Pick<PlatformServices, 'modelCallGate'>,
-    Pick<GovernanceServices, 'providersService'>,
     Pick<ProviderRouting, 'resolveProvider' | 'providerFactory'>,
     Pick<RagAndContext, 'ragService'> {
   db: TeamXDb;
@@ -42,7 +39,6 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
     companiesRepo,
     employeesRepo,
     runsRepo,
-    providersService,
     resolveProvider,
     providerFactory,
     ragService,
@@ -85,21 +81,11 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
         ...(llmModelPref !== 'auto' ? { model: llmModelPref, modelSetting: HELPER_MODEL } : {}),
       });
     } else {
-      // Model chosen, provider on auto: apply the model to the provider
-      // the system agent resolves to — unless that is an external
-      // runtime (`runtime:<kind>`), which is not in the provider registry
-      // and picks its own model. Passing that name to the factory threw
-      // "provider not found" and failed every Enhanced AI call.
-      const own = await resolveProvider(actorRow);
-      resolved =
-        providersService.get(own.providerName) !== null
-          ? await providerFactory.create({
-              providerId: own.providerName,
-              model: llmModelPref,
-              chosenAt: AS_WORKSPACE_DEFAULT,
-              modelSetting: HELPER_MODEL,
-            })
-          : own;
+      // Model chosen, provider on auto: the model runs on the provider of the system agent.
+      resolved = await resolveProvider(actorRow, {
+        model: llmModelPref,
+        modelSetting: HELPER_MODEL,
+      });
     }
     const budget = runtime.budgetGovernanceServiceInstance;
     return runGovernedCompletion(

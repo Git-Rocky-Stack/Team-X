@@ -75,7 +75,7 @@ export function bootProviderRouting(deps: ProviderRoutingDeps): ProviderRouting 
       externalRuntimeAdapters,
       getMaxPrivacyTier,
     });
-    resolveProvider = (employee) => runtimeProfileProviderService.resolveForEmployee(employee);
+    resolveProvider = runtimeProfileProviderService.resolveForEmployee;
   }
 
   const runtimeStrategy = settingsRepo.get<RuntimeStrategy>('runtime_strategy', 'auto');

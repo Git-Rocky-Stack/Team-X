@@ -9,7 +9,7 @@ import { unusableRuntime } from './chosen-provider.js';
 import type { ExternalRuntimeAdapters } from './external-runtime-adapters.js';
 import { nonLocalHostReason } from './local-gguf/local-network.js';
 import { PrivacyTierViolationError, exceedsPrivacyTier } from './privacy-guard.js';
-import type { ProviderFactory } from './provider-factory.js';
+import type { ModelInstead, ProviderFactory } from './provider-factory.js';
 import type { RuntimeProfilesService } from './runtime-profiles-service.js';
 
 /** How the refusal message names each external runtime kind. */
@@ -117,9 +117,13 @@ export interface RuntimeProfileProviderService {
   /**
    * The runtime that was chosen for an employee, or their provider when none was. A runtime
    * outside Team-X that is off or not set up stops the work: their provider may be a company
-   * that this work was never meant for.
+   * that this work was never meant for. `instead` counts for work inside Team-X: a runtime
+   * outside it picks its own model.
    */
-  resolveForEmployee(employee: EmployeeRow): Promise<{
+  resolveForEmployee(
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ): Promise<{
     providerName: string;
     providerKind?: string;
     model: string;
@@ -161,22 +165,24 @@ export function createRuntimeProfileProviderService(
     });
   }
 
-  async function resolveThrough(profile: RuntimeProfile | null, employee: EmployeeRow) {
-    if (!profile) return providerFactory.resolveForEmployee(employee);
+  async function resolveThrough(
+    profile: RuntimeProfile | null,
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ) {
+    if (!profile) return providerFactory.resolveForEmployee(employee, instead);
 
     const { name } = profile;
     if (profile.kind === 'teamx-internal') {
       // One that is off only takes back what it sets: the work stays in Team-X.
-      if (!profile.enabled) return providerFactory.resolveForEmployee(employee);
+      if (!profile.enabled) return providerFactory.resolveForEmployee(employee, instead);
       const providerId = getOptionalString(profile.config, 'providerId');
       const model = getOptionalString(profile.config, 'model');
       const place = `for ${name} in Autonomy, Runtimes`;
-      const modelChoice = model ? { model, modelSetting: `model ${place}` } : {};
-      if (providerId) {
-        return providerFactory.create({ providerId, chosenAt: place, ...modelChoice });
-      }
-      const own = await providerFactory.resolveForEmployee(employee);
-      return model ? providerFactory.create({ providerId: own.providerName, ...modelChoice }) : own;
+      const choice = instead ?? (model ? { model, modelSetting: `model ${place}` } : undefined);
+      return providerId
+        ? providerFactory.create({ providerId, chosenAt: place, ...choice })
+        : providerFactory.resolveForEmployee(employee, choice);
     }
 
     if (!profile.enabled) {
@@ -206,9 +212,9 @@ export function createRuntimeProfileProviderService(
   }
 
   return {
-    async resolveForEmployee(employee) {
+    async resolveForEmployee(employee, instead) {
       const profile = runtimeProfilesService.getProfileForEmployee(employee.id);
-      const resolved = await resolveThrough(profile, employee);
+      const resolved = await resolveThrough(profile, employee, instead);
       return { ...resolved, runtimeProfileId: profile?.id ?? null };
     },
   };

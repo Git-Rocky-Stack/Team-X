@@ -495,6 +495,35 @@ it('names whoever writes the minutes, who is not in sight there', async () => {
   );
 });
 
+describe('Local Only and a cloud model that another setting replaces', () => {
+  beforeEach(() => {
+    setLimit('local');
+    useModel(CLOUD);
+  });
+
+  const expectLocalWork = () => {
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().every(({ body }) => body.includes(`"model":"${LOCAL}"`))).toBe(true);
+  };
+
+  it('lets a runtime profile with a model on this server work', async () => {
+    profile = { config: { model: LOCAL } };
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    expectLocalWork();
+  });
+
+  it('lets Enhanced AI with a model on this server work', async () => {
+    expect(await enhancedAi('auto', LOCAL)).toBe('');
+    expectLocalWork();
+  });
+
+  it('lets it work when its employee has a runtime profile with a cloud model', async () => {
+    profile = { config: { providerId: 'ollama-local', model: CLOUD } };
+    expect(await enhancedAi('auto', LOCAL)).toBe('');
+    expectLocalWork();
+  });
+});
+
 describe('Local Only and the server that Ollama runs on', () => {
   const chat = () => run('a chat with an employee', LOCAL);
 
@@ -579,6 +608,19 @@ describe('Local Only and the server that Ollama runs on', () => {
     );
     expect(told).not.toContain('Local Only');
   });
+
+  it('says why the server was not found, after three tries', async () => {
+    const reason = Object.assign(new Error('getaddrinfo ENOTFOUND box.lan'), { code: 'ENOTFOUND' });
+    const tries = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('fetch failed', { cause: reason }));
+    setProvider({ baseUrl: 'http://box.lan:11434/api' });
+    const told = await run('a chat with an employee', LOCAL);
+    expect(told).toBe(
+      'Could not reach Ollama at http://box.lan:11434: getaddrinfo ENOTFOUND box.lan. Check the address, and that the server is running, then try again.',
+    );
+    expect(tries).toHaveBeenCalledTimes(3);
+  }, 20_000);
 
   it('shows the error of a server that cannot answer now, and no way around the limit', async () => {
     show = () => ({ status: 500, body: '{"error":{"message":"The disk is full."}}' });

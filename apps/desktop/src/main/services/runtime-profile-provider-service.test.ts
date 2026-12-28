@@ -166,6 +166,31 @@ describe('runtime profile provider service', () => {
     expect(result.providerName).toBe('ollama-local');
     expect(result.model).toBe('llama3.1:8b');
   });
+
+  it('lets a runtime outside Team-X keep its own model', async () => {
+    const providerFactory = { create: vi.fn(), resolveForEmployee: vi.fn() };
+    const service = createRuntimeProfileProviderService({
+      runtimeProfilesService: { getProfileForEmployee: () => makeProfile('codex', {}) } as never,
+      providerFactory: providerFactory as never,
+      externalRuntimeAdapters: {
+        createResolvedProvider: () => ({
+          providerName: 'runtime:codex',
+          providerKind: 'codex',
+          model: 'codex',
+          stream: vi.fn(),
+        }),
+      },
+    });
+
+    const result = await service.resolveForEmployee(makeEmployee(), {
+      model: 'llama3.1:8b',
+      modelSetting: 'Helper model',
+    });
+
+    expect(result).toMatchObject({ providerName: 'runtime:codex', model: 'codex' });
+    expect(providerFactory.create).not.toHaveBeenCalled();
+    expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
+  });
 });
 
 // It used to go to the employee's own provider: the work that was meant for a program on this

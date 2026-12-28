@@ -100,7 +100,7 @@ The tier is enforced at call time for everything that reaches a model (employee 
 
 ### Ollama's cloud models
 
-Ollama also offers models that [run on its own servers](https://docs.ollama.com/cloud), such as `gpt-oss:120b-cloud`. What you send to one leaves your network. In Team-X they count as **Open-Source Cloud**, although Ollama itself is a Local provider.
+Ollama also offers models that [run on its own servers](https://docs.ollama.com/cloud), such as `gpt-oss:120b-cloud`. What you send to one leaves your network. In Team-X they all count as **Open-Source Cloud**, although Ollama itself is a Local provider. Team-X does not check whether such a model has an open license.
 
 > **New after v3.6.0.** v3.5.0 and v3.6.0 check only the provider, so they send work to these models under Local Only. With those versions, choose models without `cloud` in the name, or [switch the cloud off in Ollama](https://docs.ollama.com/faq).
 

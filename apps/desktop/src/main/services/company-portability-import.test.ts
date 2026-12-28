@@ -426,11 +426,20 @@ describe('the providers of a package', () => {
     expect(Object.fromEntries(chosen.map(([name, ...rest]) => [name, rest]))).toEqual({
       ada: [null, null],
       ben: ['anthropic', 'claude-haiku-5-5'],
-      cleo: [null, 'some-model'],
+      cleo: [null, null],
     });
     const settings = app.companiesRepo.getById(companyId)?.settingsJson ?? '{}';
     expect(JSON.parse(settings)).toEqual({ mission: 'Ship', proactiveEnabled: false });
   });
+
+  it.each(['anthropic', undefined])(
+    'leave an employee on Workspace default their model when that is %s',
+    async (id) => {
+      const companyId = await importParts({ employees: staff.slice(2), company: company(id) });
+      const [cleo] = app.employeesRepo.listByCompany(companyId);
+      expect(cleo).toMatchObject({ name: 'cleo', providerPref: null, modelPref: 'some-model' });
+    },
+  );
 
   it('keep the default of the workspace when it is set up here', async () => {
     const companyId = await importParts({ company: company('anthropic') });
