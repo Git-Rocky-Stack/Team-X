@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCallPricing, createPriceKnowledge } from '../boot/cost.js';
 import { createBudgetsRepo } from '../db/repos/budgets.js';
 import { createEmployeesRepo } from '../db/repos/employees.js';
 import { createRoutinesRepo } from '../db/repos/routines.js';
@@ -8,10 +9,12 @@ import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { companies, employees } from '../db/schema.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { billReportedUsage } from '../orchestrator/turn-bill.js';
 
 import { createApprovalInboxService } from './approval-inbox-service.js';
 import type { BudgetOrchestrator } from './budget-admission.js';
 import { createBudgetGovernanceService } from './budget-governance-service.js';
+import { parseRuntimeResponse } from './runtime-protocol.js';
 
 let ctx: TestDbHandle;
 
@@ -413,6 +416,35 @@ describe('budget governance service — H8 audit (2026-05-07): cancelled & error
 
     const overview = service.getOverview('company-1');
     expect(overview.companySpendUsd).toBe('1.5');
+  });
+
+  it('reaches the cap with a runtime that reports its cost, and only then', async () => {
+    const { service } = buildService();
+    service.createPolicy({
+      companyId: 'company-1',
+      scopeKind: 'company',
+      scopeRefId: 'company-1',
+      hardCapUsd: '10',
+    });
+    const prices = createPriceKnowledge(() => false);
+    const calcCost = createCallPricing(prices);
+    const runsRepo = createRunsRepo(ctx.db, prices);
+    const model = { calcCost, provider: 'runtime:codex', model: 'codex-main' };
+    const work = async (usage: object) => {
+      const answer = JSON.stringify({ text: 'done', usage });
+      const bill = billReportedUsage(model, parseRuntimeResponse(answer, 'go').usage);
+      const runId = runsRepo.start({ employeeId: 'employee-1', kind: 'agentic', ...model });
+      runsRepo.finish(runId, { status: 'success', latencyMs: 1, ...bill });
+      await service.recordRunSpend(runId);
+      return service.getOverview('company-1').policySummaries[0];
+    };
+    const tokens = { promptTokens: 9, completionTokens: 5 };
+
+    expect(await work(tokens)).toMatchObject({ alertLevel: 'ok', unpricedRunCount: 1 });
+    expect(await work({ ...tokens, costUsd: 10 })).toMatchObject({
+      alertLevel: 'exceeded',
+      unpricedRunCount: 1,
+    });
   });
 
   it('does not write a ledger entry for a cancelled run with zero cost (amountUsd guard)', async () => {

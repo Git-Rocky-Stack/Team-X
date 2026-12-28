@@ -2,10 +2,10 @@ import type { BudgetPolicySummary } from '@team-x/shared-types';
 
 import type { LampTone } from '@/components/console/index.js';
 
-type BudgetState = Pick<BudgetPolicySummary, 'enabled' | 'alertLevel'>;
+type BudgetState = Pick<BudgetPolicySummary, 'enabled' | 'alertLevel' | 'unpricedRunCount'>;
 
 /** Where a budget stands. One that is switched off never warns, whatever has been spent. */
-export function budgetAlert({ enabled, alertLevel }: BudgetState): {
+export function budgetAlert({ enabled, alertLevel, unpricedRunCount }: BudgetState): {
   label: string;
   tone: LampTone;
 } {
@@ -18,7 +18,10 @@ export function budgetAlert({ enabled, alertLevel }: BudgetState): {
     case 'warning':
       return { label: 'Near the cap', tone: 'hold' };
     default:
-      return { label: 'Within budget', tone: 'go' };
+      // Nobody can say that the whole spend is within the cap when a part of it is unknown.
+      return unpricedRunCount > 0
+        ? { label: 'Cannot count all', tone: 'hold' }
+        : { label: 'Within budget', tone: 'go' };
   }
 }
 

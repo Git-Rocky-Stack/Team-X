@@ -867,7 +867,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Spending has no limit until you set one. A budget covers one month and applies to the company, an employee, a runtime or a routine.',
+        text: 'Spending has no limit until you set one. A budget covers one month and applies to the company, an employee, a runtime or a routine. Work without a known price is not counted, so it cannot reach the cap.',
       },
       {
         kind: 'terms',

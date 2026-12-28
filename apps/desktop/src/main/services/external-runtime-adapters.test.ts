@@ -179,6 +179,31 @@ describe('external runtime adapters', () => {
     ]);
   });
 
+  it.each([
+    ['a cost', { promptTokens: 9, completionTokens: 5, costUsd: 0.25 }, 0.25],
+    ['a cost of nothing', { promptTokens: 9, completionTokens: 5, costUsd: 0 }, 0],
+    ['a cost without tokens', { costUsd: 0.25 }, 0.25],
+    ['a negative cost', { promptTokens: 9, completionTokens: 5, costUsd: -1 }, undefined],
+    ['a cost as text', { promptTokens: 9, completionTokens: 5, costUsd: '0.25' }, undefined],
+    ['no cost', { promptTokens: 9, completionTokens: 5 }, undefined],
+  ])('takes over what a runtime says it charged: %s', async (_, usage, costUsd) => {
+    const adapters = createExternalRuntimeAdapters({
+      fetchFn: async () => new Response(JSON.stringify({ text: 'four', usage })),
+    });
+    const resolved = adapters.createResolvedProvider({
+      employee: makeEmployee(),
+      profile: makeProfile('http', { baseUrl: 'http://localhost:8787/runtime' }),
+    });
+    const chunks = [];
+    for await (const chunk of resolved?.stream({ system: 's', messages: [] }) ?? []) {
+      chunks.push(chunk);
+    }
+    const reported = chunks.at(-1)?.usage;
+    expect(reported?.costUsd).toBe(costUsd);
+    // Without a count of its own the tokens are estimated, as before.
+    expect(reported?.promptTokens).toEqual('promptTokens' in usage ? 9 : expect.any(Number));
+  });
+
   it('sends a local-only http runtime through the local-network fetch (audit P1-3)', async () => {
     const reply = () =>
       new Response(

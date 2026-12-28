@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A budget says when it cannot count everything.** Work on a model without a known
+  price, or on an external runtime, is entered at $0, and the budget still showed
+  **Within budget**. Now it shows **Cannot count all** in amber, and the **Budget**
+  lamp at the bottom of the window is amber too. **Such work still cannot reach the
+  cap, so it goes on.** The window for a new budget says so.
+- **An external runtime can report what it charged.** A `usage.costUsd` in its answer
+  counts against budgets, so a cap holds for that runtime. A runtime that already
+  sent this number starts to count with this version.
+
 ### Fixed
 
 - **Choosing between several matches keeps the whole command.** When a name in

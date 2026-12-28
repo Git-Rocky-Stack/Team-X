@@ -18,6 +18,7 @@ These changes are in the source code. No release has them yet.
 - **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 - **Reminders appear.** At its time, a reminder of a schedule entry shows in your Queue.
 - **The priority of a ticket can be changed** in the open ticket.
+- **A budget says when it cannot count everything.** Work without a known price still cannot reach a cap, but the budget no longer calls itself within budget. An external runtime can report its cost, which then counts.
 
 If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
 

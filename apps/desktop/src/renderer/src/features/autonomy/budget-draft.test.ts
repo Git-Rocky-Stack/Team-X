@@ -57,11 +57,13 @@ describe('budget draft', () => {
 
 describe('budget status', () => {
   it('never warns for a budget that is switched off', () => {
-    expect(budgetAlert({ enabled: false, alertLevel: 'exceeded' })).toEqual({
+    expect(budgetAlert({ enabled: false, alertLevel: 'exceeded', unpricedRunCount: 0 })).toEqual({
       label: 'Off',
       tone: 'off',
     });
-    expect(budgetAlert({ enabled: true, alertLevel: 'exceeded' }).tone).toBe('fault');
+    expect(budgetAlert({ enabled: true, alertLevel: 'exceeded', unpricedRunCount: 0 }).tone).toBe(
+      'fault',
+    );
   });
 
   it('measures spend against the cap', () => {

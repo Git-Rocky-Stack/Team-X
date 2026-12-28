@@ -345,7 +345,7 @@ Routines integrate with the Autonomy governance system:
 |-------|----------------|-------------|
 | **Company** | Total workspace spend | Overall monthly cap |
 | **Employee** | Individual employee spend | Per-employee allowances |
-| **Runtime** | External runtime spend | Cap Bash/HTTP runtime costs |
+| **Runtime** | External runtime spend, as far as the runtime reports its cost | Cap a runtime that is paid per call |
 | **Routine** | Recurring operation spend | Limit routine token consumption |
 
 ### Budget Policy Structure
@@ -377,10 +377,13 @@ Routines integrate with the Autonomy governance system:
 | State | Meaning | Effect |
 |-------|---------|--------|
 | **Within budget** (green) | Spend < warning threshold | No action needed |
+| **Cannot count all** (amber) | The spend Team-X knows is below the warning threshold, but some runs this month had no known price | Work continues. Look at the bill of the provider or runtime |
 | **Near the cap** (amber) | Warning threshold ≤ spend < cap | Alert shown, work continues |
 | **Needs approval** (amber) | Spend is past the approval line | Work waits for your decision |
 | **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
 | **Off** (unlit) | The budget is not enforced | None |
+
+**Work without a known price is not counted, so it never reaches a cap by itself.** It stops only when other work has reached the cap or the approval line. That is work on a model that is not in the price table of Team-X, unless the provider reports the cost, and work on an external runtime that does not report its cost. A runtime can [report it with each answer](../../developer-guide/integration-guide.md#answering-as-an-external-runtime). The states below **Cannot count all** come first when they apply.
 
 A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. A reply that is already being written when a cap is reached is allowed to finish. A palette command or a Copilot analysis asks the budgets again before each model call: if one says no, it stops there and says why. What its finished calls cost counts at once.
 

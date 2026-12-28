@@ -117,6 +117,9 @@ export function useSystemLampData(): SystemLampData {
         : (budgetOverview?.warningCount ?? 0) > 0
           ? 80
           : 0;
+    const cannotCountAll = (budgetOverview?.policySummaries ?? []).some(
+      ({ enabled, unpricedRunCount }) => enabled && unpricedRunCount > 0,
+    );
     const periodKey = budgetOverview
       ? budgetPeriodKey(budgetOverview.period, budgetOverview.periodStartAt)
       : '';
@@ -129,7 +132,7 @@ export function useSystemLampData(): SystemLampData {
         stateTone: runtimeSummary.stateTone,
         sessionCount: runtimeSummary.sessionCount,
       },
-      budget: { configured, usedPct, periodKey },
+      budget: { configured, usedPct, periodKey, cannotCountAll },
       approvalsPending: pendingApprovals.length,
       approvalsNewestId: newestPendingApprovalId(approvals),
       meetingsActive: meetings.filter((meeting) => meeting.status === 'active').length,

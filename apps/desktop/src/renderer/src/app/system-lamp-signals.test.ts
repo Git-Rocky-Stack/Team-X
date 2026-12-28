@@ -5,7 +5,7 @@ import { type SystemLampInputs, deriveSystemLamps } from './system-lamp-signals'
 const base: SystemLampInputs = {
   queueUnread: 0,
   runtime: { stateTone: 'default', sessionCount: 0 },
-  budget: { configured: false, usedPct: 0, periodKey: '' },
+  budget: { configured: false, usedPct: 0, periodKey: '', cannotCountAll: false },
   approvalsPending: 0,
   approvalsNewestId: null,
   meetingsActive: 0,
@@ -69,7 +69,7 @@ describe('deriveSystemLamps', () => {
   it('budget thresholds: 80% holds, 100% warns+alerts, new period re-alerts', () => {
     const b = (usedPct: number, periodKey = 'p1') => ({
       ...base,
-      budget: { configured: true, usedPct, periodKey },
+      budget: { configured: true, usedPct, periodKey, cannotCountAll: false },
     });
     expect(deriveSystemLamps(b(50)).find((t) => t.id === 'budg')?.tone).toBe('go');
     expect(deriveSystemLamps(b(85)).find((t) => t.id === 'budg')?.tone).toBe('hold');
@@ -79,6 +79,17 @@ describe('deriveSystemLamps', () => {
     const ackedP1 = { budg: over?.fingerprint as string };
     const p2 = deriveSystemLamps({ ...b(110, 'p2'), acked: ackedP1 }).find((t) => t.id === 'budg');
     expect(p2?.acknowledged).toBe(false);
+  });
+
+  it('a budget that cannot count everything holds, and does not blink', () => {
+    const budget = (usedPct: number, configured = true) =>
+      deriveSystemLamps({
+        ...base,
+        budget: { configured, usedPct, periodKey: 'p1', cannotCountAll: true },
+      }).find((t) => t.id === 'budg');
+    expect(budget(0)).toEqual({ id: 'budg', label: 'Budget', tone: 'hold' });
+    expect(budget(100)).toMatchObject({ tone: 'fault', alert: true });
+    expect(budget(0, false)?.tone).toBe('off');
   });
 
   it('new approval re-alerts after an earlier ack', () => {

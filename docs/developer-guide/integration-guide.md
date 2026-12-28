@@ -120,6 +120,23 @@ If your model lives behind a non-standard API, add a file to `packages/provider-
 
 For operator-facing provider setup walkthrough, see [Configuring providers](../user-guide/configuring-providers.md).
 
+### Answering as an external runtime
+
+An external runtime (**Autonomy → Runtimes**) gets each piece of work as one JSON object: a command on its standard input, an HTTP runtime as a `POST`. It answers with plain text, or with JSON:
+
+```json
+{
+  "text": "The login page is fixed.",
+  "usage": { "promptTokens": 1200, "completionTokens": 340, "costUsd": 0.021 }
+}
+```
+
+- **`text`** is the answer. It is required in a JSON answer.
+- **`usage.promptTokens`** and **`usage.completionTokens`** count only together. Without them Team-X estimates both from the length of the text.
+- **`usage.costUsd`** is what this one answer cost, in US dollars: a number of zero or more. It counts against budgets. Send `0` when the answer cost nothing. Without it the run has no price, and a budget cannot count it.
+
+The code is `parseRuntimeResponse` in `apps/desktop/src/main/services/runtime-protocol.ts`.
+
 ---
 
 ## 2. MCP servers

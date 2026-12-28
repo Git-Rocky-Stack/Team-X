@@ -90,7 +90,7 @@ Token counts dominate cost more than the choice of model: a 200-message thread o
 
 Team-X has **budget governance** built in:
 
-1. **Monthly budget caps**: Autonomy → Budgets → **Create Budget**. A cap can apply to the company, an employee, a runtime, or a routine.
+1. **Monthly budget caps**: Autonomy → Budgets → **Create Budget**. A cap can apply to the company, an employee, a runtime, or a routine. Work without a known price is not counted, so it cannot reach the cap; the budget then says **Cannot count all**.
 2. **Warnings and approvals**: Each budget can warn you at a percentage of the cap and ask for approval above an amount.
 3. **Confirmation on write-side runs**: Task Planner decompositions and role promotions ask you to confirm in the Command Palette first.
 4. **Provider/model selection**: Filter agents by privacy tier (Local / Open-Source Cloud / Proprietary Cloud) to keep cost classes consistent.
