@@ -100,8 +100,12 @@ function buildWriteSideSummary(rawText: string): string {
   return `This request may create tickets, delegate tasks, or modify project state. The agentic loop will run write-side tools to fulfill: "${truncated}"`;
 }
 
-/** Texts a new ticket keeps although it can do without them. The slot filler returns only what is required. */
-const OPTIONAL_TICKET_TEXTS = ['description', 'priority'] as const;
+/** Texts a command keeps although it can do without them. The slot filler returns only what is required. */
+const OPTIONAL_TEXTS: Partial<Record<IntentName, readonly string[]>> = {
+  create_ticket: ['description', 'priority'],
+  create_project: ['description'],
+  create_goal: ['description'],
+};
 
 const EMPLOYEE_QUERY_KEYS = ['employeeQuery', 'managerQuery', 'assigneeQuery'] as const;
 
@@ -537,11 +541,9 @@ function applyOptionalEntityResolutions(args: {
   const specs = OPTIONAL_ENTITY_RESOLUTIONS[args.intent] ?? [];
   const entities = { ...args.baseEntities };
 
-  if (args.intent === 'create_ticket') {
-    for (const key of OPTIONAL_TICKET_TEXTS) {
-      const text = args.entities[key];
-      if (text) entities[key] = text;
-    }
+  for (const key of OPTIONAL_TEXTS[args.intent] ?? []) {
+    const text = args.entities[key];
+    if (text) entities[key] = text;
   }
 
   for (const spec of specs) {

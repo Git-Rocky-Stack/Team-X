@@ -927,6 +927,37 @@ describe('a ticket filed from the palette', () => {
   );
 });
 
+describe('a project or goal started from the palette', () => {
+  it.each([
+    ['create_project', 'name', 'projectsCreate'],
+    ['create_goal', 'title', 'goalsCreate'],
+  ] as const)(
+    '%s keeps its description, and shows it before it runs',
+    async (intent, key, call) => {
+      const start = async (heard: Record<string, string>) => {
+        const { svc, handlers } = buildService({
+          classifier: makeClassifier({ intent, entities: { [key]: 'Atlas', ...heard } }),
+          slotFiller: createSlotFiller(),
+        });
+        const read = await svc.parse('words', CTX);
+        if (read.kind !== 'ready') throw new Error(`read as ${read.kind}`);
+        const done = await svc.execute({ ...read, companyId: 'co-1' });
+        expect(done.kind).toBe('ok');
+        return { read, made: vi.mocked(handlers[call]).mock.calls[0]?.[0] };
+      };
+
+      // The palette lists every entity, so the person sees the description too.
+      const kept = await start({ description: 'The new site.', priority: 'high' });
+      expect(kept.read.entities).toEqual({ [key]: 'Atlas', description: 'The new site.' });
+      expect(kept.made).toMatchObject({ title: 'Atlas', description: 'The new site.' });
+
+      const blank = await start({ description: ' ' });
+      expect(blank.read.entities).toEqual({ [key]: 'Atlas' });
+      expect(blank.made?.description).toBeUndefined();
+    },
+  );
+});
+
 describe('a meeting called from the palette', () => {
   const FORMER = { id: 'emp-0', name: 'Lee Hart', title: 'CEO', status: 'fired' };
   const ADA = { id: 'emp-1', name: 'Ada Reyes', title: 'Designer', status: 'active' };

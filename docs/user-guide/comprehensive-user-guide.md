@@ -976,12 +976,12 @@ When troubleshooting, use multiple subviews together:
 **Examples:**
 - "Start a project called Onboarding Redesign"
 - "New project for Q2 launch"
-- "Create project: Website Redesign, led by Mike"
+- "Create project: Website Redesign, to replace the old site"
 
 **Entities extracted:**
 - Name (required): "Onboarding Redesign"
-- Lead (optional): "led by Mike" → sets project lead
-- Target date (optional): "by March 30" → sets target date
+- Description (optional): "to replace the old site" → sets description
+- A lead, a goal and a target date are not kept. To set them, create the project in **Projects**
 
 **Flow:**
 1. Intent classified as `create_project`
@@ -991,7 +991,7 @@ When troubleshooting, use multiple subviews together:
 
 #### `create_goal`
 
-**Purpose:** Create a measurable goal with target value and date
+**Purpose:** Create a goal for the company
 
 **Examples:**
 - "Add a goal: ship MVP by end of quarter"
@@ -999,9 +999,9 @@ When troubleshooting, use multiple subviews together:
 - "Goal: complete 50 tickets this month"
 
 **Entities extracted:**
-- Name (required): "ship MVP"
-- Target value (optional): "50 tickets" → numeric goal
-- Target date (optional): "by end of quarter" → deadline
+- Title (required): "ship MVP by end of quarter"
+- Description (optional): details beyond the title → sets description
+- A target date is not kept. To set one, create the goal in **Projects**
 
 **Flow:**
 1. Intent classified as `create_goal`

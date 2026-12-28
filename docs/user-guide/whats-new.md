@@ -19,7 +19,7 @@ These changes are in the source code. No release has them yet.
 - **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 - **Reminders appear.** At its time, a reminder of a schedule entry shows in your Queue. The Queue shows reminders of the workspace that is open.
 - **The priority of a ticket can be changed** in the open ticket, and the audit log records the old and the new one.
-- **The command palette keeps the priority and the description of a new ticket.** "File a P0 bug" makes a critical ticket. Until now both were dropped.
+- **The command palette keeps the priority and the description of a new ticket.** "File a P0 bug" makes a critical ticket. Until now both were dropped. A new project and a new goal keep their description too.
 - **A suggestion of the Copilot is a button only when it can run.** The insight shows every text the action will use, and a task for the agent always asks you first. Any other suggestion is a line of text.
 - **Nothing inside Team-X waits for the network any more.** Records load without one, and a command is not held back to run later.
 - **A run of the Copilot can be stopped in Chat**, also after the palette is closed, and also a question from the Copilot drawer.
