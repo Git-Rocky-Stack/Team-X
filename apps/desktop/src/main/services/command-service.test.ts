@@ -1226,6 +1226,35 @@ describe('CommandService.history', () => {
     // Newest ("msg-20") must still be present.
     expect(hist[0]?.text).toBe('msg-20');
   });
+
+  it('holds what was typed, not the presses of a button, and Audit gets both', async () => {
+    const { svc, events } = buildService();
+    await svc.execute(baseReq({ rawText: 'typed' }));
+    for (let i = 0; i < COMMAND_HISTORY_CAP; i++) {
+      await svc.execute(baseReq({ actorId: 'copilot', rawText: i % 2 ? ' ' : undefined }));
+    }
+    expect((await svc.history(10, 'co-1')).map((entry) => entry.text)).toEqual(['typed']);
+    expect(events.filter((e) => e.type === 'command.executed')).toHaveLength(
+      COMMAND_HISTORY_CAP + 1,
+    );
+  });
+
+  it('leaves out entries without text that were stored before', async () => {
+    const { svc, historyRepo } = buildService();
+    for (const text of ['typed first', 'typed', '', ' ']) {
+      historyRepo.append({
+        id: `h-${text}`,
+        companyId: 'co-1',
+        actorId: 'user',
+        text,
+        intent: 'check_status',
+        entitiesJson: '{}',
+        executedAt: '2026-12-01T00:00:00.000Z',
+        outcome: 'ok',
+      });
+    }
+    expect((await svc.history(1, 'co-1')).map((entry) => entry.text)).toEqual(['typed']);
+  });
 });
 
 describe('CommandService.suggest', () => {

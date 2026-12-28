@@ -49,7 +49,7 @@ import {
   missingRequiredEntity,
   ticketPriority,
 } from './command-dispatch.js';
-import { rowToEntry, writeHistoryAndEvent } from './command-history.js';
+import { recentCommands, writeHistoryAndEvent } from './command-history.js';
 import {
   confirmationSummary,
   lookUpNames,
@@ -464,9 +464,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     async history(limit?: number, companyId?: string): Promise<CommandHistoryEntry[]> {
       const cid = companyId ?? deps.defaultCompanyId;
       if (!cid) return [];
-      const effectiveLimit = limit ?? COMMAND_HISTORY_CAP;
-      const rows = deps.historyRepo.recent(cid, Math.min(effectiveLimit, COMMAND_HISTORY_CAP));
-      return rows.map(rowToEntry);
+      return recentCommands(deps, cid, limit ?? COMMAND_HISTORY_CAP);
     },
 
     async suggest(partial, _context): Promise<SuggestItem[]> {

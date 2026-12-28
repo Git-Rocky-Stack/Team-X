@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alone, and said nothing about it. The reading now names who attends, and says that
   all other work in the workspace waits until you end the meeting. To choose who
   attends, call it in **Meetings**.
+- **The palette recalls only what was typed.** An action of an insight went into the
+  command history as an empty line, and twenty of them pushed out every command
+  you had typed. **Recent commands** and the **Commands** tab no longer list them.
+  Audit does.
 - **A suggestion of the Copilot is a button only when it can run.** Most of these
   buttons ended in "missing required entity", because the Copilot was never told
   which actions exist or what they need. Now it can suggest seven: file a ticket,
