@@ -1688,7 +1688,7 @@ top to bottom.
 
 The header shows the ticket title, a status lamp with its word, and the
 priority, due date and labels. **Close** closes the drawer. Below it you can
-change **Status** and **Assignee**. Status also changes when you drag the card
+change **Status**, **Priority** and **Assignee**. Status also changes when you drag the card
 between board lanes or use the command palette. An assigned ticket can change
 hands but cannot go back to unassigned.
 

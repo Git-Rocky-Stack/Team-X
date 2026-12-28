@@ -121,8 +121,8 @@ Use this instead of managing durable tasking only from chat. If Iris, Carolyn, o
 ### Ticket Detail Panel
 
 Click a ticket to open it in a drawer on the right:
-- Description, priority and due date
-- **Status** and **Assignee**, which you can change here
+- Description and due date
+- **Status**, **Priority** and **Assignee**, which you can change here
 - **People**: owner and collaborators
 - **Files** attached from the vault
 - **Discussion** (messages from you and the agents)

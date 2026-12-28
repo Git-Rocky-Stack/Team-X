@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import '@/components/console/test-setup';
 
+import type { Ticket, UpdateTicketRequest } from '@team-x/shared-types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
@@ -63,4 +64,31 @@ it('shows all that a person wrote, but not the message that repeats the ticket',
   openingMessageId = null;
   renderView(<TicketDetailPanel ticketId="tick-1" employees={[]} />);
   expect(await screen.findByText(/is the one I mean/)).toBeInTheDocument();
+});
+
+it('changes the priority of a ticket after it was filed', async () => {
+  let priority: Ticket['priority'] = 'medium';
+  const update = vi.fn(async (req: UpdateTicketRequest) => {
+    priority = req.priority as Ticket['priority'];
+  });
+  installBridge({
+    tickets: {
+      get: async () => ({
+        ...ticket({ priority }),
+        assignee: null,
+        participants: [],
+        messages: [],
+        openingMessageId: null,
+      }),
+      update,
+    },
+  });
+  renderView(<TicketDetailPanel ticketId="tick-1" employees={[]} />);
+
+  const select = await screen.findByLabelText('Priority');
+  expect(select).toHaveDisplayValue('Medium');
+  await userEvent.selectOptions(select, 'Critical');
+  expect(update).toHaveBeenCalledExactlyOnceWith({ ticketId: 'tick-1', priority: 'critical' });
+  expect(await screen.findByText(/Critical priority/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Priority')).toHaveDisplayValue('Critical');
 });

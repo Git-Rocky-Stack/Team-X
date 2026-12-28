@@ -1,4 +1,10 @@
-import type { ChatMessage, Employee, TicketDetail } from '@team-x/shared-types';
+import type {
+  ChatMessage,
+  Employee,
+  TicketDetail,
+  TicketPriority,
+  TicketStatus,
+} from '@team-x/shared-types';
 
 import { parseLabels } from './ticket-labels.js';
 
@@ -34,7 +40,7 @@ import {
   useAssignTicket,
   useRemoveTicketParticipant,
   useTicketDetail,
-  useUpdateTicketStatus,
+  useUpdateTicket,
 } from '@/hooks/use-tickets.js';
 import { useVaultFiles } from '@/hooks/use-vault.js';
 import { formatDate } from '@/lib/format.js';
@@ -127,9 +133,9 @@ function TicketControls({
   employees,
   everyone,
 }: TicketSectionProps & { everyone: Employee[] }) {
-  const updateStatus = useUpdateTicketStatus();
+  const update = useUpdateTicket();
   const assign = useAssignTicket();
-  const failure = updateStatus.error ?? assign.error;
+  const failure = update.error ?? assign.error;
 
   return (
     <div className="space-y-2">
@@ -138,9 +144,9 @@ function TicketControls({
           <NativeSelect
             id="ticket-detail-status"
             value={detail.status}
-            disabled={updateStatus.isPending}
+            disabled={update.isPending}
             onChange={(event) =>
-              updateStatus.mutate({ ticketId: detail.id, status: event.target.value })
+              update.mutate({ ticketId: detail.id, status: event.target.value as TicketStatus })
             }
           >
             {TICKET_STATUSES.map((option) => (
@@ -150,7 +156,23 @@ function TicketControls({
             ))}
           </NativeSelect>
         </Field>
-        <Field label="Assignee" htmlFor="ticket-detail-assignee">
+        <Field label="Priority" htmlFor="ticket-detail-priority">
+          <NativeSelect
+            id="ticket-detail-priority"
+            value={detail.priority}
+            disabled={update.isPending}
+            onChange={(event) =>
+              update.mutate({ ticketId: detail.id, priority: event.target.value as TicketPriority })
+            }
+          >
+            {PRIORITIES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Assignee" htmlFor="ticket-detail-assignee" className="col-span-2">
           <NativeSelect
             id="ticket-detail-assignee"
             value={detail.assigneeId ?? ''}

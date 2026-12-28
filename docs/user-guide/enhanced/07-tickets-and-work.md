@@ -176,6 +176,7 @@ Click any ticket card to open it in a drawer over the board. The drawer holds th
 - **Title**: the ticket's headline, with a **Close** button that closes the drawer.
 - **Status lamp**: the current status in words, followed by priority, due date, closing date and labels.
 - **Status**: pick Open, In progress, Blocked or Done (see [Updating Status](#updating-status)).
+- **Priority**: pick Low, Medium, High or Critical.
 - **Assignee**: pick who owns the ticket. Work can change hands, but an assigned ticket cannot go back to unassigned.
 
 ### Description & Ticket Memory
