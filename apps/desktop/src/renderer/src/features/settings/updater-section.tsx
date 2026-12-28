@@ -11,6 +11,7 @@ export function UpdaterSection() {
   const checkUpdate = useCheckForUpdate();
   const installUpdate = useInstallUpdate();
   const result = checkUpdate.data;
+  const byHand = result?.byHand;
   const restarting = installUpdate.data?.initiated === true;
   const checkError =
     checkUpdate.error ??
@@ -41,19 +42,30 @@ export function UpdaterSection() {
         {result?.status === 'available' ? (
           <SettingRow
             label={`Version ${result.version} is available`}
-            hint={result.releaseDate ? `Released ${formatDate(result.releaseDate)}.` : undefined}
+            hint={[
+              result.releaseDate && `Released ${formatDate(result.releaseDate)}.`,
+              byHand?.steps,
+            ]
+              .filter(Boolean)
+              .join(' ')}
           >
-            <Button
-              size="xs"
-              onClick={() => installUpdate.mutate()}
-              disabled={installUpdate.isPending || restarting}
-            >
-              {restarting
-                ? 'Restarting…'
-                : installUpdate.isPending
-                  ? 'Installing…'
-                  : 'Install and restart'}
-            </Button>
+            {byHand ? (
+              <Button size="xs" onClick={() => window.open(byHand.page, '_blank', 'noopener')}>
+                Open the download page
+              </Button>
+            ) : (
+              <Button
+                size="xs"
+                onClick={() => installUpdate.mutate()}
+                disabled={installUpdate.isPending || restarting}
+              >
+                {restarting
+                  ? 'Restarting…'
+                  : installUpdate.isPending
+                    ? 'Installing…'
+                    : 'Install and restart'}
+              </Button>
+            )}
           </SettingRow>
         ) : null}
       </SettingRows>

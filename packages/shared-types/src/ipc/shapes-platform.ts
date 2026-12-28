@@ -543,6 +543,11 @@ export interface UpdateCheckResult {
   releaseNotes?: string;
   /** Set when status is 'available'. Release date ISO string. */
   releaseDate?: string;
+  /**
+   * Set when status is 'available' and this system cannot install the update by itself:
+   * the web page of that release, and what the person does there.
+   */
+  byHand?: { page: string; steps: string };
   /** Set when status is 'error'. */
   error?: string;
 }

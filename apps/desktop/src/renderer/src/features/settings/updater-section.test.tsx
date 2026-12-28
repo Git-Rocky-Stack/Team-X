@@ -45,6 +45,32 @@ describe('UpdaterSection', () => {
     expect(install).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the download page where Team-X cannot install the version by itself', async () => {
+    const page = 'https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v2.0.0';
+    const byHand = { page, steps: 'Download the disk image for this Mac.' };
+    const releaseDate = '2025-12-01T12:00:00.000Z';
+    check.mockResolvedValue({ status: 'available', version: '2.0.0', releaseDate, byHand });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderSection();
+    press('Check for updates');
+    expect(await screen.findByText('Version 2.0.0 is available')).toBeVisible();
+    expect(
+      screen.getByText(/^Released .*2025\. Download the disk image for this Mac\.$/),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull();
+
+    press('Open the download page');
+    expect(open.mock.calls).toEqual([[page, '_blank', 'noopener']]);
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('offers no download page where Team-X installs the version by itself', async () => {
+    renderSection();
+    press('Check for updates');
+    expect(await screen.findByRole('button', { name: 'Install and restart' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Open the download page' })).toBeNull();
+  });
+
   it.each([
     ['the check fails', () => check.mockResolvedValue({ status: 'error', error: 'No network.' })],
     ['the check throws', () => check.mockRejectedValue(new Error('No network.'))],

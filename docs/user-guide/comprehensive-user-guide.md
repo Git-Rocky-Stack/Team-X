@@ -3881,7 +3881,8 @@ Open **Settings** in the left rail. It has six tabs:
 Open **Settings → App → Updates**:
 - Click **Check for updates**; Team-X only looks when you press this button
 - Read the release notes
-- Click **Install and restart**
+- Windows and Linux: click **Install and restart**
+- macOS: Team-X cannot install an update by itself. Click **Open the download page** and download the disk image for your Mac: `arm64` for Apple Silicon, `x64` for Intel. Quit Team-X, open the image, and put Team-X into Applications in place of the old one. Your workspaces and settings stay: they are kept in `~/Library/Application Support/Team-X`, not in the app
 
 ### Runtime
 

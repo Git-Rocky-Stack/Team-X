@@ -157,6 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   words, invisible characters or no closing bracket.
 - **The search index finds Ollama where a chat does**, also when the provider has no
   address, or one that ends in `/v1`.
+- **On a Mac, an update leads to its download page.** "Install and restart" could only end
+  in an error there: the updater installs from a zip, and a release has a disk image
+  alone. The check still says which version is new. Then "Open the download page" opens
+  the page of that release in the browser, and a line says how to put the new version in
+  place of the old one. Nothing changes on Windows and Linux.
 - **The levels say what they allow.** **Safe** promised a search of the vault, and no tool
   of an employee does that. It allows reading Documents. **Safe** and **Standard** said that
   they keep web pages closed, but the CEO has them by role, and now the switch says so.
