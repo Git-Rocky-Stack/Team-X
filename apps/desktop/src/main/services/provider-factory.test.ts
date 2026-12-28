@@ -713,6 +713,8 @@ describe('privacy-tier enforcement', () => {
     });
 
     it('embeds through a local provider under Local Only', async () => {
+      const here = Response.json({ details: { family: 'nomic-bert' } });
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(here);
       const adapter = await build('ollama-local');
 
       await expect(adapter?.embed(['hello'])).resolves.toHaveLength(1);

@@ -12,12 +12,16 @@
 import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { SettingsGetPrivacyResponse } from '@team-x/shared-types';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import type {
+  SettingsGetPrivacyResponse,
+  SettingsGetRagConfigResponse,
+} from '@team-x/shared-types';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PrivacySection } from './privacy-section.js';
+import { RagSection } from './rag-section.js';
 
 function makePrivacy(
   overrides: Partial<SettingsGetPrivacyResponse> = {},
@@ -44,10 +48,18 @@ function makePrivacy(
       { id: 'anthropic', name: 'Anthropic', kind: 'anthropic', privacyTier: 'proprietary-cloud' },
       { id: 'groq', name: 'Groq', kind: 'groq', privacyTier: 'open-source-cloud' },
     ],
+    blockedModels: [],
     retrievalEmbeddingProviderId: null,
     ...overrides,
   };
 }
+
+const CLOUD_DEFAULT = {
+  providerId: 'ollama-local',
+  providerName: 'Ollama (Local)',
+  model: 'gpt-oss:120b-cloud',
+  use: 'default',
+} as const;
 
 let getPrivacy: ReturnType<typeof vi.fn>;
 let client: QueryClient;
@@ -139,6 +151,76 @@ describe('PrivacySection — blocked-provider readout', () => {
     expect(within(well).getByText('No configured provider is blocked at this tier.')).toBeVisible();
     expect(within(well).getByText('Clear')).toBeVisible();
     expect(within(well).queryByText('Blocked')).toBeNull();
+  });
+
+  it('does not say all clear when a provider runs a cloud model by default', async () => {
+    getPrivacy.mockResolvedValue(
+      makePrivacy({ blockedProviders: [], blockedModels: [CLOUD_DEFAULT] }),
+    );
+    const { container } = renderSection();
+    const well = await blockedWell(container);
+
+    expect(within(well).getByText('gpt-oss:120b-cloud')).toBeVisible();
+    expect(within(well).getByText('Default of Ollama (Local)')).toBeVisible();
+    expect(within(well).getByText('Blocked')).toBeVisible();
+    expect(
+      within(well).getByText(/run on Ollama's servers, and Local Only blocks them/),
+    ).toBeVisible();
+    expect(within(well).queryByText('Clear')).toBeNull();
+    expect(within(well).queryByText(/Employees on these providers/)).toBeNull();
+  });
+
+  it('says what happens to retrieval when the tier refuses its model', async () => {
+    getPrivacy.mockResolvedValue(
+      makePrivacy({
+        blockedProviders: [],
+        blockedModels: [{ ...CLOUD_DEFAULT, model: 'qwen3-embedding:cloud', use: 'retrieval' }],
+        retrievalEmbeddingProviderId: 'ollama-local',
+      }),
+    );
+    const { container } = renderSection();
+    const well = await blockedWell(container);
+
+    expect(within(well).getByText(/Retrieval embeds through Ollama \(Local\)/)).toBeVisible();
+    expect(within(well).getByText('Retrieval')).toBeVisible();
+  });
+
+  it('is read again after the model of the search index has changed', async () => {
+    const config: SettingsGetRagConfigResponse = {
+      ragEnabled: true,
+      ragTopK: 5,
+      ragThreshold: 0.7,
+      ragMaxTokens: 2000,
+      embeddingProvider: 'ollama-local',
+      embeddingModel: 'nomic-embed-text',
+      embeddingDimension: 768,
+    };
+    const settings = {
+      getPrivacy,
+      getRagConfig: async () => config,
+      setRagConfig: vi.fn(async () => undefined),
+    };
+    Object.assign(window, { teamx: { settings, providers: { list: async () => [] } } });
+    render(
+      <Harness>
+        <PrivacySection />
+        <RagSection />
+      </Harness>,
+    );
+    const model = await screen.findByLabelText('Embedding model');
+    await waitFor(() => expect(getPrivacy).toHaveBeenCalledTimes(1));
+    fireEvent.change(model, { target: { value: 'qwen3-embedding:cloud' } });
+    fireEvent.blur(model);
+
+    await waitFor(() => expect(settings.setRagConfig).toHaveBeenCalled());
+    await waitFor(() => expect(getPrivacy).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not promise that nothing leaves the machine', async () => {
+    renderSection();
+
+    expect(await screen.findByText(/Ollama's cloud models are blocked/)).toBeVisible();
+    expect(screen.queryByText(/nothing leaves/i)).toBeNull();
   });
 
   it('keeps the per-provider availability list', async () => {

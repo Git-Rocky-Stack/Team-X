@@ -38,6 +38,8 @@ export function useUpdateProvider() {
     mutationFn: (req: UpdateProviderRequest) => ipc.providers.update(req),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['providers'] });
+      // Its default model may be one that the privacy tier blocks.
+      qc.invalidateQueries({ queryKey: ['settings', 'privacy'] });
     },
   });
 }

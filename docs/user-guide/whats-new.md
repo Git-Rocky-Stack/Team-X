@@ -2,9 +2,21 @@
 
 Release notes for Team-X, newest first. The full technical record, including every internal fix, is in the [Changelog](../../CHANGELOG.md).
 
+- [Not released yet](#not-released-yet)
 - [v3.6.0 (2026-12-27)](#v360-2026-12-27)
 - [v3.5.0 (2026-10-08)](#v350-2026-10-08)
 - [v3.4.0 (2026-07-11)](#v340-2026-07-11)
+
+---
+
+## Not released yet
+
+These changes are in the source code. No release has them yet.
+
+- **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now nothing is sent to them, also when one has another name, and the message says which model it was and what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models).
+- **Choosing between several matches in the command palette keeps the whole command**, and matches with the same name can be told apart.
+
+If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
 
 ---
 
@@ -100,7 +112,7 @@ This release is about **trust**. Many settings and features in v3.4.0 looked liv
 
 In v3.4.0, **Settings → Privacy** drew an "allowed" badge next to each provider, but nothing checked the setting when a provider was actually used. "Local Only" did not stop a cloud call. Now:
 
-- **Every model call checks your tier at the moment it is made.** That covers employee chats, ticket work, delegation, meetings, Copilot, Enhanced AI, the command palette and retrieval embeddings. A change applies to the next call; you do not need to restart.
+- **Every model call checks your tier at the moment it is made.** That covers employee chats, ticket work, delegation, meetings, Copilot, Enhanced AI, the command palette and retrieval embeddings. A change applies to the next call; you do not need to restart. In this release the check covers the provider, not the model, so it does not stop [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models).
 - **External runtimes are covered too.** Codex, Claude Code and Cursor runtimes count as Proprietary Cloud. So does a command runtime, because Team-X cannot see where it sends data. An HTTP runtime counts as Local only when its address is on your own network.
 - **A refused provider is never silently swapped for another.** The run stops before any API key is read. The reason, naming the provider and what to change, appears under the conversation and on the Timeline.
 - **The Privacy panel shows the consequence before anything runs.** It lists every configured provider your tier refuses. If your retrieval embedding provider is one of them, the panel explains what that means: chats keep ticket, goal, project and file-vault context, but semantic search pauses until you choose an allowed embedding provider.

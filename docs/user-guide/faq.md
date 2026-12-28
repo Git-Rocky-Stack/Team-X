@@ -293,7 +293,7 @@ Nine, spanning all three privacy tiers. The tier shown is each provider's defaul
 
 | Provider | Default privacy tier | Notes |
 |----------|----------------------|-------|
-| **Ollama** | Local | On-device models; no bill, nothing leaves your machine |
+| **Ollama** | Local | On-device models: no bill, nothing leaves your machine. [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models) run on its servers |
 | **Anthropic** | Proprietary Cloud | Frontier reasoning and code |
 | **OpenAI** | Proprietary Cloud | Balanced speed and quality |
 | **Google Gemini** | Proprietary Cloud | Gemini model family |
@@ -314,7 +314,7 @@ You pick the specific model per employee inside each provider; Team-X does not p
 | Complex architecture, code review | A frontier proprietary-cloud model (Anthropic, OpenAI, or Google top tier) | Strongest reasoning |
 | Standard development tasks | A balanced mid-tier cloud model | Good quality-to-cost ratio |
 | Simple, high-volume tasks | A fast, efficient cloud model, or a local Ollama model | Low latency and low cost |
-| Sensitive data | Ollama local | Nothing leaves your device |
+| Sensitive data | A model that Ollama runs on your computer | Nothing leaves your device |
 | Cost-sensitive projects | Ollama local | No provider bill at all |
 
 The privacy tier matters as much as the model: pin sensitive work to Local, and let routine or public work reach Open-Source or Proprietary Cloud as your budget allows.

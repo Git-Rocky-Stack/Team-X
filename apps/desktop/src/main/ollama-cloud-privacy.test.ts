@@ -1,0 +1,589 @@
+/**
+ * Local Only, and the models that Ollama runs on its own servers.
+ *
+ * Every path that reaches a model runs here through the provider routing the app boots, against a
+ * stand-in Ollama server on a real port. What counts is what arrives there: Ollama passes a
+ * request for a cloud model on to ollama.com, so a request with work in it is a leak.
+ */
+
+import { type Server, createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import {
+  type PrivacyTier,
+  SYSTEM_AGENT_ROLE_ID,
+  SYSTEM_COPILOT_ROLE_ID,
+} from '@team-x/shared-types';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type AgenticLoopDeps, bootAgenticLoop } from './boot/agentic-loop.js';
+import { type CopilotAnalyzerDeps, bootCopilotAnalyzer } from './boot/copilot.js';
+import { bootEnhancedAi } from './boot/enhanced-ai.js';
+import { bootProviderRouting } from './boot/provider-routing.js';
+import { type RagAndContextDeps, bootRagAndContext } from './boot/rag.js';
+import { type Repositories, createRepositories } from './boot/repositories.js';
+import { runtime } from './boot/runtime-state.js';
+import type { TeamXDb } from './db/client.js';
+import { HUMAN_USER_ID } from './db/human-user.js';
+import { createPendingDelegationsRepo } from './db/repos/pending-delegations.js';
+import { createTicketsRepo } from './db/repos/tickets.js';
+import { type TestDbHandle, makeTestDb } from './db/test-helpers.js';
+import type { HandlerContext } from './ipc/handlers/context.js';
+import { createProvidersDataHandlers } from './ipc/handlers/providers-data.js';
+import { createEventBus } from './orchestrator/event-bus.js';
+import { type ResolveProvider, buildOrchestrator } from './orchestrator/index.js';
+import { generateMeetingMinutes } from './orchestrator/meeting-minutes.js';
+import { createClassifierCompleteFor } from './services/palette-classifier.js';
+import { probeProvider } from './services/provider-probe.js';
+import { type ProvidersService, createProvidersService } from './services/providers.js';
+
+vi.mock('electron', () => ({ app: { getPath: () => 'C:/nowhere' } }));
+
+const LOCAL = 'llama3.1:8b';
+const CLOUD = 'gpt-oss:120b-cloud';
+/** What `ollama cp gpt-oss:120b-cloud my-notes` makes: a cloud model whose name does not say so. */
+const RENAMED = 'my-notes';
+const SECRET = 'The merger closes on Friday.';
+
+/** What Ollama 0.40.13 answers to /api/show, cut to what matters here. */
+const SHOWN: Record<string, object> = {
+  [LOCAL]: { details: { family: 'llama' }, model_info: { 'general.architecture': 'llama' } },
+  [CLOUD]: { details: {}, remote_model: 'gpt-oss:120b', remote_host: 'https://ollama.com:443' },
+  [RENAMED]: { details: {}, remote_model: 'gpt-oss:120b', remote_host: 'https://ollama.com:443' },
+};
+
+const REPLY = [
+  { choices: [{ index: 0, delta: { role: 'assistant', content: '[]' }, finish_reason: null }] },
+  { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+  { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } },
+];
+
+let ollama: Server;
+let address: string;
+/** Every request the stand-in got. */
+let got: Array<{ path: string; body: string }>;
+/** Set by a test that wants /api/show to answer in its own way. */
+let show: ((model: string) => { status: number; body: string }) | null;
+
+/** The requests that carry work: all but the questions about the models themselves. */
+const sent = () => got.filter(({ path }) => path !== '/api/show' && path !== '/api/tags');
+
+beforeAll(async () => {
+  ollama = createServer((req, res) => {
+    let body = '';
+    req.on('data', (part) => {
+      body += part;
+    });
+    req.on('end', () => {
+      const path = req.url ?? '';
+      got.push({ path, body });
+      const json = (status: number, value: unknown) =>
+        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      if (path === '/api/tags') {
+        json(200, { models: Object.keys(SHOWN).map((name) => ({ name, model: name })) });
+      } else if (path === '/api/show') {
+        const { model } = JSON.parse(body) as { model: string };
+        if (show) {
+          const answer = show(model);
+          res.writeHead(answer.status, { 'content-type': 'application/json' }).end(answer.body);
+        } else if (SHOWN[model]) json(200, SHOWN[model]);
+        else json(404, { error: `model '${model}' not found` });
+      } else if (path === '/api/embed') {
+        const { input } = JSON.parse(body) as { input: string[] };
+        json(200, { embeddings: input.map(() => [1, 0, 0]) });
+      } else if (path === '/v1/chat/completions') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (const part of REPLY) {
+          const chunk = {
+            id: '1',
+            object: 'chat.completion.chunk',
+            created: 1,
+            model: 'm',
+            ...part,
+          };
+          res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+        }
+        res.end('data: [DONE]\n\n');
+      } else json(404, {});
+    });
+  });
+  await new Promise<void>((resolve) => ollama.listen(0, '127.0.0.1', resolve));
+  address = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}/api`;
+});
+afterAll(() => new Promise((resolve) => ollama.close(resolve)));
+
+let ctx: TestDbHandle;
+let repos: Repositories;
+let providers: ProvidersService;
+let resolveProvider: ResolveProvider;
+let routing: ReturnType<typeof bootProviderRouting>;
+let companyId: string;
+let iris: string;
+let threadId: string;
+let messageId: string;
+/** The runtime profile of everybody, if any. */
+let profile: { config: Record<string, unknown> } | null;
+
+const setLimit = (tier: PrivacyTier) => repos.settingsRepo.set('max_privacy_tier', tier);
+
+function setProvider(config: { baseUrl?: string; defaultModel?: string }) {
+  providers.update('ollama-local', { configJson: JSON.stringify({ baseUrl: address, ...config }) });
+}
+
+/** Gives everybody in the company this model. */
+function useModel(modelPref: string | null) {
+  for (const { id } of repos.employeesRepo.listByCompany(companyId)) {
+    repos.employeesRepo.updateProfile({
+      employeeId: id,
+      providerPref: 'ollama-local',
+      modelPref,
+    });
+  }
+}
+
+beforeEach(async () => {
+  vi.spyOn(console, 'log').mockReturnValue(undefined);
+  vi.spyOn(console, 'warn').mockReturnValue(undefined);
+  vi.spyOn(console, 'error').mockReturnValue(undefined);
+  got = [];
+  show = null;
+  profile = null;
+  ctx = await makeTestDb();
+  const db = ctx.db as unknown as TeamXDb;
+  repos = createRepositories(db);
+  providers = createProvidersService(ctx.db, {
+    getApiKey: async () => null,
+  } as unknown as Parameters<typeof createProvidersService>[1]);
+  providers.seedIfEmpty();
+  setProvider({});
+  companyId = repos.companiesRepo.create({ name: 'Alpha', slug: 'alpha' });
+  const hire = (roleId: string, name: string, isSystem = false) =>
+    repos.employeesRepo.create({
+      companyId,
+      rolePackId: 'pack',
+      roleId,
+      roleMdSha: 'sha',
+      level: 'officer',
+      name,
+      title: name,
+      isSystem,
+    });
+  iris = hire('ceo', 'Iris');
+  hire(SYSTEM_AGENT_ROLE_ID, 'System agent', true);
+  hire(SYSTEM_COPILOT_ROLE_ID, 'Copilot', true);
+  threadId = repos.threadsRepo.create({ companyId, kind: 'dm', createdBy: iris });
+  messageId = repos.messagesRepo.append({
+    threadId,
+    authorId: HUMAN_USER_ID,
+    authorKind: 'user',
+    content: SECRET,
+  });
+  setLimit('local');
+  routing = bootProviderRouting({
+    ...repos,
+    testMode: false,
+    secretsStore: { getApiKey: async () => 'key' },
+    providersService: providers,
+    runtimeProfilesService: {
+      getProfileForEmployee: () =>
+        profile && { id: 'p', name: 'Own', kind: 'teamx-internal', enabled: true, ...profile },
+    },
+    externalRuntimeAdapters: { createResolvedProvider: () => null },
+  } as unknown as Parameters<typeof bootProviderRouting>[0]);
+  resolveProvider = routing.resolveProvider;
+});
+
+afterEach(() => {
+  runtime.agenticLoopServiceInstance = null;
+  runtime.copilotAnalyzerServiceInstance = null;
+  vi.restoreAllMocks();
+  ctx.close();
+});
+
+const calcCost = () => '0.000000';
+const gate = { assertOpen: vi.fn(), isArchived: () => false, close: vi.fn() };
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+function orchestrator() {
+  return buildOrchestrator({
+    ...repos,
+    bus: createEventBus({ repo: repos.eventsRepo }),
+    ticketsRepo: createTicketsRepo(ctx.db),
+    calcCost,
+    resolveSystemPrompt: async () => 'You are Iris.',
+    resolveProvider,
+    slots: 1,
+  });
+}
+
+/** What the last failed run of the company says, which is what its page shows. */
+const failedRun = () => {
+  const everybody = repos.employeesRepo.listByCompany(companyId);
+  const runs = everybody.flatMap(({ id }) => repos.runsRepo.listByEmployee(id));
+  return runs.find(({ status }) => status === 'error')?.error ?? '';
+};
+
+function planner() {
+  const service = bootAgenticLoop({
+    ...repos,
+    ticketsRepo: createTicketsRepo(ctx.db),
+    pendingDelegationsRepo: createPendingDelegationsRepo(ctx.db),
+    budgetGovernanceService: null,
+    modelCallGate: gate,
+    bus: createEventBus({ repo: repos.eventsRepo }),
+    testMode: false,
+    roleLoader: { getSpec: () => null },
+    enhancedAiService: null,
+    resolveProvider,
+  } as unknown as AgenticLoopDeps);
+  return async () => {
+    const { runId } = await service.start({ companyId, userText: SECRET, employeeId: iris });
+    await vi.waitFor(() =>
+      expect(repos.runsRepo.getById(runId)?.status ?? 'running').not.toBe('running'),
+    );
+    return failedRun();
+  };
+}
+
+/** Enhanced AI with a provider and a model of its own, as Settings, Enhanced AI stores them. */
+async function enhancedAi(provider: string, model: string) {
+  repos.settingsRepo.set('llm_provider', provider);
+  repos.settingsRepo.set('llm_model', model);
+  const service = bootEnhancedAi({
+    ...repos,
+    db: ctx.db as unknown as TeamXDb,
+    providersService: providers,
+    modelCallGate: gate,
+    resolveProvider,
+    providerFactory: routing.providerFactory,
+    ragService: { retrieve: async () => [] },
+  } as unknown as Parameters<typeof bootEnhancedAi>[0]);
+  await service?.extractAndStoreFacts(SECRET, { companyId, sourceId: 'thread' });
+  return failedRun();
+}
+
+/** Each path sends work to a model, and returns what the person is told when that fails. */
+const PATHS: Record<string, (model: string) => Promise<string>> = {
+  'a chat with an employee': async (model) => {
+    useModel(model);
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    return '';
+  },
+  'a ticket or a delegated task': async (model) => {
+    useModel(model);
+    const turn = { threadId, employeeId: iris, triggerMessageId: messageId };
+    await orchestrator().enqueueAgentReply(turn);
+    return '';
+  },
+  'a turn in a meeting': async (model) => {
+    useModel(model);
+    const turn = { threadId, employeeId: iris, messageId, prompt: SECRET };
+    await orchestrator().runMeetingTurn(turn);
+    return '';
+  },
+  'the minutes of a meeting': async (model) => {
+    useModel(model);
+    const chair = repos.employeesRepo.getById(iris);
+    if (!chair) throw new Error('Iris is gone');
+    await generateMeetingMinutes(
+      { resolveProvider, runsRepo: repos.runsRepo, calcCost, gate },
+      {
+        companyId,
+        threadId,
+        chair,
+        agenda: SECRET,
+        attendees: [],
+        transcript: SECRET,
+      },
+    ).catch((err: unknown) => {
+      // A reply that is no protocol is not what this is about.
+      if (sent().length === 0) throw err;
+    });
+    return '';
+  },
+  'the planner and Copilot chat': (model) => {
+    useModel(model);
+    return planner()();
+  },
+  'the insights of Copilot': async (model) => {
+    useModel(model);
+    repos.settingsRepo.set('copilot_enabled', true);
+    const analyzer = bootCopilotAnalyzer({
+      ...repos,
+      testMode: false,
+      bus: createEventBus({ repo: repos.eventsRepo }),
+      budgetGovernanceService: null,
+      modelCallGate: gate,
+      resolveProvider,
+      copilotEventWindow: { snapshot: () => [] },
+    } as unknown as CopilotAnalyzerDeps);
+    const result = await analyzer.tick(companyId, { reason: 'manual' });
+    analyzer.stop(companyId);
+    return result.errorMessage ?? '';
+  },
+  'Enhanced AI on the model of the system agent': (model) => {
+    useModel(model);
+    return enhancedAi('auto', 'auto');
+  },
+  'Enhanced AI with its own provider and model': (model) => {
+    useModel(LOCAL);
+    return enhancedAi('ollama-local', model);
+  },
+  'Enhanced AI with its own model': (model) => {
+    useModel(LOCAL);
+    return enhancedAi('auto', model);
+  },
+  'the command palette': async (model) => {
+    useModel(model);
+    let told = '';
+    const completeFor = createClassifierCompleteFor({
+      findSystemAgent: (id) => {
+        const row = repos.employeesRepo.findSystemByRoleId(id, SYSTEM_AGENT_ROLE_ID);
+        return row && repos.employeesRepo.getById(row.id);
+      },
+      resolveProvider,
+      gate,
+      logger: {
+        warn: (_message, err) => {
+          told = messageOf(err);
+        },
+      },
+    });
+    await completeFor(companyId)({ system: 'Classify.', user: SECRET });
+    return told;
+  },
+  'the search index': async (model) => {
+    const { settingsRepo } = repos;
+    settingsRepo.set('rag_enabled', true);
+    settingsRepo.set('embedding_provider', 'ollama-local');
+    settingsRepo.set('embedding_model', model);
+    settingsRepo.set('embedding_dimension', 3);
+    const { ragService } = await bootRagAndContext({
+      ...repos,
+      ticketsRepo: createTicketsRepo(ctx.db),
+      testMode: false,
+      secretsStore: { getApiKey: async () => null },
+      providersService: providers,
+      threadDigestService: {},
+      runCheckpointService: {},
+      artifactService: {},
+    } as unknown as RagAndContextDeps);
+    if (!ragService) throw new Error('no retrieval');
+    await ragService.retrieve({ companyId, query: SECRET, topK: 1, threshold: 0 });
+    return '';
+  },
+  'an employee without a model, on the default of the provider': async (model) => {
+    useModel(null);
+    setProvider({ defaultModel: model });
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    return '';
+  },
+  'an employee without a provider, by the automatic choice': async (model) => {
+    setProvider({ defaultModel: model });
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    return '';
+  },
+  'the default provider of the company': async (model) => {
+    repos.companiesRepo.update(companyId, { settings: { defaultProviderId: 'ollama-local' } });
+    repos.employeesRepo.updateProfile({ employeeId: iris, modelPref: model });
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    return '';
+  },
+  'a runtime profile with a provider and a model': async (model) => {
+    useModel(LOCAL);
+    profile = { config: { providerId: 'ollama-local', model } };
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    return '';
+  },
+  'a runtime profile with a model': async (model) => {
+    useModel(LOCAL);
+    profile = { config: { model } };
+    await orchestrator().enqueueChat({ threadId, employeeId: iris, userMessageId: messageId });
+    return '';
+  },
+};
+
+const run = (path: string, model: string) => PATHS[path]?.(model).catch(messageOf);
+
+describe.each(Object.keys(PATHS))('Local Only: %s', (path) => {
+  it('sends work to a model on this server', async () => {
+    await run(path, LOCAL);
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().every(({ body }) => body.includes(`"model":"${LOCAL}"`))).toBe(true);
+  });
+
+  it.each([
+    ['named as one', CLOUD],
+    ['under a local name', RENAMED],
+  ])('sends nothing to a cloud model %s, and says why', async (_how, model) => {
+    const told = await run(path, model);
+    expect(sent()).toEqual([]);
+    expect(got.filter(({ body }) => body.includes(SECRET))).toEqual([]);
+    expect(told).toContain(`"${model}"`);
+    expect(told).toContain('Local Only');
+  });
+});
+
+describe('Local Only and the server that Ollama runs on', () => {
+  const chat = () => run('a chat with an employee', LOCAL);
+
+  it('asks where the model runs, and tells the server nothing else', async () => {
+    await chat();
+    expect(got[0]).toEqual({ path: '/api/show', body: JSON.stringify({ model: LOCAL }) });
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('does not ask about a name that says it, which would go to ollama.com', async () => {
+    await run('a chat with an employee', CLOUD);
+    expect(got).toEqual([]);
+  });
+
+  it('refuses a model the server does not have', async () => {
+    const told = await run('a chat with an employee', 'qwen3:4b');
+    expect(sent()).toEqual([]);
+    expect(told).toContain('"qwen3:4b"');
+    expect(told).toContain('has no model of that name');
+  });
+
+  it.each([
+    ['an error', 500, '{"error":"boom"}', 'HTTP 500'],
+    ['a page of another program', 200, '<html></html>', 'did not say'],
+    ['a reply without the details of a model', 200, '{"ok":true}', 'did not say'],
+    ['a list', 200, '[]', 'did not say'],
+    ['nothing', 200, 'null', 'did not say'],
+  ])('refuses when the server answers with %s', async (_what, status, body, reason) => {
+    show = () => ({ status, body });
+    const told = await chat();
+    expect(sent()).toEqual([]);
+    expect(told).toContain(reason);
+    expect(told).toContain('Local Only');
+  });
+
+  it.each([{ remote_host: 'https://ollama.com:443' }, { remote_model: 'gpt-oss:120b' }])(
+    'refuses when the server names only %j',
+    async (remote) => {
+      show = () => ({ status: 200, body: JSON.stringify({ details: {}, ...remote }) });
+      await chat();
+      expect(sent()).toEqual([]);
+    },
+  );
+
+  it('names the model behind another name, and where it runs', async () => {
+    const told = await run('a chat with an employee', RENAMED);
+    expect(told).toContain('gpt-oss:120b');
+    expect(told).toContain('at ollama.com.');
+  });
+
+  // `work.failed` is what the chat and the timeline show, word for word.
+  it.each([CLOUD, RENAMED])('tells whoever wrote to an employee on %s', async (model) => {
+    await run('a chat with an employee', model);
+    const shown = repos.eventsRepo
+      .listByCompany(companyId, undefined, 20)
+      .filter(({ eventType }) => eventType === 'work.failed')
+      .map(({ payloadJson }) => JSON.parse(payloadJson).error);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain(`"${model}" of Ollama (Local)`);
+    expect(shown[0]).toMatch(/so nothing was sent\. For this employee, choose a model that runs/);
+  });
+
+  it('refuses the address of Ollama Cloud itself', async () => {
+    setProvider({ baseUrl: 'https://ollama.com/api' });
+    const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+    const told = await run('a chat with an employee', 'gpt-oss:120b');
+    expect(fetched).not.toHaveBeenCalled();
+    expect(told).toContain('Local Only');
+  });
+
+  it('refuses a blank name', async () => {
+    const told = await run('a chat with an employee', '   ');
+    expect(got).toEqual([]);
+    expect(told).toContain('no model');
+    expect(told).toContain('Local Only');
+  });
+
+  it('tells a server that is off from a refusal', async () => {
+    const closed = createServer();
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const { port } = closed.address() as AddressInfo;
+    await new Promise((resolve) => closed.close(resolve));
+    setProvider({ baseUrl: `http://127.0.0.1:${port}/api` });
+    const told = await run('a chat with an employee', LOCAL);
+    expect(told).toMatch(/^Provider connection dropped/);
+  });
+
+  it('looks at the limit and the model again when the call goes out', async () => {
+    setLimit('proprietary-cloud');
+    useModel(CLOUD);
+    const row = repos.employeesRepo.getById(iris);
+    if (!row) throw new Error('Iris is gone');
+    const { stream } = await resolveProvider(row);
+    setLimit('local');
+    const ask = async () => {
+      for await (const _ of stream({ system: '', messages: [{ role: 'user', content: SECRET }] }));
+    };
+    await expect(ask()).rejects.toThrow('Local Only');
+    expect(got).toEqual([]);
+  });
+
+  it('stops asking when the turn is stopped', async () => {
+    useModel(LOCAL);
+    const row = repos.employeesRepo.getById(iris);
+    if (!row) throw new Error('Iris is gone');
+    const { stream } = await resolveProvider(row);
+    const reason = new Error('stopped');
+    const ask = async () => {
+      const messages = [{ role: 'user' as const, content: SECRET }];
+      for await (const _ of stream({ system: '', messages, signal: AbortSignal.abort(reason) }));
+    };
+    await expect(ask()).rejects.toBe(reason);
+    expect(got).toEqual([]);
+  });
+});
+
+describe('the other limits', () => {
+  it.each(['open-source-cloud', 'proprietary-cloud'] as const)(
+    '%s lets a cloud model run, and asks the server nothing first',
+    async (tier) => {
+      setLimit(tier);
+      await run('a chat with an employee', CLOUD);
+      await run('the search index', RENAMED);
+      expect(got.map(({ path }) => path)).toEqual(['/v1/chat/completions', '/api/embed']);
+    },
+  );
+});
+
+describe('Test connection', () => {
+  const testConnection = (id: string) =>
+    createProvidersDataHandlers({
+      providersService: providers,
+      probeProvider: (providerId: string) => {
+        if (!routing.providerFactory) throw new Error('no factory');
+        return probeProvider(routing.providerFactory, providerId);
+      },
+    } as unknown as HandlerContext).providersTestConnection({ providerId: id });
+
+  it('sends Ollama no prompt, whatever its default model is', async () => {
+    setProvider({ defaultModel: CLOUD });
+    await expect(testConnection('ollama-local')).resolves.toMatchObject({ ok: true });
+    expect(got.map(({ path }) => path)).toEqual(['/api/tags']);
+  });
+
+  it('sends nothing to a cloud model through an OpenAI-compatible Local provider', async () => {
+    const { id } = providers.add({
+      name: 'My server',
+      kind: 'custom-openai',
+      privacyTier: 'local',
+      configJson: JSON.stringify({
+        baseUrl: address.replace('/api', '/v1'),
+        defaultModel: CLOUD,
+      }),
+    });
+    providers.update(id, { enabled: true });
+    vi.spyOn(providers, 'isConfigured').mockResolvedValue(true);
+    await expect(testConnection(id)).resolves.toEqual({
+      ok: false,
+      error: expect.stringContaining('Local Only'),
+    });
+    expect(got).toEqual([]);
+  });
+});

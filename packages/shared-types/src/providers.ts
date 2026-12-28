@@ -68,6 +68,37 @@ export function exceedsPrivacyTier(providerTier: string, maxTier: string): boole
   return providerRank > maxRank;
 }
 
+/**
+ * True for the name of a model that Ollama runs on its own servers, such as `glm-5.1:cloud` or
+ * `gpt-oss:120b-cloud`. Any name with "cloud" in it counts, so a new spelling is not taken for a
+ * local model.
+ */
+export function isOllamaCloudModel(model: string | null | undefined): boolean {
+  return /cloud/i.test(model ?? '');
+}
+
+/** An address at ollama.com, with or without a scheme, user info, subdomain, or port. */
+const OLLAMA_CLOUD_ADDRESS =
+  /^(?:[a-z][a-z\d+.-]*:\/\/)?(?:[^/\\?#]*@)?(?:[^/\\?#@:]+\.)?ollama\.com\.?(?:[:/\\?#]|$)/i;
+
+/**
+ * The tier of one model of a provider, for `exceedsPrivacyTier`. A Local provider can offer models
+ * that run elsewhere: Ollama passes its cloud models on to ollama.com. Those rank as Open-Source
+ * Cloud, like the open models that Groq or Together AI run on their servers. So does a model
+ * without a name, because nobody can say where it would run.
+ */
+export function modelPrivacyTier(
+  provider: Pick<ProviderConfig, 'privacyTier' | 'baseUrl'>,
+  model: string | null | undefined,
+): PrivacyTier {
+  if (provider.privacyTier !== 'local') return provider.privacyTier;
+  const mayRunElsewhere =
+    !model?.trim() ||
+    isOllamaCloudModel(model) ||
+    OLLAMA_CLOUD_ADDRESS.test(provider.baseUrl?.trim() ?? '');
+  return mayRunElsewhere ? 'open-source-cloud' : 'local';
+}
+
 /** Default per-provider concurrency caps from design doc. */
 export const DEFAULT_CONCURRENCY_CAPS: Record<ProviderKind, number> = {
   ollama: 1,

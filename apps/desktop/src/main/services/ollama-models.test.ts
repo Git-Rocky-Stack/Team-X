@@ -41,6 +41,21 @@ function stubFetch(impl: (url: string) => Promise<Response>): void {
 }
 
 describe('listOllamaModels', () => {
+  it('says which models the server passes on, whatever they are called', async () => {
+    stubFetch(async () =>
+      Response.json({
+        models: [
+          { name: 'my-notes:latest', remote_model: 'gpt-oss:120b' },
+          { name: 'llama3.1:8b' },
+          { name: 'other:latest', remote_host: 'https://ollama.com:443' },
+        ],
+      }),
+    );
+    const listing = await listOllamaModels('http://localhost:11434/api');
+    expect(listing.models).toEqual(['llama3.1:8b', 'my-notes:latest', 'other:latest']);
+    expect(listing.remoteModels).toEqual(['my-notes:latest', 'other:latest']);
+  });
+
   it('derives the /api/tags URL by stripping a trailing /api from the base URL', async () => {
     const seen: string[] = [];
     stubFetch(async (url) => {

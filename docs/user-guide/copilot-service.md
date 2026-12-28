@@ -136,7 +136,7 @@ Filter the Audit tab on `copilot.*` to see the analyzer's full lifecycle. Every 
 
 ## Privacy and Runtime
 
-- **Provider router is the only LLM touch-point.** Analyzer calls go through `providerRouter.complete(...)` with `actor: 'system-copilot'`. Privacy tier + concurrency caps + cost tracking flow unchanged. With Ollama at the Local privacy tier, no analysis data leaves your machine
+- **Provider router is the only LLM touch-point.** Analyzer calls go through `providerRouter.complete(...)` with `actor: 'system-copilot'`. Privacy tier + concurrency caps + cost tracking flow unchanged. With a model that Ollama runs on this computer, no analysis data leaves it
 - **Runs are tagged `kind: 'copilot'`** in the runs table. The Telemetry tab filters All / Work / Agentic / Copilot run buckets, so copilot spend can be separated from planner and read-side loop spend.
 - **Orchestrator is the only scheduler.** A meeting in progress pauses the analyzer's provider call; tickets and minutes are not generated behind a meeting
 - **Monthly budgets apply before every model call.** What an analysis has cost so far counts at once, and it stops before its next call when a budget says no

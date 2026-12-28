@@ -118,6 +118,6 @@ Slash commands bypass NLU entirely: no LLM call, instant navigation. Use them wh
 
 ## Privacy
 
-The classifier runs through your company's system-agent provider, the same resolution path as every other model call, so Settings → Privacy applies: if that provider is above your max tier it is refused and the command goes to the agentic loop unclassified (which is held to the same tier). Under **Local Only**, your text goes only to a provider in the Local tier. Classification gives up after 15 seconds, and is skipped for a company over a budget hard cap; either way the command still runs through the agentic loop.
+The classifier runs through your company's system-agent provider, the same resolution path as every other model call, so Settings → Privacy applies: if that provider is above your max tier it is refused and the command goes to the agentic loop unclassified (which is held to the same tier). Under **Local Only**, your text goes only to a provider in the Local tier, and not to a model that runs on Ollama's servers ([new after v3.6.0](./configuring-providers.md#ollamas-cloud-models)). Classification gives up after 15 seconds, and is skipped for a company over a budget hard cap; either way the command still runs through the agentic loop.
 
 No phone-home. No analytics. No third-party telemetry. The command palette honors invariant #7, same as the rest of the app.

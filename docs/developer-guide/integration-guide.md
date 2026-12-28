@@ -26,7 +26,7 @@ Team-X is provider-agnostic. The default provider router ships with adapters for
 
 | Provider | Kind | Privacy tier | Use case |
 |---|---|---|---|
-| **Ollama** | `ollama` | `local` | Fully offline; nothing leaves the machine |
+| **Ollama** | `ollama` | `local` | Fully offline with a model on this machine. Its cloud models rank as `open-source-cloud` |
 | **Custom (OpenAI-compatible)** | `custom-openai` | `local` (typical) | Self-hosted vLLM, llama.cpp server, LM Studio, etc |
 | **Anthropic** (Claude) | `anthropic` | `proprietary-cloud` | Claude models via API key |
 | **OpenAI** | `openai` | `proprietary-cloud` | GPT model family |
@@ -47,12 +47,19 @@ factory for runs, by the embed adapter per `embed()` call, and by the
 runtime-profile resolver for external runtimes — never silently re-routed.
 An unrecognised tier on either side is refused. Team-X tracks **three** tiers:
 
-- **`local`**: traffic never leaves the host. Ollama and a custom
+- **`local`**: for servers of your own. Ollama and a custom
   OpenAI-compatible provider pointed at a localhost endpoint both qualify.
 - **`open-source-cloud`**: hosted inference over open-weights models
-  (Groq, Together AI, Fireworks AI).
+  (Groq, Together AI, Fireworks AI, and Ollama's cloud models).
 - **`proprietary-cloud`**: hosted proprietary APIs
   (Anthropic, OpenAI, Google Gemini, OpenRouter).
+
+A model can rank above its provider. `modelPrivacyTier` in the same file gives a
+model of a `local` provider the tier `open-source-cloud` when its name contains
+`cloud` or is blank, or when the address is `ollama.com`. Under a `local` ceiling
+the provider factory also asks Ollama's `/api/show` where the model runs, before
+each chat and each `embed()` call, and refuses it unless the server says that it
+runs there. This is new after v3.6.0.
 
 Set the ceiling via `settings.setPrivacy`:
 

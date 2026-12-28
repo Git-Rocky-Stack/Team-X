@@ -11,6 +11,7 @@ import {
   PRIVACY_TIER_RANK,
   STRATEGY_SLOTS,
   exceedsPrivacyTier,
+  modelPrivacyTier,
 } from '@team-x/shared-types';
 import type {
   CopilotWeightsChangedPayload,
@@ -34,6 +35,7 @@ import type {
   SettingsSetProactiveRequest,
 } from '@team-x/shared-types';
 
+import { DEFAULT_MODEL_BY_KIND } from '../../services/provider-factory.js';
 import { pickStrategy } from '../../services/runtime-strategy.js';
 
 import type { HandlerContext } from './context.js';
@@ -198,16 +200,39 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
         if (!(await providersService.isConfigured(p.id))) continue;
         blockedProviders.push({ id: p.id, name: p.name, kind: p.kind, privacyTier: p.privacyTier });
       }
+      const blockedModels: SettingsGetPrivacyResponse['blockedModels'] = [];
+      const blockModel = (
+        p: ProviderConfig,
+        model: string | undefined,
+        use: 'default' | 'retrieval',
+      ) => {
+        if (!model || !p.enabled || !isAllowed(p)) return;
+        if (!exceedsPrivacyTier(modelPrivacyTier(p, model), maxTier)) return;
+        blockedModels.push({ providerId: p.id, providerName: p.name, model, use });
+      };
+      for (const p of providers) {
+        blockModel(p, p.defaultModel || DEFAULT_MODEL_BY_KIND[p.kind], 'default');
+      }
       // Retrieval degrades rather than fails when its embedding provider is
       // refused (no semantic search, indexing paused) — say which, if any.
       const embeddingProvider = settingsRepo.get<boolean>('rag_enabled', false)
         ? settingsRepo.get<string>('embedding_provider', 'ollama-local')
         : null;
-      const retrievalEmbeddingProviderId =
-        embeddingProvider !== null && blockedProviders.some((p) => p.id === embeddingProvider)
-          ? embeddingProvider
-          : null;
-      return { maxTier, availableProviders, blockedProviders, retrievalEmbeddingProviderId };
+      const embedder = providers.find((p) => p.id === embeddingProvider);
+      if (embedder) {
+        const model = settingsRepo.get<string>('embedding_model', 'nomic-embed-text');
+        blockModel(embedder, model, 'retrieval');
+      }
+      const isRetrievalBlocked =
+        blockedProviders.some((p) => p.id === embeddingProvider) ||
+        blockedModels.some(({ use }) => use === 'retrieval');
+      return {
+        maxTier,
+        availableProviders,
+        blockedProviders,
+        blockedModels,
+        retrievalEmbeddingProviderId: isRetrievalBlocked ? embeddingProvider : null,
+      };
     },
 
     async settingsSetPrivacy(req) {

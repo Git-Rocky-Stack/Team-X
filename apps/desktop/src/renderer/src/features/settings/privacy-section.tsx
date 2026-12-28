@@ -18,7 +18,7 @@ const TIERS: { value: PrivacyTier; label: string; hint: string }[] = [
   {
     value: 'local',
     label: PRIVACY_TIER_LABEL.local,
-    hint: 'Only models on this machine, such as Ollama. Nothing leaves it.',
+    hint: "Only providers in the Local tier, such as Ollama. Ollama's cloud models are blocked.",
   },
   {
     value: 'open-source-cloud',
@@ -90,30 +90,44 @@ export function PrivacySection() {
   );
 }
 
-/** What the saved tier stops: providers that are set up and switched on, but above it. */
+/**
+ * What the saved tier stops: providers that are set up and switched on, but above it, and the cloud
+ * models that a provider below it would run.
+ */
 function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) {
-  const { blockedProviders, maxTier, retrievalEmbeddingProviderId } = privacy;
+  const { blockedProviders, blockedModels, maxTier, retrievalEmbeddingProviderId } = privacy;
   const tierLabel = TIERS.find((tier) => tier.value === maxTier)?.label ?? maxTier;
   const retrieval = blockedProviders.find((entry) => entry.id === retrievalEmbeddingProviderId);
+  const retrievalModel = blockedModels.find((entry) => entry.use === 'retrieval');
+  const retrievalName = retrieval?.name ?? retrievalModel?.providerName;
 
   return (
     <div className="tray px-4 py-3" data-privacy-blocked="">
-      {blockedProviders.length === 0 ? (
+      {blockedProviders.length + blockedModels.length === 0 ? (
         <div className="flex items-center justify-between gap-6">
           <p className="text-body-sm">No configured provider is blocked at this tier.</p>
           <Lamp label="Clear" tone="go" />
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="max-w-[72ch] text-body-sm">
-            Employees on these providers will refuse to run under {tierLabel}. Move them to an
-            allowed provider or raise the tier.
-          </p>
-          {retrieval ? (
+          {blockedProviders.length > 0 ? (
             <p className="max-w-[72ch] text-body-sm">
-              Retrieval embeds through {retrieval.name}: chats keep ticket, goal, project and vault
+              Employees on these providers will refuse to run under {tierLabel}. Move them to an
+              allowed provider or raise the tier.
+            </p>
+          ) : null}
+          {blockedModels.length > 0 ? (
+            <p className="max-w-[72ch] text-body-sm">
+              Cloud models run on Ollama&apos;s servers, and {tierLabel} blocks them. Whoever uses
+              one will refuse to run. Choose a model that runs on your own server or raise the tier.
+            </p>
+          ) : null}
+          {retrievalName ? (
+            <p className="max-w-[72ch] text-body-sm">
+              Retrieval embeds through {retrievalName}: chats keep ticket, goal, project and vault
               context, but searching by meaning stops and new content is not indexed. Choose an
-              allowed embedding provider under Providers, or raise the tier and rebuild the index.
+              allowed embedding {retrieval ? 'provider' : 'model'} under Providers, or raise the
+              tier and rebuild the index.
             </p>
           ) : null}
           <ul className="divide-y divide-hairline border-t border-hairline">
@@ -126,6 +140,20 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
                   <span className="truncate text-body-strong">{provider.name}</span>
                   <Tag>{PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]}</Tag>
                   {provider === retrieval ? <Tag>Retrieval</Tag> : null}
+                </span>
+                <Lamp label="Blocked" tone="fault" />
+              </li>
+            ))}
+            {blockedModels.map((entry) => (
+              <li
+                key={`${entry.providerId} ${entry.use}`}
+                className="flex items-center justify-between gap-3 py-2 last:pb-0"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-body-strong">{entry.model}</span>
+                  <Tag>
+                    {entry === retrievalModel ? 'Retrieval' : `Default of ${entry.providerName}`}
+                  </Tag>
                 </span>
                 <Lamp label="Blocked" tone="fault" />
               </li>

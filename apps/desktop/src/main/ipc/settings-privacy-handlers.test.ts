@@ -56,6 +56,7 @@ const CONFIGURED = new Set(['ollama-local', 'anthropic', 'groq', 'google']);
 function makeDeps(
   maxTier: string | undefined,
   settings: Record<string, unknown> = {},
+  rows = ROWS,
 ): {
   deps: IpcHandlerDeps;
   settingsRepo: { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> };
@@ -72,7 +73,7 @@ function makeDeps(
     set: vi.fn(),
   };
   const providersService = {
-    list: vi.fn(() => ROWS),
+    list: vi.fn(() => rows),
     get: vi.fn((id: string) => ROWS.find((r) => r.id === id) ?? null),
     isConfigured: vi.fn(async (id: string) => CONFIGURED.has(id)),
   };
@@ -139,6 +140,68 @@ describe('settings.getPrivacy IPC handler', () => {
 
     expect(allowed.retrievalEmbeddingProviderId).toBeNull();
     expect(ragOff.retrievalEmbeddingProviderId).toBeNull();
+  });
+
+  describe('a cloud model of an allowed provider', () => {
+    const withDefault = (defaultModel: string, over: Partial<ProviderConfig> = {}) =>
+      ROWS.map((row) => (row.id === 'ollama-local' ? { ...row, defaultModel, ...over } : row));
+    const read = (tier: string, rows: ProviderConfig[], settings = {}) =>
+      createIpcHandlers(makeDeps(tier, settings, rows).deps).settingsGetPrivacy();
+
+    it('is blocked as the default of its provider, which stays allowed', async () => {
+      const result = await read('local', withDefault('gpt-oss:120b-cloud'));
+
+      expect(result.blockedModels).toEqual([
+        {
+          providerId: 'ollama-local',
+          providerName: 'Ollama (Local)',
+          model: 'gpt-oss:120b-cloud',
+          use: 'default',
+        },
+      ]);
+      expect(result.blockedProviders.map((p) => p.id)).toEqual(['anthropic', 'groq']);
+      expect(result.availableProviders[0]).toMatchObject({ id: 'ollama-local', allowed: true });
+    });
+
+    it('is not listed when nothing runs it', async () => {
+      const lists = await Promise.all([
+        read('local', withDefault('llama3.1:8b')),
+        read('local', withDefault('')),
+        read('local', ROWS),
+        read('local', withDefault('gpt-oss:120b-cloud', { enabled: false })),
+        read('open-source-cloud', withDefault('gpt-oss:120b-cloud')),
+      ]);
+
+      for (const { blockedModels } of lists) expect(blockedModels).toEqual([]);
+    });
+
+    it('lists what runs at the address of Ollama Cloud, whatever it is called', async () => {
+      const baseUrl = 'https://ollama.com/api';
+      const { blockedModels } = await read('local', withDefault('', { baseUrl }));
+
+      expect(blockedModels).toMatchObject([{ model: 'llama3.1:8b', use: 'default' }]);
+    });
+
+    it('stops retrieval when the index is made with it', async () => {
+      const settings = {
+        rag_enabled: true,
+        embedding_provider: 'ollama-local',
+        embedding_model: 'qwen3-embedding:cloud',
+      };
+      const result = await read('local', ROWS, settings);
+
+      expect(result.retrievalEmbeddingProviderId).toBe('ollama-local');
+      expect(result.blockedModels).toMatchObject([
+        { model: 'qwen3-embedding:cloud', use: 'retrieval' },
+      ]);
+    });
+
+    it('leaves retrieval alone when only the default model is one', async () => {
+      const settings = { rag_enabled: true, embedding_provider: 'ollama-local' };
+      const result = await read('local', withDefault('gpt-oss:120b-cloud'), settings);
+
+      expect(result.retrievalEmbeddingProviderId).toBeNull();
+    });
   });
 
   it('narrows the blocked list as the tier rises', async () => {

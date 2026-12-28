@@ -34,11 +34,14 @@ import {
   type ProviderConfig,
   type ProviderKind,
   exceedsPrivacyTier as exceedsTier,
+  isOllamaCloudModel,
+  modelPrivacyTier,
 } from '@team-x/shared-types';
 
 import { parseCompanySettings } from '../db/json-columns.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { type OllamaModelLocation, locateOllamaModel } from './ollama-models.js';
 import {
   DEFAULT_ANTHROPIC_ID,
   DEFAULT_OLLAMA_LOCAL_ID,
@@ -101,6 +104,13 @@ const ALLOWED_ALTERNATIVE: Record<PrivacyTier, string> = {
   'proprietary-cloud': 'a provider with a recognised privacy tier',
 };
 
+/** The way out when the provider is allowed and the model is not, by where the person fixes it. */
+const OTHER_MODEL = {
+  none: 'Choose a model that runs on your own server',
+  employee: 'For this employee, choose a model that runs on your own server',
+  retrieval: 'In Settings, Retrieval, choose an embedding model that runs on your own server',
+};
+
 function isPrivacyTier(value: string): value is PrivacyTier {
   return Object.hasOwn(PRIVACY_TIER_RANK, value);
 }
@@ -128,6 +138,8 @@ export class PrivacyTierViolationError extends Error {
     purpose: 'run' | 'embedding' | 'runtime';
     /** Why the provider ranks where it does, when that is not self-evident. */
     reason?: string;
+    /** Set when the provider is allowed and this model of it is not: why, in whole sentences. */
+    modelReason?: string;
   }) {
     const { provider, model, maxTier } = args;
     const providerTierName = isPrivacyTier(provider.privacyTier)
@@ -151,7 +163,9 @@ export class PrivacyTierViolationError extends Error {
           : 'Provider';
     const reason = args.reason ? ` ${args.reason}` : '';
     super(
-      `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${maxLabel}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
+      args.modelReason
+        ? `${args.modelReason} Settings, Privacy allows ${maxLabel}, so nothing was sent. ${OTHER_MODEL[args.remedyScope]}, or raise the privacy tier.`
+        : `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${maxLabel}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
     );
     this.name = 'PrivacyTierViolationError';
     this.providerId = provider.id;
@@ -167,6 +181,51 @@ export function exceedsPrivacyTier(
   maxTier: string,
 ): boolean {
   return exceedsTier(provider.privacyTier, maxTier);
+}
+
+/** A model that is about to get work, and what to say when it may not. */
+interface ModelUse {
+  provider: ProviderConfig;
+  model: string;
+  maxTier: string;
+  remedyScope: 'none' | 'employee' | 'retrieval';
+  purpose: 'run' | 'embedding';
+}
+
+/** Refuses a provider above the limit, and a model that its name or address puts above it. */
+function assertTierAllows(use: ModelUse): void {
+  const { provider, model, maxTier } = use;
+  if (exceedsPrivacyTier(provider, maxTier)) throw new PrivacyTierViolationError(use);
+  if (!exceedsTier(modelPrivacyTier(provider, model), maxTier)) return;
+  const modelReason = !model.trim()
+    ? `${provider.name} got no model name, so Team-X cannot tell where it would run.`
+    : isOllamaCloudModel(model)
+      ? `"${model}" of ${provider.name} counts as a cloud model, because its name says "cloud".`
+      : `${provider.name} has the address of Ollama's cloud, so "${model}" does not run on your own server.`;
+  throw new PrivacyTierViolationError({ ...use, modelReason });
+}
+
+/**
+ * The last look before work goes out, for every chat and every embedding. Under Local Only it also
+ * asks Ollama where the model runs, because a cloud model can have any name. Without a clear answer
+ * nothing goes out.
+ */
+async function assertMaySend(use: ModelUse, signal?: AbortSignal): Promise<void> {
+  assertTierAllows(use);
+  const { provider, model, maxTier } = use;
+  if (provider.kind !== 'ollama' || !exceedsTier('open-source-cloud', maxTier)) return;
+  const location = await locateOllamaModel(provider.baseUrl, model, signal);
+  if (location.at === 'server') return;
+  throw new PrivacyTierViolationError({
+    ...use,
+    modelReason: whyNotHere(`"${model}" of ${provider.name}`, location),
+  });
+}
+
+function whyNotHere(model: string, location: Exclude<OllamaModelLocation, { at: 'server' }>) {
+  if (location.at === 'unknown') return `Team-X cannot tell where ${model} runs. ${location.why}`;
+  const behind = [location.model, location.host && `at ${location.host}`].filter(Boolean).join(' ');
+  return `${model} is a cloud model under another name: ${behind}.`;
 }
 
 /**
@@ -247,26 +306,25 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
   const { providersService, secretsStore, companiesRepo, getMaxPrivacyTier } = deps;
 
   /**
-   * Refuse `provider` when it sits above Settings → Privacy's max tier.
-   * Runs after selection and BEFORE `buildStream`, so a refused provider
-   * never has its API key read or an SDK client constructed.
+   * The stream of `provider`, unless it or the model sits above Settings → Privacy's
+   * max tier. That is checked BEFORE `buildStream`, so a refused provider
+   * never has its API key read or an SDK client constructed, and again with
+   * every call, because the limit and what a name stands for can change.
    */
-  function assertPrivacyTierAllows(
+  async function buildAllowedStream(
     provider: ProviderConfig,
     model: string,
     remedyScope: 'none' | 'employee',
-  ): void {
-    if (getMaxPrivacyTier === undefined) return;
-    const maxTier = getMaxPrivacyTier();
-    if (exceedsPrivacyTier(provider, maxTier)) {
-      throw new PrivacyTierViolationError({
-        provider,
-        model,
-        maxTier,
-        remedyScope,
-        purpose: 'run',
-      });
-    }
+  ): Promise<ProviderStreamFn> {
+    if (getMaxPrivacyTier === undefined) return buildStream(provider, model);
+    const use = () =>
+      ({ provider, model, maxTier: getMaxPrivacyTier(), remedyScope, purpose: 'run' }) as const;
+    assertTierAllows(use());
+    const stream = await buildStream(provider, model);
+    return async function* (args) {
+      await assertMaySend(use(), args.signal);
+      yield* stream(args);
+    };
   }
 
   /**
@@ -380,16 +438,14 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
       );
     }
     const model = defaultModelFor(provider, args.model);
-    assertPrivacyTierAllows(provider, model, 'none');
-    const stream = await buildStream(provider, model);
+    const stream = await buildAllowedStream(provider, model, 'none');
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
   async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
     const provider = await pickConfigured(employee.providerPref, employee.companyId);
     const model = defaultModelFor(provider, employee.modelPref);
-    assertPrivacyTierAllows(provider, model, 'employee');
-    const stream = await buildStream(provider, model);
+    const stream = await buildAllowedStream(provider, model, 'employee');
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
@@ -608,16 +664,13 @@ export async function buildEmbedAdapter(args: {
     model: adapter.model,
     dimension: adapter.dimension,
     embed: async (texts: string[]): Promise<number[][]> => {
-      const maxTier = getMaxPrivacyTier();
-      if (exceedsPrivacyTier(config, maxTier)) {
-        throw new PrivacyTierViolationError({
-          provider: config,
-          model: args.model,
-          maxTier,
-          remedyScope: 'retrieval',
-          purpose: 'embedding',
-        });
-      }
+      await assertMaySend({
+        provider: config,
+        model: args.model,
+        maxTier: getMaxPrivacyTier(),
+        remedyScope: 'retrieval',
+        purpose: 'embedding',
+      });
       return adapter.embed(texts);
     },
   };

@@ -1,14 +1,17 @@
-import type { ProviderConfig } from '@team-x/shared-types';
+import { type ProviderConfig, exceedsPrivacyTier, modelPrivacyTier } from '@team-x/shared-types';
 import { useId } from 'react';
 
 import { useDefaultModel } from './use-default-model.js';
 
+import { Lamp } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Field } from '@/components/ui/field.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { useProviderModels } from '@/hooks/use-providers.js';
+import { usePrivacySettings } from '@/hooks/use-settings.js';
+import { PRIVACY_TIER_LABEL } from '@/lib/privacy-tiers.js';
 
 /** Hosted Ollama models worth offering even when the server does not list them. */
 const SUGGESTED_CLOUD_MODELS = [
@@ -26,7 +29,8 @@ const SUGGESTED_CLOUD_MODELS = [
 /**
  * Which model runs when an employee names none. `status` matters: a server
  * that refuses the request still answers with the configured default, and that
- * must not be offered as a model it was found to have.
+ * must not be offered as a model it was found to have. Models that the privacy
+ * tier refuses stay in the list, marked, so that nobody has to wonder where they are.
  */
 export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
   const id = useId();
@@ -35,6 +39,18 @@ export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
   const listing = modelsQuery.data;
   const installed = listing?.status === 'ok' ? listing.models : [];
   const suggested = SUGGESTED_CLOUD_MODELS.filter((model) => !installed.includes(model));
+  const maxTier = usePrivacySettings().data?.maxTier;
+  const isBlocked = (model: string) => {
+    const isRemote = listing?.remoteModels?.includes(model);
+    const tier = isRemote ? 'open-source-cloud' : modelPrivacyTier(provider, model);
+    return maxTier !== undefined && exceedsPrivacyTier(tier, maxTier);
+  };
+  const toOption = (model: string) => (
+    <option key={model} value={model} disabled={isBlocked(model)}>
+      {isBlocked(model) ? `${model} (blocked)` : model}
+    </option>
+  );
+  const isDefaultBlocked = Boolean(provider.defaultModel && isBlocked(provider.defaultModel));
 
   return (
     <div className="space-y-1">
@@ -58,21 +74,9 @@ export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
                 Choose
               </option>
               {installed.length > 0 ? (
-                <optgroup label="On this server">
-                  {installed.map((model) => (
-                    <option key={model} value={model}>
-                      {model}
-                    </option>
-                  ))}
-                </optgroup>
+                <optgroup label="On this server">{installed.map(toOption)}</optgroup>
               ) : null}
-              <optgroup label="Ollama Cloud">
-                {suggested.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </optgroup>
+              <optgroup label="Ollama Cloud">{suggested.map(toOption)}</optgroup>
             </NativeSelect>
             <Button
               size="sm"
@@ -85,6 +89,16 @@ export function OllamaModelFields({ provider }: { provider: ProviderConfig }) {
           </div>
         </Field>
       </div>
+      {maxTier && (isDefaultBlocked || suggested.some(isBlocked)) ? (
+        <div className="flex items-center justify-between gap-6">
+          <p className="max-w-[72ch] text-body-sm">
+            {isDefaultBlocked
+              ? `${provider.defaultModel} counts as a cloud model, so ${PRIVACY_TIER_LABEL[maxTier]} blocks it. Employees without a model of their own will refuse to run.`
+              : `Cloud models run on Ollama's servers, so ${PRIVACY_TIER_LABEL[maxTier]} blocks them.`}
+          </p>
+          <Lamp label="Blocked" tone={isDefaultBlocked ? 'fault' : 'off'} />
+        </div>
+      ) : null}
       <FormError error={error} />
     </div>
   );

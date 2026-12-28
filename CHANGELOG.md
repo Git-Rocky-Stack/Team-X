@@ -26,6 +26,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The palette says who a new ticket is assigned to** before you file it, and
   offers meetings by what they are about instead of by an internal id.
 
+### Security
+
+- **Local Only refuses Ollama's cloud models.** Ollama is a Local provider, and
+  the limit looked only at the provider. Models such as `gpt-oss:120b-cloud` run
+  on Ollama's servers, so v3.5.0 and v3.6.0 sent them the work under Local Only.
+  They now count as Open-Source Cloud, everywhere a model is used: chats,
+  tickets, delegation, meetings, Copilot, Enhanced AI, the command palette, the
+  search index and **Test connection**. Nothing is sent, and the message names
+  the model and says what to do.
+- **A cloud model under another name is found too.** Under Local Only, Team-X asks
+  the Ollama server where a model runs before each call, and sends nothing when
+  the answer is missing or unclear. Any model with `cloud` in its name counts as
+  a cloud model, and so does everything at the address `ollama.com`.
+- **Settings shows it before you run into it.** The model list of Ollama marks
+  what the limit blocks, and **Settings > Privacy** lists a cloud model that is a
+  provider's default or makes the search index.
+
 ### Documentation corrections
 
 - **Team-X needs macOS 13 or later.** The FAQ, quick start and troubleshooting

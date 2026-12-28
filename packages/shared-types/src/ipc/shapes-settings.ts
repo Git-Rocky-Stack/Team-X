@@ -42,7 +42,18 @@ export interface SettingsGetPrivacyResponse {
     privacyTier: PrivacyTier;
   }>;
   /**
-   * The RAG embedding provider's id when it is among `blockedProviders` (RAG
+   * Cloud models that an allowed provider would run, and that `maxTier` refuses: its default
+   * model, or the one retrieval embeds with. Judged by name and address; what is only known to
+   * the Ollama server is refused when it is called.
+   */
+  blockedModels: Array<{
+    providerId: string;
+    providerName: string;
+    model: string;
+    use: 'default' | 'retrieval';
+  }>;
+  /**
+   * The RAG embedding provider's id when the tier refuses it or its model (RAG
    * on): retrieval then runs without semantic search and indexing pauses.
    * Null when retrieval is unaffected.
    */

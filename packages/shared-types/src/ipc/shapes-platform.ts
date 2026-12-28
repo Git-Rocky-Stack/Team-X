@@ -324,6 +324,8 @@ export interface ListProviderModelsRequest {
 
 export interface ListProviderModelsResponse {
   models: string[];
+  /** Those of `models` that the server says it runs elsewhere, whatever they are called. */
+  remoteModels?: string[];
   /**
    * Reachability of the model source, so the settings UI can tell a benign
    * "Ollama not running" state apart from a genuine server-side failure:

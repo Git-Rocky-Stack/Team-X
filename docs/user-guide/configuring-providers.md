@@ -6,7 +6,7 @@ Team-X supports 9 LLM providers. This guide covers adding providers, setting pri
 
 | Provider | Privacy Tier | Notes |
 |----------|-------------|-------|
-| **Ollama** | Local | Runs on your machine. No data leaves your network. |
+| **Ollama** | Local | Runs on your machine, except for [Ollama's cloud models](#ollamas-cloud-models). |
 | **Anthropic** | Proprietary Cloud | Claude models (Opus, Sonnet, Haiku) |
 | **OpenAI** | Proprietary Cloud | GPT models |
 | **Google** | Proprietary Cloud | Gemini models |
@@ -59,19 +59,35 @@ Privacy tiers control which providers your agents are allowed to use. There are 
 
 | Tier | Data Location | Example Providers |
 |------|--------------|-------------------|
-| **Local** | Your machine only | Ollama |
-| **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks |
+| **Local** | Where your Local-tier providers run, normally your machine | Ollama |
+| **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks, Ollama's cloud models |
 | **Proprietary Cloud** | Third-party servers, proprietary models | Anthropic, OpenAI, Google |
 
 ### Setting a Privacy Maximum
 
 In **Settings > Privacy**, set the maximum allowed tier:
 
-- **Local Only**: agents use only models on this machine or your network, cannot open web pages, and reach an MCP server with a web address only on your network.
+- **Local Only**: agents use only providers in the Local tier and none of Ollama's cloud models, cannot open web pages, and reach an MCP server with a web address only on your network.
 - **Open-Source Cloud**: agents can use local or open-source cloud providers.
 - **All Providers**: agents can use any provider (default).
 
 The tier is enforced at call time for everything that reaches a model (employee runs, Copilot, Enhanced AI, meeting minutes, the command palette and retrieval embeddings) and for external runtime profiles: Codex, Claude Code, Cursor and command runtimes count as Proprietary Cloud, and an HTTP runtime counts as Local only when its address is on your local network. A provider above the tier is **refused, never silently swapped**: the run fails before any key is read, and the reason (which provider, which tiers, what to change) appears in the chat and on the timeline. **Provider access**, on the same tab, shows which configured providers your current tier blocks, so you can see the consequence before anything runs. If the refused provider is your retrieval embedding provider, chats keep ticket, goal, project and vault context but semantic search pauses until you choose an allowed embedding provider or raise the tier.
+
+### Ollama's cloud models
+
+Ollama also offers models that [run on its own servers](https://docs.ollama.com/cloud), such as `gpt-oss:120b-cloud`. What you send to one leaves your network. In Team-X they count as **Open-Source Cloud**, although Ollama itself is a Local provider.
+
+> **New after v3.6.0.** v3.5.0 and v3.6.0 check only the provider, so they send work to these models under Local Only. With those versions, choose models without `cloud` in the name, or [switch the cloud off in Ollama](https://docs.ollama.com/faq).
+
+Under **Local Only**, a call to a cloud model is refused before anything is sent, and the message names the model and says what to do. Team-X recognises them in three ways:
+
+- **By name.** Every model with `cloud` in its name counts as one, even if it runs on your computer.
+- **By address.** Everything at `ollama.com` counts as one.
+- **By asking Ollama.** A cloud model can have any name, for example after `ollama cp`. So before each call Team-X asks your Ollama server where the model runs. If the server does not say, nothing is sent.
+
+In **Settings > Providers**, the model list of Ollama marks them as **blocked**. **Settings > Privacy** lists a default model with a cloud name, and an embedding model that has one.
+
+Two things Team-X cannot see. For an **OpenAI-Compatible** provider that you put in the Local tier, only the name counts, so a cloud model under another name gets through. And an Ollama server at an address that is not `ollama.com` counts as yours, wherever it is.
 
 ## Native GGUF models (Models tab)
 

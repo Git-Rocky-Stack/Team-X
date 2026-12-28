@@ -1,5 +1,7 @@
 /** Ollama adapter, through its OpenAI-compatible API. Ollama needs no key. */
 
+import { isOllamaCloudModel } from '@team-x/shared-types';
+
 import type { ProviderStreamFn } from '../stream.js';
 import { withoutTrailingSlashes } from './embed-request.js';
 import { makeCompatStream } from './openai-compat.js';
@@ -22,13 +24,14 @@ export interface OllamaAdapterOptions {
 export function makeOllamaStream({ model, baseURL }: OllamaAdapterOptions): ProviderStreamFn {
   return makeCompatStream(
     'ollama',
-    { model, baseURL: `${toHost(baseURL ?? DEFAULT_HOST)}/v1` },
+    { model, baseURL: `${ollamaServer(baseURL)}/v1` },
     {
       maxOutputTokens: MAX_OUTPUT_TOKENS,
-      ...(/cloud/i.test(model ?? '') ? { maxStepsLimit: CLOUD_MAX_STEPS } : {}),
+      ...(isOllamaCloudModel(model) ? { maxStepsLimit: CLOUD_MAX_STEPS } : {}),
     },
   );
 }
 
-/** Settings store the address of Ollama's own API, which ends in `/api`. */
-const toHost = (baseURL: string) => withoutTrailingSlashes(baseURL).replace(/\/(api|v1)$/, '');
+/** The server that answers a chat. Settings store the address of its own API, which ends in `/api`. */
+export const ollamaServer = (baseURL = DEFAULT_HOST): string =>
+  withoutTrailingSlashes(baseURL).replace(/\/(api|v1)$/, '');

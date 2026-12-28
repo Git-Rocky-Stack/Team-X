@@ -3844,7 +3844,7 @@ Open **Settings → App → Performance**:
 | Tier | Data Location | Example Providers |
 |------|--------------|-------------------|
 | **Local Only** | Where your Local-tier providers run, normally your machine | Ollama |
-| **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks |
+| **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks, Ollama's cloud models |
 | **All Providers** | No limit, including proprietary models | Anthropic, OpenAI, Google |
 
 **Set Privacy Maximum:**
@@ -3852,6 +3852,7 @@ Open **Settings → App → Performance**:
 2. Every model call (runs, Copilot, Enhanced AI, minutes, the palette, retrieval embeddings, external runtimes) is checked at call time
 3. A refused provider is not swapped for another: the run fails with a reason naming the provider and the fix, shown in the chat and on the timeline
 4. Under **Local Only**, employees cannot open web pages, and an MCP server with a web address works only when it is on your network. After you raise the tier, switch such a server off and on to connect it again. A local MCP server is a program you allowed yourself: Team-X cannot see where it sends data
+5. Under **Local Only**, models that run on Ollama's servers are refused, such as `gpt-oss:120b-cloud`. This is new after v3.6.0, which sends work to them. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models)
 
 ### RAG Configuration
 
@@ -4307,7 +4308,7 @@ If issues persist:
 - Revoke unused authority
 
 **Use Privacy Tiers:**
-- Local Only: Maximum privacy, only providers in the Local tier
+- Local Only: Maximum privacy, only providers in the Local tier, and (new after v3.6.0) none of Ollama's cloud models
 - Open-Source Cloud: Community models, third-party servers
 - All Providers: Includes proprietary models; data leaves your machine
 
