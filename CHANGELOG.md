@@ -189,6 +189,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Autonomous** it starts at once. Servers you have already stay as they are. A name with
   invisible characters is refused, and the list shows them in the name of an older server.
 - **A server that you switch off or remove while it is still connecting does not run on.**
+- **MCP servers with names in Cyrillic, Chinese or Arabic are no longer taken for one.** Only
+  Latin letters and digits were compared, so a permission for one such server opened the tools
+  of all of them, and a denial of one closed them all. Now a permission or a denial counts for
+  the server it names. If you denied one and relied on that for others, deny them too.
 - **The question before a run that writes can no longer be skipped.** `command.execute`
   had a switch for that, `skipConfirmation`. Nothing in the app used it, and it is gone:
   once the question is asked, the run starts only when a person confirms it. Which

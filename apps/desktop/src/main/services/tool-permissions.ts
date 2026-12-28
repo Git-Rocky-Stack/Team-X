@@ -174,15 +174,25 @@ export function capabilitiesOf(toolName: string): ToolCapability[] {
   return found;
 }
 
+/** `Episodic Memory` and `episodic-memory` are the same name. In any script, so none is left out. */
+const spoken = (name: string) =>
+  name
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean)
+    .join(' ');
+
 function matches(
   rule: string,
   { toolName, serverName }: ToolRef,
   capabilities: readonly ToolCapability[],
 ): boolean {
-  if (rule === '*' || rule === toolName) return true;
-  const spoken = words(rule).join(' ');
-  if (serverName !== undefined && spoken === words(serverName).join(' ')) return true;
-  return capabilities.some((capability) => spoken === words(capability).join(' '));
+  if (rule === '*' || rule === toolName || rule === serverName) return true;
+  const said = spoken(rule);
+  // Nothing is left of a name without letters and digits, and nothing is like nothing.
+  if (!said) return false;
+  return [serverName ?? '', ...capabilities].some((name) => spoken(name) === said);
 }
 
 /**

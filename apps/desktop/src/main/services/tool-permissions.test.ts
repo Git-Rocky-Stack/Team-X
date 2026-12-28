@@ -112,6 +112,30 @@ describe('toolRefusal', () => {
     expect(refusal('query-docs', ['browse'], [], 'Context7')).toBe('not-allowlisted');
     expect(refusal('query-docs', [], ['context7'], 'Context7')).toBe('explicit-deny');
   });
+
+  // Until now nothing but Latin letters and digits counted, so all of these were one name.
+  it.each([
+    ['Cyrillic', '\u041F\u043E\u0433\u043E\u0434\u0430', '\u0424\u0430\u0439\u043B\u044B'],
+    ['Chinese', '\u5929\u6C14', '\u6587\u4EF6'],
+    ['Arabic', '\u0627\u0644\u0637\u0642\u0633', '\u0645\u0644\u0641\u0627\u062A'],
+    ['no letters', '\u2600', '\u2601'],
+    ['the same digit', '\u5929\u6C14 1', '\u6587\u4EF6 1'],
+    ['one letter that only looks Latin', 'Slack', '\u0405lack'],
+    ['an accent', 'Caf\u00E9', 'Caf'],
+  ])('keeps two servers apart: %s', (_name, one, other) => {
+    expect(refusal('query-docs', [one], [], one)).toBeNull();
+    expect(refusal('query-docs', [one], [], other)).toBe('not-allowlisted');
+    expect(refusal('query-docs', [other], [], one)).toBe('not-allowlisted');
+    expect(refusal('query-docs', [], [one], one)).toBe('explicit-deny');
+    expect(refusal('query-docs', [], [one], other)).toBeNull();
+  });
+
+  it('knows a server in another case or spelling, in any script', () => {
+    const name = '\u041C\u043E\u0439-\u0421\u043A\u043B\u0430\u0434';
+    const typed = '\u043C\u043E\u0439 \u0441\u043A\u043B\u0430\u0434';
+    expect(refusal('query-docs', [typed], [], name)).toBeNull();
+    expect(refusal('query-docs', [], [typed], name)).toBe('explicit-deny');
+  });
 });
 
 describe('pathArguments', () => {
