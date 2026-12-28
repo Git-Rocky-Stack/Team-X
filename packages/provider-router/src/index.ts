@@ -31,6 +31,7 @@ export {
   type EmbedAdapter,
   type EmbedTextFn,
 } from './embed.js';
+export { withoutTrailingSlashes } from './adapters/embed-request.js';
 export {
   makeOllamaEmbedAdapter,
   type OllamaEmbedAdapterOptions,

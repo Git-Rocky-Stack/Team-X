@@ -195,7 +195,7 @@ describe('external runtime adapters', () => {
       const resolved = adapters.createResolvedProvider({
         employee: makeEmployee(),
         profile,
-        localOnly,
+        checkPrivacy: async () => ({ localOnly }),
       });
       if (!resolved) throw new Error('expected http runtime adapter');
       for await (const _ of resolved.stream({ system: 's', messages: [] })) {

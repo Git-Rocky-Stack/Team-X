@@ -2,7 +2,7 @@ import { createEmbedText } from '@team-x/provider-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createEmbeddingFailureReporter } from './embedding-failure-reporter.js';
-import { PrivacyTierViolationError } from './provider-factory.js';
+import { PrivacyTierViolationError } from './privacy-guard.js';
 
 const privacyRefusal = new PrivacyTierViolationError({
   provider: { id: 'openai', name: 'OpenAI', privacyTier: 'proprietary-cloud' },

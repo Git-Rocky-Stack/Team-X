@@ -2,11 +2,11 @@
 
 import { createGroq } from '@ai-sdk/groq';
 
-import { requireText } from '../adapter-options.js';
+import { type RequestOptions, requireText } from '../adapter-options.js';
 import { makeSdkStream } from '../sdk-stream.js';
 import type { ProviderStreamFn } from '../stream.js';
 
-export interface GroqAdapterOptions {
+export interface GroqAdapterOptions extends RequestOptions {
   apiKey: string;
   /** Model id, e.g. `openai/gpt-oss-20b`. */
   model: string;
@@ -14,9 +14,9 @@ export interface GroqAdapterOptions {
 }
 
 export function makeGroqStream(options: GroqAdapterOptions): ProviderStreamFn {
-  const { apiKey, model, baseURL } = options;
+  const { apiKey, model, baseURL, fetch } = options;
   requireText('groq', 'apiKey', apiKey);
   requireText('groq', 'model', model);
 
-  return makeSdkStream({ model: createGroq({ apiKey, baseURL })(model) });
+  return makeSdkStream({ model: createGroq({ apiKey, baseURL, fetch })(model) });
 }

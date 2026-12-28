@@ -79,15 +79,27 @@ Ollama also offers models that [run on its own servers](https://docs.ollama.com/
 
 > **New after v3.6.0.** v3.5.0 and v3.6.0 check only the provider, so they send work to these models under Local Only. With those versions, choose models without `cloud` in the name, or [switch the cloud off in Ollama](https://docs.ollama.com/faq).
 
-Under **Local Only**, a call to a cloud model is refused before anything is sent, and the message names the model and says what to do. Team-X recognises them in three ways:
+Under **Local Only**, a request to a cloud model is refused before it leaves Team-X, and the message says what to do. Team-X recognises these models in three ways:
 
 - **By name.** Every model with `cloud` in its name counts as one, even if it runs on your computer.
-- **By address.** Everything at `ollama.com` counts as one.
-- **By asking Ollama.** A cloud model can have any name, for example after `ollama cp`. So before each call Team-X asks your Ollama server where the model runs. If the server does not say, nothing is sent.
+- **By address.** Everything at `ollama.com` counts as one, and so does a model at an address that Team-X cannot read.
+- **By asking the server.** A cloud model can have any name, for example after `ollama cp`. So before each request Team-X asks your Ollama server where the model runs. It first asks an **OpenAI-compatible** provider in the Local tier whether it is an Ollama. Without a clear answer the request is not sent.
+
+If your Ollama is behind a proxy, the proxy has to pass on `/api/version` and `/api/show` too, not only `/v1`. A server that is not an Ollama has to list its models at `/v1/models`. Under Local Only, Team-X does not follow a redirect of a Local provider either.
 
 In **Settings > Providers**, the model list of Ollama marks them as **blocked**. **Settings > Privacy** lists a default model with a cloud name, and an embedding model that has one.
 
-Two things Team-X cannot see. For an **OpenAI-Compatible** provider that you put in the Local tier, only the name counts, so a cloud model under another name gets through. And an Ollama server at an address that is not `ollama.com` counts as yours, wherever it is.
+### Lowering the limit while work is running
+
+Team-X checks every request against the limit of that moment, also the later requests of a turn with tools. So a lower limit stops a turn at its next request. If an employee had already used tools in that turn, the message names them, because what they did stays. This is new after v3.6.0, which checks only when a turn begins.
+
+A request that is already sent, and an external runtime that is already running, cannot be called back.
+
+### What Local Only cannot see
+
+- **A wrong label.** Apart from Ollama's cloud, Team-X takes your word for the tier that you choose when you add a provider. A provider for OpenAI that you add as Local still sends your work to OpenAI. Choose Local only for a server of your own.
+- **A server that passes work on.** A server at any address other than `ollama.com` counts as yours. If it is not an Ollama, only the name of the model and the address are checked, so Team-X does not notice a gateway that sends the work to a cloud.
+- **A program on your computer.** Employees can still use the shell and Git tools that you allow them, and local MCP servers. Team-X cannot see where such a program sends data.
 
 ## Native GGUF models (Models tab)
 

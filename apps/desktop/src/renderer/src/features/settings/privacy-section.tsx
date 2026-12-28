@@ -60,6 +60,10 @@ export function PrivacySection() {
               onChange={(next) => set('maxTier', next)}
               hint={TIERS.find((tier) => tier.value === privacy.maxTier)?.hint}
             />
+            <p className="max-w-[72ch] text-body-sm">
+              A lower tier stops the next request, but cannot call back one already sent or an
+              external runtime already running.
+            </p>
             <BlockedProviders privacy={privacy} />
           </>
         )}

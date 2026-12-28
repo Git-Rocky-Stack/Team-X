@@ -13,7 +13,8 @@ Release notes for Team-X, newest first. The full technical record, including eve
 
 These changes are in the source code. No release has them yet.
 
-- **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now nothing is sent to them, also when one has another name, and the message says which model it was and what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models).
+- **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now such a request is refused before it leaves Team-X, also when your Ollama server has the model under another name, and the message says what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models), and [what Local Only cannot see](./configuring-providers.md#what-local-only-cannot-see).
+- **A lower privacy limit stops a turn at its next request.** v3.6.0 checks the limit only when a turn begins. What is already sent, or already running, cannot be called back.
 - **Choosing between several matches in the command palette keeps the whole command**, and matches with the same name can be told apart.
 
 If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.

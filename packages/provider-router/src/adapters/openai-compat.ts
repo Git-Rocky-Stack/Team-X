@@ -5,11 +5,11 @@
 
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
-import { requireText } from '../adapter-options.js';
+import { type RequestOptions, requireText } from '../adapter-options.js';
 import { type SdkStreamSettings, makeSdkStream } from '../sdk-stream.js';
 import type { ProviderStreamFn } from '../stream.js';
 
-export interface OpenAICompatAdapterOptions {
+export interface OpenAICompatAdapterOptions extends RequestOptions {
   apiKey: string;
   /** Model id as the server knows it. */
   model: string;
@@ -31,13 +31,18 @@ export function makeKeyedCompatStream(
 
 export function makeCompatStream(
   name: string,
-  { apiKey, model, baseURL }: Omit<OpenAICompatAdapterOptions, 'apiKey'> & { apiKey?: string },
+  {
+    apiKey,
+    model,
+    baseURL,
+    fetch,
+  }: Omit<OpenAICompatAdapterOptions, 'apiKey'> & { apiKey?: string },
   settings: Omit<SdkStreamSettings, 'model'> = {},
 ): ProviderStreamFn {
   requireText(name, 'model', model);
   requireText(name, 'baseURL', baseURL);
 
   // Without includeUsage the server sends no token counts for a stream.
-  const provider = createOpenAICompatible({ name, apiKey, baseURL, includeUsage: true });
+  const provider = createOpenAICompatible({ name, apiKey, baseURL, fetch, includeUsage: true });
   return makeSdkStream({ ...settings, model: provider(model) });
 }

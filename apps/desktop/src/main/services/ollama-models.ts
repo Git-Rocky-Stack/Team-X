@@ -1,7 +1,4 @@
 /**
- * What an Ollama server says about its models: which ones it has, and where one runs
- * (`locateOllamaModel`, at the end).
- *
  * Graceful Ollama model lister.
  *
  * Queries an Ollama server's `/api/tags` endpoint and returns the
@@ -33,10 +30,7 @@
  * and is the user's only signal here.
  */
 
-import { ollamaServer } from '@team-x/provider-router';
 import type { ListProviderModelsResponse } from '@team-x/shared-types';
-
-import { parseRecord } from '../db/json-columns.js';
 
 /**
  * Transport-layer error codes that mean "the Ollama endpoint can't be
@@ -78,7 +72,7 @@ const UNREACHABLE_CODES = new Set([
  * or token into the application log. Falls back to a generic label when the
  * value can't be parsed as a URL.
  */
-function sanitizeEndpointForLog(rawUrl: string): string {
+export function sanitizeEndpointForLog(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     return `${parsed.origin}${parsed.pathname}`;
@@ -96,7 +90,7 @@ function sanitizeEndpointForLog(rawUrl: string): string {
  * sanitized. Replaces the known raw endpoint with its sanitized form, then
  * strips `user:pass@` userinfo from any other URL the text may still carry.
  */
-function redactUrlSecrets(text: string, rawUrl: string, safeUrl: string): string {
+export function redactUrlSecrets(text: string, rawUrl: string, safeUrl: string): string {
   return text
     .split(rawUrl)
     .join(safeUrl)
@@ -242,72 +236,4 @@ export async function listOllamaModels(
     );
     return { models: fallback, status: 'error', detail: safeMessage };
   }
-}
-
-/** A server that has the model at hand answers at once. */
-const LOCATE_TIMEOUT_MS = 10_000;
-
-/** Where a model runs: on the server that was asked, somewhere else, or nobody can say. */
-export type OllamaModelLocation =
-  | { at: 'server' }
-  | { at: 'elsewhere'; model: string | null; host: string | null }
-  | { at: 'unknown'; why: string };
-
-/**
- * Asks an Ollama server where it runs a model. The name does not always tell: `ollama cp` and a
- * Modelfile give a cloud model any name, and only the server knows what is behind it. It looks the
- * name up here as it does for a chat, and it loads nothing.
- *
- * Do not ask about a name that `isOllamaCloudModel` knows: Ollama passes that question on.
- *
- * Throws when the server cannot be reached, with the network error as the cause, so that a caller
- * treats it like a chat that did not get through.
- */
-export async function locateOllamaModel(
-  baseUrl: string | undefined,
-  model: string,
-  signal?: AbortSignal,
-): Promise<OllamaModelLocation> {
-  const url = `${ollamaServer(baseUrl)}/api/show`;
-  const timeout = AbortSignal.timeout(LOCATE_TIMEOUT_MS);
-  let response: Response;
-  let text: string;
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model }),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-    text = await response.text();
-  } catch (err) {
-    if (signal?.aborted) throw signal.reason;
-    const said = timeout.aborted
-      ? `no answer within ${LOCATE_TIMEOUT_MS / 1000} seconds`
-      : redactUrlSecrets(messageOf(err), url, sanitizeEndpointForLog(url));
-    throw new Error(`Team-X could not ask Ollama where "${model}" runs: ${said}.`, { cause: err });
-  }
-
-  if (response.status === 404) {
-    return { at: 'unknown', why: 'The Ollama server has no model of that name.' };
-  }
-  if (!response.ok) {
-    return { at: 'unknown', why: `The Ollama server answered with HTTP ${response.status}.` };
-  }
-  const shown = parseRecord(text);
-  if (!shown?.details) {
-    return { at: 'unknown', why: 'The Ollama server did not say where it runs that model.' };
-  }
-  const { remote_host: host, remote_model: remoteModel } = shown;
-  if (!host && !remoteModel) return { at: 'server' };
-  return { at: 'elsewhere', model: textOrNull(remoteModel), host: hostOf(host) };
-}
-
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const textOrNull = (value: unknown) => (typeof value === 'string' && value ? value : null);
-
-/** `ollama.com` for the `https://ollama.com:443` that Ollama reports. */
-function hostOf(address: unknown): string | null {
-  const text = textOrNull(address);
-  return text && URL.canParse(text) ? new URL(text).host : text;
 }

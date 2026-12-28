@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { PrivacyTierViolationError } from './privacy-guard.js';
 import {
-  PrivacyTierViolationError,
   type ProviderFactoryCompaniesRepo,
   type SecretsReader,
   buildEmbedAdapter,

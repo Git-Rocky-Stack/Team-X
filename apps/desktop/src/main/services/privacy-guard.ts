@@ -1,0 +1,204 @@
+/**
+ * Settings → Privacy at the place where work leaves the app.
+ *
+ * `guardedFetch` sends every request of a provider, so each one is held against the limit of that
+ * moment, not only the first of a turn.
+ */
+
+import {
+  PRIVACY_TIER_PROVIDER_LABEL,
+  PRIVACY_TIER_RANK,
+  type PrivacyTier,
+  type ProviderConfig,
+  addressPlace,
+  exceedsPrivacyTier as exceedsTier,
+  isOllamaCloudModel,
+  modelPrivacyTier,
+} from '@team-x/shared-types';
+
+import {
+  type ModelLocation,
+  RedirectedError,
+  fetchWithoutRedirects,
+  locateModel,
+} from './model-location.js';
+
+/** Max-tier names — mirror the Settings → Privacy option labels verbatim. */
+const MAX_TIER_LABEL: Record<PrivacyTier, string> = {
+  local: 'Local Only',
+  'open-source-cloud': 'Open-Source Cloud',
+  'proprietary-cloud': 'All Providers',
+};
+
+/** What the user can switch to instead, per max tier. */
+const ALLOWED_ALTERNATIVE: Record<PrivacyTier, string> = {
+  local: 'a local provider (Ollama)',
+  'open-source-cloud': 'a local or open-source cloud provider',
+  'proprietary-cloud': 'a provider with a recognised privacy tier',
+};
+
+/** The way out when the provider is allowed and the model is not, by where the person fixes it. */
+const OTHER_MODEL = {
+  none: 'Choose a model that runs on your own server',
+  employee: 'For this employee, choose a model that runs on your own server',
+  retrieval: 'In Settings, Retrieval, choose an embedding model that runs on your own server',
+};
+
+function isPrivacyTier(value: string): value is PrivacyTier {
+  return Object.hasOwn(PRIVACY_TIER_RANK, value);
+}
+
+const limitLabel = (maxTier: string) => MAX_TIER_LABEL[isPrivacyTier(maxTier) ? maxTier : 'local'];
+
+/**
+ * Thrown when Settings → Privacy's max tier forbids the provider a run (or an
+ * embedding call) resolved to. The message is user-facing — it reaches the
+ * dashboard verbatim through the orchestrator's `work.failed` path — so it
+ * names the provider, both tiers, and the two ways out. The structured fields
+ * let callers branch without parsing the message.
+ */
+export class PrivacyTierViolationError extends Error {
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly providerTier: string;
+  readonly maxTier: string;
+
+  constructor(args: {
+    /** The refused provider — or, for an external runtime profile, its stand-in. */
+    provider: Pick<ProviderConfig, 'id' | 'name' | 'privacyTier'>;
+    model: string;
+    maxTier: string;
+    /** Where the user fixes it — the employee (runs) or Settings → Retrieval (embeddings). */
+    remedyScope: 'none' | 'employee' | 'retrieval';
+    purpose: 'run' | 'embedding' | 'runtime';
+    /** Why the provider ranks where it does, when that is not self-evident. */
+    reason?: string;
+    /** The whole message, when it is not the tier of the provider that forbids the request. */
+    message?: string;
+  }) {
+    const { provider, model, maxTier } = args;
+    const providerTierName = isPrivacyTier(provider.privacyTier)
+      ? PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]
+      : 'Unclassified';
+    const alternative = isPrivacyTier(maxTier)
+      ? ALLOWED_ALTERNATIVE[maxTier]
+      : ALLOWED_ALTERNATIVE.local;
+    const scope =
+      args.remedyScope === 'employee'
+        ? ' for this employee'
+        : args.remedyScope === 'retrieval'
+          ? ' in Settings, Retrieval,'
+          : '';
+    const subject =
+      args.purpose === 'embedding'
+        ? 'Embedding provider'
+        : args.purpose === 'runtime'
+          ? 'Runtime profile'
+          : 'Provider';
+    const reason = args.reason ? ` ${args.reason}` : '';
+    super(
+      args.message ??
+        `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${limitLabel(maxTier)}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
+    );
+    this.name = 'PrivacyTierViolationError';
+    this.providerId = provider.id;
+    this.providerName = provider.name;
+    this.providerTier = provider.privacyTier;
+    this.maxTier = maxTier;
+  }
+}
+
+/** `true` when `provider` sits above `maxTier` — the shared, fail-closed rule. */
+export function exceedsPrivacyTier(
+  provider: Pick<ProviderConfig, 'privacyTier'>,
+  maxTier: string,
+): boolean {
+  return exceedsTier(provider.privacyTier, maxTier);
+}
+
+/** A model that is about to get work, and what to say when it may not. */
+export interface ModelUse {
+  provider: ProviderConfig;
+  model: string;
+  maxTier: string;
+  remedyScope: 'none' | 'employee' | 'retrieval';
+  purpose: 'run' | 'embedding';
+}
+
+/** Refuses a provider above the limit, and a model that its name or address puts above it. */
+export function assertTierAllows(use: ModelUse): void {
+  const { provider, model, maxTier } = use;
+  if (exceedsPrivacyTier(provider, maxTier)) throw new PrivacyTierViolationError(use);
+  if (!exceedsTier(modelPrivacyTier(provider, model), maxTier)) return;
+  throw modelRefusal(use, whyCloud(use));
+}
+
+function whyCloud({ provider, model }: ModelUse): string {
+  if (!model.trim()) {
+    return `${provider.name} got no model name, so Team-X cannot tell where it would run.`;
+  }
+  if (isOllamaCloudModel(model)) {
+    return `"${model}" of ${provider.name} counts as a cloud model, because its name says "cloud".`;
+  }
+  return addressPlace(provider.baseUrl) === 'unreadable'
+    ? `Team-X cannot read the address of ${provider.name}, so it cannot tell where "${model}" would run.`
+    : `${provider.name} has the address of Ollama's cloud, so "${model}" does not run on your own server.`;
+}
+
+const modelRefusal = (use: ModelUse, reason: string) =>
+  new PrivacyTierViolationError({
+    ...use,
+    message: `${reason} Settings, Privacy allows ${limitLabel(use.maxTier)}, so this request was not sent. ${OTHER_MODEL[use.remedyScope]}, or raise the privacy tier.`,
+  });
+
+/** Not that nothing was sent: the server got the request, and Team-X did not repeat it elsewhere. */
+const redirectRefusal = (use: ModelUse, { target }: RedirectedError) =>
+  new PrivacyTierViolationError({
+    ...use,
+    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, give the provider its address, or raise the privacy tier.`,
+  });
+
+function whyNotHere(model: string, location: Exclude<ModelLocation, { at: 'server' }>) {
+  if (location.at === 'unknown') return `Team-X cannot tell where ${model} runs. ${location.why}`;
+  const behind = [location.model, location.host && `at ${location.host}`].filter(Boolean).join(' ');
+  return `${model} is a cloud model under another name: ${behind}.`;
+}
+
+/** The kinds that a person runs a server of. The others have one place to run. */
+const OWN_SERVER_KINDS: ReadonlySet<string> = new Set(['ollama', 'custom-openai']);
+
+/**
+ * `fetch` for the work of one model. Each request is checked when it goes: every step of a turn
+ * with tools, and every time the AI SDK repeats one.
+ *
+ * Under Local Only it also asks the server where the model runs, because a cloud model can have
+ * any name, and it follows no redirect. Without a clear answer nothing goes out.
+ */
+export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof fetch {
+  return async (input, init) => {
+    const use = readUse();
+    assertTierAllows(use);
+    if (!exceedsTier('open-source-cloud', use.maxTier)) return fetch(input, init);
+
+    const { provider, model } = use;
+    try {
+      if (OWN_SERVER_KINDS.has(provider.kind)) {
+        const signal = init?.signal ?? undefined;
+        const location = await locateModel({ provider, model, apiKey, signal });
+        if (location.at !== 'server') {
+          throw modelRefusal(use, whyNotHere(`"${model}" of ${provider.name}`, location));
+        }
+      }
+      return await fetchWithoutRedirects(input, init);
+    } catch (err) {
+      throw err instanceof RedirectedError ? redirectRefusal(use, err) : err;
+    }
+  };
+}
+
+/** The refusal in an error of the AI SDK, which wraps one that stops a repeated request. */
+export function refusalIn(err: unknown): PrivacyTierViolationError | null {
+  if (err instanceof PrivacyTierViolationError) return err;
+  const last = (err as { lastError?: unknown } | null | undefined)?.lastError;
+  return last instanceof PrivacyTierViolationError ? last : null;
+}

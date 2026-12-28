@@ -216,6 +216,15 @@ describe('PrivacySection — blocked-provider readout', () => {
     await waitFor(() => expect(getPrivacy).toHaveBeenCalledTimes(2));
   });
 
+  it('says what a lower tier cannot stop', async () => {
+    renderSection();
+    expect(
+      await screen.findByText(
+        'A lower tier stops the next request, but cannot call back one already sent or an external runtime already running.',
+      ),
+    ).toBeVisible();
+  });
+
   it('does not promise that nothing leaves the machine', async () => {
     renderSection();
 

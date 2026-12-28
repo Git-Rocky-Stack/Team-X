@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { type PrivacyTier, isOllamaCloudModel, modelPrivacyTier } from './providers.js';
+import {
+  type PrivacyTier,
+  addressPlace,
+  isOllamaCloudModel,
+  modelPrivacyTier,
+} from './providers.js';
 
 const OLLAMA = { privacyTier: 'local' as PrivacyTier, baseUrl: 'http://localhost:11434/api' };
 
@@ -38,7 +43,19 @@ describe('modelPrivacyTier', () => {
     'https://a@b@ollama.com/api',
     'https://eu.ollama.com/api',
     'https://ollama.com\\api',
-    'ollama.com',
+    'https:/ollama.com/v1',
+    'https:ollama.com/v1',
+    'https:///ollama.com/v1',
+    'https:\\\\ollama.com/v1',
+    'https://ollama%2Ecom/v1',
+    'https://%6Fllama.com/v1',
+    'https://ollama\uFF0Ecom/v1',
+    'https://ollama\u3002com/v1',
+    'https://\uFF4Fllama.com/v1',
+    'https://ollama.com../v1',
+    'https://api.ollama.com./v1',
+    ' https://ollama.com/v1 ',
+    'https://ol\nlama.com/v1',
   ])('does not take a model at %s for a local one, whatever it is called', (baseUrl) =>
     expect(modelPrivacyTier({ privacyTier: 'local', baseUrl }, 'gpt-oss:120b')).toBe(
       'open-source-cloud',
@@ -50,10 +67,37 @@ describe('modelPrivacyTier', () => {
     'http://notollama.com.lan:11434',
     'http://localhost:11434/ollama.com',
     'http://myollama.com:11434',
+    'https://evilollama.com/v1',
+    'https://ollama.com.evil.lan/v1',
+    'https://ollama.com@box.lan/v1',
+    'http://box.lan/v1?via=//ollama.com',
+    'http://[::1]:11434',
     'http://ollama.company.lan:11434',
   ])('leaves %s alone, which is another server', (baseUrl) =>
     expect(modelPrivacyTier({ privacyTier: 'local', baseUrl }, 'gpt-oss:20b')).toBe('local'),
   );
+
+  // Nothing says where such a request would go, so it does not count as this computer.
+  it.each([
+    'ollama.com',
+    'localhost:11434',
+    '//localhost',
+    'http://',
+    '   ',
+    'file:///v1',
+    'http://a b',
+  ])('does not take %j, which is no web address, for a local server', (baseUrl) => {
+    expect(modelPrivacyTier({ privacyTier: 'local', baseUrl }, 'gpt-oss:20b')).toBe(
+      'open-source-cloud',
+    );
+    expect(addressPlace(baseUrl)).toBe('unreadable');
+  });
+
+  it('takes a missing address for this computer, which is where Ollama is by default', () => {
+    expect(addressPlace(undefined)).toBe('own-server');
+    expect(addressPlace('')).toBe('own-server');
+    expect(addressPlace('https:/ollama.com/v1')).toBe('ollama-cloud');
+  });
 
   it.each(['open-source-cloud', 'proprietary-cloud'] as const)(
     'never makes a provider in %s more private',

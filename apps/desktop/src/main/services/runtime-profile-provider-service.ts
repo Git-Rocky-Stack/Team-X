@@ -7,11 +7,8 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 
 import type { ExternalRuntimeAdapters } from './external-runtime-adapters.js';
 import { nonLocalHostReason } from './local-gguf/local-network.js';
-import {
-  PrivacyTierViolationError,
-  type ProviderFactory,
-  exceedsPrivacyTier,
-} from './provider-factory.js';
+import { PrivacyTierViolationError, exceedsPrivacyTier } from './privacy-guard.js';
+import type { ProviderFactory } from './provider-factory.js';
 import type { RuntimeProfilesService } from './runtime-profiles-service.js';
 
 /** How the refusal message names each external runtime kind. */
@@ -123,7 +120,8 @@ export function createRuntimeProfileProviderService(
    * Refuse `profile` when it runs above Settings → Privacy's max tier. Runs
    * after the adapter is built (building starts nothing — the stream is lazy)
    * and before it is handed to the orchestrator, so a refused runtime is
-   * never spawned or called.
+   * never spawned or called. The adapter asks again when the work goes out,
+   * because the limit can be lowered in between.
    */
   async function assertRuntimeAllowed(profile: RuntimeProfile): Promise<void> {
     if (getMaxPrivacyTier === undefined) return;
@@ -169,13 +167,17 @@ export function createRuntimeProfileProviderService(
 
     // When cloud is not allowed, whatever runs must stay on the LAN at the
     // socket, not just at classification time (see local-network-fetch.ts).
-    const localOnly =
-      getMaxPrivacyTier !== undefined &&
-      exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, getMaxPrivacyTier());
+    const checkPrivacy = async () => {
+      await assertRuntimeAllowed(profile);
+      const localOnly =
+        getMaxPrivacyTier !== undefined &&
+        exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, getMaxPrivacyTier());
+      return { localOnly };
+    };
     const adapted = externalRuntimeAdapters.createResolvedProvider({
       employee,
       profile,
-      localOnly,
+      checkPrivacy,
     });
     if (adapted) {
       await assertRuntimeAllowed(profile);

@@ -9,6 +9,7 @@
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { buildProviderTools } from '@team-x/provider-router';
 import {
   type PrivacyTier,
   SYSTEM_AGENT_ROLE_ID,
@@ -30,6 +31,7 @@ import { createTicketsRepo } from './db/repos/tickets.js';
 import { type TestDbHandle, makeTestDb } from './db/test-helpers.js';
 import type { HandlerContext } from './ipc/handlers/context.js';
 import { createProvidersDataHandlers } from './ipc/handlers/providers-data.js';
+import type { ResolveTools } from './orchestrator/contracts.js';
 import { createEventBus } from './orchestrator/event-bus.js';
 import { type ResolveProvider, buildOrchestrator } from './orchestrator/index.js';
 import { generateMeetingMinutes } from './orchestrator/meeting-minutes.js';
@@ -52,7 +54,8 @@ const SHOWN: Record<string, object> = {
   [RENAMED]: { details: {}, remote_model: 'gpt-oss:120b', remote_host: 'https://ollama.com:443' },
 };
 
-const REPLY = [
+type ReplyPart = { choices: object[]; usage?: object };
+const REPLY: ReplyPart[] = [
   { choices: [{ index: 0, delta: { role: 'assistant', content: '[]' }, finish_reason: null }] },
   { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
   { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } },
@@ -62,6 +65,8 @@ let ollama: Server;
 let address: string;
 /** Every request the stand-in got. */
 let got: Array<{ path: string; body: string }>;
+/** The parts of the next replies of the model. After these it says REPLY. */
+let replies: ReplyPart[][];
 /** Set by a test that wants /api/show to answer in its own way. */
 let show: ((model: string) => { status: number; body: string }) | null;
 
@@ -93,7 +98,7 @@ beforeAll(async () => {
         json(200, { embeddings: input.map(() => [1, 0, 0]) });
       } else if (path === '/v1/chat/completions') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        for (const part of REPLY) {
+        for (const part of replies.shift() ?? REPLY) {
           const chunk = {
             id: '1',
             object: 'chat.completion.chunk',
@@ -146,6 +151,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockReturnValue(undefined);
   vi.spyOn(console, 'error').mockReturnValue(undefined);
   got = [];
+  replies = [];
   show = null;
   profile = null;
   ctx = await makeTestDb();
@@ -204,7 +210,7 @@ const calcCost = () => '0.000000';
 const gate = { assertOpen: vi.fn(), isArchived: () => false, close: vi.fn() };
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-function orchestrator() {
+function orchestrator(resolveTools?: ResolveTools) {
   return buildOrchestrator({
     ...repos,
     bus: createEventBus({ repo: repos.eventsRepo }),
@@ -212,6 +218,7 @@ function orchestrator() {
     calcCost,
     resolveSystemPrompt: async () => 'You are Iris.',
     resolveProvider,
+    resolveTools,
     slots: 1,
   });
 }
@@ -483,7 +490,9 @@ describe('Local Only and the server that Ollama runs on', () => {
       .map(({ payloadJson }) => JSON.parse(payloadJson).error);
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain(`"${model}" of Ollama (Local)`);
-    expect(shown[0]).toMatch(/so nothing was sent\. For this employee, choose a model that runs/);
+    expect(shown[0]).toMatch(
+      /so this request was not sent\. For this employee, choose a model that runs/,
+    );
   });
 
   it('refuses the address of Ollama Cloud itself', async () => {
@@ -508,7 +517,8 @@ describe('Local Only and the server that Ollama runs on', () => {
     await new Promise((resolve) => closed.close(resolve));
     setProvider({ baseUrl: `http://127.0.0.1:${port}/api` });
     const told = await run('a chat with an employee', LOCAL);
-    expect(told).toMatch(/^Provider connection dropped/);
+    expect(told).toContain(`Team-X could not ask Ollama where "${LOCAL}" runs`);
+    expect(told).not.toContain('Local Only');
   });
 
   it('looks at the limit and the model again when the call goes out', async () => {
@@ -537,6 +547,56 @@ describe('Local Only and the server that Ollama runs on', () => {
     };
     await expect(ask()).rejects.toBe(reason);
     expect(got).toEqual([]);
+  });
+});
+
+describe('a turn that is under way when Local Only is chosen', () => {
+  const says = (toolName: string, text = ''): ReplyPart[] => {
+    const call = { id: toolName, type: 'function', function: { name: toolName, arguments: '{}' } };
+    const delta = { role: 'assistant', content: text, tool_calls: [{ index: 0, ...call }] };
+    return [
+      { choices: [{ index: 0, delta, finish_reason: null }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+      { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } },
+    ];
+  };
+
+  it('stops before the next request, and says why and which tools have run', async () => {
+    setLimit('open-source-cloud');
+    useModel(RENAMED);
+    replies = [says('read_file', 'Let me look.'), says('create_document'), says('read_file')];
+    const run = (toolName: string, last = false) => ({
+      name: toolName,
+      description: toolName,
+      inputSchema: { type: 'object', properties: {} },
+      execute: async () => {
+        if (last) setLimit('local');
+        return { success: true };
+      },
+    });
+    const tools = buildProviderTools([run('read_file'), run('create_document', true)]);
+    await expect(
+      orchestrator(async () => ({ tools, maxSteps: 5 })).enqueueChat({
+        threadId,
+        employeeId: iris,
+        userMessageId: messageId,
+      }),
+    ).rejects.toThrow('Local Only');
+
+    expect(sent()).toHaveLength(2);
+    const said = [
+      `"${RENAMED}" of Ollama (Local) is a cloud model under another name: gpt-oss:120b at ollama.com.`,
+      'Settings, Privacy allows Local Only, so this request was not sent.',
+      'For this employee, choose a model that runs on your own server, or raise the privacy tier.',
+      'Before that, this turn had used these tools, and what they did stays: read file, create document.',
+    ].join(' ');
+    expect(failedRun()).toBe(said);
+    const [shown] = repos.eventsRepo
+      .listByCompany(companyId, undefined, 20)
+      .filter(({ eventType }) => eventType === 'work.failed');
+    expect(JSON.parse(shown?.payloadJson ?? '{}').error).toBe(said);
+    const reply = repos.messagesRepo.listByThread(threadId).at(-1);
+    expect(reply?.content).toBe('Let me look.');
   });
 });
 
