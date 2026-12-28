@@ -50,7 +50,7 @@ The palette's step-log mode (introduced in M31) gains three new card kinds for w
 | `answer` | The final summary paragraph from the loop | Multi-paragraph markdown |
 | `error` | Budget exhausted, timeout, canceled, provider error, or tool error | Reason code + detail |
 
-The palette transitions through the same six states as the M31 read-side loop (`idle` / `streaming` / `complete` / `canceled` / `error` / `stopped`). Click **Open thread** in any terminal state to jump to the persisted transcript, listed under **Copilot** in Chat.
+The palette transitions through the same three states as the M31 read-side loop (**Working**, **Done**, and **Stopped**). Click **Open thread** in any terminal state to jump to the persisted transcript, listed under **Copilot** in Chat.
 
 ## The Three Write-Side Tools
 

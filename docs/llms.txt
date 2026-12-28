@@ -143,7 +143,7 @@ These are the only global shortcuts (see docs/user-guide/keyboard-shortcuts.md);
 ### Platform Support
 
 - **Windows:** Windows 10/11 (64-bit)
-- **macOS:** macOS 11+ (Big Sur or later)
+- **macOS:** macOS 13+ (Ventura or later)
 - **Linux:** Ubuntu 20.04+, Debian 11+
 
 ---

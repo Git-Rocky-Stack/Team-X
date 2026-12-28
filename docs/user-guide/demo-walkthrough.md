@@ -76,8 +76,9 @@ meetings) and back-loads the headline Phase 5 capabilities
 - Every mutation journaled in the Audit tab with an event name, a
   timestamp, and a payload summary.
 
-Nothing leaves your laptop. No cloud sync, no telemetry, no
-phone-home. Everything persists in the local SQLite database +
+No cloud sync, no telemetry, no phone-home. With a local model, your
+prompts stay on your laptop; a cloud provider or a remote MCP server
+receives what is sent to it. Everything persists in the local SQLite database +
 filesystem vault under `%APPDATA%/Team-X/` (Windows) or
 `~/Library/Application Support/Team-X/` (macOS) or
 `~/.config/Team-X/` (Linux).

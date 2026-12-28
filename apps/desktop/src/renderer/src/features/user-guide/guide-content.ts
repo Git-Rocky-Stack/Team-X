@@ -311,7 +311,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'terms',
         items: [
-          { term: 'Local Only', text: 'Models on this machine. Nothing leaves it.' },
+          { term: 'Local Only', text: 'Local-tier providers, such as Ollama on this machine.' },
           {
             term: 'Open-Source Cloud',
             text: 'Local models, and cloud services that run open models.',

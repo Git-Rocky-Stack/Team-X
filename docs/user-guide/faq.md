@@ -30,7 +30,7 @@ Team-X is a desktop application that provides an AI-powered workforce. You hire 
 **System Requirements:**
 
 - **Windows:** Windows 10/11 (64-bit)
-- **macOS:** macOS 11+ (Big Sur or later)
+- **macOS:** macOS 13+ (Ventura or later)
 - **Linux:** Ubuntu 20.04+, Debian 11+, or comparable distributions
 - **RAM:** 8GB minimum, 16GB recommended
 - **Disk Space:** 500MB for application, additional space for workspace data
@@ -266,12 +266,12 @@ The Task Planner is an AI-powered tool that **decomposes large projects into tic
 You: "Build a React dashboard with user authentication"
 
 Task Planner proposes, and each ticket is created when you approve it:
-├── #1: Design dashboard mockups (Designer)
-├── #2: Set up React project (Full Stack Engineer)
-├── #3: Implement authentication (Backend Engineer)
-├── #4: Build dashboard components (Frontend Developer)
-├── #5: Write tests (QA Engineer)
-└── #6: Deploy to production (DevOps Engineer)
+├── Design dashboard mockups (Designer)
+├── Set up React project (Full Stack Engineer)
+├── Implement authentication (Backend Engineer)
+├── Build dashboard components (Frontend Developer)
+├── Write tests (QA Engineer)
+└── Deploy to production (DevOps Engineer)
 ```
 
 ### Can I cancel a running agent?
@@ -406,14 +406,11 @@ The defaults are produced by `membershipCapabilitiesForRole()` in `operator-acce
 
 **Troubleshooting steps:**
 
-1. **Check system requirements:** Windows 10+, macOS 11+, or supported Linux
+1. **Check system requirements:** Windows 10+, macOS 13+, or supported Linux
 2. **Restart the application:** Close and reopen Team-X
 3. **Reinstall:** Download the latest installer from the [releases page](https://github.com/Git-Rocky-Stack/Team-X/releases)
 
-**Still not working?** Contact support with logs:
-- Windows: `%APPDATA%/Team-X/logs`
-- macOS: `~/Library/Application Support/Team-X/logs`
-- Linux: `~/.config/Team-X/logs`
+**Still not working?** Open an issue at [github.com/Git-Rocky-Stack/Team-X/issues](https://github.com/Git-Rocky-Stack/Team-X/issues) with your operating system, the Team-X version, what you did, and any error text you see. Team-X does not write a log file.
 
 ### My Linux AppImage won't start. What do I do?
 
@@ -588,9 +585,9 @@ Yes, backups are the primary path because they round-trip cleanly, but you can a
    - **macOS:** Drag Team-X from Applications to Trash
    - **Linux:** Use your distro's package manager, or remove the AppImage / .deb you installed
 3. Optionally remove local data:
-   - **Windows:** `%APPDATA%\Team-X` and `%LOCALAPPDATA%\Team-X`
+   - **Windows:** `%APPDATA%\Team-X`
    - **macOS:** `~/Library/Application Support/Team-X`
-   - **Linux:** `~/.config/Team-X` and `~/.local/share/Team-X`
+   - **Linux:** `~/.config/Team-X`
 4. Provider API keys persist in your OS keychain (keytar). To remove them: Windows Credential Manager → search "Team-X"; macOS Keychain Access → search "Team-X"; Linux Secret Service / `secret-tool`.
 
 There is no remote data to delete; Team-X never had any.

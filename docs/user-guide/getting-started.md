@@ -49,9 +49,9 @@ Team-X is designed to work fully offline with local models. The recommended setu
    ```bash
    ollama pull llama3.1:8b
    ```
-4. In Team-X, open **Settings > Providers** and switch Ollama **on**
+4. In Team-X, open **Settings > Providers** and check that **Ollama (Local)** is switched **on**
 
-Team-X auto-detects Ollama at `http://127.0.0.1:11434`.
+Team-X adds that provider at `http://localhost:11434` on first launch, already switched on. It does not search for Ollama: press **Test connection** to see whether it answers.
 
 ## Your First Conversation
 

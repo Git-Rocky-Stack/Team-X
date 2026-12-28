@@ -248,21 +248,21 @@
 
 #### `call_meeting`
 
-**Purpose:** Start a live meeting with multiple employee participants
+**Purpose:** Start a live meeting
 
 **Examples:**
-- "All-hands with the engineering team"
-- "Call a meeting with Sarah and Mike"
+- "Call a meeting about the launch"
+- "All-hands about the Q3 roadmap"
 - "Meeting: design review for the dashboard"
 
 **Entities extracted:**
-- Participants (required): "engineering team" → resolves to multiple employees
-- Agenda (optional): "design review" → sets meeting agenda
+- Agenda (required): "design review" → sets meeting agenda
+- Participants are not read. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**
 
 **Flow:**
 1. Intent classified as `call_meeting`
-2. Participants resolved (ambiguous = prompt to select)
-3. Meeting started, all participants notified
+2. Agenda extracted (missing = prompt to add it)
+3. Meeting started with that employee
 4. The **Meetings** lamp at the bottom of the window turns blue
 
 #### `end_meeting`

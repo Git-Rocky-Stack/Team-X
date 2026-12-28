@@ -6,7 +6,7 @@ The Command Palette is Team-X's natural-language command surface. Instead of cli
 
 - **One keystroke**: `Ctrl+K` (Windows / Linux) or `Cmd+K` (macOS) opens the palette from any view
 - **15 intents**: covers the full spectrum of org operations: hire, fire, promote, assign, create, close, reopen, project, goal, meeting, status, navigation, vault search, and a fallback to the conversational agent
-- **Local-first**: classification runs through your configured LLM provider; with Ollama on the local privacy tier, nothing leaves your machine
+- **Local-first**: classification runs through your configured LLM provider; with a model that Ollama runs on this computer, nothing leaves it
 - **Destructive-action gate**: fire, close, end-meeting, and promote require an explicit confirm click before the IPC fires
 - **History + audit**: every executed command is written to history (recallable with `ArrowUp`) and appended to the audit log as a `command.executed` event
 
@@ -37,7 +37,7 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 | `reopen_ticket` | "Reopen the login bug", "The login bug is back. Reopen it" |
 | `create_project` | "Start a project called Onboarding Redesign", "New project for Q2 launch" |
 | `create_goal` | "Add a goal: ship MVP by end of quarter", "Set a goal for 99.9% uptime" |
-| `call_meeting` | "All-hands with the engineering team", "Call a meeting with Sarah and Mike about the launch" |
+| `call_meeting` | "Call a meeting about the launch", "All-hands about the Q3 roadmap" |
 | `end_meeting` | "End the meeting", "Wrap up the all-hands" |
 | `check_status` | "What is everyone working on?", "Show me the team's status" |
 | `show_view` | "Take me to projects", "Open the audit log" |
@@ -45,6 +45,8 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 | `complex_request` | "Why is the frontend team behind schedule?", "Plan the next sprint based on open tickets" |
 
 `complex_request` is the catch-all: anything ambiguous, multi-step, or below the confidence threshold gets routed to the conversational agent (M31's agentic loop). You will never get a hard "I don't understand" response; you will get a thoughtful one.
+
+`call_meeting` reads only what the meeting is about. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**.
 
 File creation is handled by employee execution tools, not by a dedicated palette intent. Ask an employee in chat or on a ticket for deliverables such as Markdown briefs, XLSX trackers, DOCX reports, or PPTX updates. Created files appear in the employee workspace and, when vault storage is available, in **Files** and **Autonomy > Artifacts**.
 
@@ -63,17 +65,17 @@ The gate is enforced in main-process code (`CommandService.execute` rejects with
 
 ## Ambiguous Matches
 
-If the entity resolver finds 2-5 candidates for a name or reference, the palette asks you to pick:
+If the entity resolver finds more than one match for a name or reference, the palette asks you to pick:
 
-- "Sarah" with two Sarahs in the org → palette shows both, you click one
-- "the auth bug" matching three open tickets → palette ranks by FTS5 relevance and shows the top three
+- "Sarah" with two Sarahs in the org → palette shows both, you click one. If both have the same full name, it adds the job title, and the date they were hired if the title is the same too
+- "the auth bug" matching three tickets → palette shows all three (it never shows more than five)
 - "frontend engineer" matching multiple roles in the catalog → palette lists the role names
 
-Use `ArrowDown` / `ArrowUp` to navigate the candidate list, `Enter` to select. If no match is found, the palette returns `not_found` and you can refine the input or use a more specific reference (e.g., `#42` for tickets, full names for employees).
+Use `ArrowDown` / `ArrowUp` to navigate the candidate list, `Enter` to select. Your choice takes the place of the unclear words, and the rest of the command stays as you typed it. When the palette cannot tell which words those are, it leaves the text alone, still uses your choice, and says which one you chose. Editing the command ends the choice, and the palette asks again. Nothing runs until you go on from there. If no match is found, the palette returns `not_found` and you can refine the input or use a more specific reference (e.g., words exactly as they stand in a ticket's title, full names for employees).
 
 ## History
 
-Every successful command is written to history (last 20, FIFO) and persisted in the `settings` key-value store. Recall:
+Every command that runs is written to history (last 20 per workspace, FIFO), whether it succeeds or fails, and persisted in the `command_history` table. Recall:
 
 - Open the palette with empty input
 - Press `ArrowUp` to cycle through your last 20 commands, newest first
@@ -106,16 +108,16 @@ Slash commands bypass NLU entirely: no LLM call, instant navigation. Use them wh
 
 ## Troubleshooting
 
-**"It didn't understand me."** Below the 0.5 confidence threshold, the classifier falls back to `complex_request` and routes the input to the conversational agent. The agent will either complete the multi-step request or ask a clarifying question. If you want a deterministic intent resolution, rephrase using a verb the classifier recognizes ("hire", "fire", "assign", "create", "close", "call", "end", "show", "find").
+**"It didn't understand me."** Below the confidence threshold (0.5, or 0.8 for the four destructive intents), the classifier falls back to `complex_request` and routes the input to the conversational agent. The agent will either complete the multi-step request or ask a clarifying question. If you want a deterministic intent resolution, rephrase using a verb the classifier recognizes ("hire", "fire", "assign", "create", "close", "call", "end", "show", "find").
 
-**"I want more intents."** The 15-intent set is intentionally tight; it covers the deterministic operations Team-X exposes today. New intents land alongside new IPC handlers (M31 adds the agentic loop, M32 adds RAG-on-vault). For org-specific commands, contribute to the role pack or wait for the M31 plugin surface.
+**"I want more intents."** The 15-intent set is intentionally tight; it covers the deterministic operations Team-X exposes today. New intents land alongside new IPC handlers. There is no way to add your own without changing the source.
 
-**"The classifier is slow."** Classification cost depends on the configured provider. Local Ollama on a modest CPU can take 1-3 seconds for the first call, faster on subsequent calls (model stays warm). Cloud providers (Anthropic, OpenAI) typically respond in 200-500ms. If latency matters, configure a fast model in the `'balanced'` tier in Settings > Providers.
+**"The classifier is slow."** Classification cost depends on the configured provider. Local Ollama on a modest CPU can take 1-3 seconds for the first call, faster on subsequent calls (model stays warm). Cloud providers (Anthropic, OpenAI) typically respond in 200-500ms. If latency matters, choose a faster default model for that provider in Settings > Providers.
 
 **"I get malformed JSON errors."** Smaller local models (Ollama 8B parameter range) occasionally produce invalid JSON. The classifier retries once with a "your previous output was not valid JSON" nudge, then falls back to `complex_request`. Switch to a larger model or a cloud provider for higher reliability.
 
 ## Privacy
 
-The classifier runs through your company's system-agent provider, the same resolution path as every other model call, so Settings → Privacy applies: if that provider is above your max tier it is refused and the command goes to the agentic loop unclassified (which is held to the same tier). Your text never leaves your machine unless your tier allows a cloud provider. Classification gives up after 15 seconds, and is skipped for a company over a budget hard cap; either way the command still runs through the agentic loop.
+The classifier runs through your company's system-agent provider, the same resolution path as every other model call, so Settings → Privacy applies: if that provider is above your max tier it is refused and the command goes to the agentic loop unclassified (which is held to the same tier). Under **Local Only**, your text goes only to a provider in the Local tier. Classification gives up after 15 seconds, and is skipped for a company over a budget hard cap; either way the command still runs through the agentic loop.
 
 No phone-home. No analytics. No third-party telemetry. The command palette honors invariant #7, same as the rest of the app.

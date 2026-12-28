@@ -108,8 +108,8 @@ Vault files are stored at:
 
 | Platform | Path |
 |----------|------|
-| Windows | `%APPDATA%\Team-X\team-x\companies\<company>\vault\` |
-| macOS | `~/Library/Application Support/Team-X/team-x/companies/<company>/vault/` |
-| Linux | `~/.config/Team-X/team-x/companies/<company>/vault/` |
+| Windows | `%APPDATA%\Team-X\companies\<company>\vault\` |
+| macOS | `~/Library/Application Support/Team-X/companies/<company>/vault/` |
+| Linux | `~/.config/Team-X/companies/<company>/vault/` |
 
 Files are organized by SHA256 prefix to prevent filename collisions and distribute storage evenly.

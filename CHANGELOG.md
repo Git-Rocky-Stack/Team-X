@@ -26,6 +26,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The palette says who a new ticket is assigned to** before you file it, and
   offers meetings by what they are about instead of by an internal id.
 
+### Documentation corrections
+
+- **Team-X needs macOS 13 or later.** The FAQ, quick start and troubleshooting
+  guides said macOS 11. The Electron version in `apps/desktop/package.json`
+  runs on Ventura and up.
+- **Folders that were wrong.** The vault is in `Team-X/companies`, and
+  `mcp-allowlist.json` is in `Team-X/team-x`. On macOS and Linux the cache is
+  inside the data folder. The app writes no log file, so the FAQ no longer asks
+  for one. `BUILD_GUIDE.md` names the data folder the app uses.
+- **What leaves your computer.** The guides said that data never leaves it. A
+  cloud provider or a remote MCP server receives what is sent to it, and Local
+  Only allows the providers in the Local tier. The in-app guide says so too.
+- **Nothing detects Ollama.** The first launch adds an Ollama (Local) provider,
+  switched on, and **Test connection** shows whether it answers.
+- **The command palette guide** used ticket numbers, which do not exist, and
+  named the wrong place for the command history. A meeting called from the
+  palette starts with one employee, whoever the command names.
+- **The agentic loop guide** listed two known issues that are fixed, tool
+  arguments that do not exist and six states where the app shows three. It said
+  the loop cannot write; it also has the three planning tools.
+- **The integration guide** said that a skill from GitHub is pinned to a commit,
+  and that an MCP server can poll `events.list`. Neither is so.
+- **The Copilot guide** gave the wrong reason why it cannot plan or delegate:
+  the app never gives it those tools.
+
 ## [3.6.0] - 2026-12-27
 
 The interface is rebuilt as Solid State, and permissions, budgets, backups and

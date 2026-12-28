@@ -6,6 +6,8 @@
 
 ## Executive Summary
 
+> Ticket numbers such as #1 are labels for this story. Team-X itself does not number tickets.
+
 This scenario demonstrates knowledge transfer between operators during shift changes or transitions. Proper handoffs ensure operational continuity, prevent information loss, and maintain team morale.
 
 **Scenario Context:** An operator (Rocky) is handing off operational responsibility to a backup operator for a 2-week vacation. The handoff must cover all aspects: workspace state, active issues, routines, and upcoming work.

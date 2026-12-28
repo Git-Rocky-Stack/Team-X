@@ -46,7 +46,7 @@
 
 4. **Check system requirements:**
    - **Windows:** Windows 10/11 (64-bit)
-   - **macOS:** macOS 11+ (Big Sur or later)
+   - **macOS:** macOS 13+ (Ventura or later)
    - **Linux:** Ubuntu 20.04+, Debian 11+
 
 **Still not working?** Try the portable version (no installation required).
@@ -66,8 +66,8 @@
    ```
    Delete cache directory:
    - Windows: %APPDATA%/Team-X/Cache
-   - macOS: ~/Library/Caches/Team-X
-   - Linux: ~/.cache/Team-X
+   - macOS: ~/Library/Application Support/Team-X/Cache
+   - Linux: ~/.config/Team-X/Cache
    ```
 
 2. **Update graphics drivers:**

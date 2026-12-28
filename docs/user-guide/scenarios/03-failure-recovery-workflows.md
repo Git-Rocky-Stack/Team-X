@@ -6,6 +6,8 @@
 
 ## Executive Summary
 
+> Ticket numbers such as #1 are labels for this story. Team-X itself does not number tickets.
+
 This scenario demonstrates diagnosing and resolving runtime failures in Team-X. Despite robust governance, failures occur: providers disconnect, external runtimes crash, routines stall, and data pipelines clog. This playbook shows how to identify root causes, execute recovery procedures, and implement preventive measures.
 
 **Scenario Context:** A workspace running 12 employees experiences cascading failures during a heavy workload period. Multiple agentic loops stall, routines stop creating work, and Copilot surfaces critical operational insights.

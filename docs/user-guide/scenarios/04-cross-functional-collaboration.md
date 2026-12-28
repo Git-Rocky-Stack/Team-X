@@ -6,6 +6,8 @@
 
 ## Executive Summary
 
+> Ticket numbers such as #1 are labels for this story. Team-X itself does not number tickets.
+
 This scenario demonstrates how design, frontend, and backend teams coordinate on a complex feature requiring tight collaboration across functional boundaries. Cross-functional work in Team-X relies on proper participant management, ticket dependencies, and clear handoffs.
 
 **Scenario Context:** The team is building a "Real-Time Collaboration Panel" for Team-X itself, a feature that requires simultaneous work across design, frontend, and backend with multiple dependencies.

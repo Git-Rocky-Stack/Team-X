@@ -26,8 +26,8 @@ Team-X is your AI-powered workforce desktop application. Hire AI employees with 
 1. Visit [github.com/Git-Rocky-Stack/Team-X/releases](https://github.com/Git-Rocky-Stack/Team-X/releases)
 2. Select your operating system:
    - **Windows 10/11:** Download `Team-X-<version>-Setup-x64.exe`
-   - **macOS 11+ (Intel):** Download `Team-X-<version>-x64.dmg`
-   - **macOS 11+ (Apple Silicon):** Download `Team-X-<version>-arm64.dmg`
+   - **macOS 13+ (Intel):** Download `Team-X-<version>-x64.dmg`
+   - **macOS 13+ (Apple Silicon):** Download `Team-X-<version>-arm64.dmg`
    - **Linux:** Download `Team-X-<version>-x86_64.AppImage` (or `Team-X-<version>-amd64.deb`)
 
 ### Install

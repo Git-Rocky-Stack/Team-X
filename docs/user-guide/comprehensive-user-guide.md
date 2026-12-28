@@ -56,7 +56,7 @@ You'll immediately see the Dashboard, with both employees in the **Team** rail o
 
 1. Click **Settings** in the left rail; it opens on the **Providers** tab
 2. Switch **Ollama** on (if you have Ollama installed locally)
-   - Team-X auto-detects Ollama at `http://127.0.0.1:11434`
+   - Team-X adds **Ollama (Local)** at `http://localhost:11434` on first launch, already switched on. It does not search for Ollama: press **Test connection** to see whether it answers
    - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider
 3. Click **Configure**, then **Test connection**
 4. Your API key is stored in your OS keychain, never in plain text
@@ -106,7 +106,7 @@ Team-X treats AI agents like **employees**, not chatbots. Each employee:
 | One-off prompts | Durable tickets and projects |
 | No organization | Full org chart with hierarchy |
 | What happens in the chat | Everything is audited |
-| Cloud-only | Local-first, your data never leaves |
+| Cloud-only | Local-first: your data is stored on your computer, and a cloud provider you choose receives the prompts and context sent to it |
 | Generic assistants | Role-specialized experts |
 
 ### The Architecture
@@ -1014,21 +1014,21 @@ When troubleshooting, use multiple subviews together:
 
 #### `call_meeting`
 
-**Purpose:** Start a live meeting with multiple employee participants
+**Purpose:** Start a live meeting
 
 **Examples:**
-- "All-hands with the engineering team"
-- "Call a meeting with Sarah and Mike"
+- "Call a meeting about the launch"
+- "All-hands about the Q3 roadmap"
 - "Meeting: design review for the dashboard"
 
 **Entities extracted:**
-- Participants (required): "engineering team" → resolves to multiple employees
-- Agenda (optional): "design review" → sets meeting agenda
+- Agenda (required): "design review" → sets meeting agenda
+- Participants are not read. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**
 
 **Flow:**
 1. Intent classified as `call_meeting`
-2. Participants resolved (ambiguous = prompt to select)
-3. Meeting started, all participants notified
+2. Agenda extracted (missing = prompt to add it)
+3. Meeting started with that employee
 4. The **Meetings** lamp at the bottom of the window turns blue
 
 #### `end_meeting`
@@ -3732,7 +3732,7 @@ Access via **Settings → Extensions**.
 
 Team-X starts only programs you have listed, by full path. A bare name such as `npx` is refused, because it could resolve to someone else's program.
 
-1. Open `mcp-allowlist.json` in the Team-X data folder (`%APPDATA%\Team-X` on Windows)
+1. Open `mcp-allowlist.json` in the Team-X data folder (`%APPDATA%\Team-X\team-x` on Windows, `~/Library/Application Support/Team-X/team-x` on macOS, `~/.config/Team-X/team-x` on Linux)
 2. Add the program:
 
 ```json
@@ -3843,7 +3843,7 @@ Open **Settings → App → Performance**:
 
 | Tier | Data Location | Example Providers |
 |------|--------------|-------------------|
-| **Local Only** | Your machine only | Ollama |
+| **Local Only** | Where your Local-tier providers run, normally your machine | Ollama |
 | **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks |
 | **All Providers** | No limit, including proprietary models | Anthropic, OpenAI, Google |
 
@@ -4307,7 +4307,7 @@ If issues persist:
 - Revoke unused authority
 
 **Use Privacy Tiers:**
-- Local Only: Maximum privacy, models on this machine only
+- Local Only: Maximum privacy, only providers in the Local tier
 - Open-Source Cloud: Community models, third-party servers
 - All Providers: Includes proprietary models; data leaves your machine
 

@@ -143,7 +143,7 @@ Filter the Audit tab on `copilot.*` to see the analyzer's full lifecycle. Every 
 - **Append-only event stream.** Every analyze, insight, dismiss, and expire surfaces on the bus
 - **Zero phone-home.** No new network surface, no external metrics, no update-check piggyback. Same posture as the rest of the app
 - **Cross-company isolation.** Each company runs its own timer + its own event window. Insights never cross workspaces
-- **No write-side authority.** The Copilot has zero ability to create tickets, fire employees, end meetings, or call write-side tools. Its `tools_denied` list locks out the M32 planner tools at composition root, and its role card's `decision_authority: advisory` is the human-readable form of the same constraint
+- **No write-side authority.** The Copilot has zero ability to create tickets, fire employees, end meetings, or call write-side tools. The app never gives it the M32 planner tools: they are left out of its tool set at composition root, and its role card's `decision_authority: advisory` is the human-readable form of the same constraint
 
 ## Example Cycle
 

@@ -225,7 +225,7 @@ await invoke('extensions.installGithubSkill', {
 });
 ```
 
-GitHub-source Skills are pinned by commit at install time. To update, reinstall.
+Team-X reads the files at the branch, tag, or commit in the address, or at the default branch when the address names none. It keeps its own copy, and records which commit the branch or tag pointed to. To update, reinstall.
 
 ### Assignment
 
@@ -336,7 +336,7 @@ const json = await invoke('audit.export', {
 });
 ```
 
-For continuous streaming (rather than periodic export), poll `audit.list` with the highest `eventId` from the previous batch and the appropriate `fromMs` cursor. The audit log is append-only; events never mutate or disappear.
+For continuous streaming (rather than periodic export), poll `audit.list` with `fromMs` set to the `createdAt` of the newest event you have, and skip the events whose `id` you already hold. It returns the newest events first, 100 at a time unless you set `limit`; use `offset` for the rest. Like every channel in this guide, it can only be called from inside the app. The audit log is append-only; events never mutate or disappear.
 
 ---
 
@@ -366,7 +366,7 @@ For operator-facing backup walkthrough, see [Backup and restore](../user-guide/b
 ## What is intentionally not here
 
 - **No native GitHub, GitLab, Slack, Discord, Jira, or Notion integration.** Anyone can build any of these as an MCP server, and several community MCP servers exist for GitHub, Slack, and a handful of others. Team-X itself ships no first-party SaaS connectors.
-- **No outbound webhooks to external services.** The `events.dashboard` stream is renderer-only inside the desktop process. To relay events outside the process, use the audit-log export, or build an MCP server that polls `events.list`.
+- **No outbound webhooks to external services.** The `events.dashboard` stream is renderer-only inside the desktop process. To relay events outside the process, use the audit-log export. An MCP server cannot read them: `events.list` is a channel inside the app.
 - **No "Connect to X" OAuth flow.** Team-X never asks for third-party credentials and never holds OAuth tokens on your behalf. If an MCP server needs credentials, it manages them inside its own config and environment.
 - **No managed cloud bridge.** Even with the optional `cloud.linkWorkspace` linkage, traffic does not relay through a remote server; the linkage is a metadata pointer.
 - **No SaaS-style API rate limits, quotas, or usage caps imposed by Team-X.** The only limits in play are the ones your AI provider imposes (Anthropic rate limit, OpenAI tier, etc) and the budget policies you configure locally via `budgets.createPolicy`.
