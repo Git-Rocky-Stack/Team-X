@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCompaniesRepo } from '../db/repos/companies.js';
 import { createExtensionsRepo } from '../db/repos/extensions.js';
 import { createMcpServersRepo, seedDefaultMcpServers } from '../db/repos/mcp-servers.js';
+import { createSettingsRepo } from '../db/repos/settings.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createExtensionsRegistryService } from '../services/extensions-registry-service.js';
 
@@ -52,6 +53,7 @@ describe('a new MCP server', () => {
   let ctx: TestDbHandle;
   let companyId: string;
   let autonomyMode: ExtensionsAutonomyMode;
+  let readMode: () => { autonomyMode: ExtensionsAutonomyMode };
   let host: ReturnType<typeof fakeHost>;
   let mcpServersRepo: ReturnType<typeof createMcpServersRepo>;
   let registry: ReturnType<typeof createExtensionsRegistryService>;
@@ -70,13 +72,14 @@ describe('a new MCP server', () => {
       mcpServersRepo,
     });
     autonomyMode = 'balanced';
+    readMode = () => ({ autonomyMode });
     host = fakeHost();
     api = createIpcHandlers({
       companiesRepo,
       mcpHost: host,
       mcpServersRepo,
       extensionsRegistry: registry,
-      settingsRepo: { getExtensions: () => ({ autonomyMode }) },
+      settingsRepo: { getExtensions: () => readMode() },
       bus,
     } as unknown as IpcHandlerDeps);
   });
@@ -202,6 +205,54 @@ describe('a new MCP server', () => {
 
       expect(host.connectToServer).toHaveBeenCalledTimes(1);
       expect([...host.connected.keys()]).toEqual([serverId]);
+    });
+  });
+
+  describe('when the setting for new extensions', () => {
+    const start = async () => {
+      for (const add of Object.values(ways)) await add();
+    };
+
+    it.each([
+      ['is no JSON', 'autonomous'],
+      ['is half saved', '"autonomous'],
+      ['is written in another way', '"Autonomous"'],
+      ['is a list', '["autonomous"]'],
+      ['is empty', 'null'],
+      ['is no mode', '"everything"'],
+    ])('%s, it waits', async (_what, stored) => {
+      const settings = createSettingsRepo(ctx.db);
+      settings.seedDefaults();
+      readMode = settings.getExtensions;
+      settings.setExtensions({ autonomyMode: 'autonomous' });
+      await ways['a program']();
+      expect(host.connectToServer).toHaveBeenCalledTimes(1);
+      host.connectToServer.mockClear();
+
+      ctx.raw.run("UPDATE settings SET value_json = ? WHERE key = 'extensions_autonomy_mode'", [
+        stored,
+      ]);
+      await start();
+      expect(host.connectToServer).not.toHaveBeenCalled();
+      const servers = await api.mcpList({ companyId });
+      expect(servers.map((server) => server.enabled)).toEqual([true, false, false, false]);
+    });
+
+    it('is not there, it waits', async () => {
+      readMode = createSettingsRepo(ctx.db).getExtensions;
+      await start();
+      expect(host.connectToServer).not.toHaveBeenCalled();
+      const servers = await api.mcpList({ companyId });
+      expect(servers.map((server) => server.enabled)).toEqual([false, false, false]);
+    });
+
+    it('cannot be read at all, nothing is added', async () => {
+      readMode = () => {
+        throw new Error('disk I/O error');
+      };
+      for (const add of Object.values(ways)) await expect(add()).rejects.toThrow('disk I/O error');
+      expect(host.connectToServer).not.toHaveBeenCalled();
+      expect(await api.mcpList({ companyId })).toEqual([]);
     });
   });
 
