@@ -381,7 +381,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not. Restart Team-X also after you choose another one, or switch off or remove that one: until then the old one still gets them.',
+        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not, and also of a .env file. Restart Team-X also after you choose another one, or switch off or remove that one: until then the old one still gets them.',
       },
       {
         kind: 'paragraph',
@@ -655,7 +655,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'callout',
         title: 'Give them the material',
-        text: 'Attach files from the vault so employees work from the real text. Their provider or runtime gets the last four text files, about 1,200 tokens in all. They cannot read PDF, Word, Excel or images. A model can be fooled by orders inside a file: keep files from strangers away from employees who may open web pages or run commands.',
+        text: 'Attach files from the vault so employees work from the real text. Their provider or runtime gets the last four text files, about 1,200 tokens in all. They cannot read PDF, Word, Excel or images, and of a .env file they get only the name. A model can be fooled by orders inside a file: keep files from strangers away from employees who may open web pages or run commands.',
       },
     ],
     taskIds: ['ticket-queue-reviewed'],

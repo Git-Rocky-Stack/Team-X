@@ -94,8 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pages or run commands. PDF, Word, Excel and images are named, not read. The text
   is the one from the upload. **This sends more than before:** the text goes to the
   provider or runtime that does the work of that employee, within your privacy
-  limit, also for files you attached earlier. `.log` files, and files such as
-  `production.env`, count as text. The ticket says so under **Files**. Taking a
+  limit, also for files you attached earlier. `.log` files count as text, so take
+  off what must not be sent. **Of a `.env` file, such as `production.env`, only the
+  name is sent**, because it can hold passwords, and it takes none of the four
+  places. The ticket says so under **Files**. Taking a
   file off counts from the next turn on; answers that quote it stay. A proactive
   scan, which asks an employee about a ticket nobody has, gets neither names nor
   texts. Files that are not attached stay
@@ -104,8 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is looked up or sent until you choose an embedding provider and a model and restart
   Team-X. Then messages, meeting minutes, tickets, goals, projects and files, with their
   names and text, go to that provider, and employees and the Copilot can get passages of
-  any file in the workspace, attached to a ticket or not. This is how it was before. The
-  settings, the guides and the README did not say it.
+  any file in the workspace, attached to a ticket or not, and also of a `.env` file. This is
+  how it was before. The settings, the guides and the README did not say it.
 - **What you delete leaves the search index.** A file, goal or project that was deleted
   while Retrieval was off stayed in it, and once Retrieval was on again, employees and the
   Copilot could still be given its text. A deletion now always reaches the index, and

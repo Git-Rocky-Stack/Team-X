@@ -99,16 +99,17 @@ The next time an employee works on the ticket, they are given:
 
 - **The names** of the attached files, up to ten
 - **The text** of the last four that are text: plain text, Markdown, CSV, JSON, XML, YAML, common code files and logs
+- **Only the name** of a `.env` file, such as `production.env` or `.env.local.txt`. It can hold passwords, so its text does not go along, and it takes none of the four places. Retrieval is another matter, see below
 
 All texts together take up about 1,200 tokens. Longer ones are cut, and the employee is told which. PDF, Word, Excel and images cannot be read: the employee is given the name and is told so. The same goes for a file that is no longer in the vault folder, or when that folder does not answer within two seconds.
 
 **Who gets them:** only employees who work in the ticket itself. When a proactive scan asks an employee about a ticket that nobody has, neither the names nor the texts go along.
 
-**Where the text goes:** with the work, to the provider or runtime of this employee. Your privacy limit applies as always. Look at what is in a file before you attach it: `.log` files, and files such as `production.env`, count as text.
+**Where the text goes:** with the work, to the provider or runtime of this employee. Your privacy limit applies as always. Look at what is in a file before you attach it, and remove what must not be sent: `.log` files count as text.
 
 **Orders inside a file:** the names and the text are marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. A model can still be fooled. Do not attach a file from a stranger to a ticket of an employee who may open web pages or run commands. Say in the ticket or in a comment what to do with a file.
 
-**Files that are not attached:** Team-X gives their text to no employee, unless you set up Retrieval. The command palette and the Copilot can get the names of files that match a search. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the names and text of all vault files go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached or not.
+**Files that are not attached:** Team-X gives their text to no employee, unless you set up Retrieval. The command palette and the Copilot can get the names of files that match a search. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the names and text of all vault files go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached or not. **That includes the text of `.env` files.**
 
 Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off. What an employee was already given is not taken back: answers that quote the file stay in the conversations and in the search index.
 
