@@ -231,6 +231,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tickets, delegation, meetings, Copilot, Enhanced AI, the command palette, the
   search index and **Test connection**. Such a request is refused before it
   leaves Team-X, and the message says what to do.
+- **Only Ollama and OpenAI-compatible providers can be Local.** Every kind of provider
+  could be added as Local, also OpenAI or Anthropic. Then Local Only let its work go
+  out, and budgets counted it at $0. Now a provider of another kind that you saved as
+  Local counts as what it is: Groq, Together and Fireworks as Open-Source Cloud, the
+  others as Proprietary Cloud. **Its work can stop after the update:** Local Only refuses
+  it, and what it costs from now on counts against your budgets, so a cap can be
+  reached. Work from before stays at $0. Without an API key it no longer counts as set
+  up. If it was a server of your own, add it again as OpenAI-compatible, which can still
+  be Local.
 - **A cloud model under another name is found too.** Under Local Only, Team-X asks
   the Ollama server where a model runs before each request, and sends nothing when
   the answer is missing or unclear. It also asks an OpenAI-compatible provider in the
@@ -257,8 +266,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tier Local if it is your own server. Switch it on: a new provider starts
   switched off. Choose it under **Retrieval** on the same tab, restart Team-X, and
   press **Rebuild** under **Search index**.
-- **The guide says what Local Only cannot see**, such as a cloud provider that was
-  added as Local. See
+- **The guide says what Local Only cannot see**, such as an OpenAI-compatible provider
+  at the address of a company that was added as Local. See
   [Configuring Providers](docs/user-guide/configuring-providers.md#what-local-only-cannot-see).
 - **Settings shows it before you run into it.** The model list of Ollama marks
   what the limit blocks, and **Settings > Privacy** lists a cloud model that is a

@@ -5,7 +5,12 @@
  */
 import '@/components/console/test-setup';
 
-import type { PrivacyTier, ProviderConfig } from '@team-x/shared-types';
+import {
+  type PrivacyTier,
+  type ProviderConfig,
+  canBeLocal,
+  providerPrivacyTier,
+} from '@team-x/shared-types';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -304,6 +309,46 @@ describe('adding a provider', () => {
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Work account' } });
     fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'openai' } });
     expect(dialog.getByLabelText('Name')).toHaveValue('Work account');
+  });
+
+  it('offers Local only for a kind that a person can run', async () => {
+    const dialog = await openDialog();
+    const tiers = () =>
+      within(dialog.getByLabelText('Privacy tier'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+    const choose = (kind: string) =>
+      fireEvent.change(dialog.getByLabelText('Type'), { target: { value: kind } });
+
+    for (const { value } of PROVIDER_KINDS) {
+      choose(value);
+      const offersLocal = value === 'ollama' || value === 'custom-openai';
+      expect(tiers(), value).toEqual([
+        ...(offersLocal ? ['Local'] : []),
+        'Open-Source Cloud',
+        'Proprietary Cloud',
+      ]);
+    }
+  });
+
+  it('does not keep Local when the type changes to one that cannot be', async () => {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'ollama' } });
+    expect(dialog.getByLabelText('Privacy tier')).toHaveValue('local');
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'openai' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add provider' }));
+    await waitFor(() =>
+      expect(bridge.add).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'openai', privacyTier: 'proprietary-cloud' }),
+      ),
+    );
+  });
+
+  it('starts a kind that cannot be Local on the tier it is read as', () => {
+    for (const { value, defaultTier } of PROVIDER_KINDS) {
+      if (canBeLocal(value)) continue;
+      expect(defaultTier, value).toBe(providerPrivacyTier(value, 'local'));
+    }
   });
 
   // OpenRouter resells proprietary models; starting it a tier lower would let

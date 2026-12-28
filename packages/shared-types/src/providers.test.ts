@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   type PrivacyTier,
   addressPlace,
+  canBeLocal,
   isOllamaCloudModel,
   isUnreadableProviderId,
   modelPrivacyTier,
+  providerPrivacyTier,
 } from './providers.js';
 
 const OLLAMA = { privacyTier: 'local' as PrivacyTier, baseUrl: 'http://localhost:11434/api' };
@@ -108,6 +110,36 @@ describe('modelPrivacyTier', () => {
       expect(modelPrivacyTier({ privacyTier }, '')).toBe(privacyTier);
     },
   );
+});
+
+describe('providerPrivacyTier', () => {
+  it.each(['ollama', 'custom-openai'])('lets %s be Local, wherever its address is', (kind) => {
+    expect(canBeLocal(kind)).toBe(true);
+    expect(providerPrivacyTier(kind, 'local')).toBe('local');
+  });
+
+  it.each([
+    ['anthropic', 'proprietary-cloud'],
+    ['openai', 'proprietary-cloud'],
+    ['google', 'proprietary-cloud'],
+    ['openrouter', 'proprietary-cloud'],
+    ['groq', 'open-source-cloud'],
+    ['together', 'open-source-cloud'],
+    ['fireworks', 'open-source-cloud'],
+    ['a-kind-of-tomorrow', 'proprietary-cloud'],
+    ['constructor', 'proprietary-cloud'],
+  ])('takes %s that says Local for %s', (kind, tier) => {
+    expect(canBeLocal(kind)).toBe(false);
+    expect(providerPrivacyTier(kind, 'local')).toBe(tier);
+  });
+
+  it('leaves every other choice as it was saved', () => {
+    for (const kind of ['ollama', 'custom-openai', 'openai', 'groq']) {
+      for (const saved of ['open-source-cloud', 'proprietary-cloud'] as const) {
+        expect(providerPrivacyTier(kind, saved), `${kind} ${saved}`).toBe(saved);
+      }
+    }
+  });
 });
 
 describe('isUnreadableProviderId', () => {

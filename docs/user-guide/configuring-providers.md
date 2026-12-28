@@ -23,7 +23,7 @@ Team-X supports 9 LLM providers. This guide covers adding providers, setting pri
 3. Choose the **Type** and give it a **Name**
 4. Enter your **API key**, if the provider needs one
 5. Check the rest:
-   - **Privacy tier**: filled in for you; change it if your setup differs
+   - **Privacy tier**: filled in for you; change it if your setup differs. Only Ollama and OpenAI-compatible providers can be Local
    - **Server address** and **Default model** (for OpenAI-compatible endpoints)
 6. Click **Add provider**
 7. Switch it on with the switch beside its name: a new provider starts switched off
@@ -122,7 +122,7 @@ A request that is already sent, and an external runtime that is already running,
 
 ### What Local Only cannot see
 
-- **A wrong label.** Apart from Ollama's cloud, Team-X takes your word for the tier that you choose when you add a provider. A provider for OpenAI that you add as Local still sends your work to OpenAI. Choose Local only for a server of your own.
+- **A wrong label.** Apart from Ollama's cloud, Team-X takes your word for the tier of an **OpenAI-Compatible** provider. One with the address of a company that you add as Local still sends your work to that company. Choose Local only for a server of your own. No other kind but Ollama can be Local: one that you added as Local in v3.6.0 or before counts as what it is, a cloud provider.
 - **A server that passes work on.** A server at any address other than `ollama.com` counts as yours. If it is not an Ollama, only the name of the model and the address are checked, so Team-X does not notice a gateway that sends the work to a cloud.
 - **A program on your computer.** Employees can still use the shell and Git tools that you allow them, and local MCP servers. Team-X cannot see where such a program sends data.
 

@@ -2,6 +2,7 @@ import {
   PRIVACY_TIER_PROVIDER_LABEL,
   type PrivacyTier,
   type ProviderKind,
+  canBeLocal,
 } from '@team-x/shared-types';
 import { useState } from 'react';
 
@@ -33,6 +34,7 @@ export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps
   const addProvider = useAddProvider();
   const [form, setForm] = useState(EMPTY_FORM);
   const kind = PROVIDER_KINDS.find((entry) => entry.value === form.kind);
+  const tiers = TIERS.filter(([value]) => value !== 'local' || canBeLocal(form.kind));
   const baseUrl = kind?.needsBaseUrl ? form.baseUrl.trim() : '';
   const defaultModel = kind?.needsBaseUrl ? form.defaultModel.trim() : '';
   const canSubmit =
@@ -168,7 +170,7 @@ export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps
           value={form.privacyTier}
           onChange={(event) => setForm({ ...form, privacyTier: event.target.value as PrivacyTier })}
         >
-          {TIERS.map(([value, label]) => (
+          {tiers.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>

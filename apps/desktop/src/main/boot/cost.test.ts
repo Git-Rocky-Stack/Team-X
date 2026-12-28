@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { providers } from '../db/schema.js';
+import { makeTestDb } from '../db/test-helpers.js';
+import { createProvidersService } from '../services/providers.js';
+import type { SecretsStore } from '../services/secrets.js';
+
 import { createCallPricing, createPriceKnowledge } from './cost.js';
 
 const prices = createPriceKnowledge((id) => id === 'lan-provider');
@@ -48,5 +53,29 @@ describe('createCallPricing', () => {
     for (const provider of ['lan-provider', 'runtime:codex-cli']) {
       expect(calcCost({ provider, model: 'claude-sonnet-4-6', ...usage })).toBe('0.000000');
     }
+  });
+});
+
+describe('a provider that was added as Local', () => {
+  it('has the price of its model, unless a person can run it', async () => {
+    const ctx = await makeTestDb();
+    for (const kind of ['anthropic', 'custom-openai']) {
+      const row = { id: `my-${kind}`, name: kind, kind, privacyTier: 'local', enabled: true };
+      ctx.db.insert(providers).values(row).run();
+    }
+    const service = createProvidersService(ctx.db, {} as SecretsStore);
+    const saved = createPriceKnowledge((id) => service.get(id)?.privacyTier === 'local');
+    const price = (provider: string) =>
+      createCallPricing(saved)({
+        provider,
+        model: 'claude-sonnet-4-6',
+        promptTokens: 1000,
+        completionTokens: 1000,
+      });
+
+    expect(price('my-anthropic')).toBe('0.018000');
+    expect(price('my-custom-openai')).toBe('0.000000');
+    expect(saved.isPriceKnown('my-anthropic', 'model-from-next-year')).toBe(false);
+    ctx.close();
   });
 });

@@ -28,6 +28,7 @@ import type { TeamXDb } from './db/client.js';
 import { HUMAN_USER_ID } from './db/human-user.js';
 import { createPendingDelegationsRepo } from './db/repos/pending-delegations.js';
 import { createTicketsRepo } from './db/repos/tickets.js';
+import { providers as providersTable } from './db/schema.js';
 import { type TestDbHandle, makeTestDb } from './db/test-helpers.js';
 import type { HandlerContext } from './ipc/handlers/context.js';
 import { createProvidersDataHandlers } from './ipc/handlers/providers-data.js';
@@ -867,6 +868,54 @@ describe('the other limits', () => {
       expect(got.map(({ path }) => path)).toEqual(['/v1/chat/completions', '/api/embed']);
     },
   );
+});
+
+describe('a provider in the cloud that somebody added as Local', () => {
+  const save = (kind: string, config: object) =>
+    ctx.db
+      .insert(providersTable)
+      .values({
+        id: 'mine',
+        name: 'Mine',
+        kind,
+        configJson: JSON.stringify(config),
+        privacyTier: 'local',
+        enabled: true,
+      })
+      .run();
+  const chat = () => {
+    repos.employeesRepo.updateProfile({
+      employeeId: iris,
+      providerPref: 'mine',
+      modelPref: 'gpt-5',
+    });
+    const turn = { threadId, employeeId: iris, userMessageId: messageId };
+    return orchestrator().enqueueChat(turn).catch(messageOf);
+  };
+
+  it('gets nothing under Local Only', async () => {
+    save('openai', {});
+    cloudKey = 'key';
+    const elsewhere = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+    await expect(chat()).resolves.toContain(
+      'Provider "Mine (gpt-5)" is Proprietary Cloud-tier, but ',
+    );
+    expect(elsewhere).not.toHaveBeenCalled();
+  });
+
+  // The guide says so: Team-X takes the word of the person for these.
+  it('gets the work when it is OpenAI-compatible', async () => {
+    const base = address.replace('/api', '/v1');
+    save('custom-openai', { baseUrl: base });
+    const send = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+      String(input) === `${base}/models`
+        ? Response.json({ object: 'list', data: [{ id: 'gpt-5' }] })
+        : send(input, init),
+    );
+    await chat();
+    expect(sent().map(({ path }) => path)).toContain('/v1/chat/completions');
+  });
 });
 
 describe('Test connection', () => {

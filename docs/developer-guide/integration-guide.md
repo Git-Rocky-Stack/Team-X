@@ -98,7 +98,7 @@ await invoke('providers.add', {
   }),
 });
 
-// Custom OpenAI-compatible (vLLM, llama.cpp server, LM Studio)
+// Custom OpenAI-compatible (vLLM, llama.cpp server, LM Studio). Besides `ollama`, only this kind can be `local`
 await invoke('providers.add', {
   name: 'Local vLLM',
   kind: 'custom-openai',

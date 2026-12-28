@@ -289,7 +289,7 @@ Yes, in two places:
 
 ### What providers does Team-X support?
 
-Nine, spanning all three privacy tiers. The tier shown is each provider's default; you can change it per provider in Settings.
+Nine, spanning all three privacy tiers. The tier shown is each provider's default. You can choose another one when you add a provider, but only Ollama and OpenAI-compatible ones can be Local.
 
 | Provider | Default privacy tier | Notes |
 |----------|----------------------|-------|

@@ -68,6 +68,34 @@ export function exceedsPrivacyTier(providerTier: string, maxTier: string): boole
   return providerRank > maxRank;
 }
 
+/** Where the kinds run that nobody can run themselves. */
+const CLOUD_KIND_TIER: Readonly<
+  Record<Exclude<ProviderKind, 'ollama' | 'custom-openai'>, PrivacyTier>
+> = {
+  anthropic: 'proprietary-cloud',
+  openai: 'proprietary-cloud',
+  google: 'proprietary-cloud',
+  openrouter: 'proprietary-cloud',
+  groq: 'open-source-cloud',
+  together: 'open-source-cloud',
+  fireworks: 'open-source-cloud',
+};
+
+/** True for the kinds that can be a server of one's own. The others have one place to run. */
+export const canBeLocal = (kind: string): boolean => kind === 'ollama' || kind === 'custom-openai';
+
+/**
+ * The tier that counts for a provider that was saved as `saved`. Up to v3.6.0 every kind could be
+ * added as Local, and then Local Only let its work go out, at no cost. A kind that this build does
+ * not know is taken for the least private one.
+ */
+export function providerPrivacyTier(kind: string, saved: PrivacyTier): PrivacyTier {
+  if (saved !== 'local' || canBeLocal(kind)) return saved;
+  return Object.hasOwn(CLOUD_KIND_TIER, kind)
+    ? CLOUD_KIND_TIER[kind as keyof typeof CLOUD_KIND_TIER]
+    : 'proprietary-cloud';
+}
+
 /**
  * True for the name of a model that Ollama runs on its own servers, such as `glm-5.1:cloud` or
  * `gpt-oss:120b-cloud`. Any name with "cloud" in it counts, so a new spelling is not taken for a

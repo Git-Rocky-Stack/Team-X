@@ -11,6 +11,7 @@ import {
   type PrivacyTier,
   type ProviderConfig,
   addressPlace,
+  canBeLocal,
   exceedsPrivacyTier as exceedsTier,
   isOllamaCloudModel,
   modelPrivacyTier,
@@ -229,9 +230,6 @@ function notHere(use: ModelUse, location: Exclude<ModelLocation, { at: 'server' 
   return modelRefusal(use, `${model} is a cloud model under another name: ${behind}.`);
 }
 
-/** The kinds that a person runs a server of. The others have one place to run. */
-const OWN_SERVER_KINDS: ReadonlySet<string> = new Set(['ollama', 'custom-openai']);
-
 /**
  * `fetch` for the work of one model. Each request is checked when it goes: every step of a turn
  * with tools, and every time the AI SDK repeats one.
@@ -249,7 +247,7 @@ export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof f
 
     const { provider, model } = use;
     try {
-      if (OWN_SERVER_KINDS.has(provider.kind)) {
+      if (canBeLocal(provider.kind)) {
         const signal = init?.signal ?? undefined;
         const location = await locateModel({ provider, model, apiKey, signal });
         if (location.at !== 'server') throw notHere(use, location);
