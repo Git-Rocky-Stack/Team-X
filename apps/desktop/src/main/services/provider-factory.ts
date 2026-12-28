@@ -506,13 +506,19 @@ const FOR_RETRIEVAL: ChosenPlace = {
   afterwards: 'Then restart Team-X.',
 };
 
+/** An adapter that knows the privacy limit. */
+export interface LimitedEmbedAdapter extends EmbedAdapter {
+  /** Why the limit forbids its provider or model right now, or null. It asks no server. */
+  refusal(): string | null;
+}
+
 /**
  * Resolve a provider registry name (e.g. `"ollama-local"`,
  * `"openai"`) to a bound `EmbedAdapter` that the RAG service can drive.
  *
  * Rejects with a `ChosenProviderUnusableError` when the named provider is
- * missing, disabled, of a kind without embeddings, or without its API key. All
- * of these mean that nothing can be looked up: the caller leaves Retrieval off,
+ * missing, disabled, of a kind without embeddings, or without its address or API key.
+ * All of these mean that nothing can be looked up: the caller leaves Retrieval off,
  * and shows the message where the search index is.
  *
  * Only `ollama`, `openai`, and `custom-openai` kinds support embeddings
@@ -525,8 +531,8 @@ const FOR_RETRIEVAL: ChosenPlace = {
  * `embed()` call and rejects with `PrivacyTierViolationError` before any
  * text reaches a provider above the tier. Checked per call rather than at
  * build time because the RAG composition root builds the adapter once at
- * boot and keeps it — a build-time check would neither honour a later tier
- * change nor surface a refusal (it would only switch RAG off silently).
+ * boot and keeps it, and the tier can change meanwhile. `refusal()` says what
+ * the next call would be told.
  */
 export async function buildEmbedAdapter(args: {
   provider: string;
@@ -535,13 +541,15 @@ export async function buildEmbedAdapter(args: {
   providersService: EmbedProvidersReader;
   secretsStore: EmbedSecretsReader;
   getMaxPrivacyTier?: () => PrivacyTier;
-}): Promise<EmbedAdapter> {
+}): Promise<LimitedEmbedAdapter> {
   const config = args.providersService.get(args.provider);
   if (!config) throw missingProvider(args.provider, FOR_RETRIEVAL);
   if (!config.enabled) throw switchedOffProvider(config.name, FOR_RETRIEVAL);
 
   const { getMaxPrivacyTier } = args;
-  if (getMaxPrivacyTier === undefined) return buildRawEmbedAdapter(config, args);
+  if (getMaxPrivacyTier === undefined) {
+    return { ...(await buildRawEmbedAdapter(config, args)), refusal: () => null };
+  }
 
   const use = (): ModelUse => ({
     provider: config,
@@ -557,6 +565,14 @@ export async function buildEmbedAdapter(args: {
     embed: async (texts) => {
       assertTierAllows(use());
       return adapter.embed(texts);
+    },
+    refusal: () => {
+      try {
+        assertTierAllows(use());
+        return null;
+      } catch (err) {
+        return (err as Error).message;
+      }
     },
   };
 }
@@ -576,13 +592,10 @@ async function buildRawEmbedAdapter(
   if (config.kind === 'ollama') return makeOllamaEmbedAdapter(optionsWith());
 
   if (config.kind === 'openai' || config.kind === 'custom-openai') {
+    // First: it has to be added again, so its key would be entered in vain.
+    if (hasNoServer(config)) throw providerWithoutAddress(config.name, THEN_CHOOSE_FOR_INDEX);
     const apiKey = await args.secretsStore.getApiKey(config.id);
     if (!apiKey) throw providerWithoutKey(config.name, FOR_RETRIEVAL);
-    if (hasNoServer(config)) {
-      const { model, dimension } = args;
-      const problem = providerWithoutAddress(config.name, THEN_CHOOSE_FOR_INDEX);
-      return { model, dimension, embed: () => Promise.reject(problem) };
-    }
     return makeOpenAIEmbedAdapter({ apiKey, ...optionsWith(apiKey) });
   }
 

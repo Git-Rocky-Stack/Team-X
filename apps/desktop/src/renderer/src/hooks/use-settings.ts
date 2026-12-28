@@ -54,6 +54,8 @@ export function useSetPrivacy() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['settings', 'privacy'] });
       qc.invalidateQueries({ queryKey: ['settings', 'runtime'] });
+      // Search index says when the limit is in its way.
+      qc.invalidateQueries({ queryKey: ['rag-stats'] });
     },
   });
 }

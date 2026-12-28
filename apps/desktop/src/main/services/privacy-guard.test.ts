@@ -746,9 +746,9 @@ describe.each(['local', 'open-source-cloud', 'proprietary-cloud'] as const)(
       limit = tier;
       const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
       const provider = { ...compatible(), baseUrl };
-      const adapter = await embed(provider);
       const { error } = await chat(provider);
-      const unindexed = await adapter.embed([SECRET]).catch((err) => err);
+      // Said when Team-X starts, so that Search index can show it. Before, only a lookup said it.
+      const unindexed = await embed(provider).catch((err) => err);
       expect(fetched).not.toHaveBeenCalled();
       const said =
         'My server has no server address. Add the provider again in Settings, Providers, with its address, and with the tier Local if it is your own server. Then switch it on';

@@ -3,8 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { PrivacyTier, ProviderConfig, RagStatsResponse } from '@team-x/shared-types';
 import { sql } from 'drizzle-orm';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TeamXDb } from '../db/client.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
@@ -113,6 +114,76 @@ it('says in Settings which embedding provider cannot be used, and why', async ()
   expect(await ask('rag.stats')).toMatchObject({ enabled: false, problem });
   await expect(ask('rag.rebuildAll')).rejects.toThrow(problem);
   expect(logged.mock.calls).toEqual([[`[rag] ${problem}`]]);
+});
+
+describe('what Search index says of a provider that is on', () => {
+  let limit: PrivacyTier;
+  let key: string | null;
+  const fetched = vi.fn();
+
+  beforeEach(() => {
+    limit = 'local';
+    key = 'key';
+    fetched.mockReset().mockRejectedValue(new Error('no network'));
+    vi.stubGlobal('fetch', fetched);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function start(provider: Partial<ProviderConfig>, model: string) {
+    repos.settingsRepo.set('rag_enabled', true);
+    repos.settingsRepo.set('embedding_provider', 'p');
+    repos.settingsRepo.set('embedding_model', model);
+    const context = await bootRagAndContext({
+      ...repos,
+      ticketsRepo,
+      vaultService,
+      testMode: false,
+      providersService: { get: () => ({ id: 'p', enabled: true, ...provider }) },
+      secretsStore: { getApiKey: async () => key },
+      getMaxPrivacyTier: () => limit,
+    } as unknown as RagAndContextDeps);
+    registerRagIpcHandlers({ ...repos, ...context, ticketsRepo } as unknown as RagIpcDeps);
+    return context;
+  }
+  const ask = (channel: string) => handlers.get(channel)?.({}, companyId);
+  const problem = async () => ((await ask('rag.stats')) as RagStatsResponse).problem;
+
+  it('names a server that has no address, also when it has no key', async () => {
+    key = null;
+    const logged = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    const office = { kind: 'custom-openai', name: 'Office server', privacyTier: 'local' } as const;
+    const { ragService } = await start({ ...office, baseUrl: '' }, 'embedder');
+    const said =
+      'Office server has no server address. Add the provider again in Settings, Providers, with its address, and with the tier Local if it is your own server. Then switch it on, choose it under Retrieval, and restart Team-X.';
+    expect(ragService).toBeNull();
+    expect(await problem()).toBe(said);
+    await expect(ask('rag.rebuildAll')).rejects.toThrow(said);
+    expect(logged.mock.calls).toEqual([[`[rag] ${said}`]]);
+  });
+
+  it('says that the privacy limit is in the way, for as long as it is', async () => {
+    const openai = { kind: 'openai', name: 'OpenAI', privacyTier: 'proprietary-cloud' } as const;
+    await start(openai, 'text-embedding-3-small');
+    const said =
+      'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Providers, under Retrieval, and restart Team-X, or raise the privacy tier.';
+    expect(await problem()).toBe(said);
+    await expect(ask('rag.rebuildAll')).rejects.toThrow(said);
+
+    limit = 'proprietary-cloud';
+    expect(await problem()).toBeNull();
+    limit = 'open-source-cloud';
+    expect(await problem()).toContain('allows Open-Source Cloud');
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('says it of a cloud model on an Ollama too, and asks nobody for that', async () => {
+    const ollama = { kind: 'ollama', name: 'Ollama', privacyTier: 'local' } as const;
+    await start(ollama, 'embedder:cloud');
+    expect(await problem()).toContain('"embedder:cloud" of Ollama counts as a cloud model');
+    await start(ollama, 'nomic-embed-text');
+    expect(await problem()).toBeNull();
+    expect(fetched).not.toHaveBeenCalled();
+  });
 });
 
 it('has nothing to say while Retrieval is off', async () => {

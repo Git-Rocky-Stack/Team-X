@@ -105,6 +105,12 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     console.error('[rag] could not remove the passages of deleted sources:', err);
   }
 
+  /**
+   * Why the embedding provider that was chosen cannot be used, for Settings. Asked each time,
+   * because the privacy limit can change while Team-X runs.
+   */
+  let ragProblem: () => string | null = () => null;
+
   // ---- RAG: optional, off-by-default, zero-regression when disabled ------
   //
   // Invariant #7 (zero phone-home) is preserved: if the user has not
@@ -164,6 +170,8 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
       getMaxPrivacyTier,
     });
 
+    ragProblem = adapter.refusal;
+
     const embedText = createEmbedText(adapter);
     // The drizzle row type surfaces `sourceType: string` because it
     // is a raw text column, but every write into `embeddings` goes
@@ -196,15 +204,13 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
   }
 
   let ragService: RagService | null = null;
-  /** Why the embedding provider that was chosen cannot be used, for Settings. */
-  let ragProblem: string | null = null;
   try {
     ragService = await buildRagService();
   } catch (err) {
     // No other provider takes its place: the texts of the workspace would go there.
     if (!(err instanceof ChosenProviderUnusableError)) throw err;
-    ragProblem = err.message;
-    console.warn(`[rag] ${ragProblem}`);
+    ragProblem = () => err.message;
+    console.warn(`[rag] ${err.message}`);
   }
   // A failed embedding degrades RAG (no semantic search, indexing paused)
   // instead of failing chat turns.

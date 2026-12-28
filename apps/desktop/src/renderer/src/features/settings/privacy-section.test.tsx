@@ -281,3 +281,10 @@ describe('PrivacySection — blocked-provider readout', () => {
     expect(screen.getByText('Allowed')).toBeVisible();
   });
 });
+
+it('has Search index ask again whether the limit is in its way', async () => {
+  client.setQueryData(['rag-stats', 'c1'], { problem: null });
+  renderSection();
+  fireEvent.click(await screen.findByRole('radio', { name: /^All Providers/ }));
+  await waitFor(() => expect(client.getQueryState(['rag-stats', 'c1'])?.isInvalidated).toBe(true));
+});

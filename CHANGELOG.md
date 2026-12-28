@@ -162,7 +162,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   here.** The preview says how many employees lose theirs, and how many cannot work
   until an imported runtime is on.
 - **Settings says why nothing is looked up.** When the provider of **Retrieval**
-  cannot be used, **Search index** shows the reason, and **Rebuild** says it too.
+  cannot be used, **Search index** shows the reason, also when that provider is above the
+  privacy limit, and **Rebuild** says it too.
 - **A skill that waits for review is off.** Under **Balanced** its text was in every prompt
   while its permissions still waited for an answer, and under **Conservative** nothing could
   switch it on. Each skill now has a switch, and one that waits says **Needs review** and what

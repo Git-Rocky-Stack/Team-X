@@ -9,7 +9,7 @@ function makeDeps(overrides: Partial<RagHandlersDeps> = {}): RagHandlersDeps {
       listByCompany: vi.fn(() => [{ createdAt: 100 }, { createdAt: 200 }] as never[]),
     },
     isRagEnabled: () => true,
-    problem: null,
+    problem: () => null,
     deleteAllForCompany: vi.fn(() => 42),
     rebuildSources: vi.fn(async () => ({ scheduled: 10, failed: 0, failureReason: null })),
     ...overrides,

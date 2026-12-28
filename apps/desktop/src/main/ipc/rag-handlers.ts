@@ -41,8 +41,8 @@ export interface RagHandlersDeps {
    * when the user toggles RAG mid-session.
    */
   isRagEnabled: () => boolean;
-  /** Why the embedding provider that was chosen cannot be used, or null. */
-  problem: string | null;
+  /** Why the embedding provider that was chosen cannot be used right now, or null. */
+  problem: () => string | null;
   /**
    * Wipes every embedding row for a company and returns how many
    * rows were deleted. Implemented in `main/index.ts` as a loop over
@@ -85,12 +85,17 @@ export function buildRagHandlers(deps: RagHandlersDeps): RagHandlers {
       const rows = deps.embeddingsRepo.listByCompany(companyId);
       const lastIndexedAt =
         rows.length === 0 ? null : rows.reduce((max, r) => Math.max(max, r.createdAt), 0);
-      const { problem } = deps;
-      return { embeddingCount, lastIndexedAt, enabled: deps.isRagEnabled(), problem };
+      return {
+        embeddingCount,
+        lastIndexedAt,
+        enabled: deps.isRagEnabled(),
+        problem: deps.problem(),
+      };
     },
 
     async rebuildAll(companyId: string) {
-      if (deps.problem) throw new Error(deps.problem);
+      const problem = deps.problem();
+      if (problem) throw new Error(problem);
       const result = await deps.rebuildSources(companyId);
       if (result.scheduled === 0 && result.failed > 0) {
         throw new Error(

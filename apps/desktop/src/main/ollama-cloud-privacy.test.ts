@@ -378,7 +378,7 @@ const PATHS: Record<string, (model: string) => Promise<string>> = {
       runCheckpointService: {},
       artifactService: {},
     } as unknown as RagAndContextDeps);
-    if (!ragService) throw new Error(ragProblem ?? 'no retrieval');
+    if (!ragService) throw new Error(ragProblem() ?? 'no retrieval');
     await ragService.retrieve({ companyId, query: SECRET, topK: 1, threshold: 0 });
     return '';
   },
