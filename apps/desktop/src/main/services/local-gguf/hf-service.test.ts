@@ -28,7 +28,8 @@ const at = (...segments: string[]) => resolve(...segments);
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type HfFileSink, type HfFs, HfServiceError, createHfService } from './hf-service.js';
+import { type HfFileSink, type HfFs, HfServiceError } from './hf-files.js';
+import { createHfService } from './hf-service.js';
 
 // ---------------------------------------------------------------------------
 // In-memory filesystem double
@@ -1101,7 +1102,7 @@ describe('HfService — destination names that are unsafe on some filesystem', (
 
 describe('destinationKey', () => {
   it('folds case on Windows and macOS, and Unicode normalization on macOS', async () => {
-    const { destinationKey } = await import('./hf-service.js');
+    const { destinationKey } = await import('./hf-files.js');
     const nfc = '/m/café.gguf';
     const nfd = '/m/café.gguf';
     expect(destinationKey('/m/A.gguf', 'win32')).toBe(destinationKey('/m/a.gguf', 'win32'));

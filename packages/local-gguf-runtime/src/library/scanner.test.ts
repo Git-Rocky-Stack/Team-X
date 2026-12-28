@@ -273,8 +273,7 @@ describe('scanFolderForGgufs', () => {
     // as the folder; access will reject (volume has nothing there), so we just
     // confirm the error path is `//NAS/` (not `//NAS`) — i.e. the slash was kept.
     const result = await scanFolderForGgufs('//NAS/', { recursive: false, fs });
-    expect(result.error?.kind).toBe('source-unreachable');
-    expect(result.error?.path).toBe('//NAS/');
+    expect(result.error).toEqual({ kind: 'source-unreachable', path: '//NAS/' });
   });
 
   it('does NOT strip the sole slash from a bare POSIX root (/)', async () => {

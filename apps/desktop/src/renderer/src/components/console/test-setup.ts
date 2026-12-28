@@ -13,10 +13,13 @@
  */
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 
 afterEach(cleanup);
+
+/** One second is too short for a first render while every suite runs at once. */
+configure({ asyncUtilTimeout: 3_000 });
 
 /**
  * Radix's own accessibility warnings fail the test that caused them (audit

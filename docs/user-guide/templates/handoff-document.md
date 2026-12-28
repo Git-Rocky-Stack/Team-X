@@ -181,19 +181,19 @@ Info Details:
 
 ```
 # Check system health
-Ctrl+K → "Run Doctor"
+Autonomy → Doctor
 
 # View all active issues
-Ctrl+K → "Show me all critical and warning insights"
+Ctrl+Shift+K, then set Severity to Critical or Warning
 
 # Check budget status
-Ctrl+K → "What's our current spend vs budget across all workspaces?"
+Autonomy → Budgets (in each workspace)
 
 # Monitor stuck loops
-Ctrl+K → "Show agentic loops running > 30 minutes"
+Dashboard → Mission Control → Agent runs
 
 # View routine status
-Ctrl+K → "Are all routines running normally?"
+Autonomy → Routines
 ```
 
 ### Emergency Procedures

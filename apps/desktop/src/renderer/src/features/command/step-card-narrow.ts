@@ -1,20 +1,56 @@
 /**
- * Pure narrow helpers for write-side AgentStepPayload `data` fields
- * (Phase 5 — M32 T6).
- *
- * Extracted to a standalone module with zero renderer dependencies so
- * they can be unit-tested in the node-env Vitest without jsdom or Vite
- * alias resolution. The main `step-card.tsx` re-exports from here.
- *
- * Each function takes `unknown` and returns a safe, fully-typed object
- * with empty-string / null defaults for missing or malformed fields.
- * Shape contracts match `AgentStepPayload.data` per kind as documented
- * in `packages/shared-types/src/events.ts`.
+ * `AgentStepPayload.data` is `unknown` on the wire. Each reader returns a
+ * complete object with empty defaults, so a malformed step still renders.
+ * Shapes per kind are documented in `packages/shared-types/src/events.ts`.
  */
 
-// ---------------------------------------------------------------------------
-// ticket_created
-// ---------------------------------------------------------------------------
+function readString(data: unknown, key: string, fallback = ''): string {
+  const value = (data as Record<string, unknown> | null | undefined)?.[key];
+  return typeof value === 'string' ? value : fallback;
+}
+
+export interface TextStepData {
+  text: string;
+}
+
+/** Shared by `plan` and `answer`. */
+export function narrowText(data: unknown): TextStepData {
+  return { text: readString(data, 'text') };
+}
+
+export interface ToolCallData {
+  toolName: string;
+  args: Record<string, unknown>;
+}
+
+export function narrowToolCall(data: unknown): ToolCallData {
+  const args = (data as { args?: unknown } | null | undefined)?.args;
+  return {
+    toolName: readString(data, 'toolName', 'Unknown tool'),
+    args: args && typeof args === 'object' ? (args as Record<string, unknown>) : {},
+  };
+}
+
+export interface ToolResultData {
+  toolName: string;
+  result: unknown;
+}
+
+export function narrowToolResult(data: unknown): ToolResultData {
+  return {
+    toolName: readString(data, 'toolName', 'Unknown tool'),
+    result: (data as { result?: unknown } | null | undefined)?.result,
+  };
+}
+
+export interface ErrorStepData {
+  reason: string;
+  message: string;
+}
+
+export function narrowError(data: unknown): ErrorStepData {
+  return { reason: readString(data, 'reason', 'unknown'), message: readString(data, 'message') };
+}
 
 export interface TicketCreatedData {
   ticketId: string;
@@ -24,18 +60,13 @@ export interface TicketCreatedData {
 }
 
 export function narrowTicketCreated(data: unknown): TicketCreatedData {
-  const d = data as Partial<TicketCreatedData> | undefined;
   return {
-    ticketId: typeof d?.ticketId === 'string' ? d.ticketId : '',
-    title: typeof d?.title === 'string' ? d.title : '',
-    assigneeId: typeof d?.assigneeId === 'string' ? d.assigneeId : '',
-    planId: typeof d?.planId === 'string' ? d.planId : '',
+    ticketId: readString(data, 'ticketId'),
+    title: readString(data, 'title'),
+    assigneeId: readString(data, 'assigneeId'),
+    planId: readString(data, 'planId'),
   };
 }
-
-// ---------------------------------------------------------------------------
-// delegation_made
-// ---------------------------------------------------------------------------
 
 export interface DelegationMadeData {
   ticketId: string;
@@ -45,18 +76,13 @@ export interface DelegationMadeData {
 }
 
 export function narrowDelegationMade(data: unknown): DelegationMadeData {
-  const d = data as Partial<DelegationMadeData> | undefined;
   return {
-    ticketId: typeof d?.ticketId === 'string' ? d.ticketId : '',
-    assigneeId: typeof d?.assigneeId === 'string' ? d.assigneeId : '',
-    assigneeName: typeof d?.assigneeName === 'string' ? d.assigneeName : '',
-    planId: typeof d?.planId === 'string' ? d.planId : '',
+    ticketId: readString(data, 'ticketId'),
+    assigneeId: readString(data, 'assigneeId'),
+    assigneeName: readString(data, 'assigneeName'),
+    planId: readString(data, 'planId'),
   };
 }
-
-// ---------------------------------------------------------------------------
-// review_pending
-// ---------------------------------------------------------------------------
 
 export interface ReviewPendingData {
   ticketId: string;
@@ -66,11 +92,19 @@ export interface ReviewPendingData {
 }
 
 export function narrowReviewPending(data: unknown): ReviewPendingData {
-  const d = data as Partial<ReviewPendingData> | undefined;
   return {
-    ticketId: typeof d?.ticketId === 'string' ? d.ticketId : '',
-    reviewerId: typeof d?.reviewerId === 'string' ? d.reviewerId : '',
-    outcome: typeof d?.outcome === 'string' ? d.outcome : '',
-    planId: typeof d?.planId === 'string' ? d.planId : null,
+    ticketId: readString(data, 'ticketId'),
+    reviewerId: readString(data, 'reviewerId'),
+    outcome: readString(data, 'outcome'),
+    planId: readString(data, 'planId') || null,
   };
+}
+
+/** Pretty JSON for the arguments and results a step carries. */
+export function stringifyStepValue(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2) ?? 'Nothing returned';
+  } catch {
+    return String(value);
+  }
 }

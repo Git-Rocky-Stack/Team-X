@@ -76,6 +76,7 @@ function makeBridge() {
       scanFolder: vi.fn().mockResolvedValue({ addedCount: 2, removedCount: 0 }),
       setSystemPrompt: vi.fn().mockResolvedValue({ id: 'm1' }),
       setChatTemplate: vi.fn().mockResolvedValue({ id: 'm1' }),
+      getAdvancedParams: vi.fn().mockResolvedValue(null),
       setAdvancedParams: vi.fn().mockResolvedValue({ modelId: 'm1' }),
       resetAdvanced: vi.fn().mockResolvedValue({ modelId: 'm1' }),
       listBySourceType: vi.fn().mockResolvedValue([]),
@@ -173,7 +174,7 @@ describe('use-local-gguf — watch folders', () => {
     expect(result.current.data).toEqual([{ id: 'f1', path: 'D:/models' }]);
   });
 
-  it('adding a folder refreshes the folder list as well as the library', async () => {
+  it('adding a folder refreshes the list as glass library', async () => {
     const spy = vi.spyOn(client, 'invalidateQueries');
     await runMutation(() => useAddModelFolder(), { path: 'D:/m', recursive: true });
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
@@ -312,6 +313,11 @@ describe('use-local-gguf — mutations forward their arguments', () => {
     expect(bridge.library.setAdvancedParams).toHaveBeenCalledWith('m1', { nCtx: 4096 });
   });
 
+  it('useResetAdvanced passes the bare id', async () => {
+    await runMutation(() => useResetAdvanced(), 'm1');
+    expect(bridge.library.resetAdvanced).toHaveBeenCalledWith('m1');
+  });
+
   it('useSetMaxConcurrent passes the new capacity', async () => {
     await runMutation(() => useSetMaxConcurrent(), 3);
     expect(bridge.pool.setMaxConcurrent).toHaveBeenCalledWith(3);
@@ -375,10 +381,6 @@ describe('use-local-gguf — mutations refresh the caches they affect', () => {
 
   it('scanning a folder refreshes the library', async () => {
     await expectInvalidates(() => useScanFolder(), 'f1', [['local-gguf', 'library']]);
-  });
-
-  it('resetting advanced params refreshes that model', async () => {
-    await expectInvalidates(() => useResetAdvanced(), 'm1', [['local-gguf', 'model', 'm1']]);
   });
 
   it('re-probing the GPU refreshes the inventory', async () => {

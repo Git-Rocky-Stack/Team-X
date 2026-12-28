@@ -15,7 +15,8 @@ export type TicketAttachmentsHandlers = Pick<
 >;
 
 export function createTicketAttachmentsHandlers(ctx: HandlerContext): TicketAttachmentsHandlers {
-  const { ticketsRepo, ticketAttachmentsRepo, vaultService, bus } = ctx;
+  const { ticketsRepo, ticketAttachmentsRepo, vaultService, emitUserAuditEvent, validateLinks } =
+    ctx;
   return {
     // -----------------------------------------------------------------------
     // Ticket attachment handlers (Phase 4 — M22)
@@ -38,39 +39,19 @@ export function createTicketAttachmentsHandlers(ctx: HandlerContext): TicketAtta
         throw new Error(`[ipc] tickets.attachFile: ticket not found: ${req.ticketId}`);
       }
 
+      validateLinks(ticket.companyId, { fileId: req.fileId }, 'tickets.attachFile');
+
       const attachmentId = ticketAttachmentsRepo.attach(req.ticketId, req.fileId, HUMAN_USER_ID);
       const attachedAt = Date.now();
 
-      // Invariant #11 (Phase 5.6 M-C FOLLOWUP-P1-extended — closes BUG-011).
-      // Attachment lifecycle was explicitly deferred from step f's 14-event
-      // envelope and scoped into this atomic alongside employees.hire/fire.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'ticket.attachmentAdded',
-            companyId: ticket.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              attachmentId,
-              ticketId: req.ticketId,
-              companyId: ticket.companyId,
-              fileId: req.fileId,
-              attachedBy: HUMAN_USER_ID,
-              attachedAt,
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] tickets.attachFile: bus emit failed (row still attached, id=${attachmentId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] tickets.attachFile: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('ticket.attachmentAdded', ticket.companyId, {
+        attachmentId,
+        ticketId: req.ticketId,
+        companyId: ticket.companyId,
+        fileId: req.fileId,
+        attachedBy: HUMAN_USER_ID,
+        attachedAt,
+      });
 
       return { attachmentId };
     },
@@ -102,34 +83,13 @@ export function createTicketAttachmentsHandlers(ctx: HandlerContext): TicketAtta
       const snapshotAttachmentId = existing?.id ?? null;
 
       ticketAttachmentsRepo.detachByFile(req.ticketId, req.fileId);
-
-      // Invariant #11 emit.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'ticket.attachmentRemoved',
-            companyId: ticket.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              attachmentId: snapshotAttachmentId,
-              ticketId: req.ticketId,
-              companyId: ticket.companyId,
-              fileId: req.fileId,
-              removedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] tickets.detachFile: bus emit failed (row still detached, ticketId=${req.ticketId}, fileId=${req.fileId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] tickets.detachFile: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('ticket.attachmentRemoved', ticket.companyId, {
+        attachmentId: snapshotAttachmentId,
+        ticketId: req.ticketId,
+        companyId: ticket.companyId,
+        fileId: req.fileId,
+        removedAt: Date.now(),
+      });
     },
 
     async ticketsListAttachments(req) {

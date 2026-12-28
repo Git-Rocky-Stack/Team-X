@@ -3,7 +3,10 @@
  * Copilot export.
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
-import type { AuditEvent, BackupRestoreResponse } from '@team-x/shared-types';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { AuditEvent, PrivacyTier } from '@team-x/shared-types';
 
 import {
   serializeCopilotInsightsCsv,
@@ -11,10 +14,19 @@ import {
 } from '../../db/repos/copilot-insights.js';
 import { listOllamaModels } from '../../services/ollama-models.js';
 
+import {
+  optionalChoice,
+  optionalFlag,
+  optionalJsonObject,
+  optionalTitle,
+  required,
+} from './arguments.js';
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
 import { HUMAN_USER_ID } from './deps.js';
 import { assertCopilotExportRequest } from './mappers.js';
+
+const PRIVACY_TIERS: readonly PrivacyTier[] = ['local', 'open-source-cloud', 'proprietary-cloud'];
 
 export type ProvidersDataHandlers = Pick<
   IpcHandlers,
@@ -26,6 +38,7 @@ export type ProvidersDataHandlers = Pick<
   | 'providersListModels'
   | 'vaultUpload'
   | 'vaultDownload'
+  | 'vaultReveal'
   | 'vaultList'
   | 'vaultSearch'
   | 'vaultDelete'
@@ -44,13 +57,27 @@ export type ProvidersDataHandlers = Pick<
 export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataHandlers {
   const {
     providersService,
+    probeProvider,
     secretsStore,
     vaultService,
+    revealInFolder,
+    exportDir,
     backupService,
     auditRepo,
     copilotInsightsRepo,
-    ensurePostRestoreBootstrap,
   } = ctx;
+
+  /** Writes an export where the operator can find it, and shows it to them. */
+  function saveExport(name: string, extension: string, content: string): string {
+    const directory = exportDir();
+    mkdirSync(directory, { recursive: true });
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filePath = join(directory, `${name}-${timestamp}.${extension}`);
+    writeFileSync(filePath, content, 'utf-8');
+    revealInFolder(filePath);
+    return filePath;
+  }
+
   return {
     // -----------------------------------------------------------------------
     // Provider management handlers (Phase 3 — M18)
@@ -67,11 +94,16 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.kind !== 'string' || req.kind.trim().length === 0) {
         throw new Error('[ipc] providers.add: kind is required');
       }
+      const channel = 'providers.add';
       const config = providersService.add({
         name: req.name,
         kind: req.kind,
-        privacyTier: req.privacyTier,
-        configJson: req.configJson,
+        privacyTier: required(
+          optionalChoice(req.privacyTier, PRIVACY_TIERS, channel, 'privacyTier'),
+          channel,
+          'privacyTier',
+        ),
+        configJson: optionalJsonObject(req.configJson, channel, 'configJson'),
       });
       if (typeof req.apiKey === 'string' && req.apiKey.trim().length > 0) {
         await secretsStore.setApiKey(config.id, req.apiKey.trim());
@@ -83,10 +115,11 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.providerId !== 'string' || req.providerId.length === 0) {
         throw new Error('[ipc] providers.update: providerId is required');
       }
+      const channel = 'providers.update';
       providersService.update(req.providerId, {
-        name: req.name,
-        enabled: req.enabled,
-        configJson: req.configJson,
+        name: optionalTitle(req.name, channel, 'name'),
+        enabled: optionalFlag(req.enabled, channel, 'enabled'),
+        configJson: optionalJsonObject(req.configJson, channel, 'configJson'),
       });
       if (typeof req.apiKey === 'string' && req.apiKey.trim().length > 0) {
         await secretsStore.setApiKey(req.providerId, req.apiKey.trim());
@@ -104,14 +137,15 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.providerId !== 'string' || req.providerId.length === 0) {
         throw new Error('[ipc] providers.testConnection: providerId is required');
       }
-      const isReady = await providersService.isConfigured(req.providerId);
-      if (!isReady) {
-        return { ok: false, error: 'Provider is not configured (missing API key or disabled)' };
+      const config = providersService.get(req.providerId);
+      if (!config) return { ok: false, error: 'This provider no longer exists.' };
+      if (!config.enabled) return { ok: false, error: 'Turn this provider on first.' };
+      if (!(await providersService.isConfigured(req.providerId))) {
+        return { ok: false, error: 'Save an API key first.' };
       }
 
-      // For Ollama, perform a real health check to verify connectivity
-      const config = providersService.get(req.providerId);
-      if (config?.kind === 'ollama') {
+      // Ollama lists its models for free. Asking one to answer could load gigabytes first.
+      if (config.kind === 'ollama') {
         try {
           // Extract host from baseURL (remove /api suffix if present)
           const baseUrl = config.baseUrl ?? 'http://localhost:11434/api';
@@ -129,7 +163,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
         }
       }
 
-      return { ok: true };
+      return probeProvider(req.providerId);
     },
 
     async providersListModels(req) {
@@ -214,6 +248,16 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       return vaultService.retrieve(req.fileId);
     },
 
+    async vaultReveal(req) {
+      if (typeof req.fileId !== 'string' || req.fileId.length === 0) {
+        throw new Error('[ipc] vault.reveal: fileId is required');
+      }
+      // The renderer names a vault file, never a path: only files the vault
+      // owns can be revealed.
+      const { absolutePath } = await vaultService.retrieve(req.fileId);
+      revealInFolder(absolutePath);
+    },
+
     async vaultList(req) {
       if (typeof req.companyId !== 'string' || req.companyId.length === 0) {
         throw new Error('[ipc] vault.list: companyId is required');
@@ -265,52 +309,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (typeof req.backupPath !== 'string' || req.backupPath.length === 0) {
         throw new Error('[ipc] backup.restore: backupPath is required');
       }
-      const manifest = await backupService.restore(req.backupPath);
-
-      // Post-restore sweep (M33 F4). Rebuilds the `system-agent` +
-      // `system-copilot` pseudo-employee rows for every company in the
-      // just-restored DB. The sweep is a no-op for current-schema
-      // backups — both flags return `false` across the board — but
-      // it is load-bearing for backups that pre-date M31 (agent) or
-      // M33 (copilot). We surface the counts in the response so the
-      // renderer can show a one-time "restored N agents, M copilots"
-      // toast when non-zero and silently skip otherwise.
-      //
-      // A missing `ensurePostRestoreBootstrap` dep (legacy test harness,
-      // or intentionally-unwired handler build) leaves the field
-      // undefined on the response. The renderer must tolerate that —
-      // see `BackupRestoreResponse.postRestoreSystemEmployees` JSDoc.
-      let postRestoreSystemEmployees: BackupRestoreResponse['postRestoreSystemEmployees'];
-      if (ensurePostRestoreBootstrap) {
-        try {
-          const result = ensurePostRestoreBootstrap();
-          postRestoreSystemEmployees = {
-            companiesScanned: result.companiesScanned,
-            agentsCreated: result.agentsCreated,
-            copilotsCreated: result.copilotsCreated,
-            skipped: result.skipped,
-          };
-        } catch (err) {
-          // A catastrophic failure in the bootstrap itself (not
-          // per-company — those are already swallowed + logged via
-          // `skipped[]`) must NOT fail the whole restore. The DB +
-          // vault are already swapped; the user would be left with
-          // an unusable app if we threw here. Log and continue with
-          // undefined counts — the renderer surfaces a restore-OK
-          // state and the user can retry the bootstrap via a future
-          // repair action.
-          console.error(
-            '[ipc] backup.restore: post-restore system-employee bootstrap failed — restore itself succeeded:',
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] backup.restore: ensurePostRestoreBootstrap dep unwired — pre-M33 backups will be missing system-copilot',
-        );
-      }
-
-      return { manifest, postRestoreSystemEmployees };
+      return { manifest: await backupService.restore(req.backupPath) };
     },
 
     async backupList() {
@@ -357,16 +356,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       }
       const content =
         req.format === 'csv' ? auditRepo.exportCsv(req.filter) : auditRepo.exportJson(req.filter);
-      const { writeFileSync, mkdirSync } = await import('node:fs');
-      const { join } = await import('node:path');
-      const { tmpdir } = await import('node:os');
-      const exportDir = join(tmpdir(), 'team-x-exports');
-      mkdirSync(exportDir, { recursive: true });
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const filename = `audit-export-${timestamp}.${req.format}`;
-      const filePath = join(exportDir, filename);
-      writeFileSync(filePath, content, 'utf-8');
-      return { filePath };
+      return { filePath: saveExport('audit-export', req.format, content) };
     },
 
     async copilotExport(req) {
@@ -376,27 +366,17 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       }
 
       const result = copilotInsightsRepo.listActiveForExport(filter);
-      const exportedAtIso = new Date().toISOString();
       const content =
         req.format === 'csv'
           ? serializeCopilotInsightsCsv(result.rows)
           : serializeCopilotInsightsJson({
               rows: result.rows,
               filter,
-              exportedAtIso,
+              exportedAtIso: new Date().toISOString(),
               truncated: result.truncated,
             });
-      const { writeFileSync, mkdirSync } = await import('node:fs');
-      const { join } = await import('node:path');
-      const { tmpdir } = await import('node:os');
-      const exportDir = join(tmpdir(), 'team-x-exports');
-      mkdirSync(exportDir, { recursive: true });
-      const timestamp = exportedAtIso.replace(/[:.]/g, '-');
-      const filename = `copilot-insights-export-${timestamp}.${req.format}`;
-      const filePath = join(exportDir, filename);
-      writeFileSync(filePath, content, 'utf-8');
       return {
-        filePath,
+        filePath: saveExport('copilot-insights-export', req.format, content),
         rowCount: result.rows.length,
         truncated: result.truncated,
         format: req.format,

@@ -55,13 +55,8 @@ test.describe('Team-X Phase 4 vault-backup flow', () => {
     console.log(`[vault-backup] ${msg}`);
   }
 
-  test.beforeEach(async () => {
-    userDataDir = mkdtempSync(join(tmpdir(), 'teamx-e2e-'));
-
-    // Create a test file to upload into the vault.
-    testFilePath = join(userDataDir, 'test-document.md');
-    writeFileSync(testFilePath, '# Test Document\n\nThis is a test file for vault E2E.', 'utf-8');
-
+  /** Starts the app on `userDataDir`, which a second call in one test keeps. */
+  async function launch(): Promise<void> {
     app = await electron.launch({
       args: [MAIN_ENTRY, `--user-data-dir=${userDataDir}`, ...getCiLaunchArgs()],
       env: {
@@ -89,6 +84,15 @@ test.describe('Team-X Phase 4 vault-backup flow', () => {
     });
 
     await window.waitForLoadState('domcontentloaded');
+  }
+
+  test.beforeEach(async () => {
+    userDataDir = mkdtempSync(join(tmpdir(), 'teamx-e2e-'));
+
+    // Create a test file to upload into the vault.
+    testFilePath = join(userDataDir, 'test-document.md');
+    writeFileSync(testFilePath, '# Test Document\n\nThis is a test file for vault E2E.', 'utf-8');
+    await launch();
   });
 
   test.afterEach(async () => {
@@ -127,9 +131,9 @@ test.describe('Team-X Phase 4 vault-backup flow', () => {
     // --- 1. App shell renders ------------------------------------------------
     await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
     log('Strategia-X visible');
-    await expect(window.getByText('Phase 6', { exact: true })).toBeVisible();
-    log('Phase 6 badge visible');
-    // M35 T9 stable-selector anchor — top-bar Copilot Sparkles button
+    await expect(window.locator('[data-app-version]')).toBeVisible();
+    log('app version visible');
+    // M35 T9 stable-selector anchor — top-bar Copilot key
     // (data-copilot-toolbar-toggle) proves the Phase 5 UI mounted.
     // Required by apps/desktop/src/e2e-regression-guards.test.ts.
     await expect(window.locator('[data-copilot-toolbar-toggle]')).toBeVisible();
@@ -198,13 +202,14 @@ test.describe('Team-X Phase 4 vault-backup flow', () => {
     expect(verifyResult?.ok).toBe(true);
     log('SHA256 integrity verified');
 
-    // --- 6. Navigate to Settings → Backup section ----------------------------
+    // --- 6. Navigate to Settings, Data ----------------------------------------
     const settingsTab = window.getByRole('button', { name: 'Settings', exact: true });
     await settingsTab.click();
-    log('Settings tab clicked');
+    await window.getByRole('button', { name: 'Data', exact: true }).click();
+    log('Settings Data tab clicked');
 
-    await expect(window.getByText('Backup & Restore')).toBeVisible();
-    log('Backup & Restore section visible');
+    await expect(window.getByText('Backup and restore')).toBeVisible();
+    log('Backup and restore section visible');
 
     // --- 7. Create backup via IPC -------------------------------------------
     // Response shape: `{ backupPath, manifest }` — see
@@ -237,5 +242,36 @@ test.describe('Team-X Phase 4 vault-backup flow', () => {
     log('vault stats still show 1 file');
 
     log('vault-backup E2E complete');
+  });
+
+  test('restoring a backup brings back the files and rows it holds', async () => {
+    await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
+    const upload = (path: string) =>
+      window.evaluate(async (sourcePath) => {
+        // biome-ignore lint/suspicious/noExplicitAny: Electron renderer window.teamx IPC bridge
+        const w = window as any;
+        const [company] = await w.teamx.companies.list();
+        await w.teamx.vault.upload({ companyId: company.id, sourcePath });
+      }, path);
+
+    await upload(testFilePath);
+    await window.getByRole('button', { name: 'Settings', exact: true }).click();
+    await window.getByRole('button', { name: 'Data', exact: true }).click();
+    await window.getByRole('button', { name: 'Create backup' }).click();
+    await expect(window.getByText('Backup made')).toBeVisible();
+
+    const laterPath = join(userDataDir, 'added-later.md');
+    writeFileSync(laterPath, 'Not in the backup.', 'utf-8');
+    await upload(laterPath);
+
+    const closed = app.waitForEvent('close');
+    await window.getByRole('button', { name: 'Restore', exact: true }).click();
+    await window.getByRole('button', { name: 'Replace and restart' }).click();
+    await closed;
+
+    await launch();
+    await window.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(window.getByText('test-document.md')).toBeVisible({ timeout: 10_000 });
+    await expect(window.getByText('added-later.md')).toHaveCount(0);
   });
 });

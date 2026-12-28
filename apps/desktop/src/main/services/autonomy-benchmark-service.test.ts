@@ -1,7 +1,9 @@
 import { AUTONOMY_BENCHMARK_SCENARIO_IDS } from '@team-x/shared-types';
 import { describe, expect, it } from 'vitest';
 
-import { createInMemoryAutonomyBenchmarkScenarioContext } from './autonomy-benchmark-memory-context.js';
+import { makeTestDb } from '../db/test-helpers.js';
+
+import { createBenchmarkContextFactory } from './autonomy-benchmark-memory-context.js';
 import {
   AUTONOMY_BENCHMARK_DEFAULT_RUNTIME_KINDS,
   createAutonomyBenchmarkService,
@@ -9,7 +11,7 @@ import {
 
 function createService() {
   return createAutonomyBenchmarkService({
-    createScenarioContext: createInMemoryAutonomyBenchmarkScenarioContext,
+    createScenarioContext: createBenchmarkContextFactory(makeTestDb),
     now: () => Date.UTC(2026, 3, 28, 12, 0, 0),
   });
 }

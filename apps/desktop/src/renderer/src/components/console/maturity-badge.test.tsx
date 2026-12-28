@@ -12,16 +12,16 @@ import { MaturityBadge } from './index';
 describe('MaturityBadge', () => {
   it('shows the registry badge and explains it to assistive tech', () => {
     render(<MaturityBadge feature="cloudWorkspaceLink" />);
-    const badge = screen.getByText('Preview · local only');
+    const badge = screen.getByText('Preview, local only');
     expect(badge).toHaveAttribute('data-maturity', 'preview');
     expect(badge).toHaveAttribute('data-maturity-feature', 'cloudWorkspaceLink');
     expect(badge).toHaveAccessibleName(
-      `Preview · local only: ${FEATURE_MATURITY.cloudWorkspaceLink.summary}`,
+      `Preview, local only: ${FEATURE_MATURITY.cloudWorkspaceLink.summary}`,
     );
   });
 
   it('labels the lexical reranker as such', () => {
     render(<MaturityBadge feature="retrievalReranker" />);
-    expect(screen.getByText('Preview · lexical')).toBeInTheDocument();
+    expect(screen.getByText('Preview, lexical')).toBeInTheDocument();
   });
 });

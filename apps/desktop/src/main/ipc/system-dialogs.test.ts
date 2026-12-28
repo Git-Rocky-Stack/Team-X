@@ -44,7 +44,7 @@ function build(result: { canceled: boolean; filePaths: string[] }) {
 }
 
 describe('system dialog handlers', () => {
-  it('registers both picker channels', () => {
+  it('registers every picker channel', () => {
     const { f } = build({ canceled: true, filePaths: [] });
     expect(f.channels().sort()).toEqual([...SYSTEM_DIALOG_CHANNELS].sort());
   });
@@ -134,5 +134,27 @@ describe('system.selectGgufFile', () => {
     await f.invoke('system.selectGgufFile');
     const options = showOpenDialog.mock.calls[0]?.[0] as Electron.OpenDialogOptions;
     expect(options.properties).not.toContain('multiSelections');
+  });
+});
+
+describe('system.selectFiles', () => {
+  it('returns every chosen file', async () => {
+    const { f, showOpenDialog } = build({ canceled: false, filePaths: ['D:/a.pdf', 'D:/b.md'] });
+    await expect(f.invoke('system.selectFiles', { title: 'Add files' })).resolves.toEqual({
+      canceled: false,
+      filePaths: ['D:/a.pdf', 'D:/b.md'],
+    });
+    expect(showOpenDialog).toHaveBeenCalledWith({
+      title: 'Add files',
+      properties: ['openFile', 'multiSelections'],
+    });
+  });
+
+  it('returns an empty list when the operator cancels', async () => {
+    const { f } = build({ canceled: true, filePaths: [] });
+    await expect(f.invoke('system.selectFiles')).resolves.toEqual({
+      canceled: true,
+      filePaths: [],
+    });
   });
 });

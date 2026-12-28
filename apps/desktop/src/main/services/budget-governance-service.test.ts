@@ -10,6 +10,7 @@ import { companies, employees } from '../db/schema.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { createApprovalInboxService } from './approval-inbox-service.js';
+import type { BudgetOrchestrator } from './budget-admission.js';
 import { createBudgetGovernanceService } from './budget-governance-service.js';
 
 let ctx: TestDbHandle;
@@ -71,6 +72,7 @@ describe('budget governance service', () => {
       runsRepo,
       ticketsRepo,
       routinesRepo,
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -197,6 +199,7 @@ describe('budget governance service', () => {
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -247,6 +250,7 @@ describe('budget governance service', () => {
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -347,6 +351,7 @@ describe('budget governance service — H8 audit (2026-05-07): cancelled & error
       runsRepo,
       ticketsRepo: createTicketsRepo(ctx.db),
       routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
       runtimeProfilesService: {
         getProfileForEmployee: () => null,
       },
@@ -560,5 +565,448 @@ describe('budget governance service — H8 audit (2026-05-07): cancelled & error
       expect.objectContaining({ type: 'budget.approvalRequested' }),
     );
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'budget.companyPaused' }));
+  });
+});
+
+describe('a run whose cost could not be entered', () => {
+  const CAP = { companyId: 'company-1', scopeKind: 'employee', scopeRefId: 'employee-1' } as const;
+  const payer = { companyId: 'company-1', employeeId: 'employee-1' };
+  let runsRepo: ReturnType<typeof createRunsRepo>;
+  let service: ReturnType<typeof build>;
+
+  const build = (
+    orchestrator?: BudgetOrchestrator,
+    bus?: { emit(event: { type: string; payload: unknown }): void },
+    now?: () => number,
+  ) =>
+    createBudgetGovernanceService({
+      now,
+      orchestrator,
+      bus,
+      budgetsRepo: createBudgetsRepo(ctx.db),
+      employeesRepo: createEmployeesRepo(ctx.db),
+      runsRepo,
+      ticketsRepo: createTicketsRepo(ctx.db),
+      routinesRepo: createRoutinesRepo(ctx.db),
+      runInTransaction: (work) => ctx.db.transaction(work),
+      runtimeProfilesService: { getProfileForEmployee: () => null },
+    });
+  const breakLedger = () =>
+    ctx.raw.run(`CREATE TRIGGER broken BEFORE INSERT ON budget_ledger_entries
+      WHEN NEW.scope_kind = 'employee' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  const repairLedger = () => ctx.raw.run('DROP TRIGGER broken');
+  function finishRun(costUsd = '1.000000', employeeId = 'employee-1'): string {
+    const runId = runsRepo.start({ employeeId, provider: 'p', model: 'm' });
+    runsRepo.finish(runId, {
+      status: 'success',
+      promptTokens: 1,
+      completionTokens: 1,
+      latencyMs: 1,
+      costUsd,
+    });
+    return runId;
+  }
+  const spent = () =>
+    Object.fromEntries(
+      service
+        .listLedgerEntries({ companyId: 'company-1' })
+        .map(({ scopeKind, amountUsd }) => [scopeKind, Number(amountUsd)]),
+    );
+  const admit = () => service.assertExecutionAllowed({ ...payer, executionKind: 'agentic' });
+
+  beforeEach(() => {
+    runsRepo = createRunsRepo(ctx.db);
+    service = build();
+  });
+
+  it('is entered in every budget or in none', async () => {
+    breakLedger();
+    await expect(service.recordRunSpend(finishRun())).rejects.toThrow('disk full');
+    expect(spent()).toEqual({});
+  });
+
+  it('is entered before anything else may start', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '1' });
+    breakLedger();
+    await expect(service.recordRunSpend(finishRun())).rejects.toThrow('disk full');
+    repairLedger();
+
+    expect(await admit()).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('Budget cap reached'),
+    });
+    expect(service.isCapReached(payer)).toBe(true);
+    expect(spent()).toEqual({ company: 1, employee: 1 });
+  });
+
+  it('counts while it still runs, and once when it has ended', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '5' });
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    let costUsd = 4;
+    service.trackRun(runId, () => costUsd);
+    expect(await admit()).toMatchObject({ allowed: true });
+    costUsd = 6;
+    expect(await admit()).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('$6.00 of $100.00'),
+    });
+    // It is nobody else's cost.
+    const other = { companyId: 'company-1', employeeId: 'employee-2' };
+    expect(await service.assertExecutionAllowed({ ...other, executionKind: 'agentic' })).toEqual(
+      expect.objectContaining({ allowed: true }),
+    );
+    // Another look at the budgets leaves the request that is waiting for an answer.
+    await service.reevaluateCompanyPause('company-1');
+    const requests = () => service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    expect(requests()).toHaveLength(1);
+
+    const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
+    runsRepo.finish(runId, { status: 'success', ...usage, costUsd: '6' });
+    await service.recordRunSpend(runId);
+    expect(await admit()).toMatchObject({ reason: expect.stringContaining('$6.00 of $100.00') });
+    expect(requests()).toHaveLength(1);
+    expect(spent()).toEqual({ company: 6, employee: 6 });
+  });
+
+  it('counts for everybody whose work the same budget pays for', async () => {
+    service.createPolicy({
+      companyId: 'company-1',
+      scopeKind: 'company',
+      scopeRefId: 'company-1',
+      hardCapUsd: '5',
+    });
+    for (const usd of [3, 2]) {
+      const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+      service.trackRun(runId, () => usd);
+    }
+    const other = { companyId: 'company-1', employeeId: 'employee-2' };
+    expect(await service.assertExecutionAllowed({ ...other, executionKind: 'agentic' })).toEqual(
+      expect.objectContaining({ allowed: false }),
+    );
+    expect(service.isCapReached(other)).toBe(true);
+    // The overview shows what is entered.
+    expect(service.getOverview('company-1').companySpendUsd).toBe('0');
+  });
+
+  describe('that others have asked about while it ran', () => {
+    const LINE = { ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '5' };
+    let isPaused: boolean;
+
+    beforeEach(() => {
+      isPaused = false;
+      service = build({
+        pauseCompany: async () => {
+          isPaused = true;
+        },
+        resumeCompany: () => {
+          isPaused = false;
+        },
+        isPausedForBudget: () => isPaused,
+      });
+    });
+
+    const requests = () => service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    /** Costs $6 as far as anybody can tell. */
+    function begin(): string {
+      const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+      service.trackRun(runId, () => 6);
+      return runId;
+    }
+    async function end(runId: string, costUsd: string): Promise<void> {
+      const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
+      runsRepo.finish(runId, { status: 'success', ...usage, costUsd });
+      await service.recordRunSpend(runId);
+    }
+    function decide(status: 'approved' | 'denied'): void {
+      const [request] = requests();
+      if (!request) throw new Error('nobody was asked');
+      createBudgetsRepo(ctx.db).resolveApprovalItem({ itemId: request.id, status });
+    }
+
+    it.each(['1', '0'])('leaves no pause behind when it cost $%s', async (costUsd) => {
+      service.createPolicy({ ...CAP, hardCapUsd: '5', autoPause: true });
+      const runId = begin();
+      expect(await admit()).toMatchObject({ allowed: false });
+      expect(isPaused).toBe(true);
+      await end(runId, costUsd);
+      expect(isPaused).toBe(false);
+    });
+
+    it.each(['1', '0'])('leaves no request behind when it cost $%s', async (costUsd) => {
+      service.createPolicy(LINE);
+      const runId = begin();
+      await admit();
+      expect(requests()).toHaveLength(1);
+      await end(runId, costUsd);
+      expect(requests()).toEqual([]);
+    });
+
+    it.each(['approved', 'denied'] as const)('asks no second time once that is %s', async (is) => {
+      service.createPolicy(LINE);
+      const runId = begin();
+      await admit();
+      decide(is);
+      await end(runId, '6');
+      expect(requests()).toEqual([]);
+      expect((await admit()).allowed).toBe(is === 'approved');
+    });
+
+    it.each([
+      ['its own cost reaches', '6', 'employee-2'],
+      ['the cost of an open run has reached', '1', null],
+    ])('is asked about by who ends only for a line that %s', async (_line, costUsd, asker) => {
+      const [asking] = ctx.db.select().from(employees).all();
+      if (!asking) throw new Error('nobody works here');
+      ctx.db
+        .insert(employees)
+        .values({ ...asking, id: 'employee-2', name: 'Omar' })
+        .run();
+      service.createPolicy(LINE);
+      service.createPolicy({ ...LINE, scopeKind: 'company', scopeRefId: 'company-1' });
+      begin();
+      const other = runsRepo.start({ employeeId: 'employee-2', provider: 'p', model: 'm' });
+      await end(other, costUsd);
+      const asked = requests().map(({ payload, requestedByEmployeeId }) => [
+        payload?.scopeKind,
+        requestedByEmployeeId,
+      ]);
+      expect(Object.fromEntries(asked)).toEqual({ employee: null, company: asker });
+    });
+
+    it('asks again when it reached the cap after its line was approved', async () => {
+      service.createPolicy({ ...LINE, hardCapUsd: '10' });
+      const runId = begin();
+      await admit();
+      decide('approved');
+      await end(runId, '12');
+      expect(requests()).toMatchObject([
+        { requestedByEmployeeId: 'employee-1', payload: { currentSpendUsd: '12.000000' } },
+      ]);
+    });
+  });
+
+  it('counts the same to the cent once it is entered', async () => {
+    // 0.1 and 0.7 make 0.7999999999999999.
+    service.createPolicy({ ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '0.8' });
+    await service.recordRunSpend(finishRun('0.1'));
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => 0.7);
+    const asked = (await admit()).approvalItem?.id;
+    expect(asked).toEqual(expect.any(String));
+    const usage = { promptTokens: 1, completionTokens: 1, latencyMs: 1 };
+    runsRepo.finish(runId, { status: 'success', ...usage, costUsd: '0.7' });
+    await service.recordRunSpend(runId);
+    expect(await admit()).toMatchObject({ allowed: false, approvalItem: { id: asked } });
+  });
+
+  it('counts parts of a cent in several open runs the way they are entered', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '100', requireApprovalAboveUsd: '0.000001' });
+    for (const usd of [0.0000004, 0.0000004]) {
+      const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+      service.trackRun(runId, () => usd);
+    }
+    expect(await admit()).toMatchObject({ allowed: true });
+  });
+
+  it('shows a warning at exactly its line', async () => {
+    // 80% of 1.1 makes 0.8800000000000001.
+    service.createPolicy({ ...CAP, hardCapUsd: '1.1', warningThresholdPct: 80 });
+    await service.recordRunSpend(finishRun('0.88'));
+    const [policy] = service.getOverview('company-1').policySummaries;
+    expect(policy?.alertLevel).toBe('warning');
+  });
+
+  it('warns once when it began exactly at the line', async () => {
+    const warnings: number[] = [];
+    service = build(undefined, {
+      emit: ({ type, payload }) => {
+        if (type !== 'budget.warning') return;
+        warnings.push((payload as { currentSpendUsd: number }).currentSpendUsd);
+      },
+    });
+    service.createPolicy({ ...CAP, hardCapUsd: '1', warningThresholdPct: 10 });
+    await service.recordRunSpend(finishRun('0.1'));
+    // 0.3 less 0.2 makes 0.09999999999999998.
+    await service.recordRunSpend(finishRun('0.2'));
+    expect(warnings).toEqual([0.1]);
+  });
+
+  it('is told apart from another one that is entered with it', async () => {
+    const told: Array<[string, number]> = [];
+    service = build(undefined, {
+      emit: ({ type, payload }) => {
+        const { currentSpendUsd } = payload as { currentSpendUsd: number };
+        if (type === 'budget.warning' || type === 'budget.exceeded') {
+          told.push([type, currentSpendUsd]);
+        }
+      },
+    });
+    const [iris] = ctx.db.select().from(employees).all();
+    if (!iris) throw new Error('nobody works here');
+    ctx.db
+      .insert(employees)
+      .values({ ...iris, id: 'employee-2', name: 'Omar' })
+      .run();
+    const omar = { ...CAP, scopeRefId: 'employee-2', requireApprovalAboveUsd: '1' };
+    service.createPolicy({ ...omar, hardCapUsd: '100' });
+    service.createPolicy({ ...CAP, hardCapUsd: '15', warningThresholdPct: 60 });
+    await service.recordRunSpend(finishRun('6'));
+    // Together they pass both lines, and neither does alone when both are counted before it.
+    finishRun('5');
+    finishRun('5');
+    finishRun('2', 'employee-2');
+    await service.reevaluateCompanyPause('company-1');
+    expect(told).toEqual([
+      ['budget.warning', 11],
+      ['budget.exceeded', 16],
+    ]);
+    const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    expect(requests.map((request) => request.requestedByEmployeeId)).toEqual(['employee-2']);
+  });
+
+  it.each([-3, Number.NaN])('takes nothing off a budget when it cost %s', async (costUsd) => {
+    service.createPolicy({ ...CAP, hardCapUsd: '5' });
+    await service.recordRunSpend(finishRun('5'));
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => costUsd);
+    expect(await admit()).toMatchObject({ allowed: false });
+    expect(service.isCapReached(payer)).toBe(true);
+  });
+
+  it('shows no warning for a tiny budget before anything is spent', () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '0.000001', warningThresholdPct: 10 });
+    const [policy] = service.getOverview('company-1').policySummaries;
+    expect(policy).toMatchObject({ alertLevel: 'ok', warningSpendUsd: '0.000001' });
+  });
+
+  it('is asked about for whoever it belongs to when another one is entered after it', async () => {
+    const [iris] = ctx.db.select().from(employees).all();
+    if (!iris) throw new Error('nobody works here');
+    ctx.db
+      .insert(employees)
+      .values({ ...iris, id: 'employee-2', name: 'Omar' })
+      .run();
+    const line = { hardCapUsd: '100', requireApprovalAboveUsd: '1' };
+    service.createPolicy({ ...CAP, ...line });
+    service.createPolicy({ ...CAP, ...line, scopeRefId: 'employee-2' });
+    const runId = finishRun('2');
+    finishRun('2', 'employee-2');
+    await service.recordRunSpend(runId);
+    const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    const asked = requests.map(({ payload, requestedByEmployeeId }) => [
+      payload?.scopeRefId,
+      requestedByEmployeeId,
+    ]);
+    expect(Object.fromEntries(asked)).toEqual({
+      'employee-1': 'employee-1',
+      'employee-2': 'employee-2',
+    });
+  });
+
+  it.each([
+    ['0', 'unknown'],
+    ['1', 'known'],
+  ])('asks for whoever reached a shared line, after a cost of $%s', async (first, costStatus) => {
+    const [iris] = ctx.db.select().from(employees).all();
+    if (!iris) throw new Error('nobody works here');
+    for (const id of ['employee-2', 'employee-3']) {
+      ctx.db
+        .insert(employees)
+        .values({ ...iris, id, name: id })
+        .run();
+    }
+    service.createPolicy({
+      companyId: 'company-1',
+      scopeKind: 'company',
+      scopeRefId: 'company-1',
+      hardCapUsd: '100',
+      requireApprovalAboveUsd: '5',
+    });
+    const runId = finishRun(first);
+    ctx.raw.run(`UPDATE runs SET cost_status = '${costStatus}' WHERE id = '${runId}'`);
+    finishRun('4.5', 'employee-2');
+    finishRun('1', 'employee-3');
+    await service.recordRunSpend(runId);
+    const requests = service.listApprovalItems({ companyId: 'company-1', status: 'pending' });
+    expect(requests.map(({ requestedByEmployeeId }) => requestedByEmployeeId)).toEqual([
+      first === '1' ? 'employee-2' : 'employee-3',
+    ]);
+  });
+
+  it('counts in the month it ended in, also when that could not be stored', async () => {
+    let today = new Date(2026, 0, 31, 12).getTime();
+    service = build(undefined, undefined, () => today);
+    service.createPolicy({ ...CAP, hardCapUsd: '5' });
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => 6);
+    await service.recordRunSpend(runId);
+    expect(service.isCapReached(payer)).toBe(true);
+    today = new Date(2026, 1, 1, 12).getTime();
+    expect(service.isCapReached(payer)).toBe(false);
+    // One that still runs will end in this month.
+    const other = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(other, () => 6);
+    today = new Date(2026, 2, 1, 12).getTime();
+    expect(service.isCapReached(payer)).toBe(true);
+  });
+
+  it('goes on counting when its end could not be stored', async () => {
+    service.createPolicy({ ...CAP, hardCapUsd: '5' });
+    const runId = runsRepo.start({ employeeId: 'employee-1', provider: 'p', model: 'm' });
+    service.trackRun(runId, () => 6);
+    await service.recordRunSpend(runId);
+    expect(await admit()).toMatchObject({ allowed: false });
+    expect(service.isCapReached(payer)).toBe(true);
+  });
+
+  it('is entered at the next start of the app', async () => {
+    finishRun();
+    service = build();
+    await service.reevaluateCompanyPause('company-1');
+    expect(spent()).toEqual({ company: 1, employee: 1 });
+  });
+
+  it('holds work back that has a budget for as long as it cannot be entered', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    breakLedger();
+    finishRun();
+    expect(await admit()).toMatchObject({ allowed: true });
+    expect(service.isCapReached(payer)).toBe(false);
+
+    service.createPolicy({ ...CAP, hardCapUsd: '100' });
+    expect(await admit()).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('could not save what an earlier run cost'),
+    });
+    expect(service.isCapReached(payer)).toBe(true);
+    expect(error).toHaveBeenCalled();
+
+    repairLedger();
+    expect(await admit()).toMatchObject({ allowed: true });
+    expect(service.isCapReached(payer)).toBe(false);
+  });
+
+  it('is entered once, however often that is asked', async () => {
+    const runId = finishRun();
+    await service.recordRunSpend(runId);
+    await service.recordRunSpend(runId);
+    await admit();
+    expect(service.listLedgerEntries({ companyId: 'company-1' })).toHaveLength(2);
+  });
+
+  it('counts in the month it ended in, also when it is entered later', async () => {
+    const runId = finishRun();
+    ctx.raw.run(`UPDATE runs SET ended_at = 1000 WHERE id = '${runId}'`);
+    await admit();
+    expect(service.listLedgerEntries({ companyId: 'company-1' })[0]?.occurredAt).toBe(1000);
+    expect(service.getOverview('company-1').companySpendUsd).toBe('0');
+  });
+
+  it('is not entered again when an older version of the app has entered it', async () => {
+    const runId = finishRun();
+    ctx.raw.run('DELETE FROM run_bills');
+    await service.recordRunSpend(runId);
+    await service.recordRunSpend(runId);
+    expect(service.listLedgerEntries({ companyId: 'company-1' })).toHaveLength(2);
   });
 });

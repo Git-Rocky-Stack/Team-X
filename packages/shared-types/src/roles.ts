@@ -81,30 +81,3 @@ export const SYSTEM_AGENT_ROLE_ID = 'system-agent';
  * `is_system = 1` lane.
  */
 export const SYSTEM_COPILOT_ROLE_ID = 'system-copilot';
-
-/**
- * Every framework-internal system pseudo-employee role id in one tuple.
- * Exported so consumers that need an exhaustive list (test seams,
- * filter sweeps, role-loader gate) can iterate without reaching for
- * the individual constants. Adding a third system role requires a
- * single touch here plus the corresponding `ensure*` bootstrap — the
- * `isSystemRoleId` predicate below auto-updates.
- */
-export const SYSTEM_ROLE_IDS = [SYSTEM_AGENT_ROLE_ID, SYSTEM_COPILOT_ROLE_ID] as const;
-
-/**
- * Predicate — `true` when a given role id names a framework-internal
- * system pseudo-employee (`system-agent`, `system-copilot`, or any
- * future addition to `SYSTEM_ROLE_IDS`). Prefer this over point-checks
- * on the individual constants so the filter sweep extends to new
- * system roles without a code search.
- *
- * Not a replacement for the `is_system` database column — that column
- * is the authoritative filter at query time (`listVisibleByCompany`).
- * This predicate is for the small number of code paths that point-check
- * by role id (role-loader gate, hire IPC reject, future UI label
- * distinguishers) where the DB column is not yet in scope.
- */
-export function isSystemRoleId(roleId: string): boolean {
-  return (SYSTEM_ROLE_IDS as readonly string[]).includes(roleId);
-}

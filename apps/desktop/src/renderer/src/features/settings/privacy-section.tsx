@@ -1,200 +1,138 @@
-/**
- * PrivacySection — privacy tier selector, the tier's run-time consequence
- * (which configured providers it refuses), and per-provider availability.
- *
- * The tier is enforced in the main process: the provider factory refuses any
- * run or embedding call on a provider above it. The "Blocked at this tier"
- * well shows that consequence up front, so the operator learns which
- * employees will stop running before a run fails rather than after.
- *
- * Phase 3 — M19.
- */
-
-import { PRIVACY_TIER_PROVIDER_LABEL, type PrivacyTier } from '@team-x/shared-types';
-import { Loader2 } from 'lucide-react';
-
 import {
-  Faceplate,
-  LampTile,
-  RecessedWell,
-  SubviewState,
-  Tag,
-} from '@/components/console/index.js';
+  PRIVACY_TIER_PROVIDER_LABEL,
+  type PrivacyTier,
+  type SettingsGetPrivacyResponse,
+} from '@team-x/shared-types';
+
+import { providerKind } from './provider-kinds.js';
+import { SettingRow, SettingRows } from './setting-row.js';
+import { SettingsPlate } from './settings-plate.js';
+import { useSettingsDraft } from './use-settings-draft.js';
+
+import { Lamp, Plate, Tag } from '@/components/console/index.js';
+import { RadioPads } from '@/components/ui/radio-pads.js';
 import { usePrivacySettings, useSetPrivacy } from '@/hooks/use-settings.js';
-import { cn } from '@/lib/utils.js';
+import { PRIVACY_TIER_LABEL } from '@/lib/privacy-tiers.js';
 
-interface TierOption {
-  value: PrivacyTier;
-  label: string;
-  description: string;
-}
-
-const TIERS: TierOption[] = [
+const TIERS: { value: PrivacyTier; label: string; hint: string }[] = [
   {
     value: 'local',
-    label: 'Local Only',
-    description: 'Only local providers (Ollama). No data leaves your machine.',
+    label: PRIVACY_TIER_LABEL.local,
+    hint: 'Only models on this machine, such as Ollama. Nothing leaves it.',
   },
   {
     value: 'open-source-cloud',
-    label: 'Open-Source Cloud',
-    description: 'Local + open-source cloud providers (Groq, Together, Fireworks, OpenRouter).',
+    label: PRIVACY_TIER_LABEL['open-source-cloud'],
+    hint: 'Local models, and cloud services that run open models, such as Groq or Together AI.',
   },
   {
     value: 'proprietary-cloud',
-    label: 'All Providers',
-    description: 'No restrictions. Includes proprietary APIs (Anthropic, OpenAI, Google).',
+    label: PRIVACY_TIER_LABEL['proprietary-cloud'],
+    hint: 'No limit. Includes Anthropic, OpenAI and Google.',
   },
 ];
 
 /**
- * Tier-risk LED, expressed in console tokens (replaces the legacy per-tier
- * selection-tint variants): local = safe go-green, open-source =
- * informational scope-cyan, proprietary = caution hold-amber.
+ * How far work may travel. The main process refuses any run on a provider
+ * above the tier, so the plate names those providers before a run fails.
  */
-const TIER_LED: Record<PrivacyTier, string> = {
-  local: 'bg-[var(--led-go)]',
-  'open-source-cloud': 'bg-[var(--led-scope)]',
-  'proprietary-cloud': 'bg-[var(--led-hold)]',
-};
-
 export function PrivacySection() {
-  const { data, isLoading } = usePrivacySettings();
-  const setPrivacy = useSetPrivacy();
-
-  if (isLoading || !data) {
-    return (
-      <Faceplate kicker="Privacy" serial="TIER" bodyClassName="space-y-3">
-        <h2 className="text-h2 text-foreground">Privacy Tier</h2>
-        <SubviewState
-          lampLabel="SYNC"
-          lampTone="hold"
-          title="Loading privacy tier…"
-          className="min-h-0 p-6"
-        />
-      </Faceplate>
-    );
-  }
-
-  const { maxTier, availableProviders, blockedProviders, retrievalEmbeddingProviderId } = data;
-  const retrievalProvider =
-    blockedProviders.find((p) => p.id === retrievalEmbeddingProviderId) ?? null;
-  const maxTierLabel = TIERS.find((t) => t.value === maxTier)?.label ?? maxTier;
+  const privacyQuery = usePrivacySettings();
+  const savePrivacy = useSetPrivacy();
+  const { values, set } = useSettingsDraft(privacyQuery.data, ({ maxTier = 'local' }) =>
+    savePrivacy.mutateAsync({ maxTier }),
+  );
 
   return (
-    <Faceplate kicker="Privacy" serial="TIER" bodyClassName="space-y-3">
-      <div className="flex items-center gap-2">
-        <h2 className="text-h2 text-foreground">Privacy Tier</h2>
-        {setPrivacy.isPending && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
-      </div>
-
-      {/* Tier selector */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
-        {TIERS.map((opt) => {
-          const isActive = maxTier === opt.value;
-          return (
-            <button
-              type="button"
-              key={opt.value}
-              onClick={() => setPrivacy.mutate({ maxTier: opt.value })}
-              disabled={setPrivacy.isPending}
-              className={cn(
-                'flex flex-col items-start rounded-lg border p-3 text-left transition-colors',
-                isActive
-                  ? 'border-[var(--armed-edge)] bg-[var(--armed-soft)] text-foreground'
-                  : 'border-[var(--hairline)] bg-transparent text-muted-foreground hover:border-[var(--hairline-strong)]',
-              )}
-            >
-              <span className="flex items-center gap-2 text-body-strong">
-                <span
-                  aria-hidden="true"
-                  className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TIER_LED[opt.value])}
+    <>
+      <SettingsPlate
+        title="Privacy tier"
+        query={privacyQuery}
+        values={values}
+        saves={[savePrivacy]}
+      >
+        {(privacy) => (
+          <>
+            <RadioPads
+              label="Work may be sent to"
+              options={TIERS}
+              value={privacy.maxTier}
+              onChange={(next) => set('maxTier', next)}
+              hint={TIERS.find((tier) => tier.value === privacy.maxTier)?.hint}
+            />
+            <BlockedProviders privacy={privacy} />
+          </>
+        )}
+      </SettingsPlate>
+      {values && values.availableProviders.length > 0 ? (
+        <Plate title="Provider access">
+          <SettingRows>
+            {values.availableProviders.map((provider) => (
+              <SettingRow
+                key={provider.id}
+                label={provider.name}
+                hint={
+                  provider.name === providerKind(provider.kind).label
+                    ? PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]
+                    : `${PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]}, ${providerKind(provider.kind).label}`
+                }
+              >
+                <Lamp
+                  label={provider.allowed ? 'Allowed' : 'Blocked'}
+                  tone={provider.allowed ? 'go' : 'off'}
                 />
-                {opt.label}
-              </span>
-              <span className="text-caption mt-0.5 opacity-70">{opt.description}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Run-time consequence: configured providers this tier refuses */}
-      <div className="space-y-2">
-        <h3 className="text-eyebrow-sm text-silver-mute uppercase tracking-[0.14em]">
-          Blocked at this tier
-        </h3>
-        <RecessedWell className="overflow-hidden p-0" data-privacy-blocked="">
-          {blockedProviders.length === 0 ? (
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <p className="text-caption text-[var(--display-fg)]">
-                No configured provider is blocked at this tier.
-              </p>
-              <LampTile small interactive={false} label="CLEAR" tone="go" />
-            </div>
-          ) : (
-            <>
-              <p className="max-w-[72ch] px-4 pt-3 pb-2 text-caption text-[var(--display-fg-mute)] leading-relaxed">
-                Employees on these providers will refuse to run under {maxTierLabel}. Move them to
-                an allowed provider or raise the tier.
-              </p>
-              {retrievalProvider ? (
-                <p className="max-w-[72ch] px-4 pb-2 text-caption text-[var(--display-fg-mute)] leading-relaxed">
-                  Retrieval embeds through {retrievalProvider.name}: chats keep ticket, goal,
-                  project and vault context, but semantic search pauses and new content is not
-                  indexed. Choose an allowed embedding provider in Settings → Retrieval, or raise
-                  the tier and rebuild the index there.
-                </p>
-              ) : null}
-              <ul className="divide-y divide-[var(--hairline)] border-[var(--hairline)] border-t">
-                {blockedProviders.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate text-body-strong text-[var(--display-fg)]">
-                        {p.name}
-                      </span>
-                      <Tag>{PRIVACY_TIER_PROVIDER_LABEL[p.privacyTier] ?? p.privacyTier}</Tag>
-                      {p.id === retrievalEmbeddingProviderId ? <Tag>Retrieval</Tag> : null}
-                    </div>
-                    <LampTile small interactive={false} label="NO-GO" tone="nogo" />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </RecessedWell>
-      </div>
-
-      {/* Provider availability */}
-      {availableProviders.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-eyebrow-sm text-silver-mute uppercase tracking-[0.14em]">
-            Provider availability
-          </h3>
-          <RecessedWell className="divide-y divide-[var(--hairline)]">
-            {availableProviders.map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-body-strong text-[var(--display-fg)] truncate">
-                    {p.name}
-                  </span>
-                  <Tag mono>{p.kind}</Tag>
-                </div>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="text-caption text-[var(--display-fg-mute)]">
-                    {p.allowed ? 'Allowed' : 'Blocked'}
-                  </span>
-                  <LampTile
-                    small
-                    interactive={false}
-                    label={p.allowed ? 'GO' : 'NO-GO'}
-                    tone={p.allowed ? 'go' : 'nogo'}
-                  />
-                </span>
-              </div>
+              </SettingRow>
             ))}
-          </RecessedWell>
+          </SettingRows>
+        </Plate>
+      ) : null}
+    </>
+  );
+}
+
+/** What the saved tier stops: providers that are set up and switched on, but above it. */
+function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) {
+  const { blockedProviders, maxTier, retrievalEmbeddingProviderId } = privacy;
+  const tierLabel = TIERS.find((tier) => tier.value === maxTier)?.label ?? maxTier;
+  const retrieval = blockedProviders.find((entry) => entry.id === retrievalEmbeddingProviderId);
+
+  return (
+    <div className="tray px-4 py-3" data-privacy-blocked="">
+      {blockedProviders.length === 0 ? (
+        <div className="flex items-center justify-between gap-6">
+          <p className="text-body-sm">No configured provider is blocked at this tier.</p>
+          <Lamp label="Clear" tone="go" />
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="max-w-[72ch] text-body-sm">
+            Employees on these providers will refuse to run under {tierLabel}. Move them to an
+            allowed provider or raise the tier.
+          </p>
+          {retrieval ? (
+            <p className="max-w-[72ch] text-body-sm">
+              Retrieval embeds through {retrieval.name}: chats keep ticket, goal, project and vault
+              context, but searching by meaning stops and new content is not indexed. Choose an
+              allowed embedding provider under Providers, or raise the tier and rebuild the index.
+            </p>
+          ) : null}
+          <ul className="divide-y divide-hairline border-t border-hairline">
+            {blockedProviders.map((provider) => (
+              <li
+                key={provider.id}
+                className="flex items-center justify-between gap-3 py-2 last:pb-0"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-body-strong">{provider.name}</span>
+                  <Tag>{PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]}</Tag>
+                  {provider === retrieval ? <Tag>Retrieval</Tag> : null}
+                </span>
+                <Lamp label="Blocked" tone="fault" />
+              </li>
+            ))}
+          </ul>
         </div>
       )}
-    </Faceplate>
+    </div>
   );
 }

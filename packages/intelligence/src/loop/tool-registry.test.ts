@@ -15,9 +15,7 @@ import type { Tool, ToolContext } from './types.js';
 
 const SCHEMA = z.object({ q: z.string().min(1) });
 
-interface QueryArgs {
-  q: string;
-}
+type QueryArgs = z.infer<typeof SCHEMA>;
 
 function tool(name: string, fn: (args: QueryArgs, ctx: ToolContext) => Promise<unknown>): Tool {
   return { name, description: name, schema: SCHEMA, execute: fn };
@@ -98,6 +96,20 @@ describe('createToolRegistry', () => {
 
     const result = await reg.invoke({
       name: 'slow',
+      rawArgs: { q: 'go' },
+      runId: ID,
+      signal: freshSignal(),
+      timeoutMs: 10,
+    });
+
+    expect(result.kind).toBe('timeout');
+  });
+
+  it('invoke() returns timeout when execute ignores its signal', async () => {
+    const reg = createToolRegistry([tool('stuck', () => new Promise(() => {}))]);
+
+    const result = await reg.invoke({
+      name: 'stuck',
       rawArgs: { q: 'go' },
       runId: ID,
       signal: freshSignal(),

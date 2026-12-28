@@ -1,6 +1,9 @@
 import type { ArtifactRecord, RuntimeAuditPayload } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { ToolCallsRepo } from '../db/repos/mcp-servers.js';
+import { present } from '../test-utils/present.js';
+
 import { createRuntimeAuditNormalizer } from './runtime-audit-normalizer-service.js';
 
 function artifactFixture(overrides: Partial<ArtifactRecord> = {}): ArtifactRecord {
@@ -42,7 +45,7 @@ describe('runtime audit normalizer service', () => {
         createdAt: 100,
       })),
     };
-    const toolCallsRepo = { create: vi.fn(() => 'tool-call-1') };
+    const toolCallsRepo = { create: vi.fn<ToolCallsRepo['create']>(() => 'tool-call-1') };
     const service = createRuntimeAuditNormalizer({ bus, toolCallsRepo });
 
     service.emit({
@@ -86,7 +89,9 @@ describe('runtime audit normalizer service', () => {
         error: 'Command exited 1.',
       }),
     );
-    const toolCallInput = JSON.parse(toolCallsRepo.create.mock.calls[0]?.[0].inputJson ?? '{}');
+    const toolCallInput = JSON.parse(
+      present(toolCallsRepo.create.mock.calls[0]?.[0].inputJson, 'the recorded input'),
+    );
     expect(toolCallInput).toEqual(
       expect.objectContaining({
         adapterKind: 'codex',

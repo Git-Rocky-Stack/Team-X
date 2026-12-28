@@ -5,6 +5,7 @@ import type {
   RuntimeSessionStatus,
 } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
 import type {
   RecordRuntimeHeartbeatInput,
   RuntimeHeartbeatRow,
@@ -37,19 +38,7 @@ export interface RuntimeSessionServiceDeps {
   runtimeAuditNormalizer?: RuntimeAuditNormalizer;
 }
 
-function parseRecord(raw: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Corrupt runtime diagnostics should not make the control plane unreadable.
-  }
-  return {};
-}
-
-export function rowToRuntimeSession(row: RuntimeSessionRow): RuntimeSession {
+function rowToRuntimeSession(row: RuntimeSessionRow): RuntimeSession {
   return {
     id: row.id,
     companyId: row.companyId,
@@ -62,7 +51,7 @@ export function rowToRuntimeSession(row: RuntimeSessionRow): RuntimeSession {
     pid: row.pid,
     endpointUrl: row.endpointUrl,
     workspacePath: row.workspacePath,
-    capabilities: parseRecord(row.capabilitiesJson),
+    capabilities: parseRecord(row.capabilitiesJson) ?? {},
     lastHeartbeatAt: row.lastHeartbeatAt,
     leaseExpiresAt: row.leaseExpiresAt,
     failureReason: row.failureReason,
@@ -73,7 +62,7 @@ export function rowToRuntimeSession(row: RuntimeSessionRow): RuntimeSession {
   };
 }
 
-export function rowToRuntimeHeartbeat(row: RuntimeHeartbeatRow): RuntimeHeartbeat {
+function rowToRuntimeHeartbeat(row: RuntimeHeartbeatRow): RuntimeHeartbeat {
   return {
     id: row.id,
     sessionId: row.sessionId,
@@ -83,7 +72,7 @@ export function rowToRuntimeHeartbeat(row: RuntimeHeartbeatRow): RuntimeHeartbea
     status: row.status as RuntimeSessionStatus,
     currentRunId: row.currentRunId,
     currentTicketId: row.currentTicketId,
-    costDelta: parseRecord(row.costDeltaJson),
+    costDelta: parseRecord(row.costDeltaJson) ?? {},
     message: row.message,
     createdAt: row.createdAt,
   };

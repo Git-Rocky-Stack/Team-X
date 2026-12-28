@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const rendererSrc = join(here, '..', '..');
 
 const appSrc = readFileSync(join(rendererSrc, 'App.tsx'), 'utf8');
-const topBarSrc = readFileSync(join(rendererSrc, 'app', 'top-bar.tsx'), 'utf8');
+const sideNavSrc = readFileSync(join(rendererSrc, 'app', 'sidenav.tsx'), 'utf8');
 const storeSrc = readFileSync(join(rendererSrc, 'store', 'app-store.ts'), 'utf8');
 
 describe('Models view is reachable', () => {
@@ -28,8 +28,8 @@ describe('Models view is reachable', () => {
     expect(storeSrc).toMatch(/export type ActiveView =[\s\S]*?\|\s*'models'/);
   });
 
-  it('has a top-bar tab that routes to it', () => {
-    expect(topBarSrc).toMatch(/view:\s*'models'/);
+  it('has a navigation entry that routes to it', () => {
+    expect(sideNavSrc).toMatch(/view:\s*'models'/);
   });
 
   it('is rendered by the App view switch', () => {

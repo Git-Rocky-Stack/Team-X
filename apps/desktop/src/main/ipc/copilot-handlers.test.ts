@@ -9,6 +9,8 @@ import {
   buildCopilotHandlers,
 } from './copilot-handlers.js';
 
+type SetCopilotWeights = NonNullable<CopilotHandlersDeps['settingsRepo']['setCopilotWeights']>;
+
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -524,7 +526,7 @@ describe('copilot-handlers — H14 audit (2026-05-07): feedback loop closure', (
   // -------------------------------------------------------------------------
   describe('dismiss handler — auto-apply path', () => {
     it('persists new weights, emits copilot.weights.changed, and returns feedbackApplied when threshold crossed and toggle is ON', async () => {
-      const setCopilotWeights = vi.fn(() => ({
+      const setCopilotWeights = vi.fn<SetCopilotWeights>(() => ({
         weights: { ...COPILOT_CATEGORY_WEIGHTS_DEFAULT, operational: 0.5 },
       }));
       const deps = makeDeps({
@@ -593,7 +595,7 @@ describe('copilot-handlers — H14 audit (2026-05-07): feedback loop closure', (
     });
 
     it('aggregates concurrent multi-category threshold crosses into a single weights write', async () => {
-      const setCopilotWeights = vi.fn(() => ({
+      const setCopilotWeights = vi.fn<SetCopilotWeights>(() => ({
         weights: { ...COPILOT_CATEGORY_WEIGHTS_DEFAULT, operational: 0.5, cost: 0.5 },
       }));
       const deps = makeDeps({

@@ -1,13 +1,9 @@
 /**
  * Unit tests for the DB client singleton state machine + pragma orchestration.
  *
- * Why the mocks: the better-sqlite3 native binding in this workspace is built
- * against Electron's ABI (see Task 18), so Vitest running under plain Node
- * cannot `require('better-sqlite3')` directly — it would fail with a
- * NODE_MODULE_VERSION mismatch. We mock the driver and drizzle wrapper so
- * these tests exercise the pure JS orchestration (pragmas, singleton
- * lifecycle) without touching the native module. Real DB behavior is
- * integration-verified under `pnpm -F @team-x/desktop dev`.
+ * The driver and the drizzle wrapper are mocked so these tests can assert the
+ * pragmas and the lifecycle calls themselves. What SQLite does with them is
+ * covered by the tests that open a real database.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -20,6 +20,9 @@
  * property the orchestrator relies on: "if a listener saw it, it's in the
  * log".
  *
+ * The one exception is `token.delta`: one reply streams hundreds of them and its
+ * full text is saved as a message, so they are fanned out and never stored.
+ *
  * Listener isolation: a listener that throws is caught and logged. One bad
  * subscriber cannot break fan-out to the rest. This matters because the
  * forwarder-to-renderer subscriber (Task 36) sits alongside orchestrator
@@ -41,6 +44,7 @@
  */
 
 import type { ActorKind, DashboardEvent, EventType } from '@team-x/shared-types';
+import { nanoid } from 'nanoid';
 
 import type { AppendEventInput, AppendEventResult, EventRow } from '../db/repos/events.js';
 
@@ -80,6 +84,9 @@ export interface EmitInput<T = unknown> {
    */
   traceId?: string;
 }
+
+/** Live only: what they carry is stored elsewhere once it is complete. */
+const TRANSIENT_EVENTS: ReadonlySet<EventType> = new Set<EventType>(['token.delta']);
 
 /** A subscriber function. The bus calls it synchronously on every emit. */
 export type EventListener = (event: DashboardEvent) => void;
@@ -178,14 +185,16 @@ export function createEventBus(options: EventBusOptions): EventBus {
     emit<T = unknown>(input: EmitInput<T>): DashboardEvent<T> {
       // Persist FIRST. If this throws, listeners are never notified and
       // the caller gets the failure — no phantom events in flight.
-      const { id, createdAt } = repo.append({
-        companyId: input.companyId,
-        actorId: input.actorId,
-        actorKind: input.actorKind,
-        eventType: input.type,
-        payload: input.payload,
-        traceId: input.traceId,
-      });
+      const { id, createdAt } = TRANSIENT_EVENTS.has(input.type)
+        ? { id: nanoid(), createdAt: Date.now() }
+        : repo.append({
+            companyId: input.companyId,
+            actorId: input.actorId,
+            actorKind: input.actorKind,
+            eventType: input.type,
+            payload: input.payload,
+            traceId: input.traceId,
+          });
 
       const event: DashboardEvent<T> = {
         id,

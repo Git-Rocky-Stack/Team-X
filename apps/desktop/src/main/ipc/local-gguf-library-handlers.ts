@@ -29,6 +29,7 @@ export const LOCAL_GGUF_LIBRARY_CHANNELS = [
   'localGguf.library.scanFolder',
   'localGguf.library.setSystemPrompt',
   'localGguf.library.setChatTemplate',
+  'localGguf.library.getAdvancedParams',
   'localGguf.library.setAdvancedParams',
   'localGguf.library.resetAdvanced',
   'localGguf.library.listBySourceType',
@@ -72,6 +73,9 @@ export function registerLocalGgufLibraryHandlers(
   );
   ipc.handle('localGguf.library.setChatTemplate', (_event, id: string, template: string | null) =>
     library.setChatTemplate(id, template),
+  );
+  ipc.handle('localGguf.library.getAdvancedParams', (_event, id: string) =>
+    library.getAdvancedParams(id),
   );
   ipc.handle(
     'localGguf.library.setAdvancedParams',

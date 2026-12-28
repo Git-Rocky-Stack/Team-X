@@ -1,8 +1,9 @@
-import type {
-  AutoTuneInput,
-  AutoTuneOutput,
-  ServerHandle,
-  SpawnServerOptions,
+import {
+  type AutoTuneInput,
+  type AutoTuneOutput,
+  type ServerHandle,
+  ServerStillRunningError,
+  type SpawnServerOptions,
 } from '@team-x/local-gguf-runtime';
 import type {
   AdvancedParams,
@@ -96,6 +97,7 @@ function makeHandle(overrides: Partial<ServerHandle> = {}): ServerHandle {
     pid: 4242,
     baseUrl: 'http://127.0.0.1:50000',
     stop: vi.fn().mockResolvedValue(undefined),
+    exited: new Promise(() => undefined),
     onCrash: vi.fn(),
     ...overrides,
   };
@@ -365,6 +367,27 @@ describe('pool-service', () => {
       const status = await h.service.status();
       expect(status.maxConcurrent).toBe(4);
     });
+
+    it('keeps the lower limit although a server over it cannot be stopped, and says so', async () => {
+      const h = makeHarness({ initialMax: 1 });
+      const stuck = makeHandle();
+      vi.mocked(stuck.stop).mockRejectedValue(new ServerStillRunningError(stuck));
+      h.spawnServer.mockResolvedValueOnce(stuck);
+      await h.service.setMaxConcurrent(2);
+      await h.service.load('model-1');
+      await h.service.load('model-2');
+
+      await expect(h.service.setMaxConcurrent(1)).rejects.toThrow('could not be stopped');
+
+      expect(h.settings.setMaxConcurrent).toHaveBeenLastCalledWith(1);
+      expect((await h.service.status()).maxConcurrent).toBe(1);
+    });
+
+    it('does not save a limit that the pool refuses', async () => {
+      const h = makeHarness({ initialMax: 1 });
+      await expect(h.service.setMaxConcurrent(0)).rejects.toThrow('pool-full');
+      expect(h.settings.setMaxConcurrent).not.toHaveBeenCalled();
+    });
   });
 
   describe('unload', () => {
@@ -380,6 +403,24 @@ describe('pool-service', () => {
   });
 
   describe('shutdownAll', () => {
+    it('stops a server that is still loading', async () => {
+      const h = makeHarness();
+      h.spawnServer.mockImplementation(
+        ({ signal }: SpawnServerOptions) =>
+          new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason));
+          }),
+      );
+      const load = h.service.load('model-1');
+      await vi.waitFor(() => expect(h.spawnServer).toHaveBeenCalled());
+      const { signal } = firstCallArg<SpawnServerOptions>(h.spawnServer);
+      expect(signal?.aborted).toBe(false);
+      const quit = h.service.shutdownAll();
+      expect(signal?.aborted).toBe(true);
+      await expect(load).rejects.toThrow('shut down');
+      await quit;
+    });
+
     it('stops every loaded handle and empties the pool', async () => {
       const handle = makeHandle();
       const h = makeHarness({ handle, initialMax: 2 });

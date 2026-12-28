@@ -1,50 +1,79 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+/**
+ * @vitest-environment jsdom
+ */
+import '@/components/console/test-setup';
 
-import { describe, expect, it } from 'vitest';
+import { MEMORY_TARGET_TOKEN_BUDGET_OPTIONS } from '@team-x/shared-types';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const currentDirname = dirname(fileURLToPath(import.meta.url));
-const SETTINGS_VIEW_PATH = join(currentDirname, 'settings-view.tsx');
-const MEMORY_SECTION_PATH = join(currentDirname, 'memory-section.tsx');
-const SETTINGS_HOOKS_PATH = join(currentDirname, '..', '..', 'hooks', 'use-settings.ts');
+import { MemorySection } from './memory-section.js';
+import { renderWithBridge } from './test-kit.js';
 
-const settingsViewSrc = readFileSync(SETTINGS_VIEW_PATH, 'utf8');
-const memorySectionSrc = readFileSync(MEMORY_SECTION_PATH, 'utf8');
-const settingsHooksSrc = readFileSync(SETTINGS_HOOKS_PATH, 'utf8');
+const getMemory = vi.fn();
+const setMemory = vi.fn();
 
-describe('Memory settings shell', () => {
-  it('mounts the memory section inside SettingsView with a focusable anchor', () => {
-    expect(settingsViewSrc).toContain("import { MemorySection } from './memory-section.js';");
-    expect(settingsViewSrc).toContain('<MemorySection />');
-    expect(settingsViewSrc).toContain('data-settings-section="memory"');
+beforeEach(() => {
+  getMemory.mockReset().mockResolvedValue({
+    defaultTargetTokenBudget: MEMORY_TARGET_TOKEN_BUDGET_OPTIONS[0],
+    recentTurnLimit: 12,
+    checkpointHistoryLimit: 6,
+  });
+  setMemory.mockReset().mockResolvedValue(undefined);
+});
+
+const renderSection = () =>
+  renderWithBridge(<MemorySection />, { settings: { getMemory, setMemory } });
+
+describe('MemorySection', () => {
+  it('offers every context size, and saves the one chosen', async () => {
+    renderSection();
+    const size = await screen.findByLabelText('Context for every agent turn');
+    expect(within(size).getAllByRole('option')).toHaveLength(
+      MEMORY_TARGET_TOKEN_BUDGET_OPTIONS.length,
+    );
+    const largest = MEMORY_TARGET_TOKEN_BUDGET_OPTIONS.at(-1);
+    fireEvent.change(size, { target: { value: String(largest) } });
+    await waitFor(() =>
+      expect(setMemory).toHaveBeenCalledWith({ defaultTargetTokenBudget: largest }),
+    );
   });
 
-  it('adds typed settings hooks for long-run memory defaults', () => {
-    expect(settingsHooksSrc).toContain('SettingsSetMemoryRequest');
-    expect(settingsHooksSrc).toContain("queryKey: ['settings', 'memory']");
-    expect(settingsHooksSrc).toContain('ipc.settings.getMemory()');
-    expect(settingsHooksSrc).toContain('ipc.settings.setMemory(req)');
+  it.each([
+    ['Recent messages kept whole', 'recentTurnLimit'],
+    ['Checkpoints listed', 'checkpointHistoryLimit'],
+  ])('saves %s', async (label, key) => {
+    const user = userEvent.setup();
+    renderSection();
+    const field = await screen.findByLabelText(label);
+    await user.clear(field);
+    await user.type(field, '9{Enter}');
+    await waitFor(() => expect(setMemory).toHaveBeenCalledWith({ [key]: 9 }));
   });
 
-  it('renders explicit controls for pack budget and detail depth', () => {
-    expect(memorySectionSrc).toContain('data-settings-memory=""');
-    expect(memorySectionSrc).toContain('Long-Run Memory');
-    expect(memorySectionSrc).toContain('Default pack budget');
-    expect(memorySectionSrc).toContain('Recent turn window');
-    expect(memorySectionSrc).toContain('Checkpoint history depth');
-    expect(memorySectionSrc).toContain('MEMORY_TARGET_TOKEN_BUDGET_OPTIONS.map');
-    expect(memorySectionSrc).toContain('useMemorySettings()');
-    expect(memorySectionSrc).toContain('useSetMemorySettings()');
+  // Both the size and the message count feed each agent turn as it starts;
+  // the copy once called them preview-only.
+  it('says the size counts from the next agent turn', async () => {
+    renderSection();
+    expect(await screen.findByText(/from the next turn on/)).toBeVisible();
   });
 
-  // The pack budget + recent-turn window feed every agent turn's context
-  // packing (orchestrator `getContextMemorySettings`, read per turn). The
-  // copy used to describe them as thread-digest / preview-only knobs.
-  it('describes the budget and turn window as live per-turn agent context controls', () => {
-    expect(memorySectionSrc).toContain('every agent turn');
-    expect(memorySectionSrc).toContain('next turn');
-    expect(memorySectionSrc).not.toContain('condenses long threads into digests');
-    expect(memorySectionSrc).not.toContain('starts from this token envelope');
+  it('puts the saved number back and says why when saving fails', async () => {
+    setMemory.mockRejectedValue(new Error('The database is locked.'));
+    const user = userEvent.setup();
+    renderSection();
+    const field = await screen.findByLabelText('Checkpoints listed');
+    await user.clear(field);
+    await user.type(field, '9{Enter}');
+    expect(await screen.findByText(/the database is locked/i)).toBeVisible();
+    expect(field).toHaveValue(6);
+  });
+
+  it('says so when the settings could not be loaded, instead of loading forever', async () => {
+    getMemory.mockRejectedValue(new Error('no such table'));
+    renderSection();
+    expect(await screen.findByText('Settings could not be loaded')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
   });
 });

@@ -1,12 +1,7 @@
 /**
- * Board-queue read-state change events — same-window broadcast seam.
- *
- * Per the HTML spec, `storage` events fire only in OTHER documents that share
- * the storage area — never in the document that called `localStorage.setItem`.
- * Team-X is a single-window Electron app, so a `storage` listener alone can
- * never observe BoardMessageQueue marking items checked. The writer must
- * broadcast read-state changes explicitly for same-window subscribers (the
- * annunciator rail); the `storage` event remains the cross-window path.
+ * Tells this window that the queue's read state changed. The browser's own
+ * `storage` event only reaches other windows, never the one that wrote, so the
+ * Queue lamp would otherwise not see items being marked as read.
  */
 
 export const BOARD_QUEUE_READ_STATE_EVENT = 'teamx:board-queue-read-state';

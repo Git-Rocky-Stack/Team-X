@@ -244,10 +244,21 @@ describe('copilot-insights repo', () => {
         expiresAt: t0 + 24 * 60 * 60 * 1000, // 24h
       });
       // Sweep at t0+120s — past row is stale, future row is not.
-      const removed = repo.expireStale(t0 + 120_000);
+      const removed = repo.expireStale(t0 + 120_000, companyId);
       expect(removed).toBe(1);
       expect(repo.getById(past)).toBeNull();
       expect(repo.getById(future)).not.toBeNull();
+    });
+
+    it('leaves the insights of another workspace alone', () => {
+      const otherId = createCompaniesRepo(ctx.db).create({ name: 'Other', slug: 'other' });
+      const stale = { category: 'anomaly', severity: 'info', title: 'T', detail: 'D' } as const;
+      const mine = repo.create({ ...stale, companyId, now: 1, expiresAt: 2 });
+      const theirs = repo.create({ ...stale, companyId: otherId, now: 1, expiresAt: 2 });
+
+      expect(repo.listStale(10, companyId).map((row) => row.id)).toEqual([mine]);
+      expect(repo.expireStale(10, companyId)).toBe(1);
+      expect(repo.getById(theirs)).not.toBeNull();
     });
 
     it('is idempotent: a second sweep with the same now returns 0', () => {
@@ -261,8 +272,8 @@ describe('copilot-insights repo', () => {
         now: t0,
         expiresAt: t0 + 1_000,
       });
-      const first = repo.expireStale(t0 + 5_000);
-      const second = repo.expireStale(t0 + 5_000);
+      const first = repo.expireStale(t0 + 5_000, companyId);
+      const second = repo.expireStale(t0 + 5_000, companyId);
       expect(first).toBe(1);
       expect(second).toBe(0);
     });

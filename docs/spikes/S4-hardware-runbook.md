@@ -2,8 +2,10 @@
 
 **Owner:** Rocky Elsalaymeh
 **Companion writeup:** [`docs/spikes/2026-05-27-S4-llama-server-lifecycle.md`](./2026-05-27-S4-llama-server-lifecycle.md)
-**Harness:** [`scripts/spike-S4/lifecycle-test.mjs`](../../scripts/spike-S4/lifecycle-test.mjs)
+**Harness:** `scripts/spike-S4/lifecycle-test.mjs`
 **Estimated wall-clock:** ~20 minutes per rig (640 MB download dominates; everything else is seconds)
+
+> The spike scripts were removed in December 2026, once the runtime they tested had shipped. To run the harness again, take `scripts/spike-S4/` from git history: `git log --diff-filter=D --oneline -- scripts/spike-S4` names the commit that removed it.
 
 This runbook is what you (Rocky) execute on each physical rig to fill the
 `<!-- HARDWARE-AWAITING -->` cells in the S4 writeup. The harness in

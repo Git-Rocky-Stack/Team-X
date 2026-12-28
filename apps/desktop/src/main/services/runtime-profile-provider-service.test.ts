@@ -82,6 +82,8 @@ describe('runtime profile provider service', () => {
     expect(externalRuntimeAdapters.createResolvedProvider).toHaveBeenCalled();
     expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
     expect(result.providerName).toBe('runtime:bash');
+    // Its budget pays for the call.
+    expect(result.runtimeProfileId).toBe('profile-bash');
   });
 
   it('uses configured codex-style adapters instead of falling through to the internal provider path', async () => {
@@ -260,7 +262,7 @@ describe('runtime profile provider service — privacy tier', () => {
       expect((err as Error).message).toMatch(
         new RegExp(`^Runtime profile "Profile ${kind} \\(.+\\)" is Proprietary Cloud-tier`),
       );
-      expect((err as Error).message).toContain('Settings → Privacy allows Local Only');
+      expect((err as Error).message).toContain('Settings, Privacy allows Local Only');
       // Refused, never silently re-routed to another provider.
       expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
     },
@@ -344,7 +346,7 @@ describe('runtime profile provider service — privacy tier', () => {
     );
 
     await expect(service.resolveForEmployee(makeEmployee())).rejects.toThrow(
-      /is Proprietary Cloud-tier, but Settings → Privacy allows Open-Source Cloud/,
+      /is Proprietary Cloud-tier, but Settings, Privacy allows Open-Source Cloud/,
     );
   });
 

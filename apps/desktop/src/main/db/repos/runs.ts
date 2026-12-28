@@ -25,15 +25,30 @@
  * Cross-driver generic typing — same pattern as the other repos.
  */
 
-import type { TelemetryRunKind } from '@team-x/shared-types';
-import { type SQL, and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import type { CostStatus, TelemetryRunKind } from '@team-x/shared-types';
+import {
+  type SQL,
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
+import { runBills } from '../schema-run-bills.js';
 import { employees, messages, runs, threads } from '../schema.js';
 
 export type RunRow = typeof runs.$inferSelect;
+export type RunBillRow = typeof runBills.$inferSelect;
 
 export type RunStatus = 'running' | 'success' | 'error' | 'cancelled';
 
@@ -58,6 +73,10 @@ export interface StartRunInput {
    * may not supply it; new orchestrator code MUST. Audit 2026-05-07 H4.
    */
   traceId?: string;
+  /** The runtime profile the call goes through, whose budget pays for it. */
+  runtimeProfileId?: string | null;
+  /** The ticket the work is for, when the conversation is not the one about it. */
+  ticketId?: string | null;
 }
 
 export interface FinishRunInput {
@@ -84,13 +103,15 @@ export interface FinishRunInput {
   latencyMs: number;
   /** Decimal string — pass through from telemetry-core.calcCostUsd(). */
   costUsd: string;
+  /** Left out, it follows from whether the run's model has a price. */
+  costStatus?: CostStatus;
   toolCallsCount?: number;
   error?: string;
 }
 
 export interface RecentRunRow {
   runId: string;
-  threadId: string | null;
+  threadId: string;
   threadSubject: string | null;
   employeeId: string;
   employeeName: string;
@@ -104,6 +125,7 @@ export interface RecentRunRow {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costUsd: string;
+  costStatus: CostStatus;
   toolCallsCount: number;
   startedAt: number;
   endedAt: number | null;
@@ -116,7 +138,19 @@ export const INTERRUPTED_WORK_RUN_MESSAGE =
   "I couldn't complete that reply because the app was interrupted before the provider returned.";
 export const INTERRUPTED_WORK_RUN_ERROR = 'app interrupted before completing work run';
 
+/** Runs of the group whose price is unknown, so its cost leaves them out. */
+const unpricedRuns = sql<number>`coalesce(sum(${runs.costStatus} = 'unknown'), 0)`.as(
+  'unpriced_runs',
+);
+
 type RunsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
+
+export interface RunsRepoOptions {
+  /** Whether the app knows what this model costs, free local models included. */
+  isPriceKnown?(provider: string, model: string): boolean;
+  /** Whether this provider runs on the person's own machine and costs nothing. */
+  isFree?(provider: string): boolean;
+}
 
 function withRunKindCondition(
   conditions: SQL<unknown>[],
@@ -128,7 +162,28 @@ function withRunKindCondition(
   return conditions;
 }
 
-export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
+export function createRunsRepo<TRunResult>(
+  db: RunsDb<TRunResult>,
+  { isPriceKnown = () => true, isFree = () => false }: RunsRepoOptions = {},
+) {
+  /** A run that did nothing cost nothing; any other run needs a price to be `known`. */
+  function costStatusOf(id: string, input: FinishRunInput): CostStatus {
+    if (input.costStatus) return input.costStatus;
+    if (Number(input.costUsd) > 0) return 'known';
+    const usedTokens =
+      input.promptTokens +
+      input.completionTokens +
+      (input.cacheReadTokens ?? 0) +
+      (input.cacheWriteTokens ?? 0);
+    if (usedTokens === 0 && input.status !== 'success') return 'known';
+    const run = db
+      .select({ provider: runs.provider, model: runs.model })
+      .from(runs)
+      .where(eq(runs.id, id))
+      .get();
+    return !run || isPriceKnown(run.provider, run.model) ? 'known' : 'unknown';
+  }
+
   return {
     /**
      * Open a new run row with status='running' and zero metrics.
@@ -158,7 +213,42 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
           traceId: input.traceId ?? null,
         })
         .run();
+      try {
+        const { runtimeProfileId = null, ticketId = null } = input;
+        db.insert(runBills).values({ runId: id, runtimeProfileId, ticketId }).run();
+      } catch (err) {
+        // Nobody could tell what it costs, or whom.
+        db.delete(runs).where(eq(runs.id, id)).run();
+        throw err;
+      }
       return id;
+    },
+
+    /** Who pays for a run. Null for one that an older version of the app opened. */
+    getBill(id: string): RunBillRow | null {
+      return db.select().from(runBills).where(eq(runBills.runId, id)).get() ?? null;
+    },
+
+    /** The runs of a workspace that have ended and whose cost the budgets do not know yet. */
+    listUnposted(companyId: string): string[] {
+      return db
+        .select({ id: runs.id })
+        .from(runBills)
+        .innerJoin(runs, eq(runs.id, runBills.runId))
+        .innerJoin(employees, eq(employees.id, runs.employeeId))
+        .where(
+          and(
+            isNull(runBills.postedAt),
+            ne(runs.status, 'running'),
+            eq(employees.companyId, companyId),
+          ),
+        )
+        .all()
+        .map(({ id }) => id);
+    },
+
+    markPosted(id: string): void {
+      db.update(runBills).set({ postedAt: Date.now() }).where(eq(runBills.runId, id)).run();
     },
 
     /**
@@ -176,6 +266,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
           cacheWriteTokens: input.cacheWriteTokens ?? 0,
           latencyMs: input.latencyMs,
           costUsd: input.costUsd,
+          costStatus: costStatusOf(id, input),
           toolCallsCount: input.toolCallsCount ?? 0,
           endedAt: Date.now(),
           error: input.error ?? null,
@@ -190,19 +281,14 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
     },
 
     /**
-     * Startup recovery for work runs left open by a crashed or force-quit
-     * main process. There is no live in-flight work before the orchestrator
-     * is rebuilt, so any persisted `running` work row belongs to a previous
-     * process and must be made terminal before the renderer can treat the
-     * thread as healthy again.
+     * Closes the runs a crashed or killed app left `running`, and returns their
+     * ids. Called once at startup, before anything can start a run, so every
+     * open row belongs to an earlier process. What such a run cost is unknown
+     * unless its model is free.
      */
-    recoverInterruptedWorkRuns(input: { now?: number } = {}): number {
+    recoverInterruptedRuns(input: { now?: number } = {}): string[] {
       const recoveredAt = input.now ?? Date.now();
-      const staleRows = db
-        .select()
-        .from(runs)
-        .where(and(eq(runs.kind, 'work'), eq(runs.status, 'running')))
-        .all();
+      const staleRows = db.select().from(runs).where(eq(runs.status, 'running')).all();
 
       for (const row of staleRows) {
         db.update(runs)
@@ -211,11 +297,12 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
             endedAt: recoveredAt,
             latencyMs: Math.max(0, recoveredAt - row.startedAt),
             error: INTERRUPTED_WORK_RUN_ERROR,
+            costStatus: isFree(row.provider) ? 'known' : 'unknown',
           })
           .where(eq(runs.id, row.id))
           .run();
 
-        if (row.threadId !== null) {
+        if (row.kind === 'work' && row.threadId !== null) {
           db.update(messages)
             .set({ content: INTERRUPTED_WORK_RUN_MESSAGE })
             .where(
@@ -232,7 +319,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
         }
       }
 
-      return staleRows.length;
+      return staleRows.map((row) => row.id);
     },
 
     /** Return every run row for a given employee. Phase 1 does not paginate. */
@@ -253,17 +340,31 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
     },
 
     /**
-     * Newest-first recent run summaries for one company. Joins
-     * employees + threads so dashboard callers can render a durable
-     * run card without follow-up lookups.
+     * The newest `limit` runs of a workspace, and every older one that is still
+     * in progress. Newest first. A call that a run makes on the side is a run
+     * without a conversation: it is left out, so it takes no other run's place.
      */
     recentRuns(companyId: string, limit: number, kind?: TelemetryRunKind): RecentRunRow[] {
-      const conditions = withRunKindCondition([eq(employees.companyId, companyId)], kind);
+      const conditions = withRunKindCondition(
+        [eq(employees.companyId, companyId), isNotNull(runs.threadId)],
+        kind,
+      );
+      const newestFirst = [
+        desc(sql`coalesce(${runs.endedAt}, ${runs.startedAt})`),
+        desc(runs.startedAt),
+      ];
+      const newest = db
+        .select({ id: runs.id })
+        .from(runs)
+        .innerJoin(employees, eq(runs.employeeId, employees.id))
+        .where(and(...conditions))
+        .orderBy(...newestFirst)
+        .limit(limit);
 
       const rows = db
         .select({
           runId: runs.id,
-          threadId: runs.threadId,
+          threadId: threads.id,
           threadSubject: threads.subject,
           employeeId: employees.id,
           employeeName: employees.name,
@@ -277,6 +378,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
           cacheReadTokens: runs.cacheReadTokens,
           cacheWriteTokens: runs.cacheWriteTokens,
           costUsd: runs.costUsd,
+          costStatus: runs.costStatus,
           toolCallsCount: runs.toolCallsCount,
           startedAt: runs.startedAt,
           endedAt: runs.endedAt,
@@ -284,15 +386,15 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
         })
         .from(runs)
         .innerJoin(employees, eq(runs.employeeId, employees.id))
-        .leftJoin(threads, eq(runs.threadId, threads.id))
-        .where(and(...conditions))
-        .orderBy(desc(sql`coalesce(${runs.endedAt}, ${runs.startedAt})`), desc(runs.startedAt))
-        .limit(limit)
+        .innerJoin(threads, eq(runs.threadId, threads.id))
+        .where(and(...conditions, or(eq(runs.status, 'running'), inArray(runs.id, newest))))
+        .orderBy(...newestFirst)
         .all();
 
       return rows.map((row) => ({
         ...row,
         status: row.status as RunStatus,
+        costStatus: row.costStatus as CostStatus,
       }));
     },
 
@@ -301,14 +403,14 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
     // ------------------------------------------------------------------
 
     /**
-     * Company-level summary stats. Only counts completed runs (success/error).
+     * Company-level summary stats. Counts every finished run: a cancelled one was billed too.
      * Returns zero-value record when no runs exist.
      */
     companyStats(companyId: string, kind?: TelemetryRunKind): CompanyStats {
       const conditions = withRunKindCondition(
         [
           sql`${runs.employeeId} IN (SELECT id FROM employees WHERE company_id = ${companyId})`,
-          sql`${runs.status} IN ('success', 'error')`,
+          sql`${runs.status} IN ('success', 'error', 'cancelled')`,
         ],
         kind,
       );
@@ -325,6 +427,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
           totalCostUsd: sql<string>`coalesce(sum(cast(${runs.costUsd} as real)), 0)`.as(
             'total_cost_usd',
           ),
+          unpricedRuns,
           avgLatencyMs: sql<number>`coalesce(avg(${runs.latencyMs}), 0)`.as('avg_latency_ms'),
           totalToolCalls: sql<number>`coalesce(sum(${runs.toolCallsCount}), 0)`.as(
             'total_tool_calls',
@@ -340,6 +443,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
           totalRuns: 0,
           totalTokens: 0,
           totalCostUsd: '0',
+          unpricedRuns: 0,
           avgLatencyMs: 0,
           totalToolCalls: 0,
         };
@@ -348,6 +452,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
         totalRuns: Number(row.totalRuns),
         totalTokens: Number(row.totalPromptTokens) + Number(row.totalCompletionTokens),
         totalCostUsd: String(row.totalCostUsd),
+        unpricedRuns: Number(row.unpricedRuns),
         avgLatencyMs: Math.round(Number(row.avgLatencyMs)),
         totalToolCalls: Number(row.totalToolCalls),
       };
@@ -355,7 +460,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
 
     /**
      * Daily time-series aggregation for a company. Returns one row per
-     * calendar day within the date range, ordered oldest-first.
+     * calendar day of this computer within the date range, ordered oldest-first.
      * `fromMs` and `toMs` are epoch millis.
      */
     dailyUsage(
@@ -367,7 +472,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
       const conditions = withRunKindCondition(
         [
           sql`${runs.employeeId} IN (SELECT id FROM employees WHERE company_id = ${companyId})`,
-          sql`${runs.status} IN ('success', 'error')`,
+          sql`${runs.status} IN ('success', 'error', 'cancelled')`,
           gte(runs.startedAt, fromMs),
           lte(runs.startedAt, toMs),
         ],
@@ -376,13 +481,14 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
 
       const rows = db
         .select({
-          day: sql<string>`date(${runs.startedAt} / 1000, 'unixepoch')`.as('day'),
+          day: sql<string>`date(${runs.startedAt} / 1000, 'unixepoch', 'localtime')`.as('day'),
           totalRuns: sql<number>`count(*)`.as('total_runs'),
           promptTokens: sql<number>`coalesce(sum(${runs.promptTokens}), 0)`.as('prompt_tokens'),
           completionTokens: sql<number>`coalesce(sum(${runs.completionTokens}), 0)`.as(
             'completion_tokens',
           ),
           costUsd: sql<string>`coalesce(sum(cast(${runs.costUsd} as real)), 0)`.as('cost_usd'),
+          unpricedRuns,
         })
         .from(runs)
         .where(and(...conditions))
@@ -397,18 +503,19 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
         completionTokens: Number(r.completionTokens),
         totalTokens: Number(r.promptTokens) + Number(r.completionTokens),
         costUsd: String(r.costUsd),
+        unpricedRuns: Number(r.unpricedRuns),
       }));
     },
 
     /**
      * Per-employee breakdown for a company. Returns one row per employee
-     * who has at least one completed run.
+     * who has at least one finished run.
      */
     employeeStats(companyId: string, kind?: TelemetryRunKind): EmployeeStatsRow[] {
       const conditions = withRunKindCondition(
         [
           sql`${runs.employeeId} IN (SELECT id FROM employees WHERE company_id = ${companyId})`,
-          sql`${runs.status} IN ('success', 'error')`,
+          sql`${runs.status} IN ('success', 'error', 'cancelled')`,
         ],
         kind,
       );
@@ -423,6 +530,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
           ),
           avgLatencyMs: sql<number>`coalesce(avg(${runs.latencyMs}), 0)`.as('avg_latency_ms'),
           costUsd: sql<string>`coalesce(sum(cast(${runs.costUsd} as real)), 0)`.as('cost_usd'),
+          unpricedRuns,
           totalToolCalls: sql<number>`coalesce(sum(${runs.toolCallsCount}), 0)`.as(
             'total_tool_calls',
           ),
@@ -439,6 +547,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
         totalTokens: Number(r.promptTokens) + Number(r.completionTokens),
         avgLatencyMs: Math.round(Number(r.avgLatencyMs)),
         costUsd: String(r.costUsd),
+        unpricedRuns: Number(r.unpricedRuns),
         totalToolCalls: Number(r.totalToolCalls),
       }));
     },
@@ -455,7 +564,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
     ): CostBreakdownRow[] {
       const conditions = [
         sql`${runs.employeeId} IN (SELECT id FROM employees WHERE company_id = ${companyId})`,
-        sql`${runs.status} IN ('success', 'error')`,
+        sql`${runs.status} IN ('success', 'error', 'cancelled')`,
       ];
       if (fromMs !== undefined) conditions.push(gte(runs.startedAt, fromMs));
       if (toMs !== undefined) conditions.push(lte(runs.startedAt, toMs));
@@ -471,6 +580,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
             'completion_tokens',
           ),
           costUsd: sql<string>`coalesce(sum(cast(${runs.costUsd} as real)), 0)`.as('cost_usd'),
+          unpricedRuns,
         })
         .from(runs)
         .where(and(...conditions))
@@ -484,6 +594,7 @@ export function createRunsRepo<TRunResult>(db: RunsDb<TRunResult>) {
         totalRuns: Number(r.totalRuns),
         totalTokens: Number(r.promptTokens) + Number(r.completionTokens),
         costUsd: String(r.costUsd),
+        unpricedRuns: Number(r.unpricedRuns),
       }));
     },
   };
@@ -497,6 +608,8 @@ export interface CompanyStats {
   totalRuns: number;
   totalTokens: number;
   totalCostUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
   avgLatencyMs: number;
   totalToolCalls: number;
 }
@@ -508,6 +621,8 @@ export interface DailyUsageRow {
   completionTokens: number;
   totalTokens: number;
   costUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
 }
 
 export interface EmployeeStatsRow {
@@ -516,6 +631,8 @@ export interface EmployeeStatsRow {
   totalTokens: number;
   avgLatencyMs: number;
   costUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
   totalToolCalls: number;
 }
 
@@ -525,4 +642,8 @@ export interface CostBreakdownRow {
   totalRuns: number;
   totalTokens: number;
   costUsd: string;
+  /** Runs in this row whose price is unknown, so `costUsd` leaves them out. */
+  unpricedRuns: number;
 }
+
+export type RunsRepo = ReturnType<typeof createRunsRepo>;

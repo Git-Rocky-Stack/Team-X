@@ -61,10 +61,10 @@ export const COPILOT_SEVERITIES: readonly CopilotSeverity[] = Object.freeze([
 ]);
 
 /** Default insight TTL — 24 hours. Overridable per-call via `expiresAt`. */
-export const DEFAULT_INSIGHT_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_INSIGHT_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Jaccard threshold — strictly greater-than is a merge. Locked by Phase 5 §8.4. */
-export const JACCARD_MERGE_THRESHOLD = 0.8;
+const JACCARD_MERGE_THRESHOLD = 0.8;
 
 export interface CreateCopilotInsightInput {
   companyId: string;
@@ -143,7 +143,7 @@ type CopilotInsightsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Sche
  * is preserved — bigram overlap absorbs it cheaply, and stripping it would
  * make "alice's tickets" and "alices tickets" merge spuriously.
  */
-export function normalizeTitle(title: string): string {
+function normalizeTitle(title: string): string {
   return title.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
@@ -288,6 +288,9 @@ export function serializeCopilotInsightsCsv(rows: CopilotInsightRow[]): string {
 // Factory.
 // ---------------------------------------------------------------------------
 
+const staleIn = (companyId: string, now: number) =>
+  and(eq(copilotInsights.companyId, companyId), lt(copilotInsights.expiresAt, now));
+
 export function createCopilotInsightsRepo<TRunResult>(db: CopilotInsightsDb<TRunResult>) {
   /** Internal insert helper — shared by `create` and `upsertWithDedup`. */
   function doInsert(input: CreateCopilotInsightInput): string {
@@ -418,35 +421,25 @@ export function createCopilotInsightsRepo<TRunResult>(db: CopilotInsightsDb<TRun
         .run();
     },
 
-    /**
-     * Permanently delete rows whose `expires_at < now`. Returns the count
-     * of deleted rows. Called by the analyzer service on every cycle
-     * (M33 T4) so the table never accumulates stale rows. Idempotent —
-     * the second call returns 0.
-     */
-    expireStale(now: number): number {
+    /** Deletes the workspace's rows whose `expires_at < now` and returns how many there were. */
+    expireStale(now: number, companyId: string): number {
       const stale = db
         .select({ id: copilotInsights.id })
         .from(copilotInsights)
-        .where(lt(copilotInsights.expiresAt, now))
+        .where(staleIn(companyId, now))
         .all();
       if (stale.length === 0) return 0;
-      db.delete(copilotInsights).where(lt(copilotInsights.expiresAt, now)).run();
+      db.delete(copilotInsights).where(staleIn(companyId, now)).run();
       return stale.length;
     },
 
     /**
-     * Non-mutating snapshot of rows the next `expireStale(now)` call
-     * would delete. Used by the `CopilotAnalyzerService` (M33 T4) to
-     * emit one `copilot.expired` bus event per row BEFORE the physical
-     * delete — per-row granularity lets the renderer animate individual
-     * card removal instead of a bulk reflow. Kept as a separate method
-     * rather than coupled into `expireStale`'s return shape so T1's
-     * `expireStale` contract (returns a count, not rows) is preserved
-     * for every caller that doesn't need per-row attribution.
+     * The rows the next `expireStale` with the same arguments deletes. The
+     * analyzer emits one `copilot.expired` event per row before the delete, so
+     * the renderer can remove single cards.
      */
-    listStale(now: number): CopilotInsightRow[] {
-      return db.select().from(copilotInsights).where(lt(copilotInsights.expiresAt, now)).all();
+    listStale(now: number, companyId: string): CopilotInsightRow[] {
+      return db.select().from(copilotInsights).where(staleIn(companyId, now)).all();
     },
 
     /**

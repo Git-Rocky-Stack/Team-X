@@ -23,7 +23,6 @@ const USE_FIRE_PATH = join(HOOKS_DIR, 'use-fire-employee.ts');
 const USE_UPDATE_PATH = join(HOOKS_DIR, 'use-update-employee.ts');
 const USE_PROMOTE_PATH = join(HOOKS_DIR, 'use-promote-employee.ts');
 const USE_SET_MANAGER_PATH = join(HOOKS_DIR, 'use-set-manager.ts');
-const USE_ROLES_PATH = join(HOOKS_DIR, 'use-roles.ts');
 
 function read(path: string): string {
   return existsSync(path) ? readFileSync(path, 'utf8') : '';
@@ -39,7 +38,6 @@ const useFireSrc = read(USE_FIRE_PATH);
 const useUpdateSrc = read(USE_UPDATE_PATH);
 const usePromoteSrc = read(USE_PROMOTE_PATH);
 const useSetManagerSrc = read(USE_SET_MANAGER_PATH);
-const useRolesSrc = read(USE_ROLES_PATH);
 
 describe('org-chart mutation hooks', () => {
   it('wraps profile, fire, promote, and manager updates in React Query mutations', () => {
@@ -72,19 +70,6 @@ describe('org-chart mutation hooks', () => {
     expect(useSetManagerSrc).toContain('managerId');
     expect(useSetManagerSrc).toContain('setQueryData<OrgchartGetResponse>');
     expect(useSetManagerSrc).toContain('edges.filter((edge) => edge.reportId !== employeeId)');
-  });
-
-  it('exposes the bundled visible role catalog without system pseudo-employees', () => {
-    expect(existsSync(USE_ROLES_PATH)).toBe(true);
-    expect(useRolesSrc).toContain('export const ROLE_OPTIONS');
-    expect(useRolesSrc).toContain('chief-executive-officer');
-    expect(useRolesSrc).toContain('engineering-manager');
-    expect(useRolesSrc).toContain('senior-fullstack-engineer');
-    expect(useRolesSrc).toContain('export function useRoles()');
-    expect(useRolesSrc).toContain('rolesByLevel');
-    expect(useRolesSrc).toContain('count: ROLE_OPTIONS.length');
-    expect(useRolesSrc).not.toContain('system-agent');
-    expect(useRolesSrc).not.toContain('system-copilot');
   });
 });
 

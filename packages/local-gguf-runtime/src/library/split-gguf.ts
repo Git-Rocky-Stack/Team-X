@@ -42,27 +42,48 @@ export function extractSplitInfo(filename: string): SplitInfo | null {
   };
 }
 
+interface FileGroup {
+  baseName: string;
+  /** Null for a whole, non-split file. */
+  partTotal: number | null;
+  files: string[];
+}
+
+/** Whole files stand alone; shards belong together when base name and part count match. */
+function collectGroups(filenames: string[]): FileGroup[] {
+  const groups = new Map<string, FileGroup>();
+  for (const file of filenames) {
+    const info = extractSplitInfo(file);
+    const key = info ? `${info.baseName}/${info.partTotal}` : file;
+    const group = groups.get(key) ?? {
+      baseName: info?.baseName ?? file.replace(/\.gguf$/i, ''),
+      partTotal: info?.partTotal ?? null,
+      files: [],
+    };
+    group.files.push(file);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 /**
- * Groups filenames by their base model name.
+ * Groups filenames into models, keyed by base name: the shards of one split,
+ * sorted by partIndex, or a single whole file.
  *
- * Split parts are keyed by their parsed baseName; plain .gguf files are keyed
- * by their filename with the .gguf extension stripped. Within each group the
- * parts are sorted ascending by partIndex (non-split files stay in place as
- * sole members of their group).
+ * When models share a base name (`Model.gguf` beside `Model-00001-of-00002.gguf`)
+ * the key says which is which: `Model.gguf` and `Model (2 parts)`.
  */
 export function groupSplitFiles(filenames: string[]): Map<string, string[]> {
+  const groups = collectGroups(filenames);
   const grouped = new Map<string, string[]>();
-  for (const f of filenames) {
-    const info = extractSplitInfo(f);
-    const key = info ? info.baseName : f.replace(/\.gguf$/i, '');
-    const existing = grouped.get(key) ?? [];
-    existing.push(f);
-    grouped.set(key, existing);
-  }
-  for (const [, parts] of grouped) {
-    parts.sort(
+  for (const { baseName, partTotal, files } of groups) {
+    const isShared = groups.filter((g) => g.baseName === baseName).length > 1;
+    const distinctName =
+      partTotal === null ? (files[0] ?? baseName) : `${baseName} (${partTotal} parts)`;
+    files.sort(
       (a, b) => (extractSplitInfo(a)?.partIndex ?? 0) - (extractSplitInfo(b)?.partIndex ?? 0),
     );
+    grouped.set(isShared ? distinctName : baseName, files);
   }
   return grouped;
 }

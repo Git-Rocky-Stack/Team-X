@@ -1,54 +1,68 @@
-export const INTELLIGENCE_VERSION = '1.0.0';
+/**
+ * What the app may use of this package, and nothing else.
+ * `public-api.test.ts` pins these names.
+ */
 
-// The stable public surface. Its exported names are pinned by
-// src/public-api.test.ts; experimental subsystems (evaluation, prompt
-// versioning, metrics) live behind `@team-x/intelligence/experimental`.
-
-// RAG & Memory
-export * from './rag/index.js';
-
-// NLU
-export * from './nlu/intent-classifier.js';
-export * from './nlu/entity-resolver.js';
-export * from './nlu/slot-filler.js';
-
-// Long-Term Memory — M29
-export * from './memory/index.js';
-
-// Knowledge Graph — M30 (Phase 3)
-export * from './knowledge/index.js';
-
-// Streaming Responses — M30 (Phase 3)
-export * from './streaming/index.js';
-
-// Advanced Observability — M30 (Phase 3)
-export * from './observability/index.js';
-
-// Unified AI Service — M31 (Integration)
-export * from './service/index.js';
-
-// M31 — Agentic loop core (T1)
-export * from './loop/types.js';
+// Retrieval
+export { chunkText } from './rag/chunker-v2.js';
+export { chunkText as chunkTextV1 } from './rag/chunker.js';
 export {
-  buildSystemPrompt,
-  buildProviderToolDescriptors,
-  DEFAULT_SYSTEM_PREFIX,
-  FEW_SHOT_EXAMPLES,
-  TRUST_BOUNDARIES,
-  type BuildSystemPromptOptions,
-  type PromptTool,
-} from './loop/prompt.js';
+  createRagService,
+  type RagRepo,
+  type RagService,
+  type RetrievalHit,
+} from './rag/service.js';
 export {
-  createToolRegistry,
-  type InvokeArgs,
-  type ToolInvocationResult,
-  type ToolRegistry,
-} from './loop/tool-registry.js';
+  createLexicalCrossEncoder,
+  createRerankerService,
+  type CrossEncoderScoreFn,
+  type RerankerService,
+} from './rag/reranker.js';
 export {
-  createAgenticLoop,
-  escapeFencedCloseTags,
-  formatToolObservation,
-} from './loop/loop.js';
+  createQueryExpansionService,
+  type EntityContext,
+  type QueryExpansionService,
+} from './rag/query-expansion.js';
 
-// M30 — Multi-turn planning (Phase 3)
-export * from './loop/planning.js';
+// What a company knows: passages, remembered facts and the knowledge graph
+export {
+  createCompanyKnowledgeService,
+  type CompanyKnowledgeOptions,
+} from './service/company-knowledge.js';
+export type { ExtractedFact, LongTermMemoryRepo } from './memory/long-term.js';
+export type { KnowledgeEdge, KnowledgeGraphRepo, KnowledgeNode } from './knowledge/graph.js';
+
+// Commands in plain language
+export {
+  createIntentClassifier,
+  DESTRUCTIVE_INTENTS,
+  INTENT_NAMES,
+  type ClassifyCompleteFn,
+  type IntentClassifier,
+  type IntentName,
+  type IntentResult,
+  type NluContext,
+} from './nlu/intent-classifier.js';
+export { createEntityResolver, type ResolvedEntity } from './nlu/entity-resolver.js';
+export { createSlotFiller, REQUIRED_SLOTS, type SlotFiller } from './nlu/slot-filler.js';
+
+// The agentic loop
+export { createAgenticLoop } from './loop/loop.js';
+export {
+  DEFAULT_MAX_ITERATIONS,
+  DEFAULT_MAX_STEPS,
+  DEFAULT_MAX_TOKENS,
+  DEFAULT_TIMEOUT_MS,
+  type AgenticLoop,
+  type LoopCompleteFn,
+  type LoopCompleteRequest,
+  type LoopErrorReason,
+  type LoopMessage,
+  type LoopProviderCompletion,
+  type LoopProviderToolCall,
+  type LoopRun,
+  type LoopStatus,
+  type LoopStep,
+  type Tool,
+  type ToolContext,
+} from './loop/types.js';

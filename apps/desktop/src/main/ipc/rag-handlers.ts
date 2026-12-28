@@ -21,6 +21,8 @@
  * are visible at a single point in the boot graph.
  */
 
+import type { RagRebuildAllResponse } from '@team-x/shared-types';
+
 export interface RagHandlersDeps {
   /**
    * Narrow surface of the embeddings repository — only the two
@@ -48,11 +50,10 @@ export interface RagHandlersDeps {
    */
   deleteAllForCompany(companyId: string): number;
   /**
-   * Rebuilds every supported source class for the company and returns
-   * how many sources were successfully scheduled. When RAG is disabled,
-   * implementation returns `0` — the caller UI then shows "RAG disabled".
+   * Indexes every supported source of the company again and returns how
+   * many worked and how many did not. When RAG is disabled, both are `0`.
    */
-  rebuildSources(companyId: string): Promise<number>;
+  rebuildSources(companyId: string): Promise<RagRebuildAllResponse>;
 }
 
 export interface RagHandlers {
@@ -66,11 +67,11 @@ export interface RagHandlers {
     enabled: boolean;
   }>;
   /**
-   * `rag.rebuildAll` — destructive: wipes the company's embeddings
-   * then re-indexes all supported source classes. Returns how many
-   * sources were scheduled for indexing.
+   * `rag.rebuildAll` — indexes all supported sources again. Each source's
+   * old passages stay in use until its new ones are stored. Rejects when not
+   * a single source could be indexed.
    */
-  rebuildAll(companyId: string): Promise<{ scheduled: number }>;
+  rebuildAll(companyId: string): Promise<RagRebuildAllResponse>;
   /**
    * `rag.deleteForCompany` — destructive: wipes the company's
    * embeddings without re-indexing. Returns how many rows were
@@ -90,9 +91,13 @@ export function buildRagHandlers(deps: RagHandlersDeps): RagHandlers {
     },
 
     async rebuildAll(companyId: string) {
-      deps.deleteAllForCompany(companyId);
-      const scheduled = await deps.rebuildSources(companyId);
-      return { scheduled };
+      const result = await deps.rebuildSources(companyId);
+      if (result.scheduled === 0 && result.failed > 0) {
+        throw new Error(
+          `The index was not rebuilt; the old one is still in use. ${result.failureReason ?? ''}`.trim(),
+        );
+      }
+      return result;
     },
 
     async deleteForCompany(companyId: string) {

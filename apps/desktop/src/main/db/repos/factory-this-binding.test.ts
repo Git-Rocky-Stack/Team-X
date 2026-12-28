@@ -75,7 +75,7 @@ afterEach(() => {
 describe('settings repo — detached methods', () => {
   it('reads through get() when destructured', () => {
     const { get } = createSettingsRepo(ctx.db);
-    expectNoThisBindingError('get', () => get('nonexistent.key'));
+    expectNoThisBindingError('get', () => get('nonexistent.key', null));
   });
 
   it('reads agentic defaults when destructured', () => {
@@ -205,7 +205,7 @@ describe('runtime-profiles repo — detached methods', () => {
   it('upserts a binding when destructured', () => {
     const { upsertBinding } = createRuntimeProfilesRepo(ctx.db);
     expectNoThisBindingError('upsertBinding', () =>
-      upsertBinding({ companyId: 'co-1', employeeId: 'emp-1', profileId: null }),
+      upsertBinding({ companyId: 'co-1', employeeId: 'emp-1', runtimeProfileId: 'profile-1' }),
     );
   });
 });

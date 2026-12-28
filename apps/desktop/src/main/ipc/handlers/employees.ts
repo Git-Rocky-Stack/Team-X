@@ -4,16 +4,17 @@
  * Split from handlers.ts by bounded context (audit 2026-10-07 P1-7).
  */
 
-import { getLevelRank } from '@team-x/shared-types';
+import { CEO_ROLE_ID, getLevelRank, normalizeLevel } from '@team-x/shared-types';
 import type { OrgchartEdge } from '@team-x/shared-types';
 
-import type { UpdateEmployeeProfileInput } from '../../db/repos/employees.js';
+import type { EmployeeRow, UpdateEmployeeProfileInput } from '../../db/repos/employees.js';
 
+import { optionalId } from './arguments.js';
 import type { HandlerContext } from './context.js';
 import type { IpcHandlers } from './contract.js';
-import { HUMAN_USER_ID } from './deps.js';
 import {
   assertCompanyActive,
+  assertEmployed,
   normalizeNullableProfileTextField,
   normalizeProfileTextField,
   rowToEmployee,
@@ -21,6 +22,7 @@ import {
 
 export type EmployeesHandlers = Pick<
   IpcHandlers,
+  | 'rolesList'
   | 'employeesList'
   | 'employeesCreate'
   | 'employeesFire'
@@ -30,21 +32,73 @@ export type EmployeesHandlers = Pick<
   | 'orgchartGet'
 >;
 
+/**
+ * A manager is hired in the same workspace and strictly more senior than the
+ * report. A level this app does not rank (from a newer role pack) is let
+ * through, so that unknown data cannot block the org chart.
+ */
+function assertCanManage(
+  manager: EmployeeRow,
+  report: Pick<EmployeeRow, 'companyId' | 'level' | 'name' | 'roleId'>,
+  channel: string,
+): void {
+  if (manager.isSystem) {
+    throw new Error(
+      `[ipc] ${channel}: cannot assign framework-internal employee ${manager.name} as manager`,
+    );
+  }
+  if (manager.companyId !== report.companyId) {
+    throw new Error(
+      `[ipc] ${channel}: ${manager.name} and ${report.name} must share a company to work together`,
+    );
+  }
+  assertEmployed(manager, channel);
+
+  // Every officer has the same level, but the others work for the CEO.
+  if (manager.roleId === CEO_ROLE_ID && report.roleId !== CEO_ROLE_ID) return;
+
+  const managerRank = getLevelRank(manager.level);
+  const reportRank = getLevelRank(report.level);
+  if (managerRank === null || reportRank === null) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(
+        `[ipc] ${channel}: level rank unknown (manager ${manager.level}, report ${report.level}), seniority not checked`,
+      );
+    }
+    return;
+  }
+  if (managerRank >= reportRank) {
+    throw new Error(
+      `[ipc] ${channel}: ${manager.name} is not senior enough to manage ${report.name}.`,
+    );
+  }
+}
+
 export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers {
-  const { companiesRepo, employeesRepo, orgEdgesRepo, roleLookup, bus } = ctx;
+  const { companiesRepo, employeesRepo, orgEdgesRepo, roleLookup, emitUserAuditEvent } = ctx;
   return {
-    async employeesList({ companyId }) {
+    async rolesList() {
+      return roleLookup.listRoles().map(({ frontmatter: { id, name, level } }) => ({
+        id,
+        name,
+        level: normalizeLevel(level),
+      }));
+    },
+
+    async employeesList({ companyId, includeFired }) {
       if (typeof companyId !== 'string' || companyId.length === 0) {
         throw new Error('[ipc] employees.list: companyId is required');
       }
       // Hide framework-internal pseudo-employees (e.g., `system-agent`) from
       // every renderer surface. `listVisibleByCompany` applies the
       // `is_system = 0` predicate — see repos/employees.ts + migration 0010.
-      const rows = employeesRepo.listVisibleByCompany(companyId);
+      const rows = employeesRepo.listVisibleByCompany(companyId, {
+        includeFired: includeFired === true,
+      });
       return rows.map(rowToEmployee);
     },
 
-    async employeesCreate({ companyId, roleId, name }) {
+    async employeesCreate({ companyId, roleId, name, managerId: requestedManager }) {
       if (typeof companyId !== 'string' || companyId.length === 0) {
         throw new Error('[ipc] employees.create: companyId is required');
       }
@@ -70,6 +124,24 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
       }
 
       const trimmedName = name.trim();
+      const managerId = optionalId(requestedManager, 'employees.create', 'managerId') ?? null;
+      if (managerId !== null) {
+        const manager = employeesRepo.getById(managerId);
+        if (!manager) {
+          throw new Error('[ipc] employees.create: the manager was not found in this workspace');
+        }
+        assertCanManage(
+          manager,
+          {
+            companyId,
+            level: spec.frontmatter.level,
+            name: trimmedName,
+            roleId: spec.frontmatter.id,
+          },
+          'employees.create',
+        );
+      }
+
       const employeeId = employeesRepo.create({
         companyId,
         rolePackId: 'strategia-official',
@@ -81,39 +153,20 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
         toolsAllowed: spec.frontmatter.tools_allowed ?? [],
         toolsDenied: spec.frontmatter.tools_denied ?? [],
       });
-
-      // Invariant #11 (Phase 5.6 M-C FOLLOWUP-P1-extended — closes BUG-009):
-      // emit AFTER the durable write so a bus failure cannot cascade into the
-      // IPC throw. Mirrors the `employees.promoted` / step-f pattern.
-      const hiredAt = Date.now();
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'employee.hired',
-            companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              employeeId,
-              companyId,
-              roleId: spec.frontmatter.id,
-              level: spec.frontmatter.level,
-              name: trimmedName,
-              title: spec.frontmatter.name,
-              hiredAt,
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] employees.create: bus emit failed (row still created with id ${employeeId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] employees.create: bus dep unwired — renderer caches will NOT invalidate',
-        );
+      if (managerId !== null) {
+        orgEdgesRepo.setManager({ companyId, managerId, reportId: employeeId });
       }
+
+      const hiredAt = Date.now();
+      emitUserAuditEvent('employee.hired', companyId, {
+        employeeId,
+        companyId,
+        roleId: spec.frontmatter.id,
+        level: spec.frontmatter.level,
+        name: trimmedName,
+        title: spec.frontmatter.name,
+        hiredAt,
+      });
 
       return { employeeId };
     },
@@ -138,48 +191,19 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
         );
       }
 
-      // Snapshot-before-drop — the delete on the next line removes the row,
-      // so the bus payload captures identifying fields (roleId/level/name/
-      // title/companyId) HERE so audit-view chips + renderer optimistic
-      // removals have the identifier after the row is gone. Same rationale
-      // as `company.deleted` (step e) / `goal.deleted` / `project.deleted`
-      // (step f).
-      const snapshotCompanyId = employee.companyId;
-      const snapshotRoleId = employee.roleId;
-      const snapshotLevel = employee.level;
-      const snapshotName = employee.name;
-      const snapshotTitle = employee.title;
+      assertEmployed(employee, 'employees.fire');
 
-      employeesRepo.delete(employeeId);
+      employeesRepo.fire(employeeId);
 
-      // Invariant #11 (Phase 5.6 M-C FOLLOWUP-P1-extended — closes BUG-010):
-      // emit AFTER the durable delete. Mirrors the step-f delete-emit pattern.
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'employee.fired',
-            companyId: snapshotCompanyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              employeeId,
-              companyId: snapshotCompanyId,
-              roleId: snapshotRoleId,
-              level: snapshotLevel,
-              name: snapshotName,
-              title: snapshotTitle,
-              firedAt: Date.now(),
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] employees.fire: bus emit failed (row still deleted, id=${employeeId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn('[ipc] employees.fire: bus dep unwired — renderer caches will NOT invalidate');
-      }
+      emitUserAuditEvent('employee.fired', employee.companyId, {
+        employeeId,
+        companyId: employee.companyId,
+        roleId: employee.roleId,
+        level: employee.level,
+        name: employee.name,
+        title: employee.title,
+        firedAt: Date.now(),
+      });
     },
 
     async employeesUpdate(req) {
@@ -202,6 +226,7 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
         );
       }
       assertCompanyActive(companiesRepo, employee.companyId, 'employees.update');
+      assertEmployed(employee, 'employees.update');
 
       const patch: UpdateEmployeeProfileInput = { employeeId };
       const patchedKeys: Array<'name' | 'title' | 'modelPref' | 'providerPref' | 'avatar'> = [];
@@ -244,33 +269,14 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
 
       if (patchedKeys.length > 0) {
         const updatedAt = Date.now();
-        if (bus) {
-          try {
-            bus.emit({
-              type: 'employee.updated',
-              companyId: updated.companyId,
-              actorId: HUMAN_USER_ID,
-              actorKind: 'user',
-              payload: {
-                employeeId,
-                companyId: updated.companyId,
-                patchedKeys,
-                name: updated.name,
-                title: updated.title,
-                updatedAt,
-              },
-            });
-          } catch (err) {
-            console.error(
-              `[ipc] employees.update: bus emit failed (row still updated, id=${employeeId}):`,
-              err,
-            );
-          }
-        } else if (process.env.NODE_ENV !== 'production') {
-          console.warn(
-            '[ipc] employees.update: bus dep unwired — renderer caches will NOT invalidate',
-          );
-        }
+        emitUserAuditEvent('employee.updated', updated.companyId, {
+          employeeId,
+          companyId: updated.companyId,
+          patchedKeys,
+          name: updated.name,
+          title: updated.title,
+          updatedAt,
+        });
       }
 
       return { employee: responseEmployee };
@@ -318,6 +324,7 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
       // would emit bus events on a tombstoned entity and create
       // ghost-row reporting graph state.
       assertCompanyActive(companiesRepo, employee.companyId, 'employees.promote');
+      assertEmployed(employee, 'employees.promote');
 
       const spec = roleLookup.getSpec(newRoleId);
       if (!spec) {
@@ -368,45 +375,17 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
         toolsDenied: spec.frontmatter.tools_denied ?? [],
       });
 
-      // Architectural invariant #11 — emit AFTER the durable write so
-      // a bus failure cannot cascade into the IPC throw (the row is
-      // already promoted by the time we get here). Mirrors the
-      // `companies.archive` / `companies.create` patterns.
-      //
-      // BUG-005 (Phase 5.6 M-C step d hardening): use HUMAN_USER_ID
-      // (the canonical Phase 1 hardcoded user constant) instead of
-      // the literal 'user' string — keeps audit-view actor links
-      // resolvable to a real row id when multi-user lands.
       const promotedAt = Date.now();
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'employee.promoted',
-            companyId: employee.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              employeeId,
-              previousRoleId,
-              newRoleId: spec.frontmatter.id,
-              previousLevel,
-              newLevel,
-              previousTitle,
-              newTitle,
-              promotedAt,
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] employees.promote: bus emit failed (row still promoted, id=${employeeId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] employees.promote: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('employee.promoted', employee.companyId, {
+        employeeId,
+        previousRoleId,
+        newRoleId: spec.frontmatter.id,
+        previousLevel,
+        newLevel,
+        previousTitle,
+        newTitle,
+        promotedAt,
+      });
 
       return {
         employeeId,
@@ -457,6 +436,7 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
       // BUG-002 (Phase 5.6 M-C step d hardening): refuse mutations
       // against archived companies. Same rationale as `employees.promote`.
       assertCompanyActive(companiesRepo, employee.companyId, 'employees.setManager');
+      assertEmployed(employee, 'employees.setManager');
 
       let previousManagerId: string | null;
 
@@ -483,38 +463,7 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
         if (!manager) {
           throw new Error(`[ipc] employees.setManager: manager not found: ${managerId}`);
         }
-        if (manager.isSystem) {
-          throw new Error(
-            `[ipc] employees.setManager: cannot assign framework-internal employee ${managerId} as manager`,
-          );
-        }
-        if (manager.companyId !== employee.companyId) {
-          throw new Error(
-            `[ipc] employees.setManager: manager ${managerId} and report ${employeeId} must share a company`,
-          );
-        }
-
-        // BUG-001 (Phase 5.6 M-C step d hardening): level-inversion
-        // guard. The locked Phase 2 M9 hierarchy (officer >
-        // senior-management > management > supervisor > lead > ic)
-        // requires a manager to be at a STRICTLY more senior level
-        // than its report. Same-level and inverted relationships
-        // are rejected here. Unknown levels (e.g. a future role-pack
-        // adds a new tier) fail OPEN with a dev-mode warning so the
-        // guard does not brick the IPC on data we don't recognize.
-        const managerRank = getLevelRank(manager.level);
-        const reportRank = getLevelRank(employee.level);
-        if (managerRank === null || reportRank === null) {
-          if (process.env.NODE_ENV !== 'production') {
-            console.warn(
-              `[ipc] employees.setManager: level rank unknown — manager.level=${manager.level} report.level=${employee.level}; skipping inversion guard (fail-open)`,
-            );
-          }
-        } else if (managerRank >= reportRank) {
-          throw new Error(
-            `[ipc] employees.setManager: level inversion — manager (${manager.level}) must be at a strictly more senior level than report (${employee.level})`,
-          );
-        }
+        assertCanManage(manager, employee, 'employees.setManager');
 
         // Atomic upsert + snapshot inside the repo's transaction.
         // Catches the repo's "would create cycle" throw and rewraps
@@ -532,42 +481,21 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.includes('[org-edges] setManager: would create cycle')) {
             throw new Error(
-              `[ipc] employees.setManager: would create reporting cycle — ${managerId} already reports (directly or transitively) to ${employeeId}`,
+              `[ipc] employees.setManager: ${manager.name} already reports to ${employee.name}, directly or through someone else.`,
             );
           }
           throw err;
         }
       }
 
-      // Architectural invariant #11 — emit AFTER the durable write.
-      // BUG-005 (M-C step d hardening): use HUMAN_USER_ID, not 'user'.
       const setAt = Date.now();
-      if (bus) {
-        try {
-          bus.emit({
-            type: 'employee.managerSet',
-            companyId: employee.companyId,
-            actorId: HUMAN_USER_ID,
-            actorKind: 'user',
-            payload: {
-              employeeId,
-              companyId: employee.companyId,
-              managerId,
-              previousManagerId,
-              setAt,
-            },
-          });
-        } catch (err) {
-          console.error(
-            `[ipc] employees.setManager: bus emit failed (edge still updated, employee=${employeeId}):`,
-            err,
-          );
-        }
-      } else if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          '[ipc] employees.setManager: bus dep unwired — renderer caches will NOT invalidate',
-        );
-      }
+      emitUserAuditEvent('employee.managerSet', employee.companyId, {
+        employeeId,
+        companyId: employee.companyId,
+        managerId,
+        previousManagerId,
+        setAt,
+      });
     },
 
     async orgchartGet({ companyId }) {

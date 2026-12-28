@@ -31,7 +31,7 @@ function emit(type: string, payload: Record<string, unknown>, actorId = 'orchest
 }
 
 const REFUSAL =
-  'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only.';
+  'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only.';
 
 describe('app store — work.failed', () => {
   it('records a refusal against the employee named in the payload, with no prior work.started', () => {

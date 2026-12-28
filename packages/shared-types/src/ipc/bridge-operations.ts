@@ -283,6 +283,8 @@ export interface TeamXApiOperations {
     upload(req: VaultUploadRequest): Promise<VaultUploadResponse>;
     /** Get file metadata and absolute path for download/preview. */
     download(fileId: string): Promise<VaultDownloadResponse>;
+    /** Show the file in the operating system's file manager. */
+    reveal(fileId: string): Promise<void>;
     /** List all files in a company vault, newest first. */
     list(companyId: string): Promise<VaultFile[]>;
     /** Full-text search across vault files. */

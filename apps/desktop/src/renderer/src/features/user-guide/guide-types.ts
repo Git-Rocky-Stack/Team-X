@@ -10,8 +10,8 @@ import type {
 } from '@/store/app-store.js';
 
 export type GuidePriority = 'core' | 'recommended' | 'advanced';
+/** `auto` fills in from the workspace, `jump` when its place is opened, `manual` by hand. */
 export type GuideTaskKind = 'auto' | 'manual' | 'jump';
-export type GuideBlockTone = 'default' | 'accent' | 'warning';
 export type GuideAutoRule =
   | 'provider-enabled'
   | 'employee-exists'
@@ -26,26 +26,17 @@ export interface GuideSignals {
 }
 
 export type GuideBlock =
-  | {
-      kind: 'paragraph';
-      text: string;
-    }
-  | {
-      kind: 'bullets';
-      items: string[];
-    }
-  | {
-      kind: 'callout';
-      tone?: GuideBlockTone;
-      title: string;
-      text: string;
-    };
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'bullets'; items: string[] }
+  /** Things to do in this order. */
+  | { kind: 'steps'; items: string[] }
+  /** Names a person meets in the app, each with what it is. */
+  | { kind: 'terms'; items: { term: string; text: string }[] }
+  | { kind: 'callout'; tone?: 'default' | 'warning'; title: string; text: string };
 
-export type GuideAction =
+/** A place the guide can take someone. */
+export type GuideAction = { id: string; label: string } & (
   | {
-      id: string;
-      label: string;
-      description: string;
       kind: 'view';
       view: ActiveView;
       dashboardSubview?: DashboardSubview;
@@ -53,20 +44,9 @@ export type GuideAction =
       telemetrySubview?: TelemetrySubview;
       autonomySubview?: AutonomySubview;
     }
-  | {
-      id: string;
-      label: string;
-      description: string;
-      kind: 'settings';
-      section: SettingsSectionFocus;
-    }
-  | {
-      id: string;
-      label: string;
-      description: string;
-      kind: 'hire';
-      view?: ActiveView;
-    };
+  | { kind: 'settings'; section: SettingsSectionFocus }
+  | { kind: 'hire'; view?: ActiveView }
+);
 
 export interface GuideTask {
   id: string;

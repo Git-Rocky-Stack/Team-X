@@ -118,9 +118,9 @@ test.describe('Team-X Phase 3 meeting flow', () => {
     // --- 1. App shell renders ------------------------------------------------
     await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
     log('Strategia-X visible');
-    await expect(window.getByText('Phase 6', { exact: true })).toBeVisible();
-    log('Phase 6 badge visible');
-    // M35 T9 stable-selector anchor — top-bar Copilot Sparkles button
+    await expect(window.locator('[data-app-version]')).toBeVisible();
+    log('app version visible');
+    // M35 T9 stable-selector anchor — top-bar Copilot key
     // (data-copilot-toolbar-toggle) proves the Phase 5 Copilot UI
     // mounted. Required by apps/desktop/src/e2e-regression-guards.test.ts.
     await expect(window.locator('[data-copilot-toolbar-toggle]')).toBeVisible();
@@ -172,32 +172,26 @@ test.describe('Team-X Phase 3 meeting flow', () => {
     await expect(agendaInput).not.toBeVisible({ timeout: 5000 });
     log('dialog closed');
 
-    // --- 6. Verify meeting detail panel opens with Active status --------------
+    // --- 6. Verify meeting detail panel opens with Live status ----------------
     // The onCreated callback auto-selects the meeting, so the detail panel
-    // renders immediately. The detail panel is inside a border-l container.
-    const detailPanel = window.locator('.border-l.border-border').first();
+    // renders immediately.
+    const detailPanel = window.locator('[data-meeting-detail]');
     await expect(detailPanel).toBeVisible({ timeout: 10_000 });
     log('detail panel visible');
 
-    // Status badge shows "Active".
-    await expect(detailPanel.getByText('Active')).toBeVisible({ timeout: 10_000 });
-    log('Active status badge visible');
+    await expect(detailPanel.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 });
+    log('Live lamp visible');
 
-    // The detail panel header has an h3 with the agenda as the meeting title.
-    await expect(detailPanel.locator('h3').filter({ hasText: meetingAgenda })).toBeVisible({
+    // The detail panel header has an h2 with the agenda as the meeting title.
+    await expect(detailPanel.locator('h2').filter({ hasText: meetingAgenda })).toBeVisible({
       timeout: 10_000,
     });
     log('agenda title visible in detail header');
 
     // The agenda system message is posted as the first message in the thread.
-    // Content is "**Meeting Agenda**\n\n{agenda}" rendered as italic text.
-    // Use the "Meeting Agenda" prefix to target the system message
-    // specifically, avoiding the strict-mode violation with the h3 title.
-    await expect(detailPanel.locator('p.italic').filter({ hasText: 'Meeting Agenda' })).toBeVisible(
-      {
-        timeout: 10_000,
-      },
-    );
+    await expect(
+      detailPanel.locator('[data-meeting-messages]').getByText('Meeting Agenda'),
+    ).toBeVisible({ timeout: 10_000 });
     log('agenda system message visible in meeting thread');
 
     // --- 7. The operator interjects with a message ---------------------------
@@ -207,9 +201,8 @@ test.describe('Team-X Phase 3 meeting flow', () => {
     await interjectInput.fill(interjection);
     log('interjection filled');
 
-    // Press Enter to send (not Shift+Enter).
-    await interjectInput.press('Enter');
-    log('interjection sent via Enter');
+    await interjectInput.press('Control+Enter');
+    log('interjection sent via Ctrl Enter');
 
     // Verify the operator's message appears in the thread. The detail panel polls
     // every 2s (useMeetingDetail refetchInterval). Wait up to 10s.
@@ -225,12 +218,13 @@ test.describe('Team-X Phase 3 meeting flow', () => {
     const endBtn = detailPanel.getByText('End Meeting');
     await expect(endBtn).toBeVisible();
     await endBtn.click();
-    log('End Meeting clicked');
+    // Ending cannot be undone, so the button asks for a second press.
+    await detailPanel.getByRole('button', { name: 'End and write minutes' }).click();
+    log('End Meeting confirmed');
 
     // --- 9. Verify meeting ended: status, minutes, composer gone -------------
-    // Status badge changes from "Active" to "Ended".
-    await expect(detailPanel.getByText('Ended')).toBeVisible({ timeout: 10_000 });
-    log('Ended status badge visible');
+    await expect(detailPanel.getByText('Ended', { exact: true })).toBeVisible({ timeout: 10_000 });
+    log('Ended lamp visible');
 
     // Composer disappears when meeting is no longer active.
     await expect(interjectInput).not.toBeVisible({ timeout: 5000 });
@@ -243,10 +237,9 @@ test.describe('Team-X Phase 3 meeting flow', () => {
     });
     log('Minutes label visible');
 
-    // Minutes content is rendered in a div.max-h-32 (unique to the minutes
-    // section — message bubbles don't use this class). The format is:
+    // Format:
     // "# Meeting Minutes\n\n**Agenda:** {agenda}\n\n## Discussion\n\n**You:** {msg}"
-    const minutesContent = detailPanel.locator('div.max-h-32');
+    const minutesContent = detailPanel.locator('[data-meeting-minutes]');
     await expect(minutesContent).toBeVisible({ timeout: 10_000 });
     await expect(minutesContent).toContainText('Meeting Minutes');
     log('Meeting Minutes content visible');

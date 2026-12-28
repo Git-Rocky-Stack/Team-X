@@ -1,6 +1,6 @@
 # Scenario: Product Development Lifecycle
 
-**Status:** Draft | **Last Updated:** 2026-05-03 | **Version:** 1.0
+**Status:** Draft | **Last Updated:** 2026-12-23 | **Version:** 1.0
 
 ---
 
@@ -91,17 +91,17 @@ Alex (Product Manager): reports to workspace owner
 Ctrl+K → "Create project: TeamFlow Analytics MVP"
 ```
 
-**Manual via Projects Tab:**
-1. Click **Projects** in top navigation
+**Manual via Projects:**
+1. Click **Projects** in the left rail
 2. Click **Create Project**
 3. Configure:
-   - **Name:** TeamFlow Analytics MVP
+   - **Title:** TeamFlow Analytics MVP
    - **Description:** AI-powered engineering visibility dashboard
    - **Lead:** Elena (Tech Lead)
    - **Target Date:** 6 weeks from now
    - **Goal:** Launch MVP with core analytics and insight features
 
-**Result:** Project card created in Projects Kanban, tracks all linked tickets.
+**Result:** Project card created on the Projects board, tracks all linked tickets.
 
 ---
 
@@ -114,24 +114,13 @@ Ctrl+K → "Create project: TeamFlow Analytics MVP"
 Ctrl+K → "Decompose TeamFlow Analytics MVP into tickets"
 ```
 
-**Amber Gate Appears:**
-```
-→  Write-side agentic run detected
-
-Confirm: Decompose "TeamFlow Analytics MVP" into tickets
-
-This will create 8-12 tickets and assign work.
-
-Estimated cost: ~$3.50
-
-[Cancel]                                      [Confirm]
-```
+**The palette asks for confirmation.** It shows what it is about to do, with **Cancel** and **Confirm**. Nothing is created until the operator confirms.
 
 **Operator confirms.**
 
 **Task Planner Execution:**
 
-**Plan card (agent reasoning):**
+**Plan step (agent reasoning):**
 > I'll analyze the MVP requirements and decompose into actionable tickets:
 > 1. Core features: dashboard UI, data pipeline, insight engine
 > 2. Infrastructure: data storage, API design, deployment
@@ -144,7 +133,7 @@ query_employees({ role_contains: ["product", "design", "frontend", "backend", "q
 query_projects({ name: "TeamFlow Analytics MVP" })
 ```
 
-**Answer card:**
+**Answer step:**
 > Created 9 tickets for TeamFlow Analytics MVP:
 >
 > **Planning (2):**
@@ -180,7 +169,7 @@ query_projects({ name: "TeamFlow Analytics MVP" })
 | Team hired | ✅ Complete | 7 employees with balanced roles |
 | Project created | ✅ Complete | Linked tickets roll up to project progress |
 | Work decomposed | ✅ Complete | 9 tickets created, optimally assigned |
-| Kickoff scheduled | ⏳ Pending | Schedule all-hands in Meetings tab |
+| Kickoff scheduled | Pending | Call an all-hands from Meetings |
 
 ---
 
@@ -588,8 +577,8 @@ Component library is ready for integration. Marking ticket Done.
 
 **Operator Action (via Mission Control):**
 
-1. **Detect blocker:** Mission Control shows "Blocked Work: 1"
-2. **Investigate:** Click blocked ticket, see block reason: "Waiting for API endpoints from Ticket #3"
+1. **Detect blocker:** Mission Control shows Blocked: 1
+2. **Investigate:** Open the blocked ticket and read the discussion: "Waiting for API endpoints from Ticket #3"
 3. **Coordinate:** Add Priya to Ticket #3 as participant
 
 **Thread in Ticket #3:**
@@ -992,29 +981,12 @@ Otherwise: Approved. Proceed to production readiness.
 
 ### Pre-Launch Checklist
 
-**Operator Action:** Run Autonomy Doctor before launch.
+**Operator Action:** Open **Autonomy → Doctor** before launch.
 
-**Doctor Report:**
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Doctor Report: Launch Day Pre-Flight                                │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ Database integrity           PASS                                │
-│ ✅ Recovery readiness          PASS (backup: 2 hours ago)           │
-│ ✅ Runtime posture             PASS (all profiles valid)            │
-│ ✅ Secrets                     PASS (all keys accessible)             │
-│ ✅ Provider health             PASS (Anthropic, OpenAI connected)   │
-│ ✅ MCP health                  PASS (all extensions reachable)        │
-│ ⚠️  Budget blockers             WARNING                             │
-│    Company budget at 85% of monthly limit                          │
-│    Recommendation: Monitor spend closely during launch               │
-│                                                                     │
-│ OVERALL: WARNING (budget awareness recommended)                     │
-│                                                                     │
-│ STATUS: cleared for launch                                         │
-└─────────────────────────────────────────────────────────────────────┘
-```
+**Doctor report:**
+
+- **Passed:** database, recovery, runtimes, secrets, providers, and MCP servers show a green **Clear** lamp
+- **Findings:** the company budget is at 85% of its monthly cap
 
 **Operator Decision:** Proceed with launch.
 
@@ -1049,39 +1021,11 @@ Next: Monitor CloudWatch alarms for 1 hour.
 
 ### Post-Launch Monitoring (First Hour)
 
-**Mission Control Dashboard:**
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Launch Monitor: TeamFlow Analytics MVP                             │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ Hero Metrics (Live):                                                │
-│ ┌──────────────┐  ┌──────────────┐  ┌──────────────┐               │
-│ │ API Health   │  │ Ingestion    │  │ Dashboard    │               │
-│ │    99.7%     │  │      UP      │  │   2.8 sec    │               │
-│ │   (Good)     │  │   (Good)     │  │   (Good)     │               │
-│ └──────────────┘  └──────────────┘  └──────────────┘               │
-│                                                                     │
-│ Active Runs: 0                                                      │
-│ Blocked Work: 0                                                     │
-│                                                                     │
-│ Copilot Insights:                                                   │
-│ ✅ No critical issues                                               │
-│ ℹ️  Budget usage: 87% (monitor during launch)                       │
-│                                                                     │
-│ Recent Events:                                                      │
-│ [14:32] Production deployment successful                             │
-│ [14:35] First production request processed                          │
-│ [14:40] Smoke test passed                                           │
-│ [14:45] Dashboard loading within SLA                                │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+**Mission Control:** no live runs, nothing blocked, and no critical Copilot insights. One Info insight notes that budget usage is at 87%.
 
 **Copilot Alert (15 minutes post-launch):**
 ```
-⚠️  WARNING  •  COST
+Warning, Cost
 
 Spend increased 40% in last 15 minutes vs. baseline.
 
@@ -1093,7 +1037,6 @@ Recommendation: Review AWS cost breakdown, consider:
 - Reserved instances for predictable workload
 - Cost optimization for CloudFront (increase cache TTL)
 
-[View AWS Cost Explorer]           [Dismiss]
 ```
 
 **Elena (Tech Lead) response:**

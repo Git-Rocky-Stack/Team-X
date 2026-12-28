@@ -2,12 +2,7 @@ import type { UserGuideRole } from '@team-x/shared-types';
 
 import type { GuideTask } from './guide-types.js';
 
-/**
- * The User Guide's checklist tasks, split from guide-content.ts (audit
- * 2026-10-07 P2-2). The sidenav's "N left" badge needs only these, and
- * importing them from the full guide pulled ~125 KB of section copy into the
- * renderer entry chunk; the sections now load with the guide view.
- */
+/** The checklist, apart from guide-content.ts so the left rail can count it without loading the text. */
 
 export const ALL_ROLES: UserGuideRole[] = ['owner', 'operator', 'builder'];
 export const OWNER_AND_BUILDER: UserGuideRole[] = ['owner', 'builder'];
@@ -15,9 +10,8 @@ export const OWNER_AND_BUILDER: UserGuideRole[] = ['owner', 'builder'];
 export const GUIDE_TASKS: GuideTask[] = [
   {
     id: 'provider-ready',
-    title: 'Configure a provider',
-    description:
-      'Set up at least one enabled provider so Team-X can run employee and copilot work.',
+    title: 'Add a provider',
+    description: 'Employees and the Copilot need one that is switched on.',
     roles: ALL_ROLES,
     priority: 'core',
     kind: 'auto',
@@ -27,8 +21,7 @@ export const GUIDE_TASKS: GuideTask[] = [
   {
     id: 'employee-ready',
     title: 'Hire the first employee',
-    description:
-      'Create the first employee so the workspace can move from shell setup into actual work.',
+    description: 'Choose a role and give the person a name.',
     roles: ALL_ROLES,
     priority: 'core',
     kind: 'auto',
@@ -37,9 +30,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'dashboard-reviewed',
-    title: 'Review Mission Control',
-    description:
-      'Use the operations-first dashboard to understand runs, queues, commands, and telemetry.',
+    title: 'Look at Mission Control',
+    description: 'See live runs, queues and what is blocked.',
     roles: ALL_ROLES,
     priority: 'core',
     kind: 'jump',
@@ -47,19 +39,16 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'workspace-model-reviewed',
-    title: 'Review workspace boundaries',
-    description:
-      'Confirm that company data, employees, tickets, projects, files, settings, and guide progress are scoped to the active workspace.',
+    title: 'Know what a workspace holds',
+    description: 'Employees, tickets, projects, files and settings belong to one workspace each.',
     roles: ALL_ROLES,
     priority: 'core',
     kind: 'manual',
-    actionId: 'open-settings',
   },
   {
     id: 'org-chart-reviewed',
-    title: 'Review the org chart',
-    description:
-      'Open the reporting structure so role fidelity, managers, promotions, and profile edits are visible before scaling the workforce.',
+    title: 'Look at the org chart',
+    description: 'See who reports to whom, and where to change it.',
     roles: ALL_ROLES,
     priority: 'recommended',
     kind: 'jump',
@@ -67,9 +56,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'command-palette-reviewed',
-    title: 'Review command operations',
-    description:
-      'Understand the command palette as the fast path for hire, ticket, project, goal, meeting, status, navigation, vault, and complex-agent requests.',
+    title: 'Look at past commands',
+    description: 'Every command from the palette is listed with how it ended.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -77,9 +65,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'chat-flow-reviewed',
-    title: 'Run a first conversation',
-    description:
-      'Open Chat and understand how user-to-employee conversations differ from read-only agent transcripts.',
+    title: 'Read a conversation',
+    description: 'Open Chat and see how threads are grouped.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -87,9 +74,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'ticket-queue-reviewed',
-    title: 'Inspect the ticket queue',
-    description:
-      'Review how workload, assignment pressure, and ticket detail move through the workspace.',
+    title: 'Look at the ticket board',
+    description: 'See what is open, in progress and blocked.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -97,9 +83,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'project-flow-reviewed',
-    title: 'Review projects and goals',
-    description:
-      'Inspect how project lanes, goal targets, linked tickets, leads, and target dates turn broad intent into accountable execution.',
+    title: 'Look at the project board',
+    description: 'See how tickets add up to a project.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -107,9 +92,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'schedule-reviewed',
-    title: 'Review the team schedule',
-    description:
-      'Open the schedule to see ticket due dates, project targets, goal targets, and future assigned work in one calendar.',
+    title: 'Look at the schedule',
+    description: 'See this week’s due dates and planned work.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -117,9 +101,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'file-vault-reviewed',
-    title: 'Review Files and deliverables',
-    description:
-      'Open Files and understand how uploads, ticket attachments, and agent-created deliverables are stored.',
+    title: 'Look at the file vault',
+    description: 'See what has been uploaded and what employees made.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -127,9 +110,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'meeting-flow-reviewed',
-    title: 'Review meeting flow',
-    description:
-      'Open Meetings so live collaboration, attendee selection, minutes, action items, and meeting history are understood before cross-functional work starts.',
+    title: 'Look at Meetings',
+    description: 'See where to call one and where the minutes go.',
     roles: ['owner', 'operator'],
     priority: 'recommended',
     kind: 'jump',
@@ -137,8 +119,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'extensions-installed',
-    title: 'Install the first extension',
-    description: 'Load a skill or MCP into the workspace through the unified control plane.',
+    title: 'Install an extension',
+    description: 'A skill or an MCP server, for this workspace.',
     roles: ['owner', 'builder'],
     priority: 'recommended',
     kind: 'auto',
@@ -147,9 +129,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'authority-reviewed',
-    title: 'Review authority boundaries',
-    description:
-      'Inspect or approve extension authority so filesystem and capability access stay explicit.',
+    title: 'Decide on a permission request',
+    description: 'Fills in once an extension has asked for a permission or been given one.',
     roles: OWNER_AND_BUILDER,
     priority: 'recommended',
     kind: 'auto',
@@ -158,9 +139,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'autonomy-access-reviewed',
-    title: 'Review operator access posture',
-    description:
-      'Inspect who can supervise the workspace and how Team-X models local, invited, and cloud-ready operators.',
+    title: 'Check who can supervise',
+    description: 'See the operators, and what each role may approve.',
     roles: OWNER_AND_BUILDER,
     priority: 'recommended',
     kind: 'jump',
@@ -168,9 +148,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'runtime-posture-reviewed',
-    title: 'Review runtime posture',
-    description:
-      'Confirm how employees bind to explicit runtime profiles instead of implicit execution assumptions.',
+    title: 'Check where work runs',
+    description: 'See which employees use a runtime of their own.',
     roles: OWNER_AND_BUILDER,
     priority: 'recommended',
     kind: 'jump',
@@ -178,9 +157,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'routine-governance-reviewed',
-    title: 'Review routines and approvals',
-    description:
-      'Inspect recurring operations and the approval inbox so autonomous work stays visible and governed.',
+    title: 'Look at Approvals',
+    description: 'See what waits for your decision.',
     roles: OWNER_AND_BUILDER,
     priority: 'advanced',
     kind: 'jump',
@@ -188,9 +166,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'budget-governance-reviewed',
-    title: 'Review budget governance',
-    description:
-      'Inspect policy scopes, warnings, hard stops, ledger entries, and escalation posture before unattended or high-volume work runs.',
+    title: 'Look at Budgets',
+    description: 'See the limits, the warnings and this month’s charges.',
     roles: OWNER_AND_BUILDER,
     priority: 'advanced',
     kind: 'jump',
@@ -198,9 +175,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'improvement-loop-reviewed',
-    title: 'Review the self-improvement loop',
-    description:
-      'Inspect how Team-X turns repeated failures, blocked work, and stale execution patterns into deduped correction tickets.',
+    title: 'Look at Improve',
+    description: 'See which repeated failures already have a ticket.',
     roles: OWNER_AND_BUILDER,
     priority: 'advanced',
     kind: 'jump',
@@ -208,9 +184,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'memory-engine-reviewed',
-    title: 'Review long-run memory posture',
-    description:
-      'Inspect digests, checkpoints, and the default pack settings that bound long-running context.',
+    title: 'Look at a thread’s memory',
+    description: 'See the digest, the checkpoints and what the next run is sent.',
     roles: OWNER_AND_BUILDER,
     priority: 'advanced',
     kind: 'jump',
@@ -218,9 +193,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'portability-reviewed',
-    title: 'Review portability and sharing',
-    description:
-      'Preview import packages, understand what gets redacted, and verify the workspace sharing posture before copying or templating it.',
+    title: 'Look at export and import',
+    description: 'See what a package holds before you share one.',
     roles: OWNER_AND_BUILDER,
     priority: 'advanced',
     kind: 'jump',
@@ -228,9 +202,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'settings-reviewed',
-    title: 'Review system settings',
-    description:
-      'Walk through runtime, privacy, RAG, enhanced AI, concurrency, permissions, planner, copilot, provider, portability, memory, and backup controls.',
+    title: 'Go through the settings',
+    description: 'Read each tab once, so you know what is there.',
     roles: ALL_ROLES,
     priority: 'advanced',
     kind: 'jump',
@@ -238,8 +211,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'telemetry-reviewed',
-    title: 'Review telemetry and costs',
-    description: 'Understand usage, employee activity, and model cost from the telemetry surfaces.',
+    title: 'Look at Telemetry',
+    description: 'See runs, tokens and spend.',
     roles: ['owner', 'operator'],
     priority: 'advanced',
     kind: 'jump',
@@ -247,9 +220,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'audit-reviewed',
-    title: 'Review audit evidence',
-    description:
-      'Inspect the audit trail so builders and owners can verify authority and automation activity.',
+    title: 'Look at the audit log',
+    description: 'See what is recorded, and how to filter it.',
     roles: ALL_ROLES,
     priority: 'advanced',
     kind: 'jump',
@@ -257,9 +229,8 @@ export const GUIDE_TASKS: GuideTask[] = [
   },
   {
     id: 'operating-model-understood',
-    title: 'Confirm the operating model',
-    description:
-      'Acknowledge how Team-X treats workspaces, employees, and orchestrated execution as one command surface.',
+    title: 'Know when to file a ticket',
+    description: 'Work that must be assigned, remembered or checked goes in one.',
     roles: ALL_ROLES,
     priority: 'recommended',
     kind: 'manual',

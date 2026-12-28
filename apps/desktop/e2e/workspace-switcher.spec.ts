@@ -150,7 +150,7 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
 
     const switcher = window.locator('[data-workspace-switcher-trigger]');
     await expect(switcher).toBeVisible();
-    await expect(switcher).toHaveAccessibleName(/Workspace switcher .*Strategia-X/);
+    await expect(switcher).toHaveAccessibleName(/Workspace switcher\. Active: Strategia-X/);
     log('workspace switcher mounted with Strategia-X active');
 
     await switcher.click();
@@ -171,7 +171,7 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
 
     await expect(dialog).toBeHidden();
     await expect(switcher).toHaveAccessibleName(
-      new RegExp(`Workspace switcher .*${workspaceName}`),
+      new RegExp(`Workspace switcher\\. Active: ${workspaceName}`),
     );
     await expect(switcher).toContainText(workspaceName);
     log('new workspace became active in the switcher');
@@ -192,7 +192,7 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
       .filter({ hasText: 'Strategia-X' });
     await expect(strategiaItem).toBeVisible();
     await strategiaItem.click();
-    await expect(switcher).toHaveAccessibleName(/Workspace switcher .*Strategia-X/);
+    await expect(switcher).toHaveAccessibleName(/Workspace switcher\. Active: Strategia-X/);
     await expect(switcher).toContainText('Strategia-X');
     log('seeded Strategia-X workspace remains reachable via the switcher');
   });
@@ -232,14 +232,20 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
 
     await switcher.click();
     await window.locator('[data-workspace-switcher-action="company-settings"]').click();
+    // Two presses: the first arms the key, the second archives.
     await window.locator('[data-company-settings-archive]').click();
+    await window.getByRole('button', { name: 'Archive workspace' }).click();
     await expect(panel).toBeHidden();
     await expect(switcher).toContainText('Strategia-X');
     await switcher.click();
+    const menu = window.locator('[data-workspace-switcher-content]');
+    await expect(menu).toBeVisible();
     await expect(
-      window.locator('[data-workspace-switcher-item]').filter({ hasText: renamedWorkspace }),
+      menu.locator('[data-workspace-switcher-item]').filter({ hasText: renamedWorkspace }),
     ).toHaveCount(0);
     await window.keyboard.press('Escape');
+    // A press on the trigger while the menu is still closing is taken as a dismissal.
+    await expect(menu).toBeHidden();
     const archivedStatus = await window.evaluate(async (name) => {
       // biome-ignore lint/suspicious/noExplicitAny: Electron renderer window.teamx IPC bridge
       const companies = await (window as any).teamx.companies.list();
@@ -291,7 +297,7 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
     await window.getByRole('button', { name: /Hire/i }).first().click();
     // Roles are a radio group (the full catalog, grouped by level). The radio
     // itself is visually hidden, so pick it through its label.
-    const hireDialog = window.getByRole('dialog', { name: /Hire Employee/ });
+    const hireDialog = window.getByRole('dialog', { name: /Hire employee/ });
     await hireDialog
       .locator('label')
       .filter({ has: window.locator('[data-hire-role="senior-fullstack-engineer"]') })
@@ -302,7 +308,7 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
     await window.locator('#hire-name').fill(hireName);
     await window.locator('[data-hire-manager-select]').selectOption(seeded.ceoId);
     await window.getByRole('button', { name: 'Confirm Hire' }).click();
-    await expect(window.getByRole('dialog', { name: /Hire Employee/ })).toBeHidden({
+    await expect(window.getByRole('dialog', { name: /Hire employee/ })).toBeHidden({
       timeout: 15_000,
     });
 
@@ -340,16 +346,22 @@ test.describe('Team-X Phase 5.6 M-D workspace switcher', () => {
       const ceo = employees.find(
         (employee: { roleId: string }) => employee.roleId === 'chief-executive-officer',
       );
-      await teamx.chat.resolveThread({ employeeId: ceo.id });
       return { ceoName: ceo.name };
     });
 
+    // Opening someone from the team list starts their conversation.
+    await window.locator(`button[aria-label^="${seeded.ceoName}, "]`).click();
+    await expect(window.locator('textarea[placeholder*="Message"]')).toBeEnabled();
+    await window.keyboard.press('Escape');
+    await expect(window.getByRole('dialog')).toBeHidden();
+
     await window.getByRole('button', { name: 'Chat', exact: true }).click();
-    await expect(window.locator('[data-chat-view]')).toBeVisible();
-    await expect(window.getByText('Conversations', { exact: true })).toBeVisible();
+    const chatView = window.locator('[data-chat-view]');
+    await expect(chatView).toBeVisible();
+    await expect(chatView.locator('[data-chat-view-roster]')).toBeVisible();
     log('Chat tab rendered the conversation list');
 
-    await window.getByRole('button', { name: new RegExp(seeded.ceoName) }).click();
+    await chatView.getByRole('button', { name: new RegExp(seeded.ceoName) }).click();
     const drawer = window.getByRole('dialog');
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole('heading', { name: seeded.ceoName })).toBeVisible();

@@ -16,7 +16,8 @@ The Command Palette is Team-X's natural-language command surface. Instead of cli
 |--------|----------|
 | Open the palette | `Ctrl+K` (Win/Linux) or `Cmd+K` (macOS) |
 | Close the palette | `Esc` |
-| Submit / confirm | `Enter` |
+| Run the command | `Enter` |
+| Confirm a destructive command | `Enter` to move to **Confirm**, `Enter` again to run it |
 | Cycle history (from empty input) | `ArrowUp` / `ArrowDown` |
 
 The keybinding is platform-aware and resolves at runtime in `App.tsx`. There is no per-view variation; the palette is global.
@@ -30,10 +31,10 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 | `hire_employee` | "Hire a senior backend engineer", "We need a CTO" |
 | `fire_employee` | "Fire James", "Let go of Sarah Chen" |
 | `promote_employee` | "Promote Mike to VP Engineering", "Move Sarah to tech lead" |
-| `assign_ticket` | "Assign the auth bug to Sarah", "Give ticket #42 to James" |
+| `assign_ticket` | "Assign the auth bug to Sarah", "Give the login bug to James" |
 | `create_ticket` | "File a ticket for the login crash", "New ticket: optimize the dashboard query" |
-| `close_ticket` | "Close ticket #17", "Mark the auth bug as done" |
-| `reopen_ticket` | "Reopen ticket #17", "The login bug is back. Reopen it" |
+| `close_ticket` | "Close the login bug", "Mark the auth bug as done" |
+| `reopen_ticket` | "Reopen the login bug", "The login bug is back. Reopen it" |
 | `create_project` | "Start a project called Onboarding Redesign", "New project for Q2 launch" |
 | `create_goal` | "Add a goal: ship MVP by end of quarter", "Set a goal for 99.9% uptime" |
 | `call_meeting` | "All-hands with the engineering team", "Call a meeting with Sarah and Mike about the launch" |
@@ -56,7 +57,7 @@ Four intents are gated by an explicit confirmation step:
 - `end_meeting`
 - `promote_employee`
 
-When the palette classifies one of these, you will see a summary line ("Fire Sarah Chen (Senior Frontend Engineer)?") with a **Confirm** and **Cancel** button. Pressing `Enter` while focused on Confirm executes; `Esc` or Cancel aborts. Non-destructive actions (`hire_employee`, `assign_ticket`, `create_*`) execute on the first `Enter` and surface an undo toast.
+When the palette classifies one of these, you will see "Confirm destructive action" and a summary line ("Fire Sarah Chen (Senior Frontend Engineer)?") with a red **Confirm** button and a **Cancel** button. `Enter` moves to Confirm, and `Enter` again runs it; `Esc` closes the palette and Cancel clears the command. Non-destructive actions (`hire_employee`, `assign_ticket`, `create_*`) run on the first `Enter`. A small plate says what happened and closes by itself, with an **Undo** button after a ticket is created. A failure stays until you press **Close**.
 
 The gate is enforced in main-process code (`CommandService.execute` rejects without `confirmed: true` on destructive intents). The renderer cannot bypass it.
 
@@ -66,7 +67,7 @@ If the entity resolver finds 2-5 candidates for a name or reference, the palette
 
 - "Sarah" with two Sarahs in the org → palette shows both, you click one
 - "the auth bug" matching three open tickets → palette ranks by FTS5 relevance and shows the top three
-- "frontend engineer" matching multiple roles in the catalog → palette lists role names with level chips
+- "frontend engineer" matching multiple roles in the catalog → palette lists the role names
 
 Use `ArrowDown` / `ArrowUp` to navigate the candidate list, `Enter` to select. If no match is found, the palette returns `not_found` and you can refine the input or use a more specific reference (e.g., `#42` for tickets, full names for employees).
 
@@ -79,7 +80,7 @@ Every successful command is written to history (last 20, FIFO) and persisted in 
 - `ArrowDown` to cycle forward
 - `Enter` to re-execute, or edit the recalled text first
 
-History also appears as a "Recent Commands" panel on the Dashboard subview.
+History also appears in the **Recent commands** panel on Mission Control and in the Dashboard's **Commands** tab.
 
 ## Slash Commands
 
@@ -87,14 +88,19 @@ For navigation without going through the classifier, use the structured `/show` 
 
 | Command | Action |
 |---------|--------|
-| `/show dashboard` | Switch to Dashboard tab |
-| `/show tickets` | Switch to Tickets tab |
-| `/show projects` | Switch to Projects tab |
-| `/show meetings` | Switch to Meetings tab |
-| `/show telemetry` | Switch to Telemetry tab |
-| `/show files` | Switch to Files tab |
-| `/show audit` | Switch to Audit tab |
-| `/show settings` | Switch to Settings tab |
+| `/show dashboard` | Open the Dashboard |
+| `/show autonomy` | Open Autonomy |
+| `/show org` | Open the org chart |
+| `/show projects` | Open Projects |
+| `/show tickets` | Open Tickets |
+| `/show meetings` | Open Meetings |
+| `/show chat` | Open Chat |
+| `/show files` | Open Files |
+| `/show telemetry` | Open Telemetry |
+| `/show audit` | Open Audit |
+| `/show models` | Open Models |
+| `/show settings` | Open Settings |
+| `/show user-guide` | Open the User Guide |
 
 Slash commands bypass NLU entirely: no LLM call, instant navigation. Use them when you know exactly where you want to go.
 

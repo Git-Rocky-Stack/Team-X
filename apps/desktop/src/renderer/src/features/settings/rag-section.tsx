@@ -1,574 +1,107 @@
-/**
- * RAG Settings panel — exposes rag_enabled + retrieval knobs + embedding
- * provider config + rebuild/delete actions.
- *
- * NOTE: Team-X has no jsdom/@testing-library infrastructure, so this
- * component ships without a co-located *.test.tsx file. The rag-flow
- * E2E spec (M29 T9) drives the UI end-to-end against the canned
- * test-mode provider and verifies the settings path works.
- * Introducing a renderer unit-test stack is out of scope for M29.
- *
- * Phase 5 — M29 T8.
- */
-
-import type { SettingsGetRagConfigResponse } from '@team-x/shared-types';
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-
-import { Faceplate, LampTile, MetricTile, SubviewState } from '@/components/console/index.js';
-import { Button } from '@/components/ui/button.js';
-import { Input } from '@/components/ui/input.js';
-import { Switch } from '@/components/ui/switch.js';
+import { RagIndexPlate } from './rag-index-plate.js';
 import {
-  useDeleteRag,
-  useRagConfig,
-  useRagStats,
-  useRebuildRag,
-  useSetRagConfig,
-} from '@/hooks/use-rag.js';
+  NumberSetting,
+  SelectSetting,
+  SettingRows,
+  SliderSetting,
+  SwitchSetting,
+  TextSetting,
+} from './setting-row.js';
+import { SettingsPlate } from './settings-plate.js';
+import { useProviderOptions } from './use-provider-options.js';
+import { useSettingsDraft } from './use-settings-draft.js';
+
+import { useRagConfig, useSetRagConfig } from '@/hooks/use-rag.js';
 import { useAppStore } from '@/store/app-store.js';
 
-type ConfirmAction = 'rebuild' | 'delete' | null;
-
-const RAG_TOP_K_MIN = 1;
-const RAG_TOP_K_MAX = 20;
-const RAG_THRESHOLD_MIN = 0;
-const RAG_THRESHOLD_MAX = 1;
-const RAG_THRESHOLD_STEP = 0.05;
-const RAG_MAX_TOKENS_MIN = 100;
-const RAG_MAX_TOKENS_MAX = 4000;
-const RAG_MAX_TOKENS_STEP = 100;
-const EMBEDDING_DIM_MIN = 1;
-const EMBEDDING_DIM_MAX = 4096;
-
-function clamp(value: number, min: number, max: number): number {
-  if (Number.isNaN(value)) return min;
-  return Math.max(min, Math.min(max, value));
-}
-
-function formatRelative(ms: number | null): string {
-  if (ms === null) return 'Never';
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return 'Just now';
-  if (diff < 3_600_000) {
-    const m = Math.floor(diff / 60_000);
-    return `${m} minute${m === 1 ? '' : 's'} ago`;
-  }
-  if (diff < 86_400_000) {
-    const h = Math.floor(diff / 3_600_000);
-    return `${h} hour${h === 1 ? '' : 's'} ago`;
-  }
-  const d = Math.floor(diff / 86_400_000);
-  if (d < 30) return `${d} day${d === 1 ? '' : 's'} ago`;
-  return new Date(ms).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 export function RagSection() {
-  const companyId = useAppStore((s) => s.companyId);
-
-  const { data: config, isLoading: configLoading, isError: configError } = useRagConfig();
-  const { data: stats, isLoading: statsLoading } = useRagStats(companyId);
-  const setConfig = useSetRagConfig();
-  const rebuildRag = useRebuildRag(companyId);
-  const deleteRag = useDeleteRag(companyId);
-
-  // Local draft state — mirrors server values on load and after each
-  // successful save. This lets users type freely without every
-  // keystroke triggering an IPC round trip. Saves fire onBlur for
-  // text/number inputs and onClick for toggles + action buttons.
-  const [draft, setDraft] = useState<SettingsGetRagConfigResponse | null>(null);
-  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
-  const [rebuildFeedback, setRebuildFeedback] = useState<string | null>(null);
-  const [deleteFeedback, setDeleteFeedback] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (config) setDraft(config);
-  }, [config]);
-
-  if (configLoading || !draft) {
-    return (
-      <section aria-busy="true">
-        <Faceplate kicker="Retrieval" serial="RAG" bodyClassName="space-y-3">
-          <h2 className="text-h2 text-foreground">RAG (Retrieval-Augmented Generation)</h2>
-          <SubviewState
-            lampLabel="SYNC"
-            lampTone="hold"
-            title="Loading RAG configuration…"
-            className="min-h-0 p-6"
-          />
-        </Faceplate>
-      </section>
-    );
-  }
-
-  if (configError || !config) {
-    return (
-      <Faceplate kicker="Retrieval" serial="RAG" bodyClassName="space-y-3">
-        <h2 className="text-h2 text-foreground">RAG (Retrieval-Augmented Generation)</h2>
-        <SubviewState
-          lampLabel="NO-GO"
-          lampTone="nogo"
-          title="Failed to load RAG configuration."
-          className="min-h-0 p-6"
-        />
-      </Faceplate>
-    );
-  }
-
-  const enabled = draft.ragEnabled;
-  const disabledKnobs = !enabled;
-
-  function commit<K extends keyof SettingsGetRagConfigResponse>(
-    key: K,
-    value: SettingsGetRagConfigResponse[K],
-  ) {
-    if (!draft) return;
-    if (draft[key] === value) return;
-    setDraft({ ...draft, [key]: value });
-    setConfig.mutate({ [key]: value } as SettingsSetRagConfigPatch);
-  }
-
-  function handleToggle() {
-    if (!draft) return;
-    const next = !draft.ragEnabled;
-    setDraft({ ...draft, ragEnabled: next });
-    setConfig.mutate({ ragEnabled: next });
-  }
-
-  function handleRebuildConfirm() {
-    setConfirmAction(null);
-    setRebuildFeedback(null);
-    rebuildRag.mutate(undefined, {
-      onSuccess: (res) =>
-        setRebuildFeedback(`Scheduled ${res.scheduled} source(s) for re-indexing.`),
-    });
-  }
-
-  function handleDeleteConfirm() {
-    setConfirmAction(null);
-    setDeleteFeedback(null);
-    deleteRag.mutate(undefined, {
-      onSuccess: (res) => setDeleteFeedback(`Deleted ${res.deleted} embedding row(s).`),
-    });
-  }
-
-  const hasCompany = !!companyId;
+  const companyId = useAppStore((state) => state.companyId);
+  const configQuery = useRagConfig();
+  const saveConfig = useSetRagConfig();
+  const { values, set } = useSettingsDraft(configQuery.data, saveConfig.mutateAsync);
+  const providerOptions = useProviderOptions(values?.embeddingProvider);
 
   return (
-    <Faceplate kicker="Retrieval" serial="RAG" bodyClassName="space-y-3">
-      {/* Header */}
-      <div className="flex items-center gap-2">
-        <h2 className="text-h2 text-foreground">RAG (Retrieval-Augmented Generation)</h2>
-        {setConfig.isPending && (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-label="Saving" />
-        )}
-        <span className="ml-auto">
-          {enabled ? (
-            <LampTile small label="ON" tone="go" />
-          ) : (
-            <LampTile small label="OFF" tone="nogo" />
-          )}
-        </span>
-      </div>
-
-      {/* Master toggle */}
-      <div className="flex items-start justify-between gap-4 rounded-inset border border-[var(--hairline)] p-4">
-        <div className="min-w-0 flex-1">
-          <label
-            htmlFor="rag-enabled-toggle"
-            className="text-body-strong text-foreground cursor-pointer"
-          >
-            Enable RAG
-          </label>
-          <p className="text-caption text-muted-foreground mt-0.5 leading-snug">
-            Injects relevant context from past messages, tickets, and meetings into agent prompts.
-            Turning RAG on or off, or changing the embedding provider, applies the next time Team-X
-            starts.
-          </p>
-        </div>
-        <Switch
-          id="rag-enabled-toggle"
-          aria-label="Enable RAG"
-          checked={enabled}
-          onCheckedChange={() => handleToggle()}
-          disabled={setConfig.isPending}
-        />
-      </div>
-
-      {/* Embedding provider */}
-      <div
-        className={`rounded-inset border border-[var(--hairline)] p-4 space-y-3 transition-opacity ${disabledKnobs ? 'opacity-60' : ''}`}
-        aria-disabled={disabledKnobs}
-      >
-        <h3 className="text-h3 text-foreground">Embedding Provider</h3>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-          <div className="space-y-1">
-            <label htmlFor="rag-embedding-provider" className="text-label text-muted-foreground">
-              Provider
-            </label>
-            <Input
-              id="rag-embedding-provider"
-              value={draft.embeddingProvider}
-              onChange={(e) => setDraft({ ...draft, embeddingProvider: e.target.value })}
-              onBlur={() => commit('embeddingProvider', draft.embeddingProvider.trim() || 'auto')}
-              disabled={disabledKnobs || setConfig.isPending}
-              placeholder="auto"
-              className="h-8 text-body-sm"
-            />
-            <p className="text-caption text-muted-foreground/70">
-              &apos;auto&apos; or provider id (e.g. &apos;ollama-local&apos;)
-            </p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="rag-embedding-model" className="text-label text-muted-foreground">
-              Model
-            </label>
-            <Input
-              id="rag-embedding-model"
-              value={draft.embeddingModel}
-              onChange={(e) => setDraft({ ...draft, embeddingModel: e.target.value })}
-              onBlur={() => commit('embeddingModel', draft.embeddingModel.trim() || 'auto')}
-              disabled={disabledKnobs || setConfig.isPending}
-              placeholder="nomic-embed-text"
-              className="h-8 text-body-sm"
-            />
-            <p className="text-caption text-muted-foreground/70">&apos;auto&apos; or model name</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="rag-embedding-dimension" className="text-label text-muted-foreground">
-              Dimension
-            </label>
-            <Input
-              id="rag-embedding-dimension"
-              type="number"
-              inputMode="numeric"
-              min={EMBEDDING_DIM_MIN}
-              max={EMBEDDING_DIM_MAX}
-              step={1}
-              value={draft.embeddingDimension}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  embeddingDimension: Number.parseInt(e.target.value, 10) || 0,
-                })
-              }
-              onBlur={() => {
-                const next = clamp(draft.embeddingDimension, EMBEDDING_DIM_MIN, EMBEDDING_DIM_MAX);
-                if (next !== draft.embeddingDimension) {
-                  setDraft({ ...draft, embeddingDimension: next });
-                }
-                commit('embeddingDimension', next);
-              }}
-              disabled={disabledKnobs || setConfig.isPending}
-              className="h-8 text-code-sm"
-            />
-            <p className="text-caption text-muted-foreground/70">
-              Must match provider output (e.g. 768, 1536)
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Retrieval knobs */}
-      <div
-        className={`rounded-inset border border-[var(--hairline)] p-4 space-y-4 transition-opacity ${disabledKnobs ? 'opacity-60' : ''}`}
-        aria-disabled={disabledKnobs}
-      >
-        <h3 className="text-h3 text-foreground">Retrieval</h3>
-
-        {/* Top-K */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="rag-top-k" className="text-label text-muted-foreground">
-              Top-K
-            </label>
-            <span className="text-code-sm text-foreground tabular-nums">{draft.ragTopK}</span>
-          </div>
-          <Input
-            id="rag-top-k"
-            type="number"
-            inputMode="numeric"
-            min={RAG_TOP_K_MIN}
-            max={RAG_TOP_K_MAX}
-            step={1}
-            value={draft.ragTopK}
-            onChange={(e) =>
-              setDraft({ ...draft, ragTopK: Number.parseInt(e.target.value, 10) || 0 })
-            }
-            onBlur={() => {
-              const next = clamp(draft.ragTopK, RAG_TOP_K_MIN, RAG_TOP_K_MAX);
-              if (next !== draft.ragTopK) setDraft({ ...draft, ragTopK: next });
-              commit('ragTopK', next);
-            }}
-            disabled={disabledKnobs || setConfig.isPending}
-            className="h-8 text-code-sm"
-          />
-          <p className="text-caption text-muted-foreground/70">
-            Number of relevant chunks to retrieve per query (1–{RAG_TOP_K_MAX}).
-          </p>
-        </div>
-
-        {/* Threshold */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="rag-threshold" className="text-label text-muted-foreground">
-              Threshold
-            </label>
-            <span className="text-code-sm text-foreground tabular-nums">
-              {draft.ragThreshold.toFixed(2)}
-            </span>
-          </div>
-          <input
-            id="rag-threshold"
-            type="range"
-            min={RAG_THRESHOLD_MIN}
-            max={RAG_THRESHOLD_MAX}
-            step={RAG_THRESHOLD_STEP}
-            value={draft.ragThreshold}
-            onChange={(e) =>
-              setDraft({ ...draft, ragThreshold: Number.parseFloat(e.target.value) })
-            }
-            onMouseUp={() => commit('ragThreshold', draft.ragThreshold)}
-            onTouchEnd={() => commit('ragThreshold', draft.ragThreshold)}
-            onKeyUp={() => commit('ragThreshold', draft.ragThreshold)}
-            disabled={disabledKnobs || setConfig.isPending}
-            className="brand-range"
-            aria-valuemin={RAG_THRESHOLD_MIN}
-            aria-valuemax={RAG_THRESHOLD_MAX}
-            aria-valuenow={draft.ragThreshold}
-          />
-          <p className="text-caption text-muted-foreground/70">
-            Cosine similarity cutoff — higher = stricter match.
-          </p>
-        </div>
-
-        {/* Max tokens */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="rag-max-tokens" className="text-label text-muted-foreground">
-              Max tokens
-            </label>
-            <span className="text-code-sm text-foreground tabular-nums">{draft.ragMaxTokens}</span>
-          </div>
-          <Input
-            id="rag-max-tokens"
-            type="number"
-            inputMode="numeric"
-            min={RAG_MAX_TOKENS_MIN}
-            max={RAG_MAX_TOKENS_MAX}
-            step={RAG_MAX_TOKENS_STEP}
-            value={draft.ragMaxTokens}
-            onChange={(e) =>
-              setDraft({ ...draft, ragMaxTokens: Number.parseInt(e.target.value, 10) || 0 })
-            }
-            onBlur={() => {
-              const next = clamp(draft.ragMaxTokens, RAG_MAX_TOKENS_MIN, RAG_MAX_TOKENS_MAX);
-              if (next !== draft.ragMaxTokens) setDraft({ ...draft, ragMaxTokens: next });
-              commit('ragMaxTokens', next);
-            }}
-            disabled={disabledKnobs || setConfig.isPending}
-            className="h-8 text-code-sm"
-          />
-          <p className="text-caption text-muted-foreground/70">
-            Maximum token budget for injected context ({RAG_MAX_TOKENS_MIN}–{RAG_MAX_TOKENS_MAX}).
-          </p>
-        </div>
-      </div>
-
-      {/* Save error banner */}
-      {setConfig.isError && (
-        <div className="flex items-center gap-2 rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-nogo)]">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0 truncate">Failed to save: {String(setConfig.error)}</span>
-        </div>
-      )}
-
-      {/* Stats card */}
-      <div className="rounded-inset border border-[var(--hairline)] p-4">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-h3 text-foreground">Index Stats</h3>
-          {statsLoading && !stats ? (
-            <LampTile small label="SYNC" tone="hold" />
-          ) : stats?.enabled ? (
-            <LampTile small label="GO" tone="go" />
-          ) : (
-            <LampTile small label="OFF" tone="nogo" />
-          )}
-        </div>
-        {!hasCompany ? (
-          <SubviewState
-            lampLabel="STBY"
-            lampTone="off"
-            title="Select a company to view index stats."
-            className="min-h-0 p-6"
-          />
-        ) : statsLoading ? (
-          <SubviewState
-            lampLabel="SYNC"
-            lampTone="hold"
-            title="Loading stats…"
-            className="min-h-0 p-6"
-          />
-        ) : stats ? (
-          <div className="grid grid-cols-2 gap-3">
-            <MetricTile label="Chunks Indexed" value={stats.embeddingCount.toLocaleString()} />
-            <MetricTile label="Last Indexed" value={formatRelative(stats.lastIndexedAt)} />
-          </div>
-        ) : (
-          <SubviewState
-            lampLabel="STBY"
-            lampTone="off"
-            title="No stats available."
-            className="min-h-0 p-6"
-          />
-        )}
-      </div>
-
-      {/* Action buttons */}
-      <div className="rounded-inset border border-[var(--hairline)] p-4 space-y-2">
-        <h3 className="text-h3 text-foreground">Maintenance</h3>
-        <p className="text-caption text-muted-foreground">
-          Rebuild re-indexes every eligible source. Delete wipes all embeddings without re-indexing.
-          Both actions are destructive and cannot be undone.
-        </p>
-
-        {/* Rebuild row */}
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Rebuild Index</p>
-            <p className="text-caption text-muted-foreground">
-              Wipe and re-embed every eligible source for this company.
-            </p>
-          </div>
-          {confirmAction === 'rebuild' ? (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-caption text-[var(--led-hold)] mr-1">Rebuild all?</span>
-              <Button
-                size="sm"
-                variant="destructive"
-                className="h-7 px-2.5 text-caption"
-                onClick={handleRebuildConfirm}
-                disabled={rebuildRag.isPending || !hasCompany}
-              >
-                Confirm
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2.5 text-caption"
-                onClick={() => setConfirmAction(null)}
-              >
-                Cancel
-              </Button>
-            </div>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-caption gap-1.5 shrink-0"
-              onClick={() => {
-                setRebuildFeedback(null);
-                setConfirmAction('rebuild');
-              }}
-              disabled={!hasCompany || rebuildRag.isPending || deleteRag.isPending}
-            >
-              {rebuildRag.isPending ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3 w-3" />
-              )}
-              {rebuildRag.isPending ? 'Rebuilding…' : 'Rebuild'}
-            </Button>
-          )}
-        </div>
-
-        {/* Delete row */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--hairline)]">
-          <div className="min-w-0 flex-1">
-            <p className="text-body-strong text-foreground">Delete All Embeddings</p>
-            <p className="text-caption text-muted-foreground">
-              Wipe every embedding row. No re-index.
-            </p>
-          </div>
-          {confirmAction === 'delete' ? (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-caption text-[var(--led-nogo)] mr-1">Delete all?</span>
-              <Button
-                size="sm"
-                variant="destructive"
-                className="h-7 px-2.5 text-caption"
-                onClick={handleDeleteConfirm}
-                disabled={deleteRag.isPending || !hasCompany}
-              >
-                Confirm
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2.5 text-caption"
-                onClick={() => setConfirmAction(null)}
-              >
-                Cancel
-              </Button>
-            </div>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-caption gap-1.5 shrink-0 hover:text-destructive hover:border-destructive/50"
-              onClick={() => {
-                setDeleteFeedback(null);
-                setConfirmAction('delete');
-              }}
-              disabled={!hasCompany || rebuildRag.isPending || deleteRag.isPending}
-            >
-              {deleteRag.isPending ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <Trash2 className="h-3 w-3" />
-              )}
-              {deleteRag.isPending ? 'Deleting…' : 'Delete'}
-            </Button>
-          )}
-        </div>
-
-        {/* Action feedback banners */}
-        {rebuildFeedback && (
-          <div className="mt-2 flex items-center gap-2 rounded-inset border border-[var(--led-go-edge)] bg-[var(--go-soft)] px-3 py-2 text-body text-[var(--led-go)]">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            {rebuildFeedback}
-          </div>
-        )}
-        {rebuildRag.isError && (
-          <div className="mt-2 flex items-center gap-2 rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-nogo)]">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 truncate">Rebuild failed: {String(rebuildRag.error)}</span>
-          </div>
-        )}
-        {deleteFeedback && (
-          <div className="mt-2 flex items-center gap-2 rounded-inset border border-[var(--led-go-edge)] bg-[var(--go-soft)] px-3 py-2 text-body text-[var(--led-go)]">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            {deleteFeedback}
-          </div>
-        )}
-        {deleteRag.isError && (
-          <div className="mt-2 flex items-center gap-2 rounded-inset border border-[var(--led-nogo-edge)] bg-[var(--warn-soft)] px-3 py-2 text-body text-[var(--led-nogo)]">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 truncate">Delete failed: {String(deleteRag.error)}</span>
-          </div>
-        )}
-      </div>
-    </Faceplate>
+    <>
+      <SettingsPlate title="Retrieval" query={configQuery} values={values} saves={[saveConfig]}>
+        {(config) => {
+          const off = !config.ragEnabled;
+          return (
+            <SettingRows>
+              <SwitchSetting
+                id="rag-enabled-toggle"
+                label="Add context to prompts"
+                hint="Finds related messages, tickets and meetings for each run. Switching it, or its provider, takes effect after a restart."
+                value={config.ragEnabled}
+                onSave={(next) => set('ragEnabled', next)}
+              />
+              <SelectSetting
+                id="rag-embedding-provider"
+                label="Embedding provider"
+                hint="Turns text into vectors the index can search."
+                value={config.embeddingProvider}
+                options={providerOptions}
+                disabled={off}
+                onSave={(next) => set('embeddingProvider', next)}
+              />
+              <TextSetting
+                id="rag-embedding-model"
+                label="Embedding model"
+                hint="Leave as auto to use the provider’s own choice."
+                value={config.embeddingModel}
+                emptyValue="auto"
+                placeholder="auto"
+                disabled={off}
+                onSave={(next) => set('embeddingModel', next)}
+              />
+              <NumberSetting
+                id="rag-embedding-dimension"
+                label="Vector size"
+                hint="Must match the embedding model, for example 768 or 1536."
+                value={config.embeddingDimension}
+                min={1}
+                max={4096}
+                disabled={off}
+                onSave={(next) => set('embeddingDimension', next)}
+              />
+              <NumberSetting
+                id="rag-top-k"
+                label="Matches per run"
+                hint="How many passages to look up, 1 to 20."
+                value={config.ragTopK}
+                min={1}
+                max={20}
+                disabled={off}
+                onSave={(next) => set('ragTopK', next)}
+              />
+              <SliderSetting
+                id="rag-threshold"
+                label="Match strictness"
+                hint="How close a passage must be to count. Higher is stricter."
+                value={config.ragThreshold}
+                min={0}
+                max={1}
+                step={0.05}
+                format={(value) => value.toFixed(2)}
+                disabled={off}
+                onSave={(next) => set('ragThreshold', next)}
+              />
+              <NumberSetting
+                id="rag-max-tokens"
+                label="Context size"
+                hint="Tokens the added passages may use, 100 to 4,000."
+                value={config.ragMaxTokens}
+                min={100}
+                max={4000}
+                step={100}
+                disabled={off}
+                onSave={(next) => set('ragMaxTokens', next)}
+              />
+            </SettingRows>
+          );
+        }}
+      </SettingsPlate>
+      <RagIndexPlate key={companyId} />
+    </>
   );
 }
-
-// Local alias so the `commit()` cast stays precise instead of going
-// through `any`. Each call constructs a one-key patch object whose
-// value type matches the corresponding RAG config field.
-type SettingsSetRagConfigPatch = {
-  [K in keyof SettingsGetRagConfigResponse]?: SettingsGetRagConfigResponse[K];
-};

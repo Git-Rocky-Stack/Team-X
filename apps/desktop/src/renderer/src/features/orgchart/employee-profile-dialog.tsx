@@ -1,5 +1,5 @@
-import type { Employee, RuntimeProfile } from '@team-x/shared-types';
-import { useEffect, useMemo, useState } from 'react';
+import type { Employee } from '@team-x/shared-types';
+import { type FormEvent, useState } from 'react';
 
 import { Button } from '@/components/ui/button.js';
 import {
@@ -10,8 +10,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
+import { Field } from '@/components/ui/field.js';
+import { FormError } from '@/components/ui/form-error.js';
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { RoleOptions } from '@/features/hire/role-options.js';
 import { useRoles } from '@/hooks/use-roles.js';
 import { useBindEmployeeRuntimeProfile, useRuntimeProfiles } from '@/hooks/use-runtime-profiles.js';
+import { employeeLevelLabel } from '@/lib/employee-labels.js';
 
 export interface EmployeeProfileSaveInput {
   employeeId: string;
@@ -31,257 +37,210 @@ interface EmployeeProfileDialogProps {
   currentManagerId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Reports its own failure through `error`; never rejects. */
   onSave: (input: EmployeeProfileSaveInput) => Promise<void>;
   error?: string | null;
 }
 
-const fieldClass = 'well-input h-10 w-full';
+export function EmployeeProfileDialog({ employee, open, ...props }: EmployeeProfileDialogProps) {
+  return employee && open ? <ProfileForm employee={employee} {...props} /> : null;
+}
 
-export function EmployeeProfileDialog({
+const textOrNull = (value: string) => value.trim() || null;
+
+function ProfileForm({
   companyId,
   employee,
   employees,
   currentManagerId,
-  open,
   onOpenChange,
   onSave,
   error,
-}: EmployeeProfileDialogProps) {
-  const { roles, rolesByLevel } = useRoles();
+}: Omit<EmployeeProfileDialogProps, 'employee' | 'open'> & { employee: Employee }) {
+  const { roles } = useRoles();
   const { data: runtimeProfiles = [] } = useRuntimeProfiles(companyId);
-  const bindMutation = useBindEmployeeRuntimeProfile(companyId);
-  const [name, setName] = useState('');
-  const [title, setTitle] = useState('');
-  const [roleId, setRoleId] = useState('');
-  const [managerId, setManagerId] = useState<string | null>(null);
-  const [modelPref, setModelPref] = useState('');
-  const [providerPref, setProviderPref] = useState('');
-  const [avatar, setAvatar] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const bindRuntime = useBindEmployeeRuntimeProfile(companyId);
 
-  useEffect(
-    function resetForm() {
-      if (!employee || !open) return;
-      setName(employee.name);
-      setTitle(employee.title);
-      setRoleId(employee.roleId);
-      setManagerId(currentManagerId);
-      setModelPref(employee.modelPref ?? '');
-      setProviderPref(employee.providerPref ?? '');
-      setAvatar(employee.avatar ?? '');
-    },
-    [currentManagerId, employee, open],
-  );
+  const [name, setName] = useState(employee.name);
+  const [title, setTitle] = useState(employee.title);
+  const [roleId, setRoleId] = useState(employee.roleId);
+  const [managerId, setManagerId] = useState(currentManagerId ?? '');
+  const [modelPref, setModelPref] = useState(employee.modelPref ?? '');
+  const [providerPref, setProviderPref] = useState(employee.providerPref ?? '');
+  const [avatar, setAvatar] = useState(employee.avatar ?? '');
+  /** Undefined until someone changes it: the current binding arrives after the dialog opens. */
+  const [chosenRuntimeId, setChosenRuntimeId] = useState<string>();
+  const [pending, setPending] = useState(false);
 
-  const selectedRole = useMemo(
-    () => roles.find((role) => role.id === roleId) ?? null,
-    [roleId, roles],
-  );
+  const role = roles.find((option) => option.id === roleId);
+  const boundRuntimeId =
+    runtimeProfiles.find((profile) => profile.boundEmployeeIds.includes(employee.id))?.id ?? '';
+  const runtimeId = chosenRuntimeId ?? boundRuntimeId;
+  const canSubmit = name.trim().length > 0 && title.trim().length > 0 && roleId.length > 0;
 
-  const currentProfileByEmployee = useMemo(() => {
-    const mapping = new Map<string, string>();
-    for (const profile of runtimeProfiles) {
-      for (const employeeId of (profile as RuntimeProfile & { boundEmployeeIds?: string[] })
-        .boundEmployeeIds ?? []) {
-        mapping.set(employeeId, profile.id);
-      }
-    }
-    return mapping;
-  }, [runtimeProfiles]);
-
-  function handleRoleChange(nextRoleId: string) {
-    const nextRole = roles.find((role) => role.id === nextRoleId);
+  function changeRole(nextRoleId: string) {
     setRoleId(nextRoleId);
-    if (nextRole && title.trim() === (employee?.title ?? '').trim()) {
-      setTitle(nextRole.name);
-    }
+    const nextRole = roles.find((option) => option.id === nextRoleId);
+    // Follow the role until someone writes a title of their own.
+    if (nextRole && [employee.title, role?.name].includes(title.trim())) setTitle(nextRole.name);
   }
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!employee || name.trim().length === 0 || title.trim().length === 0 || roleId.length === 0) {
-      return;
-    }
-    setIsSubmitting(true);
+    if (!canSubmit || pending) return;
+    setPending(true);
     try {
+      if (companyId && runtimeId !== boundRuntimeId) {
+        await bindRuntime.mutateAsync({
+          companyId,
+          employeeId: employee.id,
+          runtimeProfileId: runtimeId || null,
+        });
+      }
       await onSave({
         employeeId: employee.id,
         name: name.trim(),
         title: title.trim(),
         roleId,
-        managerId,
-        modelPref: modelPref.trim().length > 0 ? modelPref.trim() : null,
-        providerPref: providerPref.trim().length > 0 ? providerPref.trim() : null,
-        avatar: avatar.trim().length > 0 ? avatar.trim() : null,
+        managerId: managerId || null,
+        modelPref: textOrNull(modelPref),
+        providerPref: textOrNull(providerPref),
+        avatar: textOrNull(avatar),
       });
+    } catch {
+      // Only the runtime binding rejects, and its error is shown below. Nothing else was saved.
     } finally {
-      setIsSubmitting(false);
+      setPending(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" data-employee-profile-dialog="">
-        <DialogHeader>
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent
+        showClose={false}
+        className="max-h-[88vh] max-w-2xl grid-rows-[auto_minmax(0,1fr)]"
+        data-employee-profile-dialog=""
+      >
+        <DialogHeader className="pr-0">
           <DialogTitle>Employee profile</DialogTitle>
           <DialogDescription>
-            Edit the employee record, role, reporting line, and runtime profile.
+            Who {employee.name} is, whom they report to, and what they run on.
           </DialogDescription>
         </DialogHeader>
-
-        <form className="space-y-5" onSubmit={handleSubmit}>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="space-y-2 text-body-strong text-foreground">
-              <span>Name</span>
-              <input
-                className={fieldClass}
+        <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">
+          <div className="-mx-1 grid min-h-0 flex-1 grid-cols-2 content-start gap-4 overflow-y-auto p-1">
+            <Field label="Name" htmlFor="profile-name">
+              <Input
+                id="profile-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 maxLength={120}
                 data-employee-profile-name=""
               />
-            </label>
-
-            <label className="space-y-2 text-body-strong text-foreground">
-              <span>Display title</span>
-              <input
-                className={fieldClass}
+            </Field>
+            <Field label="Title" htmlFor="profile-title">
+              <Input
+                id="profile-title"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 maxLength={160}
                 data-employee-profile-title=""
               />
-            </label>
-
-            <label className="space-y-2 text-body-strong text-foreground">
-              <span>Role</span>
-              <select
-                className={fieldClass}
+            </Field>
+            <Field
+              label="Role"
+              htmlFor="profile-role"
+              hint={role ? `Listed under ${employeeLevelLabel(role.level)}.` : undefined}
+            >
+              <NativeSelect
+                id="profile-role"
                 value={roleId}
-                onChange={(event) => handleRoleChange(event.target.value)}
+                onChange={(event) => changeRole(event.target.value)}
                 data-employee-profile-role=""
               >
-                {Array.from(rolesByLevel.entries()).map(([level, levelRoles]) => (
-                  <optgroup key={level} label={level}>
-                    {levelRoles.map((role) => (
-                      <option key={role.id} value={role.id}>
-                        {role.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-2 text-body-strong text-foreground">
-              <span>Reports to</span>
-              <select
-                className={fieldClass}
-                value={managerId ?? '__root__'}
-                onChange={(event) =>
-                  setManagerId(event.target.value === '__root__' ? null : event.target.value)
-                }
+                {role ? null : <option value={roleId}>{employee.title}</option>}
+                <RoleOptions roles={roles} />
+              </NativeSelect>
+            </Field>
+            <Field label="Reports to" htmlFor="profile-manager">
+              <NativeSelect
+                id="profile-manager"
+                value={managerId}
+                onChange={(event) => setManagerId(event.target.value)}
                 data-employee-profile-manager=""
               >
-                <option value="__root__">No manager</option>
+                <option value="">No manager</option>
                 {employees
-                  .filter((manager) => manager.id !== employee?.id)
+                  .filter((manager) => manager.id !== employee.id)
                   .map((manager) => (
                     <option key={manager.id} value={manager.id}>
                       {manager.name}
                     </option>
                   ))}
-              </select>
-            </label>
-
-            <label className="space-y-2 text-body-strong text-foreground">
-              <span>Provider preference</span>
-              <input
-                className={fieldClass}
+              </NativeSelect>
+            </Field>
+            <Field
+              label="Provider"
+              htmlFor="profile-provider"
+              hint="Empty follows the workspace default."
+            >
+              <Input
+                id="profile-provider"
                 value={providerPref}
                 onChange={(event) => setProviderPref(event.target.value)}
                 maxLength={120}
                 placeholder="Default"
                 data-employee-profile-provider=""
               />
-            </label>
-
-            <label className="space-y-2 text-body-strong text-foreground">
-              <span>Model preference</span>
-              <input
-                className={fieldClass}
+            </Field>
+            <Field label="Model" htmlFor="profile-model" hint="Empty follows the provider default.">
+              <Input
+                id="profile-model"
                 value={modelPref}
                 onChange={(event) => setModelPref(event.target.value)}
                 maxLength={120}
                 placeholder="Default"
                 data-employee-profile-model=""
               />
-            </label>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="space-y-2 text-body-strong text-foreground md:col-span-2">
-              <span>Runtime profile</span>
-              <select
-                className={fieldClass}
-                value={currentProfileByEmployee.get(employee?.id ?? '') ?? ''}
-                onChange={(event) => {
-                  if (!employee || !companyId) return;
-                  bindMutation.mutate({
-                    companyId,
-                    employeeId: employee.id,
-                    runtimeProfileId: event.target.value || null,
-                  });
-                }}
+            </Field>
+            <Field label="Runtime profile" htmlFor="profile-runtime">
+              <NativeSelect
+                id="profile-runtime"
+                value={runtimeId}
+                onChange={(event) => setChosenRuntimeId(event.target.value)}
                 data-employee-profile-runtime=""
               >
-                <option value="">No explicit runtime profile</option>
+                <option value="">None</option>
                 {runtimeProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
-                    {profile.name} ({profile.kind})
+                    {profile.name}, {profile.kind}
                   </option>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Field>
+            <Field label="Avatar address" htmlFor="profile-avatar">
+              <Input
+                id="profile-avatar"
+                value={avatar}
+                onChange={(event) => setAvatar(event.target.value)}
+                maxLength={500}
+                placeholder="Optional"
+                data-employee-profile-avatar=""
+              />
+            </Field>
           </div>
-
-          <label className="block space-y-2 text-body-strong text-foreground">
-            <span>Avatar URL</span>
-            <input
-              className={fieldClass}
-              value={avatar}
-              onChange={(event) => setAvatar(event.target.value)}
-              maxLength={500}
-              placeholder="Optional"
-              data-employee-profile-avatar=""
-            />
-          </label>
-
-          {selectedRole ? (
-            <p className="text-caption text-muted-foreground">
-              Selected role level:{' '}
-              <span className="font-medium text-foreground">{selectedRole.level}</span>
-            </p>
-          ) : null}
-
-          {error ? <p className="text-body text-led-nogo">{error}</p> : null}
-
+          <FormError error={bindRuntime.error ?? error} />
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" size="sm" type="button" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button
+              size="sm"
               type="submit"
-              disabled={
-                !employee ||
-                name.trim().length === 0 ||
-                title.trim().length === 0 ||
-                roleId.length === 0 ||
-                isSubmitting
-              }
+              disabled={!canSubmit || pending}
               data-employee-profile-save=""
             >
-              Save changes
+              {pending ? 'Saving…' : 'Save changes'}
             </Button>
           </DialogFooter>
         </form>

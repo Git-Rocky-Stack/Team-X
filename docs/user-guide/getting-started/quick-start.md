@@ -65,9 +65,9 @@ sudo apt install ./Team-X-<version>-amd64.deb
 
 ### First Launch
 
-1. Team-X opens to the **Welcome Screen**
-2. Click **"Create Account"** or **"Sign In"**
-3. Complete account setup (email, password, workspace name)
+1. Team-X opens straight away. There is no account and no sign-in
+2. It starts with a sample workspace, **Strategia-X**, that has two employees
+3. Open **Settings → Providers** and set up a model service: switch on Ollama, or add a cloud provider with its API key
 
 ---
 
@@ -77,39 +77,17 @@ Your workspace is your company, where employees work, tickets are tracked, and b
 
 ### Workspace Configuration
 
-When you first sign in, you'll see the **Workspace Setup Wizard**:
+Click the workspace switcher at the left of the top bar, then **Create workspace**:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Create Your Workspace                                              │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Workspace Name:                                                    │
-│  [My Company_________________________________________]             │
-│                                                                     │
-│  Purpose:                                                           │
-│  ○ Product Development                                              │
-│  ○ Agency/Client Work                                               │
-│  ○ Personal Projects                                                │
-│  ○ Other                                                           │
-│                                                                     │
-│  Monthly Budget Cap:                                                │
-│  [$100______________] (caps your LLM provider spend; recommended    │
-│                       starting point for new users)                 │
-│                                                                     │
-│                      [Cancel]           [Create Workspace] →        │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- **Start with:** a blank workspace, or a template
+- **Workspace name:** your company or project name
+- **Slug:** a short name, filled in for you
 
-**Recommended Settings for First-Time Users:**
-- **Workspace Name:** Your company or project name
-- **Purpose:** Select what matches your use case
-- **Monthly Budget:** $100 (prevents overspending while learning)
-- **Employee Quota:** 5 employees (sufficient for most projects)
+### Click "Create workspace"
 
-### Click "Create Workspace"
+The new workspace opens as soon as it exists.
 
-Team-X initializes your workspace and opens to **Mission Control Dashboard**.
+**Set a budget.** Open **Autonomy → Budgets**, click **Create Budget**, and enter a **Monthly cap, USD**. It caps what your LLM provider can bill you through Team-X. $100 is a reasonable start while learning.
 
 ---
 
@@ -117,82 +95,19 @@ Team-X initializes your workspace and opens to **Mission Control Dashboard**.
 
 Employees are AI agents with curated roles. Each employee has specialized skills, personality traits, and work styles.
 
-### Open the Employees Panel
-
-**From Mission Control Dashboard:**
-```
-Click "Employees" in the left sidebar
-→ Or press Ctrl+K / Cmd+K and ask the Command Palette to take you there ("show employees")
-```
-
 ### Hire Your First Employee
 
-1. Click the **"Hire Employee"** button (top-right)
+1. Click **Hire** at the top of the **Team** rail on the right
+2. **Select a role.** Roles are grouped by seniority; type in **Search roles** to narrow the list
+3. Enter an **Employee name**, such as Alex
+4. Optionally choose who they report to
+5. Click **Confirm Hire**
 
-2. **Select a Role** from the role browser:
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Hire Employee - Role Selection                                     │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Categories:                                                        │
-│  [Engineering] [Design] [Product] [Marketing] [Data] [Operations]   │
-│                                                                     │
-│  Featured Roles for New Users:                                      │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ Full Stack Engineer                                         │   │
-│  │                                                             │   │
-│  │ Expert in: React, TypeScript, Node.js, Python               │   │
-│  │ Personality: Detail-oriented, collaborative, proactive      │   │
-│  │ Work Style: Balanced speed vs. quality, prefers async       │   │
-│  │                                                             │   │
-│  │                      [Select Role] →                        │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  [Browse All 57 Roles]            [Cancel]                         │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-**Recommended First Hire:** Full Stack Engineer (most versatile for general tasks)
-
-3. **Name Your Employee:**
-
-```
-Employee Name: [Alex_____________________]
-(Default name based on role; customize if you want)
-```
-
-4. **Confirm Hire:**
-
-Click **"Hire Employee"** → Alex joins your workspace!
+**Recommended First Hire:** Senior Fullstack Engineer (most versatile for general tasks)
 
 ### Verify Your Employee
 
-From the Employees panel, you should see:
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Employees - My Company                                              │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Active Employees: 1                                                │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │  Alex - Full Stack Engineer                                   │   │
-│  │                                                             │   │
-│  │  Status: 🟢 Idle (available for work)                        │   │
-│  │  Tickets Completed: 0                                        │   │
-│  │  Avg. Completion Time: --                                     │   │
-│  │  Current Assignments: None                                    │   │
-│  │                                                             │   │
-│  │  [View Profile] [Assign Ticket] [Chat]                        │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  [+ Hire Employee]                                                  │
-└─────────────────────────────────────────────────────────────────────┘
-```
+Alex appears in the Team rail. An idle employee has no lamp; one who is busy shows a blue **Working** lamp. Click the name to open a chat.
 
 ---
 
@@ -200,157 +115,45 @@ From the Employees panel, you should see:
 
 Tickets are how you assign work to employees. A ticket has a title, description, assignee, and priority.
 
-### Open the Tickets Panel
-
-**From Mission Control Dashboard:**
-```
-Click "Tickets" in the left sidebar
-→ Or press Ctrl+K / Cmd+K and type /show tickets
-```
-
 ### Create a New Ticket
 
-1. Click the **"New Ticket"** button (top-right)
+1. Open **Tickets** in the left rail, or press `Ctrl+K` / `Cmd+K` and type `/show tickets`
+2. Click **Create Ticket**
+3. Fill in the details:
+   - **Title:** Create a simple React component
+   - **Description:** what you need, for example:
+     ```
+     Create a React button component with the following:
+     1. Props: text (string), onClick (function)
+     2. Styled with Tailwind CSS
+     3. Include hover and active states
+     4. Write unit tests using React Testing Library
+     5. Add JSDoc comments
+     ```
+   - **Assignee:** Alex
+   - **Priority:** Medium
+   - **Due date:** optional
+4. Click **Create Ticket**
 
-2. **Fill in Ticket Details:**
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  New Ticket                                                          │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Title:                                                              │
-│  [Create a simple React component_________________________]         │
-│                                                                     │
-│  Description:                                                        │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ Create a React button component with the following:          │   │
-│  │                                                             │   │
-│  │ 1. Props: text (string), onClick (function)                 │   │
-│  │ 2. Styled with Tailwind CSS                                 │   │
-│  │ 3. Include hover and active states                          │   │
-│  │ 4. Write unit tests using React Testing Library             │   │
-│  │ 5. Add JSDoc comments                                       │   │
-│  │                                                             │   │
-│  │ Put the component in src/components/Button.tsx             │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  Assignee:                                                          │
-│  [Alex ▼] (Full Stack Engineer)                                     │
-│                                                                     │
-│  Priority:                                                          │
-│  ○ Low  ● Medium  ○ High  ○ Critical                               │
-│                                                                     │
-│  Participants (optional):                                           │
-│  [+ Add Participant]                                                │
-│                                                                     │
-│  Dependencies (optional):                                           │
-│  [+ Add Dependency]                                                 │
-│                                                                     │
-│                      [Cancel]           [Create Ticket] →           │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-3. **Click "Create Ticket"**
-
-Your ticket appears in the Tickets panel:
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Tickets - My Company                                                │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Filters: [All] [Open] [In Progress] [Done]                          │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │  #1: Create a simple React component                         │   │
-│  │                                                             │   │
-│  │  Status: 📥 Open                                            │   │
-│  │  Assignee: Alex (Full Stack Engineer)                       │   │
-│  │  Priority: Medium                                           │   │
-│  │  Created: Just now                                          │   │
-│  │                                                             │   │
-│  │  [View Ticket] [Start Agent] [Edit] [Delete]                 │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  [+ New Ticket]                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+Your ticket appears in the **Open** column of the board.
 
 ---
 
 ## Step 5: Run Your First Agent (3 minutes)
 
-Now watch as Alex works on your ticket autonomously.
+There is nothing to start. An assigned employee begins work as soon as the ticket is filed.
 
-### Start the Agent
+### Watch the Work
 
-1. From the ticket, click **"Start Agent"**
-
-2. Team-X switches to the **Agent Runs Panel** and Alex begins working:
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Agent Run - #1: Create a simple React component                      │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Employee: Alex (Full Stack Engineer)                                │
-│  Provider: Anthropic (Claude Opus 4.7)                               │
-│  Runtime: local-default                                              │
-│  Budget: $5.00 (estimated)                                          │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │  Agent Stream                                                │   │
-│  │                                                             │   │
-│  │  ⏳ Alex is thinking...                                      │   │
-│  │                                                             │   │
-│  │  I'll create a React button component with Tailwind          │   │
-│  │  styling, hover/active states, unit tests, and JSDoc         │   │
-│  │  comments. Let me start by creating the component file.     │   │
-│  │                                                             │   │
-│  │  [Tool: Read] src/components/                              │   │
-│  │  → Directory exists.                                      │   │
-│  │                                                             │   │
-│  │  [Tool: Write] src/components/Button.tsx                  │   │
-│  │  → Created Button.tsx (47 lines)                          │   │
-│  │                                                             │   │
-│  │  [Tool: Write] src/components/Button.test.tsx             │   │
-│  │  → Created Button.test.tsx (32 lines)                     │   │
-│  │                                                             │   │
-│  │  Component created with Tailwind styling, hover state       │   │
-│  │  (hover:bg-blue-600), active state (active:scale-95),      │   │
-│  │  and unit tests covering props, click handler, and         │   │
-│  │  rendering. Let me verify the tests pass.                  │   │
-│  │                                                             │   │
-│  │  [Tool: Bash] npm test -- Button.test.tsx                  │   │
-│  │  → PASS: All 3 tests passing                              │   │
-│  │                                                             │   │
-│  │  ✅ Component complete! Tests passing. Ready for review.   │   │
-│  │                                                             │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  Status: 🟢 Completing...                                           │
-│  Duration: 2m 34s                                                   │
-│  Spend: $0.87                                                       │
-│                                                                     │
-│  [View Artifacts] [Cancel]                                           │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- In the Team rail, Alex shows a blue **Working** lamp
+- **Dashboard → Stream** shows the reply as it is written
+- Click the ticket to open it. Alex's answer appears under **Discussion**
 
 ### Review the Work
 
-When Alex completes the ticket, the status changes to **"Done"**:
-
-1. Click **"View Artifacts"** to see what Alex created:
-   - `src/components/Button.tsx`: The React component
-   - `src/components/Button.test.tsx`: Unit tests
-
-2. **Review the code** in the artifact viewer
-
-3. **Mark ticket as Done:**
-   ```
-   Click "Approve" in the ticket → Ticket marked complete ✅
-   ```
+1. Read the answer in the ticket. Files Alex created are in **Files** and in **Autonomy → Artifacts**
+2. To ask for changes, write in **Add a comment** and press `Ctrl+Enter` / `Cmd+Enter`
+3. When you are happy, change **Status** to **Done**
 
 ---
 
@@ -358,61 +161,28 @@ When Alex completes the ticket, the status changes to **"Done"**:
 
 Now that you've completed your first ticket, explore the dashboard.
 
-### Dashboard Overview
-
-```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  Mission Control - My Company                                                      │
-├─────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                   │
-│  ┌───────────────────────┐  ┌───────────────────────┐  ┌──────────────────────┐ │
-│  │   Active Runs: 1     │  │   Idle Employees: 0  │  │   Tickets: 1 Done   │ │
-│  │   Spend Today: $0.87 │  │   Budget: $99.13     │  │   This Month: $0.87 │ │
-│  └───────────────────────┘  └───────────────────────┘  └───────────────────────┘ │
-│                                                                                   │
-│  ┌─────────────────────────────────────────────────────────────────────────────┐ │
-│  │  Active Runs                                                                │ │
-│  ├─────────────────────────────────────────────────────────────────────────────┤ │
-│  │  No active runs                                                             │ │
-│  └─────────────────────────────────────────────────────────────────────────────┘ │
-│                                                                                   │
-│  ┌─────────────────────────────────────────────────────────────────────────────┐ │
-│  │  Recent Tickets                                                              │ │
-│  ├─────────────────────────────────────────────────────────────────────────────┤ │
-│  │  ✅ #1: Create a simple React component - Done - Alex - 2m 34s              │ │
-│  └─────────────────────────────────────────────────────────────────────────────┘ │
-│                                                                                   │
-│  ┌─────────────────────────────────────────────────────────────────────────────┐ │
-│  │  Copilot Insights                                                            │ │
-│  ├─────────────────────────────────────────────────────────────────────────────┤ │
-│  │  ℹ️  INFO • WORKFLOW                                                         │ │
-│  │  First ticket completed successfully! Consider hiring more employees         │ │
-│  │  to parallelize work. Your workspace is healthy.                             │ │
-│  └─────────────────────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────────────────┘
-```
-
 ### Key Panels
 
-- **Active Runs:** See which employees are working right now
-- **Recent Tickets:** Track ticket progress and completion
-- **Copilot Insights:** Proactive recommendations for optimization
+- **Top row:** Live runs, Open work, Blocked, and Approvals
+- **Employee queues:** how many tickets each employee has, by status
+- **Agent runs:** command palette, planner, and Copilot runs
+- **Copilot insights:** proactive recommendations
 
 ### Navigation
 
-Use the left sidebar to navigate. You can also jump to most areas from the Command Palette. Press `Ctrl+K` / `Cmd+K` and type a `/show` command, or simply say where you want to go:
+Use the left rail to navigate. You can also jump to any view from the Command Palette. Press `Ctrl+K` / `Cmd+K` and type a `/show` command, or simply say where you want to go:
 
 | Panel | Command Palette | Purpose |
 |-------|-----------------|---------|
-| Mission Control | `/show dashboard` | Dashboard overview |
+| Dashboard | `/show dashboard` | Mission Control and live activity |
 | Tickets | `/show tickets` | Ticket management |
-| Employees | say "show employees" | Employee roster |
-| Autonomy | say "open autonomy" | Runtimes, routines, budgets |
+| Org | `/show org` | Org chart |
+| Autonomy | `/show autonomy` | Runtimes, routines, budgets |
 | Files | `/show files` | Deliverables and artifacts |
-| Chat | say "open chat" | Team communication |
+| Chat | `/show chat` | Team communication |
 | Settings | `/show settings` | Configuration |
 
-The `/show` slash commands cover Dashboard, Tickets, Projects, Meetings, Telemetry, Files, Audit, and Settings; for anything else, natural-language navigation ("take me to…") works from the same palette.
+The same command opens Projects, Meetings, Telemetry, Audit, Models, and the User Guide. Natural-language navigation ("take me to…") works from the same palette.
 
 ---
 
@@ -496,4 +266,4 @@ See [keyboard-shortcuts.md](../keyboard-shortcuts.md) for the full list of keybo
 
 **Congratulations!** You've completed the Quick Start Guide. You're ready to build your AI-powered workforce.
 
-Happy building! 🚀
+Happy building!

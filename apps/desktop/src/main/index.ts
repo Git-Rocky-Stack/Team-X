@@ -5,7 +5,7 @@
  * every service boot step then happens inside `app.whenReady()` so the
  * Electron app and keychain are available before any service touches them:
  *
- *   1. Open + migrate the SQLite database.
+ *   1. Finish a requested restore, then open + migrate the SQLite database.
  *   2. Seed the hardcoded Phase 1 company + employees on first boot.
  *   3. Seed the default providers (`ollama-local`, `anthropic`).
  *   4. Dev-only: import ANTHROPIC_API_KEY from `.env` into keytar.
@@ -62,7 +62,7 @@ import {
   startCopilotEventWindow,
 } from './boot/copilot.js';
 import { buildCoreIpcHandlers } from './boot/core-ipc.js';
-import { bootEnhancedAi, registerEnhancedAiIpcHandlers } from './boot/enhanced-ai.js';
+import { bootEnhancedAi } from './boot/enhanced-ai.js';
 import { type RoutineTicketCreator, bootGovernanceServices } from './boot/governance-services.js';
 import {
   bootLocalGgufNetworkServices,
@@ -72,6 +72,7 @@ import {
 } from './boot/local-gguf.js';
 import { bootOrchestrator, bootRoleLoader } from './boot/orchestrator.js';
 import { resolveMigrationsFolder, resolveRolePacksRoot } from './boot/paths.js';
+import { finishPendingRestore } from './boot/pending-restore.js';
 import { bootPlatformServices } from './boot/platform-services.js';
 import { bootProactiveTrigger } from './boot/proactive.js';
 import { ensureWindowsProcessEnvironment } from './boot/process-env.js';
@@ -79,7 +80,7 @@ import { bootProviderRouting } from './boot/provider-routing.js';
 import { bootRagAndContext, registerRagIpcHandlers, startRagIndexer } from './boot/rag.js';
 import { createRepositories } from './boot/repositories.js';
 import { runtime } from './boot/runtime-state.js';
-import { registerGracefulShutdown } from './boot/shutdown.js';
+import { claimSingleInstance, registerGracefulShutdown } from './boot/shutdown.js';
 import {
   registerNativeDialogIpcHandlers,
   registerPaperclipIpcHandlers,
@@ -104,7 +105,11 @@ import { attachSpellcheckContextMenu } from './spellcheck-context-menu.js';
 
 ensureWindowsProcessEnvironment();
 
-const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+// Test and development mode weaken signature checks and choose the page to load.
+// An installed app must not take either from its environment.
+if (app.isPackaged) Reflect.deleteProperty(process.env, 'NODE_ENV');
+
+const isDev = !app.isPackaged;
 
 /** The only page this app runs: the dev server under `pnpm dev`, else the built file. */
 const DEV_SERVER_URL = isDev ? process.env.ELECTRON_RENDERER_URL : undefined;
@@ -144,7 +149,7 @@ async function createWindow(): Promise<void> {
     height: 900,
     minWidth: 1024,
     minHeight: 720,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: '#08090a',
     ...(isDev ? { icon: join(__dirname, '../../build/icon.png') } : {}),
     show: false,
     webPreferences: {
@@ -186,6 +191,14 @@ async function createWindow(): Promise<void> {
 }
 
 configureStableUserDataPath(app, { logger: console });
+// After the profile path is set: the lock belongs to that directory.
+claimSingleInstance(() => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
 
 // ---- Renderer trust boundary (audit 2026-10-07 P0-3) ------------------------
 // Installed before anything registers an IPC handler or opens a window, so
@@ -203,6 +216,7 @@ app
     installPermissionPolicy(session.defaultSession, trustedRenderer);
 
     // ---- 1. Database --------------------------------------------------------
+    await finishPendingRestore();
     const dbHandle = initDb(dbPath());
     runMigrations(dbHandle.db, resolveMigrationsFolder());
     console.log('[db] migrations applied');
@@ -216,7 +230,7 @@ app
     // keychain if the keychain has no anthropic key yet. No-op in packaged
     // builds and whenever the .env file is absent. See env-key-bootstrap.ts
     // for the full list of security invariants this function enforces.
-    await bootstrapEnvKeys();
+    await bootstrapEnvKeys({ isDev });
 
     // ---- 5. Build services + orchestrator + IPC ----------------------------
     const db = getDb();
@@ -320,7 +334,6 @@ app
     registerRagIpcHandlers({ ...core, ...ragContext });
     registerPaperclipIpcHandlers();
     registerPrivateOperatorIpcHandlers(core);
-    registerEnhancedAiIpcHandlers({ enhancedAiService });
     registerNativeDialogIpcHandlers();
     registerCommandIpcHandlers({ commandService });
     registerCopilotIpcHandlers({ ...core, agenticLoopSvc, enhancedAiService });

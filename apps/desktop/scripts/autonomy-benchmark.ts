@@ -10,7 +10,8 @@ import {
   type RuntimeProfileKind,
 } from '@team-x/shared-types';
 
-import { createInMemoryAutonomyBenchmarkScenarioContext } from '../src/main/services/autonomy-benchmark-memory-context.js';
+import { makeTestDb } from '../src/main/db/test-helpers.js';
+import { createBenchmarkContextFactory } from '../src/main/services/autonomy-benchmark-memory-context.js';
 import {
   AUTONOMY_BENCHMARK_DEFAULT_RUNTIME_KINDS,
   createAutonomyBenchmarkService,
@@ -121,7 +122,7 @@ function printableReport(report: AutonomyBenchmarkReport, summaryOnly: boolean):
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const service = createAutonomyBenchmarkService({
-    createScenarioContext: createInMemoryAutonomyBenchmarkScenarioContext,
+    createScenarioContext: createBenchmarkContextFactory(makeTestDb),
   });
   const report = await service.run({
     runtimeKinds: args.runtimeKinds,

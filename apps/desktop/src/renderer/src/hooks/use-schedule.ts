@@ -1,5 +1,4 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
 
 import { ipc } from '@/lib/ipc.js';
 
@@ -63,35 +62,4 @@ export function useDeleteScheduleItem() {
       qc.invalidateQueries({ queryKey: ['schedule'] });
     },
   });
-}
-
-export function useScheduleEventSync(companyId: string | null): void {
-  const qc = useQueryClient();
-  useEffect(() => {
-    if (!companyId) return;
-    const unsubscribe = ipc.events.onDashboard((event) => {
-      if (event.companyId !== companyId) return;
-      if (
-        event.type !== 'schedule.created' &&
-        event.type !== 'schedule.updated' &&
-        event.type !== 'schedule.completed' &&
-        event.type !== 'schedule.deleted' &&
-        event.type !== 'ticket.created' &&
-        event.type !== 'ticket.updated' &&
-        event.type !== 'ticket.assigned' &&
-        event.type !== 'ticket.closed' &&
-        event.type !== 'ticket.reopened' &&
-        event.type !== 'project.created' &&
-        event.type !== 'project.updated' &&
-        event.type !== 'project.deleted' &&
-        event.type !== 'goal.created' &&
-        event.type !== 'goal.updated' &&
-        event.type !== 'goal.deleted'
-      ) {
-        return;
-      }
-      qc.invalidateQueries({ queryKey: ['schedule', companyId] });
-    });
-    return unsubscribe;
-  }, [companyId, qc]);
 }

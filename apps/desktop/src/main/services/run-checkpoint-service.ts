@@ -5,9 +5,14 @@ import type {
   RunCheckpointResumeOrigin,
 } from '@team-x/shared-types';
 
-import type { RunCheckpointRow, RunCheckpointsRepo } from '../db/repos/run-checkpoints.js';
+import { parseStringArray } from '../db/json-columns.js';
+import type {
+  CheckpointTurn,
+  RunCheckpointRow,
+  RunCheckpointsRepo,
+} from '../db/repos/run-checkpoints.js';
 
-export const AUTOMATIC_RUN_CHECKPOINT_KINDS: RunCheckpointKind[] = [
+const AUTOMATIC_RUN_CHECKPOINT_KINDS: RunCheckpointKind[] = [
   'completion',
   'stopped',
   'timeout',
@@ -21,6 +26,8 @@ export interface CreateRunCheckpointInput {
   threadId: string;
   runId?: string | null;
   employeeId?: string | null;
+  /** What the turn was asked. */
+  messageId?: string | null;
   checkpointKind: RunCheckpointKind;
   objective?: string | null;
   progressSummary: string;
@@ -30,18 +37,6 @@ export interface CreateRunCheckpointInput {
   unresolvedApprovalRefs?: string[];
   resumeOrigin?: RunCheckpointResumeOrigin | null;
   createdAt?: number;
-}
-
-function parseJsonArray(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
-    }
-  } catch {
-    // Fall through.
-  }
-  return [];
 }
 
 function parseBlockersJson(raw: string): RunCheckpointBlocker[] {
@@ -110,8 +105,8 @@ function rowToCheckpoint(row: RunCheckpointRow): RunCheckpoint {
     progressSummary: row.progressSummary,
     blockers: parseBlockersJson(row.blockersJson),
     nextAction: row.nextAction,
-    activeArtifactRefs: parseJsonArray(row.activeArtifactRefsJson),
-    unresolvedApprovalRefs: parseJsonArray(row.unresolvedApprovalRefsJson),
+    activeArtifactRefs: parseStringArray(row.activeArtifactRefsJson),
+    unresolvedApprovalRefs: parseStringArray(row.unresolvedApprovalRefsJson),
     resumeOrigin: parseResumeOriginJson(row.resumeOriginJson),
     createdAt: row.createdAt,
   };
@@ -127,8 +122,14 @@ export function createRunCheckpointService({
       return AUTOMATIC_RUN_CHECKPOINT_KINDS.includes(kind);
     },
 
-    getLatest(input: { companyId: string; threadId: string }): RunCheckpoint | null {
-      const row = runCheckpointsRepo.getLatestByCompanyThread(input.companyId, input.threadId);
+    /** With `reader`, the latest that this turn may read. */
+    getLatest(input: {
+      companyId: string;
+      threadId: string;
+      reader?: CheckpointTurn;
+    }): RunCheckpoint | null {
+      const { companyId, threadId, reader } = input;
+      const row = runCheckpointsRepo.getLatestByCompanyThread(companyId, threadId, reader);
       return row ? rowToCheckpoint(row) : null;
     },
 
@@ -136,6 +137,16 @@ export function createRunCheckpointService({
       return runCheckpointsRepo
         .listByCompanyThread(input.companyId, input.threadId, input.limit ?? 10)
         .map(rowToCheckpoint);
+    },
+
+    /** Forgets that a turn waited for an approval: it was called off, and nothing goes on from it. */
+    dropApprovalCheckpoints(turn: CheckpointTurn): void {
+      runCheckpointsRepo.deleteAwaitingApproval(turn);
+    },
+
+    /** Puts what a request says now into what its turn left while it waited for an approval. */
+    reviseApprovalCheckpoints(input: { messageId: string; from: string; to: string }): void {
+      runCheckpointsRepo.reviseAwaitingApproval(input);
     },
 
     createCheckpoint(input: CreateRunCheckpointInput): RunCheckpoint {
@@ -148,6 +159,7 @@ export function createRunCheckpointService({
         threadId: input.threadId,
         runId: input.runId ?? null,
         employeeId: input.employeeId ?? null,
+        messageId: input.messageId ?? null,
         checkpointKind: input.checkpointKind,
         objective: input.objective?.trim() || null,
         progressSummary,

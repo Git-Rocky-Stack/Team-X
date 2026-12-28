@@ -1,7 +1,6 @@
 import type {
   AcceptOperatorInviteResponse,
   CompanyCloudLinkStatus,
-  CompanySettings,
   CompanySharingModeReadiness,
   CompanySharingReadiness,
   CompanySharingReadinessSummary,
@@ -12,6 +11,8 @@ import type {
   SharedOperatorAuthMode,
 } from '@team-x/shared-types';
 
+import { HUMAN_USER_ID } from '../db/human-user.js';
+import { parseCompanySettings } from '../db/json-columns.js';
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { OperatorInviteRow, OperatorRow, OperatorsRepo } from '../db/repos/operators.js';
 
@@ -24,7 +25,7 @@ import type { OperatorInviteRow, OperatorRow, OperatorsRepo } from '../db/repos/
  * operators table lands. A later migration can rename the public-facing
  * label without rewriting every historical row.
  */
-export const LOCAL_OWNER_OPERATOR_ID = 'rocky';
+export const LOCAL_OWNER_OPERATOR_ID = HUMAN_USER_ID;
 export const LOCAL_OWNER_OPERATOR_NAME = 'Local Owner';
 
 function rowToOperatorInvite(row: OperatorInviteRow): OperatorInvite {
@@ -57,18 +58,6 @@ export interface OperatorAccessServiceDeps {
     getWorkspaceLink(companyId: string): CompanyCloudLinkStatus;
   };
   operatorsRepo: OperatorsRepo;
-}
-
-function parseCompanySettings(settingsJson: string): CompanySettings {
-  try {
-    const parsed = JSON.parse(settingsJson);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as CompanySettings;
-    }
-  } catch {
-    // Fall through to the empty settings object.
-  }
-  return {};
 }
 
 function effectiveModeFromEntries(entries: readonly OperatorAccessEntry[]): OperatorAuthMode {

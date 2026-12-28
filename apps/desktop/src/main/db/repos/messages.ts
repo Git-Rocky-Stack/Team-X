@@ -16,19 +16,20 @@
  *
  * 3. (Future) soft-delete via a `deletedAt` column — not in Phase 1.
  *
- * Reads are `listByThread` only. The messages list is ordered ascending
- * by `createdAt` so the renderer can render oldest-first without
- * re-sorting. Cross-thread queries land in Task 23+ if needed.
+ * The messages list is ordered ascending
+ * by `createdAt`, with each reply below the message it answers, so the
+ * renderer can render it without re-sorting. Cross-thread queries land in Task 23+ if needed.
  *
  * Cross-driver generic typing — same pattern as companies/employees/threads.
  */
 
 import type { AuthorKind } from '@team-x/shared-types';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
+import { withdrawnMessages } from '../schema-withdrawn-messages.js';
 import { messages } from '../schema.js';
 
 export type MessageRow = typeof messages.$inferSelect;
@@ -51,6 +52,18 @@ export interface AppendMessageInput {
   parentId?: string;
   /** True when the message was sent by an agent to another agent (M11). */
   isAgentInitiated?: boolean;
+}
+
+/** `rows` with those that answer another one moved up to it. */
+function withRepliesBelow(rows: MessageRow[]): MessageRow[] {
+  const answers = new Map<string, MessageRow[]>();
+  for (const { id, parentId } of rows) if (parentId === null) answers.set(id, []);
+  const others = rows.filter((row) => {
+    const above = row.parentId === null ? undefined : answers.get(row.parentId);
+    above?.push(row);
+    return above === undefined;
+  });
+  return others.flatMap((row) => [row, ...(answers.get(row.id) ?? [])]);
 }
 
 type MessagesDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
@@ -81,15 +94,50 @@ export function createMessagesRepo<TRunResult>(db: MessagesDb<TRunResult>) {
 
     /**
      * Return every message belonging to a thread, ordered oldest-first
-     * by `createdAt`. Phase 1 does not paginate.
+     * by `createdAt`. A reply with a `parentId` comes right after that message.
+     * Phase 1 does not paginate.
      */
+    getById(id: string): MessageRow | null {
+      return db.select().from(messages).where(eq(messages.id, id)).get() ?? null;
+    },
+
     listByThread(threadId: string): MessageRow[] {
-      return db
+      const rows = db
         .select()
         .from(messages)
         .where(eq(messages.threadId, threadId))
         .orderBy(asc(messages.createdAt))
         .all();
+      return withRepliesBelow(rows);
+    },
+
+    /**
+     * `listByThread` without what was called off for this reader, or for everybody.
+     * Models read this. The person is shown all of it.
+     */
+    listStanding(threadId: string, readerId?: string): MessageRow[] {
+      const isForReader =
+        readerId === undefined
+          ? isNull(withdrawnMessages.employeeId)
+          : or(isNull(withdrawnMessages.employeeId), eq(withdrawnMessages.employeeId, readerId));
+      const withdrawn = db
+        .select({ id: withdrawnMessages.messageId })
+        .from(withdrawnMessages)
+        .innerJoin(messages, eq(messages.id, withdrawnMessages.messageId))
+        .where(and(eq(messages.threadId, threadId), isForReader))
+        .all();
+      const isWithdrawn = new Set(withdrawn.map(({ id }) => id));
+      return this.listByThread(threadId).filter(({ id }) => !isWithdrawn.has(id));
+    },
+
+    /** Keeps a message from the later turns of `readerId`, or of everybody when that is null. */
+    withdraw(messageId: string, readerId: string | null): void {
+      db.insert(withdrawnMessages).values({ messageId, employeeId: readerId }).run();
+    },
+
+    /** Undoes every `withdraw` of a message. */
+    reinstate(messageId: string): void {
+      db.delete(withdrawnMessages).where(eq(withdrawnMessages.messageId, messageId)).run();
     },
 
     /**

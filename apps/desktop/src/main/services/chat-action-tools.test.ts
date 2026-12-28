@@ -1,45 +1,9 @@
-import type { RoleSpec } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildChatActionTools } from './chat-action-tools.js';
+import { makeRoleSpec } from '../test-utils/role-spec.js';
+import { runTool } from '../test-utils/run-tool.js';
 
-function makeRoleSpec(
-  overrides: Partial<RoleSpec['frontmatter']> & { sourcePath?: string } = {},
-): RoleSpec {
-  const id = overrides.id ?? 'chief-marketing-officer';
-  const name = overrides.name ?? 'Chief Marketing Officer';
-  const level = overrides.level ?? 'officer';
-  return {
-    frontmatter: {
-      id,
-      name,
-      level,
-      reports_to: [],
-      manages: [],
-      preferred_model_tier: 'high',
-      preferred_providers: [],
-      fallback_providers: [],
-      preferred_context_window: 200000,
-      tools_allowed: [],
-      tools_denied: [],
-      decision_authority: 'final',
-      escalates_to: [],
-      kpis: [],
-      cadences: [],
-      output_format: 'exec_brief',
-      capabilities: [],
-      temperature: 0.4,
-      license: 'MIT',
-      author: 'Strategia-X',
-      version: '1.0.0',
-      ...overrides,
-    },
-    body: '# Role',
-    sourcePath:
-      overrides.sourcePath ?? 'C:/repo/role-packs/strategia-official/roles/officer/cmo.md',
-    sha256: `sha-${id}`,
-  };
-}
+import { buildChatActionTools } from './chat-action-tools.js';
 
 describe('buildChatActionTools', () => {
   it('exposes hire_employee to officers and resolves alias-based role queries', async () => {
@@ -113,7 +77,7 @@ describe('buildChatActionTools', () => {
     const hireTool = tools.find((tool) => tool.name === 'hire_employee');
     expect(hireTool).toBeDefined();
 
-    const result = await hireTool?.execute?.({ roleQuery: 'CMO' });
+    const result = await runTool(hireTool, { roleQuery: 'CMO' });
     expect(result).toMatchObject({
       success: true,
       state: 'completed',
@@ -181,7 +145,7 @@ describe('buildChatActionTools', () => {
       bus: { emit: vi.fn() },
     }).find((tool) => tool.name === 'hire_employee');
 
-    const result = await hireTool?.execute?.({ roleQuery: 'Chief Marketing Officer' });
+    const result = await runTool(hireTool, { roleQuery: 'Chief Marketing Officer' });
     expect(result).toEqual({
       success: false,
       state: 'blocked',
@@ -224,7 +188,7 @@ describe('buildChatActionTools', () => {
       bus: { emit: vi.fn() },
     }).find((tool) => tool.name === 'check_role_staffing');
 
-    const result = await staffingTool?.execute?.({ roleQuery: 'CMO' });
+    const result = await runTool(staffingTool, { roleQuery: 'CMO' });
     expect(result).toEqual({
       success: true,
       state: 'completed',

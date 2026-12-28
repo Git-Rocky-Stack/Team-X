@@ -14,8 +14,10 @@ import type {
   TicketStatus,
 } from '@team-x/shared-types';
 
+import { parseRecord, parseStringArray } from '../db/json-columns.js';
+
 export const AGENT_IMPROVEMENT_LABEL = 'agent-improvement';
-export const AGENT_SELF_IMPROVEMENT_LABEL = 'self-improvement';
+const AGENT_SELF_IMPROVEMENT_LABEL = 'self-improvement';
 
 const AGENT_IMPROVEMENT_AUTO_LABEL = 'agent-improvement:auto-created';
 // H12 audit (2026-05-07): every auto-created improvement ticket carries a
@@ -90,6 +92,7 @@ export interface AgentImprovementServiceDeps {
   eventsRepo: {
     listByCompany(companyId: string, cursor: number | undefined, limit: number): EventRowLike[];
   };
+  employeesRepo: { getById(id: string): { name: string } | null };
   bus?: {
     emit<T = unknown>(input: {
       type: EventType;
@@ -118,32 +121,18 @@ function clampLimit(value: number | undefined, fallback: number): number {
 }
 
 function parseLabels(labelsJson: string): string[] {
-  try {
-    const parsed = JSON.parse(labelsJson);
-    if (!Array.isArray(parsed)) return [];
-    return unique(
-      parsed
-        .filter((value): value is string => typeof value === 'string')
-        .map((value) => value.trim())
-        .filter((value) => value.length > 0),
-    );
-  } catch {
-    return [];
-  }
+  return unique(
+    parseStringArray(labelsJson)
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0),
+  );
 }
 
 function hasLabel(ticket: TicketRowLike, label: string): boolean {
   return parseLabels(ticket.labelsJson).includes(label);
 }
 
-function parsePayload(row: EventRowLike): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(row.payloadJson);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+const payloadOf = (row: EventRowLike) => parseRecord(row.payloadJson) ?? {};
 
 function normalizeStatus(value: string): TicketStatus {
   if (value === 'in-progress' || value === 'blocked' || value === 'done') return value;
@@ -198,7 +187,7 @@ function numberFromPayload(
 }
 
 function rowToRunSummary(row: EventRowLike): AgentImprovementRunSummary {
-  const payload = parsePayload(row);
+  const payload = payloadOf(row);
   const createdTicketIds = createdTicketIdsFromPayload(payload);
   return {
     eventId: row.id,
@@ -216,7 +205,7 @@ function rowToRunSummary(row: EventRowLike): AgentImprovementRunSummary {
 }
 
 function eventRef(row: EventRowLike): string {
-  const payload = parsePayload(row);
+  const payload = payloadOf(row);
   const parts = [row.id, row.eventType];
   const employeeId = typeof payload.employeeId === 'string' ? payload.employeeId : null;
   const threadId = typeof payload.threadId === 'string' ? payload.threadId : null;
@@ -228,6 +217,45 @@ function eventRef(row: EventRowLike): string {
 function ticketRef(row: TicketRowLike): string {
   const status = normalizeStatus(row.status);
   return `${row.id} | ${status} | ${row.title}`;
+}
+
+const FAILURE_WORDS: Record<string, string> = {
+  'work.failed': 'Work failed',
+  'runtime.execution.failed': 'Runtime run failed',
+  'runtime.session.stale': 'Runtime session stopped answering',
+};
+
+const MAX_FAILURE_REASON_CHARS = 200;
+
+/** One failure for the ticket's reader: who, on which ticket, and the reason given. */
+function describeFailure(
+  row: EventRowLike,
+  tickets: readonly TicketRowLike[],
+  employeesRepo: AgentImprovementServiceDeps['employeesRepo'],
+): string {
+  const { employeeId, ticketId, threadId, error, message } = payloadOf(row);
+  const name = typeof employeeId === 'string' ? employeesRepo.getById(employeeId)?.name : undefined;
+  const ticket = tickets.find(
+    (candidate) =>
+      candidate.id === ticketId || (candidate.threadId !== null && candidate.threadId === threadId),
+  );
+  const given = [error, message].find((value): value is string => typeof value === 'string');
+  const reason = given?.replace(/\s+/g, ' ').trim() ?? '';
+  const shortReason =
+    reason.length > MAX_FAILURE_REASON_CHARS
+      ? `${reason.slice(0, MAX_FAILURE_REASON_CHARS)}...`
+      : reason;
+  return [
+    FAILURE_WORDS[row.eventType] ?? 'Failure',
+    name ? ` for ${name}` : '',
+    ticket ? ` on "${ticket.title}"` : '',
+    shortReason ? `: ${shortReason}` : '',
+  ].join('');
+}
+
+function describeTicket(row: TicketRowLike): string {
+  const status = normalizeStatus(row.status);
+  return `"${row.title}" is ${status === 'in-progress' ? 'in progress' : status}`;
 }
 
 function signalLabel(signalKind: AgentImprovementSignalKind): string {
@@ -311,7 +339,7 @@ function collectImprovementScope(tickets: readonly TicketRowLike[]): Improvement
 
 function isSelfCausedEvent(event: EventRowLike, scope: ImprovementScope): boolean {
   if (scope.ticketIds.size === 0 && scope.threadIds.size === 0) return false;
-  const payload = parsePayload(event);
+  const payload = payloadOf(event);
   const ticketId = typeof payload.ticketId === 'string' ? payload.ticketId : null;
   if (ticketId && scope.ticketIds.has(ticketId)) return true;
   const threadId = typeof payload.threadId === 'string' ? payload.threadId : null;
@@ -344,12 +372,12 @@ function signalTitle(signalKind: AgentImprovementSignalKind): string {
 function signalDescription(
   signalKind: AgentImprovementSignalKind,
   sourceCount: number,
-  sourceRefs: string[],
+  evidenceLines: string[],
 ): string {
   const label = signalLabel(signalKind);
-  const evidence = sourceRefs
+  const evidence = evidenceLines
     .slice(0, 8)
-    .map((ref) => `- ${ref}`)
+    .map((line) => `- ${line}`)
     .join('\n');
   return [
     'Opened by the Agent Self-Improvement Loop.',
@@ -359,27 +387,34 @@ function signalDescription(
     `Observed sources: ${sourceCount}`,
     '',
     'Evidence:',
-    evidence.length > 0 ? evidence : '- No source refs captured.',
+    evidence.length > 0 ? evidence : '- Nothing was recorded.',
     '',
     'Expected outcome:',
     'Identify the underlying process, context, runtime, or collaboration failure and land a durable correction before closing this ticket.',
   ].join('\n');
 }
 
-function buildRecommendation(args: {
+/** `sourceRefs` identify the evidence for deduplication, `evidence` words it for a reader. */
+interface CandidateSignal {
   signalKind: AgentImprovementSignalKind;
   sourceCount: number;
   sourceRefs: string[];
-  causeHash: string;
-  existingTicketId: string | null;
-  createdTicketId: string | null;
-}): AgentImprovementRecommendation {
+  evidence: string[];
+}
+
+function buildRecommendation(
+  args: CandidateSignal & {
+    causeHash: string;
+    existingTicketId: string | null;
+    createdTicketId: string | null;
+  },
+): AgentImprovementRecommendation {
   const labels = signalLabels(args.signalKind, args.causeHash);
   return {
     id: args.signalKind,
     signalKind: args.signalKind,
     title: signalTitle(args.signalKind),
-    description: signalDescription(args.signalKind, args.sourceCount, args.sourceRefs),
+    description: signalDescription(args.signalKind, args.sourceCount, args.evidence),
     priority: priorityFor(args.signalKind, args.sourceCount),
     sourceCount: args.sourceCount,
     labels,
@@ -409,11 +444,10 @@ function buildCandidateSignals(args: {
   tickets: TicketRowLike[];
   now: number;
   improvementScope: ImprovementScope;
-}): Array<{
-  signalKind: AgentImprovementSignalKind;
-  sourceCount: number;
-  sourceRefs: string[];
-}> {
+  employeesRepo: AgentImprovementServiceDeps['employeesRepo'];
+}): CandidateSignal[] {
+  const failureEvidence = (event: EventRowLike) =>
+    describeFailure(event, args.tickets, args.employeesRepo);
   const operationalTickets = args.tickets.filter(
     (ticket) => !hasLabel(ticket, AGENT_IMPROVEMENT_LABEL),
   );
@@ -437,17 +471,14 @@ function buildCandidateSignals(args: {
       ticket.updatedAt <= args.now - STALE_IN_PROGRESS_MS,
   );
 
-  const signals: Array<{
-    signalKind: AgentImprovementSignalKind;
-    sourceCount: number;
-    sourceRefs: string[];
-  }> = [];
+  const signals: CandidateSignal[] = [];
 
   if (workFailures.length >= 2) {
     signals.push({
       signalKind: 'work_failures',
       sourceCount: workFailures.length,
       sourceRefs: workFailures.map(eventRef),
+      evidence: workFailures.map(failureEvidence),
     });
   }
   if (runtimeFailures.length > 0) {
@@ -455,6 +486,7 @@ function buildCandidateSignals(args: {
       signalKind: 'runtime_failures',
       sourceCount: runtimeFailures.length,
       sourceRefs: runtimeFailures.map(eventRef),
+      evidence: runtimeFailures.map(failureEvidence),
     });
   }
   if (blockedTickets.length > 0) {
@@ -462,6 +494,7 @@ function buildCandidateSignals(args: {
       signalKind: 'blocked_tickets',
       sourceCount: blockedTickets.length,
       sourceRefs: blockedTickets.map(ticketRef),
+      evidence: blockedTickets.map(describeTicket),
     });
   }
   if (staleInProgress.length > 0) {
@@ -469,6 +502,7 @@ function buildCandidateSignals(args: {
       signalKind: 'stale_in_progress',
       sourceCount: staleInProgress.length,
       sourceRefs: staleInProgress.map(ticketRef),
+      evidence: staleInProgress.map(describeTicket),
     });
   }
 
@@ -557,6 +591,7 @@ export function createAgentImprovementService(
         tickets,
         now: ranAt,
         improvementScope,
+        employeesRepo: deps.employeesRepo,
       });
       const createdTicketIds: string[] = [];
       const skippedExistingTicketIds: string[] = [];

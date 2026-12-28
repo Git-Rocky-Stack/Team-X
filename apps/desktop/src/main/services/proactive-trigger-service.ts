@@ -28,6 +28,10 @@ import type {
   ExtensionsAutonomyMode,
 } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
+
+import { isProactiveEnabled } from './proactive-switch.js';
+
 // ---------------------------------------------------------------------------
 // Public interfaces
 // ---------------------------------------------------------------------------
@@ -81,6 +85,7 @@ export interface ProactiveTriggerServiceDeps {
       reporterKind: string;
       priority: string;
     }>;
+    wasRemoved(ticketId: string, employeeId: string): boolean;
   };
   projectsRepo: {
     listByCompany(companyId: string): Array<{
@@ -244,33 +249,12 @@ export function createProactiveTriggerService(
   }
 
   /**
-   * Parse a company's settings JSON. A malformed or non-object column reads
-   * as empty rather than throwing — the opt-out then falls back to the
-   * default (enabled) and the next toggle rewrites a well-formed object.
-   */
-  function readCompanySettings(row: { settingsJson: string }): Record<string, unknown> {
-    try {
-      const parsed: unknown = JSON.parse(row.settingsJson);
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
-    } catch (err) {
-      logger.warn('[proactive] company settings JSON is malformed; treating as empty', err);
-      return {};
-    }
-  }
-
-  /**
    * Check if proactive is enabled for a company.
    * Returns true if the global master flag is on AND the company has not
    * persisted an explicit opt-out (`settings.proactiveEnabled === false`).
    */
   function isEnabled(companyId: string): boolean {
-    const settings = deps.settingsRepo.getProactive();
-    if (!settings.enabled) return false;
-    const row = deps.companiesRepo.getById(companyId);
-    if (!row) return true;
-    return readCompanySettings(row).proactiveEnabled !== false;
+    return isProactiveEnabled(deps, companyId);
   }
 
   /**
@@ -285,7 +269,7 @@ export function createProactiveTriggerService(
       throw new Error(`[proactive] setEnabled: company "${companyId}" not found`);
     }
     deps.companiesRepo.update(companyId, {
-      settings: { ...readCompanySettings(row), proactiveEnabled: enabled },
+      settings: { ...parseRecord(row.settingsJson), proactiveEnabled: enabled },
     });
 
     try {
@@ -535,18 +519,22 @@ Use the decompose_project tool to generate the proposal.`;
 
     try {
       for (const ticket of unassignedTickets) {
+        // Each reply takes its time, and somebody may switch this off meanwhile.
+        if (!isEnabled(companyId)) break;
+
         // Check authority if ticket was filed by an employee
         if (ticket.reporterKind === 'employee' && ticket.reporterId) {
           const authority = deps.authorityResolver.resolveEmployee(companyId, ticket.reporterId);
 
-          // Check if proactive_work capability is allowed
-          const proactiveCapability = authority.entries.find(
-            (entry: { resourceKind: string; resourceId: string; permission: string }) =>
+          // A denial wins over an allowance, whichever of the two is more specific.
+          const isDenied = authority.entries.some(
+            (entry) =>
               entry.resourceKind === 'capability' &&
-              (entry.resourceId === 'proactive_work' || entry.resourceId === '*'),
+              (entry.resourceId === 'proactive_work' || entry.resourceId === '*') &&
+              entry.permission === 'deny',
           );
 
-          if (proactiveCapability?.permission === 'deny') {
+          if (isDenied) {
             try {
               deps.bus.emit({
                 type: 'proactive.blocked',
@@ -556,7 +544,7 @@ Use the decompose_project tool to generate the proposal.`;
                 payload: {
                   triggerId: ticket.id,
                   reason: 'authority',
-                  explanation: `Employee "${ticket.reporterId}" lacks authority for proactive work`,
+                  explanation: 'The employee who filed this ticket may not start proactive work.',
                   autonomyMode: settings.autonomyMode,
                   blockedAt: now(),
                 },
@@ -578,16 +566,15 @@ Use the decompose_project tool to generate the proposal.`;
         }
 
         // Round-robin across eligible employees so a single owner does not
-        // absorb every unassigned ticket, within a scan or across scans. The
-        // `employees.length === 0` guard above proves the index is in range;
-        // the explicit guard narrows the type without a non-null assertion.
-        const cursor = assignmentCursors.get(companyId) ?? 0;
-        const assignedEmployee = employees[cursor % employees.length];
-        if (!assignedEmployee) {
-          continue;
-        }
+        // absorb every unassigned ticket, within a scan or across scans.
+        // Somebody who was taken off this ticket is passed over.
+        const cursor = (assignmentCursors.get(companyId) ?? 0) % employees.length;
+        const inTurn = [...employees.slice(cursor), ...employees.slice(0, cursor)];
+        const assignedEmployee = inTurn.find((e) => !deps.ticketsRepo.wasRemoved(ticket.id, e.id));
+        if (!assignedEmployee) continue;
         // Stored modulo the roster so the cursor stays bounded.
-        assignmentCursors.set(companyId, (cursor + 1) % employees.length);
+        const next = employees.indexOf(assignedEmployee) + 1;
+        assignmentCursors.set(companyId, next % employees.length);
 
         // Hand off to the governed dispatcher: it creates the thread and the
         // trigger message, enforces budget admission, re-checks pause state
@@ -607,6 +594,8 @@ Use the decompose_project tool to generate the proposal.`;
             sourceTicketId: ticket.id,
           });
 
+          // Closed, taken or switched off since the scan listed it, and so no work for a scan.
+          if (!dispatched.success && dispatched.error === 'not_needed') continue;
           if (!dispatched.success) {
             // The dispatcher already emitted the precise reason
             // (budget_blocked / blocked / error); nothing was queued.

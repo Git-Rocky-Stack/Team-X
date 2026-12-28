@@ -12,7 +12,7 @@ The File Vault is Team-X's built-in file storage system. Files are stored on you
 
 ## Uploading Files
 
-1. Navigate to the **Files** tab
+1. Open **Files** in the left rail
 2. Click the **Upload** button
 3. Select one or more files from the native file dialog
 4. Files are copied to the vault, checksummed, and indexed
@@ -42,20 +42,21 @@ The agent should report the created workspace path and, when vault storage succe
 - The file is copied to `<app-data>/companies/<company>/vault/<sha256-prefix>/<filename>`
 - A SHA256 hash is computed and stored with the file metadata
 - For text-based files (Markdown, plain text, source code), the content is extracted and indexed in FTS5
-- The file appears in the vault browser immediately
+- The file appears in the file list immediately
 
 ## Browsing Files
 
-The vault browser shows all files for the current company:
+**Files** lists every file for the current company, one per row:
 
-- **Grid/list view**: file icons with names, sizes, and upload dates
-- **Mime type indicators**: different icons for images, documents, code, and other types
-- **Metadata**: file size, upload date, SHA256 hash
-- **Provenance**: agent-created files appear with employee attribution through the artifact feed
+- **File**: the name
+- **Type**: what kind of file it is, in words
+- **Size** and **Added**: the file size and upload date
+
+Agent-created files also appear in **Autonomy > Artifacts**, with the employee who made them.
 
 ## Searching
 
-Use the search bar at the top of the Files tab to find files:
+Use **Search files** at the top of the view. It looks for whole words:
 
 - **Filename search**: matches against the original filename
 - **Content search**: matches against extracted text from text-based files
@@ -65,40 +66,39 @@ The search uses SQLite FTS5 for fast, ranked results.
 
 ## File Detail Panel
 
-Click on a file to open the detail panel showing:
+Click a file to open its details in a drawer on the right:
 
-- **Original name** and mime type
-- **File size** and upload timestamp
-- **SHA256 hash**: the integrity checksum
-- **Extracted text** preview (for text-based files)
-- **Actions**: download, verify integrity, attach to ticket, delete
+- **Type**, **Size**, **Added** and **Changed**
+- **Tags**, when the file has any
+- **Integrity**: the SHA256 fingerprint and the **Verify** button
+- **Show in folder**: opens the file's place on disk
+- **Delete**, then **Delete file**: removes the file
 
 ## Integrity Verification
 
 To verify a file hasn't been corrupted or tampered with:
 
-1. Open the file detail panel
-2. Click **Verify Integrity**
+1. Open the file's details
+2. Click **Verify**
 3. Team-X recomputes the SHA256 hash and compares it against the stored value
-4. Result: **Pass** (hashes match) or **Fail** (file has been modified)
+4. The result is a lamp: **Intact** (hashes match) or **Changed** (the file has been modified)
 
 ## Attaching Files to Tickets
 
 Files in the vault can be linked to tickets:
 
-1. Open a ticket's detail panel
-2. In the **Attachments** section, click **Attach File**
-3. Select a file from the vault picker
-4. The file is linked to the ticket
+1. Open a ticket
+2. In the **Files** section, choose a file from **Attach a file from the vault**
+3. The file is linked to the ticket
 
-Attached files appear as chips in the ticket detail. Click to preview or download.
+Attached files are listed by name in the ticket.
 
 ### Detaching Files
 
 To remove an attachment:
-1. Open the ticket detail
-2. Find the attachment chip
-3. Click the remove button
+1. Open the ticket
+2. Find the file in the **Files** section
+3. Click **Remove**
 
 Detaching only removes the link; the file stays in the vault.
 

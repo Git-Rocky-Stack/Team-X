@@ -8,8 +8,9 @@ export function useHireEmployee() {
 
   return useMutation({
     mutationFn: (req: HireEmployeeRequest) => ipc.employees.create(req),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['employees'] });
+    onSuccess: (_result, { companyId }) => {
+      qc.invalidateQueries({ queryKey: ['employees', companyId] });
+      qc.invalidateQueries({ queryKey: ['orgchart', companyId] });
     },
   });
 }

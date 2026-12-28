@@ -7,7 +7,7 @@ import type {
 import type { MessageRow } from '../db/repos/messages.js';
 import type { ThreadDigestRow, ThreadDigestsRepo } from '../db/repos/thread-digests.js';
 
-export const DEFAULT_DIGEST_REFRESH_MESSAGE_THRESHOLD = 12;
+const DEFAULT_DIGEST_REFRESH_MESSAGE_THRESHOLD = 12;
 
 export interface UpsertThreadDigestInput {
   companyId: string;

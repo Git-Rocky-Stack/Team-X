@@ -1,18 +1,18 @@
 /**
  * RagService — the one-call facade used by both the on-write indexer
- * and the agent-turn retriever. Composes chunker + embedder + repo + cache.
- *
- * Phase 5 — M29 (updated with cache and an optional ANN index).
+ * and the agent-turn retriever. Composes chunker + embedder + repo, with an
+ * approximate index for large companies.
  */
 
 import type { EmbeddingSourceType } from '@team-x/shared-types';
 import type { AnnIndex } from './ann-index.js';
 import { buildAnnIndex, queryAnnIndex } from './ann-index.js';
 
-import type { QueryCache, RetrievalOptions } from './cache.js';
 import { type ChunkOptions, chunkText } from './chunker.js';
-import type { EmbedTextFn } from './embeddings.js';
-import { cosineSimilarity } from './retriever.js';
+import { cosineSimilarity } from './cosine-similarity.js';
+
+/** Turns texts into vectors, in the order given. */
+export type EmbedTextFn = (texts: string[]) => Promise<number[][]>;
 
 export interface RagEmbeddingRow {
   id: string;
@@ -59,19 +59,6 @@ export interface RagServiceOptions {
   chunk?: (content: string) => string[] | Promise<string[]>;
   now?: () => number;
   idGen?: () => string;
-  /**
-   * Optional query cache for improved performance.
-   * If provided, will cache retrieval results.
-   */
-  cache?: QueryCache;
-  /**
-   * Default TTL for cached results (ms).
-   */
-  cacheTtl?: number;
-  /**
-   * Enable/disable caching at runtime.
-   */
-  enableCache?: boolean;
   /**
    * Approximate nearest-neighbour retrieval.
    *
@@ -130,18 +117,14 @@ export interface RetrievalHit {
 }
 
 export interface RagService {
+  /**
+   * Embeds the text, then replaces what is stored for its source. A failure
+   * leaves the stored passages as they were. Returns the passages stored: 0
+   * for blank text, or when a newer write or a delete overtook this one.
+   */
   indexSource(input: IndexSourceInput): Promise<number>;
   retrieve(input: RetrieveInput): Promise<RetrievalHit[]>;
   deleteBySource(sourceId: string): number;
-  /**
-   * Invalidate cache for a company.
-   * Call when content is added/updated/deleted.
-   */
-  invalidateCache?(companyId: string): void;
-  /**
-   * Get cache statistics.
-   */
-  getCacheStats?(): ReturnType<QueryCache['getStats']>;
 }
 
 function bufferToFloatArray(buf: Buffer): number[] {
@@ -159,9 +142,6 @@ export function createRagService(opts: RagServiceOptions): RagService {
     opts.idGen ??
     (() => `emb_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`);
   const chunkerOpts: ChunkOptions = opts.chunker ?? { maxTokens: 512, overlapTokens: 64 };
-  const cache = opts.cache;
-  const cacheEnabled = opts.enableCache !== false && !!cache;
-  const cacheTtl = opts.cacheTtl ?? 300000; // 5 minutes default
 
   const annOpts = opts.ann ?? {};
   const annEnabled = annOpts.enabled !== false;
@@ -185,77 +165,65 @@ export function createRagService(opts: RagServiceOptions): RagService {
     return true;
   }
 
+  /**
+   * The newest write per source that is still being embedded. An older
+   * one that finishes later, or one whose source was deleted, stores nothing.
+   */
+  const latestWrites = new Map<string, symbol>();
+
+  async function splitIntoChunks(content: string): Promise<string[]> {
+    const chunks = opts.chunk ? await opts.chunk(content) : chunkText(content, chunkerOpts);
+    return chunks.filter((chunk) => chunk.trim().length > 0);
+  }
+
+  /** Swaps a source's passages with no `await` in between, so no reader sees it missing. */
+  function replaceSource(input: IndexSourceInput, chunks: string[], vectors: number[][]): void {
+    // The partition layout was built from the old vector set. Drop it, or
+    // the next retrieve answers from a snapshot that predates this write
+    // and the new chunks are unreachable — silently, with no error.
+    annIndexes.delete(input.companyId);
+
+    // Upsert is idempotent on (sourceId, chunkIndex), but a shorter
+    // re-index (fewer chunks than last time) would leave stale rows.
+    opts.repo.deleteBySource(input.sourceId);
+    const createdAt = now();
+    for (const [chunkIndex, contentText] of chunks.entries()) {
+      const vector = vectors[chunkIndex];
+      if (vector === undefined) continue;
+      opts.repo.upsert({
+        id: idGen(),
+        companyId: input.companyId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        chunkIndex,
+        contentText,
+        embedding: floatArrayToBuffer(vector),
+        createdAt,
+      });
+    }
+  }
+
   return {
     async indexSource(input: IndexSourceInput): Promise<number> {
       if (!input.content.trim()) return 0;
 
-      const chunks = (
-        opts.chunk ? await opts.chunk(input.content) : chunkText(input.content, chunkerOpts)
-      ).filter((c) => c.trim().length > 0);
-      if (chunks.length === 0) return 0;
-
-      // Invalidate cache when indexing new content
-      if (cache) {
-        cache.invalidateByCompany(input.companyId);
+      const write = Symbol(input.sourceId);
+      latestWrites.set(input.sourceId, write);
+      try {
+        const chunks = await splitIntoChunks(input.content);
+        if (chunks.length === 0) return 0;
+        const vectors = await opts.embedText(chunks);
+        if (latestWrites.get(input.sourceId) !== write) return 0;
+        replaceSource(input, chunks, vectors);
+        return chunks.length;
+      } finally {
+        if (latestWrites.get(input.sourceId) === write) latestWrites.delete(input.sourceId);
       }
-      // The partition layout was built from the old vector set. Drop it, or
-      // the next retrieve answers from a snapshot that predates this write
-      // and the new chunks are unreachable — silently, with no error.
-      annIndexes.delete(input.companyId);
-
-      // Upsert is idempotent on (sourceId, chunkIndex), but a shorter
-      // re-index (fewer chunks than last time) would leave stale rows.
-      // Delete first, then bulk re-add.
-      opts.repo.deleteBySource(input.sourceId);
-
-      const vectors = await opts.embedText(chunks);
-      const ts = now();
-
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        const vec = vectors[i];
-        if (chunk === undefined || vec === undefined) continue;
-        opts.repo.upsert({
-          id: idGen(),
-          companyId: input.companyId,
-          sourceType: input.sourceType,
-          sourceId: input.sourceId,
-          chunkIndex: i,
-          contentText: chunk,
-          embedding: floatArrayToBuffer(vec),
-          createdAt: ts,
-        });
-      }
-
-      return chunks.length;
     },
 
     async retrieve(input: RetrieveInput): Promise<RetrievalHit[]> {
       if (!input.query.trim()) return [];
 
-      // Check cache first
-      if (cacheEnabled && cache) {
-        const retrievalOptions: RetrievalOptions = {
-          companyId: input.companyId,
-          topK: input.topK,
-          threshold: input.threshold,
-          excludeSourceIds: input.excludeSourceIds,
-        };
-
-        const cached = cache.get(input.query, retrievalOptions);
-        if (cached) {
-          // Return cached results
-          return cached.results.map((r) => ({
-            sourceType: r.sourceType as EmbeddingSourceType,
-            sourceId: r.sourceId,
-            chunkIndex: r.chunkIndex,
-            contentText: r.contentText,
-            similarity: r.similarity,
-          }));
-        }
-      }
-
-      // Cache miss - perform actual retrieval
       const vectors = await opts.embedText([input.query]);
       const queryVector = vectors[0];
       if (!queryVector) return [];
@@ -344,54 +312,16 @@ export function createRagService(opts: RagServiceOptions): RagService {
         results = ranked.slice(0, input.topK);
       }
 
-      // Store in cache if enabled
-      if (cacheEnabled && cache) {
-        const retrievalOptions: RetrievalOptions = {
-          companyId: input.companyId,
-          topK: input.topK,
-          threshold: input.threshold,
-          excludeSourceIds: input.excludeSourceIds,
-        };
-
-        cache.set(input.query, retrievalOptions, results, cacheTtl);
-      }
-
       return results;
     },
 
     deleteBySource(sourceId: string): number {
-      // Invalidate cache when deleting
-      if (cache) {
-        cache.invalidateBySourceIds([sourceId]);
-      }
       // This signature carries no companyId, so the owning company cannot be
       // identified — clear every layout rather than guess. Deletes are rare
       // and a rebuild is one k-means pass, so correctness wins over reuse.
       annIndexes.clear();
+      latestWrites.delete(sourceId);
       return opts.repo.deleteBySource(sourceId);
-    },
-
-    invalidateCache(companyId: string): void {
-      if (cache) {
-        cache.invalidateByCompany(companyId);
-      }
-      annIndexes.delete(companyId);
-    },
-
-    getCacheStats() {
-      if (!cache) {
-        return {
-          entries: 0,
-          totalLookups: 0,
-          hits: 0,
-          misses: 0,
-          hitRate: 0,
-          evictions: 0,
-          invalidations: 0,
-          estimatedSizeBytes: 0,
-        };
-      }
-      return cache.getStats();
     },
   };
 }

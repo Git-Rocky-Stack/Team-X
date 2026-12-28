@@ -10,7 +10,7 @@ function makeDeps(overrides: Partial<RagHandlersDeps> = {}): RagHandlersDeps {
     },
     isRagEnabled: () => true,
     deleteAllForCompany: vi.fn(() => 42),
-    rebuildSources: vi.fn(async () => 10),
+    rebuildSources: vi.fn(async () => ({ scheduled: 10, failed: 0, failureReason: null })),
     ...overrides,
   };
 }
@@ -44,22 +44,27 @@ describe('rag.stats', () => {
 });
 
 describe('rag.rebuildAll', () => {
-  it('wipes existing embeddings BEFORE rebuilding (strict order)', async () => {
-    const order: string[] = [];
+  it('rebuilds without wiping the index first, and passes the counts on', async () => {
+    const result = { scheduled: 8, failed: 2, failureReason: 'The text is too long.' };
+    const deps = makeDeps({ rebuildSources: vi.fn(async () => result) });
+
+    expect(await buildRagHandlers(deps).rebuildAll('c1')).toEqual(result);
+    expect(deps.rebuildSources).toHaveBeenCalledWith('c1');
+    expect(deps.deleteAllForCompany).not.toHaveBeenCalled();
+  });
+
+  it('fails when nothing could be indexed, and says why', async () => {
     const deps = makeDeps({
-      deleteAllForCompany: vi.fn((cid: string) => {
-        order.push(`delete:${cid}`);
-        return 42;
-      }),
-      rebuildSources: vi.fn(async (cid: string) => {
-        order.push(`rebuild:${cid}`);
-        return 10;
-      }),
+      rebuildSources: vi.fn(async () => ({
+        scheduled: 0,
+        failed: 3,
+        failureReason: 'Could not reach Ollama at http://localhost:11434.',
+      })),
     });
-    const handlers = buildRagHandlers(deps);
-    const result = await handlers.rebuildAll('c1');
-    expect(order).toEqual(['delete:c1', 'rebuild:c1']);
-    expect(result.scheduled).toBe(10);
+
+    await expect(buildRagHandlers(deps).rebuildAll('c1')).rejects.toThrow(
+      'The index was not rebuilt; the old one is still in use. Could not reach Ollama at http://localhost:11434.',
+    );
   });
 });
 

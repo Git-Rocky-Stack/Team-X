@@ -1,140 +1,104 @@
-import {
-  Boxes,
-  Building2,
-  FileArchive,
-  Gauge,
-  GitBranch,
-  KanbanSquare,
-  LayoutDashboard,
-  MessageSquare,
-  Settings,
-  Shield,
-  Users2,
-  Workflow,
-} from 'lucide-react';
-import type { ComponentType } from 'react';
-
 import { BoardMessageQueue } from './board-message-queue.js';
 
-import { ShiftToggle } from '@/components/console';
-import { Badge } from '@/components/ui/badge.js';
+import { FinishToggle, LatchPad, Notice, Screws } from '@/components/console';
 import { WorkspaceSwitcher } from '@/features/workspace/workspace-switcher.js';
-import { useShift } from '@/hooks/use-shift.js';
+import { useFinish } from '@/hooks/use-finish.js';
+import { useGoals } from '@/hooks/use-goals.js';
+import { useUsageToday } from '@/hooks/use-usage-today.js';
+import { formatSpend } from '@/lib/cost.js';
+import { errorMessage } from '@/lib/errors.js';
 import { cn } from '@/lib/utils.js';
-import { type ActiveView, useAppStore } from '@/store/app-store.js';
+import { useAppStore } from '@/store/app-store.js';
 
-import brandLogo from '/logo.png';
-
-interface TabDef {
-  label: string;
-  icon: ComponentType<{ className?: string }>;
-  view: ActiveView;
-}
-
-const TABS: TabDef[] = [
-  { label: 'Dashboard', icon: LayoutDashboard, view: 'dashboard' },
-  { label: 'Autonomy', icon: Workflow, view: 'autonomy' },
-  { label: 'Org', icon: GitBranch, view: 'org' },
-  { label: 'Projects', icon: KanbanSquare, view: 'projects' },
-  { label: 'Tickets', icon: KanbanSquare, view: 'tickets' },
-  { label: 'Meetings', icon: Users2, view: 'meetings' },
-  { label: 'Chat', icon: MessageSquare, view: 'chat' },
-  { label: 'Files', icon: FileArchive, view: 'files' },
-  { label: 'Telemetry', icon: Gauge, view: 'telemetry' },
-  { label: 'Audit', icon: Shield, view: 'audit' },
-  { label: 'Models', icon: Boxes, view: 'models' },
-  { label: 'Settings', icon: Settings, view: 'settings' },
-];
-
-export function TopBar() {
-  const activeView = useAppStore((s) => s.activeView);
+/** The goal the company is working toward, and the way to it. Too narrow to read, it is left out. */
+function ObjectiveReadout() {
+  const companyId = useAppStore((s) => s.companyId);
   const setActiveView = useAppStore((s) => s.setActiveView);
-  const copilotSidebarOpen = useAppStore((s) => s.copilotSidebarOpen);
-  const setCopilotSidebarOpen = useAppStore((s) => s.setCopilotSidebarOpen);
-  const { shift, setShift } = useShift();
+  const setProjectsSubview = useAppStore((s) => s.setProjectsSubview);
+  const { data: goals = [] } = useGoals(companyId);
+  const objective = goals.find((goal) => goal.status === 'active');
 
   return (
-    <header
-      className="relative z-10 shrink-0 border-b border-[var(--hairline)] bg-card px-3 py-2"
-      data-top-bar-shell=""
+    <button
+      type="button"
+      onClick={() => {
+        setProjectsSubview('goals');
+        setActiveView('projects');
+      }}
+      title={objective?.title}
+      className="glass hidden h-10 min-w-0 flex-1 items-center gap-3 px-3 text-left xl:flex"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex min-w-[240px] items-center gap-3 rounded-control border border-[var(--hairline)] bg-[var(--carbon-850)] px-3 py-1.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-[var(--hairline)] bg-[var(--carbon-800)] text-primary">
-            <Building2 className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-placard" data-testid="app-brand-name">
-                Strategia-X
-              </span>
-              <Badge variant="outline" className="border-[var(--hairline)] px-1.5 py-0">
-                Phase 6
-              </Badge>
-            </div>
-            <p className="mt-1 text-eyebrow text-muted-foreground">Operational command shell</p>
-          </div>
-        </div>
+      <span className="shrink-0 text-silk text-muted-foreground">Goal</span>
+      <span className={cn('truncate text-body-sm', objective ? 'glow' : 'text-muted-foreground')}>
+        {objective?.title ?? 'No active goal'}
+      </span>
+    </button>
+  );
+}
 
-        <div className="min-w-[260px] flex-1 xl:max-w-[320px]">
-          <WorkspaceSwitcher />
-        </div>
+function SpendReadout() {
+  const companyId = useAppStore((s) => s.companyId);
+  const setActiveView = useAppStore((s) => s.setActiveView);
+  const { data: usage } = useUsageToday(companyId);
 
-        <nav className="order-3 w-full xl:order-none xl:flex-1" data-top-bar-nav="">
-          <div className="flex flex-nowrap items-center justify-start gap-1.5 overflow-x-auto px-1 py-1 scrollbar-thin">
-            {TABS.map((tab) => {
-              const isActive = tab.view === activeView;
-              const Icon = tab.icon;
-              return (
-                <button
-                  type="button"
-                  key={tab.label}
-                  onClick={() => setActiveView(tab.view)}
-                  className={cn(
-                    'nav-tile stencil inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[10.5px]',
-                    'transition-all',
-                    isActive && 'nav-tile-active',
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setCopilotSidebarOpen(!copilotSidebarOpen)}
-              aria-label="Toggle Copilot sidebar (Cmd+Shift+K)"
-              aria-pressed={copilotSidebarOpen}
-              title="Copilot (Cmd+Shift+K)"
-              data-copilot-toolbar-toggle=""
-              className={cn(
-                'cap stencil inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[10.5px]',
-                copilotSidebarOpen && 'cap-select',
-              )}
-            >
-              <span className="hidden lg:inline">Copilot</span>
-            </button>
-          </div>
-        </nav>
+  return (
+    <button
+      type="button"
+      onClick={() => setActiveView('telemetry')}
+      className="glass flex h-10 shrink-0 items-center gap-3 px-3"
+    >
+      <span className="text-silk text-muted-foreground">Today</span>
+      <span className="glow text-body-sm tabular-nums">
+        {formatSpend(usage?.costUsd ?? 0, usage?.unpricedRuns ?? 0)}
+      </span>
+    </button>
+  );
+}
 
-        <span
-          aria-hidden="true"
-          className="well hidden items-center gap-1 rounded-control px-2 py-1 text-shortcut text-[var(--display-fg)] lg:inline-flex"
-        >
-          Ctrl K
+/** Command plate: which company, what for, at what cost, and the global controls. */
+export function TopBar({ onCommandClick }: { onCommandClick: () => void }) {
+  const copilotOpen = useAppStore((s) => s.copilotSidebarOpen);
+  const setCopilotOpen = useAppStore((s) => s.setCopilotSidebarOpen);
+  const { finish, setFinish, error, clearError } = useFinish();
+
+  return (
+    <header className="plate z-20 flex h-16 shrink-0 items-center gap-3 px-8" data-top-bar-shell="">
+      <Screws />
+      <div className="shrink-0 pr-2">
+        <span className="block text-engrave">Team-X</span>
+        <span className="block text-caption text-muted-foreground" data-testid="app-brand-name">
+          Strategia-X
         </span>
-
-        <div className="flex shrink-0 items-center gap-3 ml-auto">
-          <ShiftToggle shift={shift} onToggle={setShift} />
-          <BoardMessageQueue />
-          <img
-            src={brandLogo}
-            alt="Strategia-X"
-            className="h-[67px] w-auto opacity-90 hover:opacity-100 transition-opacity"
-          />
-        </div>
       </div>
+
+      <WorkspaceSwitcher />
+      <ObjectiveReadout />
+      <SpendReadout />
+
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <LatchPad on={false} onClick={onCommandClick} title="Command palette (Ctrl K)">
+          Command
+        </LatchPad>
+        <LatchPad
+          on={copilotOpen}
+          onClick={() => setCopilotOpen(!copilotOpen)}
+          aria-label="Copilot"
+          aria-pressed={copilotOpen}
+          title="Copilot (Ctrl Shift K)"
+          data-copilot-toolbar-toggle=""
+        >
+          Copilot
+        </LatchPad>
+        <BoardMessageQueue />
+        <FinishToggle finish={finish} onChange={setFinish} />
+      </div>
+      {error ? (
+        <Notice
+          failed
+          message={`The finish was not saved. ${errorMessage(error)}`}
+          onDismiss={clearError}
+        />
+      ) : null}
     </header>
   );
 }

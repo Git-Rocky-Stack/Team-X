@@ -100,6 +100,9 @@ describe('createRoleLoader (real strategia-official pack)', () => {
     expect(prompt).toContain('Arm every builder');
     // Today was honored from the deps override (deterministic).
     expect(prompt).toContain('2026-04-09');
+    // The role knows about the shell, and that the workspace can take it away.
+    expect(prompt).toContain('Use the **shell** and git to check facts');
+    expect(prompt).toContain('The workspace decides whether you have them');
     // No unresolved template variables remain (no leftover braces).
     expect(prompt).not.toMatch(/\{\{[^}]+\}\}/);
   });

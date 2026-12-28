@@ -1,6 +1,6 @@
 {
   "name": "@team-x/shared-types",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --build",
+    "typecheck": "tsc --build && tsc -p tsconfig.test.json",
     "build": "tsc --build --force",
     "clean": "tsc --build --clean"
   },

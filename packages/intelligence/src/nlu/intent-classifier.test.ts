@@ -242,7 +242,9 @@ describe('createIntentClassifier — confidence threshold', () => {
 
 describe('createIntentClassifier — context plumbing', () => {
   it('forwards currentView into the user prompt', async () => {
-    const complete = vi.fn(async () => jsonBody({ intent: 'end_meeting', confidence: 0.98 }));
+    const complete = vi.fn<ClassifyCompleteFn>(async () =>
+      jsonBody({ intent: 'end_meeting', confidence: 0.98 }),
+    );
     const classifier = createIntentClassifier({ complete });
     await classifier.classify('end it', {
       companyId: 'c1',
@@ -254,7 +256,9 @@ describe('createIntentClassifier — context plumbing', () => {
   });
 
   it('forwards recentIntents into the user prompt', async () => {
-    const complete = vi.fn(async () => jsonBody({ intent: 'end_meeting', confidence: 0.97 }));
+    const complete = vi.fn<ClassifyCompleteFn>(async () =>
+      jsonBody({ intent: 'end_meeting', confidence: 0.97 }),
+    );
     const classifier = createIntentClassifier({ complete });
     await classifier.classify('end it', {
       companyId: 'c1',
@@ -266,7 +270,7 @@ describe('createIntentClassifier — context plumbing', () => {
   });
 
   it('includes all 15 intents in the system prompt', async () => {
-    const complete = vi.fn(async () =>
+    const complete = vi.fn<ClassifyCompleteFn>(async () =>
       jsonBody({ intent: 'show_view', entities: { view: 'tickets' }, confidence: 0.99 }),
     );
     const classifier = createIntentClassifier({ complete });

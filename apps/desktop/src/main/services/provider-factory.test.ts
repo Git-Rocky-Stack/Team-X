@@ -50,6 +50,7 @@ import type { ProvidersService } from './providers.js';
 const calls = {
   makeAnthropic: [] as Array<{ apiKey: string; model: string; baseURL?: string }>,
   makeOllama: [] as Array<{ model: string; baseURL?: string; headers?: Record<string, string> }>,
+  makeCompat: [] as Array<{ apiKey: string; model: string; baseURL: string }>,
   /** Texts that reached a mocked embed adapter — i.e. content that would
    * have left the process. Privacy refusals must leave this empty. */
   embedded: [] as Array<{ adapter: 'ollama' | 'openai'; texts: string[] }>,
@@ -78,7 +79,12 @@ const fakeOllamaStream = async function* () {
   yield { delta: 'o' };
 };
 
-vi.mock('@team-x/provider-router', () => ({
+vi.mock('@team-x/provider-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@team-x/provider-router')>()),
+  makeOpenAICompatStream: (opts: { apiKey: string; model: string; baseURL: string }) => {
+    calls.makeCompat.push(opts);
+    return fakeOllamaStream;
+  },
   makeAnthropicStream: (opts: { apiKey: string; model: string; baseURL?: string }) => {
     calls.makeAnthropic.push(opts);
     return fakeAnthropicStream;
@@ -127,6 +133,18 @@ class FakeProvidersService implements ProvidersService {
   async isConfigured(id: string): Promise<boolean> {
     return this.configured.has(id);
   }
+
+  add(): never {
+    throw new Error('the factory only reads providers');
+  }
+
+  update(): never {
+    throw new Error('the factory only reads providers');
+  }
+
+  remove(): never {
+    throw new Error('the factory only reads providers');
+  }
 }
 
 class FakeSecrets implements SecretsReader {
@@ -170,6 +188,15 @@ const OLLAMA_ROW: ProviderConfig = {
   enabled: true,
 };
 
+const CUSTOM_ROW: ProviderConfig = {
+  id: 'office',
+  name: 'Office server',
+  kind: 'custom-openai',
+  privacyTier: 'proprietary-cloud',
+  baseUrl: 'https://models.example.com/v1',
+  enabled: true,
+};
+
 function makeEmployee(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
   return {
     id: 'emp_test_1',
@@ -203,6 +230,7 @@ describe('createProviderFactory', () => {
 
   beforeEach(() => {
     calls.makeAnthropic.length = 0;
+    calls.makeCompat.length = 0;
     calls.makeOllama.length = 0;
     calls.embedded.length = 0;
     providers = new FakeProvidersService();
@@ -258,6 +286,24 @@ describe('createProviderFactory', () => {
       expect(resolved.model).toBeTruthy();
       expect(typeof resolved.model).toBe('string');
       expect(calls.makeAnthropic[0]?.model).toBe(resolved.model);
+    });
+
+    it('reaches a custom server at its own address, with the model named for it', async () => {
+      providers.set({ ...CUSTOM_ROW, defaultModel: 'qwen3-32b' });
+      secrets.set('office', 'sk-office');
+      await factory.create({ providerId: 'office' });
+      expect(calls.makeCompat).toEqual([
+        { apiKey: 'sk-office', model: 'qwen3-32b', baseURL: 'https://models.example.com/v1' },
+      ]);
+    });
+
+    it.each([
+      ['a model', {}, /Office server has no default model/],
+      ['an address', { defaultModel: 'm', baseUrl: ' ' }, /Office server has no server address/],
+    ])('says so when a custom server lacks %s', async (_case, fields, reason) => {
+      providers.set({ ...CUSTOM_ROW, ...fields });
+      secrets.set('office', 'sk-office');
+      await expect(factory.create({ providerId: 'office' })).rejects.toThrow(reason);
     });
 
     it('rejects when the provider id does not exist', async () => {
@@ -451,7 +497,7 @@ describe('privacy-tier enforcement', () => {
 
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only. Choose a local provider (Ollama) or raise the privacy tier.',
+        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) or raise the privacy tier.',
       );
       // Refused before the adapter is built — no client, no key handed out.
       expect(calls.makeAnthropic).toEqual([]);
@@ -538,7 +584,7 @@ describe('privacy-tier enforcement', () => {
 
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only. Choose a local provider (Ollama) for this employee or raise the privacy tier.',
+        'Provider "Anthropic (claude-haiku-4-5)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) for this employee or raise the privacy tier.',
       );
       expect(calls.makeAnthropic).toEqual([]);
     });
@@ -589,7 +635,7 @@ describe('privacy-tier enforcement', () => {
       await expect(
         makeFactory().resolveForEmployee(makeEmployee({ providerPref: null })),
       ).rejects.toThrow(
-        /Provider "Anthropic \(.+\)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only/,
+        /Provider "Anthropic \(.+\)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only/,
       );
     });
 
@@ -661,7 +707,7 @@ describe('privacy-tier enforcement', () => {
       const attempt = adapter?.embed(['confidential board memo']);
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings → Privacy allows Local Only. Choose a local provider (Ollama) in Settings → Retrieval or raise the privacy tier.',
+        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Retrieval, or raise the privacy tier.',
       );
       expect(calls.embedded).toEqual([]);
     });

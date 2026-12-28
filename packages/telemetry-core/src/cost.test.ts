@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { type CostResult, calcCostUsd } from './cost.js';
+import { type CostResult, type PricingTable, calcCostUsd, createCostCalculator } from './cost.js';
+import shippedTable from './pricing.json' with { type: 'json' };
 
 describe('calcCostUsd — legacy two-arg form', () => {
   it('computes exact-match Anthropic Opus pricing', () => {
     const r: CostResult = calcCostUsd('claude-opus-4-6', 1000, 1000);
-    // 1k input @ $0.015 + 1k output @ $0.075 = $0.090
-    expect(r.usd).toBeCloseTo(0.09, 6);
+    // 1k input @ $0.005 + 1k output @ $0.025 = $0.030
+    expect(r.usd).toBeCloseTo(0.03, 6);
     expect(r.known).toBe(true);
     expect(r.matchedModel).toBe('claude-opus-4-6');
     // Cache components should be zero in legacy form.
-    expect(r.breakdown.freshInputUsd).toBeCloseTo(0.015, 6);
-    expect(r.breakdown.outputUsd).toBeCloseTo(0.075, 6);
+    expect(r.breakdown.freshInputUsd).toBeCloseTo(0.005, 6);
+    expect(r.breakdown.outputUsd).toBeCloseTo(0.025, 6);
     expect(r.breakdown.cachedInputUsd).toBe(0);
     expect(r.breakdown.cacheWriteUsd).toBe(0);
   });
@@ -135,17 +136,17 @@ describe('calcCostUsd — C3 cache-aware object form', () => {
       cachedInputTokens: 12_000, // huge cache hit
       cacheWriteTokens: 1000, // small new prefix appended
     });
-    // Opus: in=0.015, out=0.075, cachedIn=0.0015, cacheWrite=0.01875.
-    // fresh:  500   * 0.015    / 1000 = 0.0075
-    // cached: 12000 * 0.0015   / 1000 = 0.0180
-    // write:  1000  * 0.01875  / 1000 = 0.01875
-    // out:    800   * 0.075    / 1000 = 0.06
-    // total:  0.10425
-    expect(r.usd).toBeCloseTo(0.10425, 6);
-    expect(r.breakdown.freshInputUsd).toBeCloseTo(0.0075, 6);
-    expect(r.breakdown.cachedInputUsd).toBeCloseTo(0.018, 6);
-    expect(r.breakdown.cacheWriteUsd).toBeCloseTo(0.01875, 6);
-    expect(r.breakdown.outputUsd).toBeCloseTo(0.06, 6);
+    // Opus: in=0.005, out=0.025, cachedIn=0.0005, cacheWrite=0.00625.
+    // fresh:  500   * 0.005    / 1000 = 0.0025
+    // cached: 12000 * 0.0005   / 1000 = 0.0060
+    // write:  1000  * 0.00625  / 1000 = 0.00625
+    // out:    800   * 0.025    / 1000 = 0.02
+    // total:  0.03475
+    expect(r.usd).toBeCloseTo(0.03475, 6);
+    expect(r.breakdown.freshInputUsd).toBeCloseTo(0.0025, 6);
+    expect(r.breakdown.cachedInputUsd).toBeCloseTo(0.006, 6);
+    expect(r.breakdown.cacheWriteUsd).toBeCloseTo(0.00625, 6);
+    expect(r.breakdown.outputUsd).toBeCloseTo(0.02, 6);
   });
 
   it('treats negative cache token counts as zero (defensive)', () => {
@@ -156,8 +157,8 @@ describe('calcCostUsd — C3 cache-aware object form', () => {
       cacheWriteTokens: -1000,
     });
     // Negatives clamped to zero — only fresh + out land in the total.
-    // 100 * 0.015/1000 + 100 * 0.075/1000 = 0.0015 + 0.0075 = 0.009
-    expect(r.usd).toBeCloseTo(0.009, 6);
+    // 100 * 0.005/1000 + 100 * 0.025/1000 = 0.0005 + 0.0025 = 0.003
+    expect(r.usd).toBeCloseTo(0.003, 6);
     expect(r.breakdown.cachedInputUsd).toBe(0);
     expect(r.breakdown.cacheWriteUsd).toBe(0);
   });
@@ -185,5 +186,118 @@ describe('calcCostUsd — C3 cache-aware object form', () => {
     expect(r.matchedModel).toBe('claude-sonnet-4-6');
     // New field is always present — even in legacy form.
     expect(r.breakdown).toBeDefined();
+  });
+});
+
+/** Prices of its own, so these rules hold whatever the shipped table says. */
+const FIXTURE: PricingTable = {
+  version: 'fixture',
+  currency: 'USD',
+  unit: 'per_1k_tokens',
+  models: {
+    'claude-haiku-4-5': { in: 1, out: 5 },
+    'gpt-4o': { in: 10, out: 40 },
+    'gpt-4o-mini': { in: 2, out: 8 },
+    'gpt-4o-mini-2024-07-18': { in: 3, out: 9 },
+    'long-context': {
+      in: 1,
+      out: 2,
+      cachedIn: 0.1,
+      cacheWrite: 1.25,
+      tiers: [
+        { abovePromptTokens: 200_000, in: 4, out: 8, cachedIn: 0.4, cacheWrite: 5 },
+        { abovePromptTokens: 100_000, in: 2, out: 4, cachedIn: 0.2, cacheWrite: 2.5 },
+      ],
+    },
+  },
+};
+
+describe('dated model ids', () => {
+  const price = createCostCalculator(FIXTURE);
+
+  it('prices a dated id as its undated entry, in both date styles', () => {
+    expect(price('claude-haiku-4-5-20251001', 1000, 0)).toMatchObject({
+      usd: 1,
+      known: true,
+      matchedModel: 'claude-haiku-4-5',
+    });
+    expect(price('gpt-4o-2024-08-06', 1000, 0)).toMatchObject({ usd: 10, matchedModel: 'gpt-4o' });
+  });
+
+  it('prefers the entry for the exact dated id', () => {
+    expect(price('gpt-4o-mini-2024-07-18', 1000, 0).usd).toBe(3);
+  });
+
+  it('never prices an unknown model as one with a similar name', () => {
+    for (const id of [
+      'gpt-4o-audio',
+      'gpt-4o-mini-high',
+      'claude-haiku-4-5-2025',
+      'claude-haiku-4-5-20251001-beta',
+      'claude-haiku-4-5-1234567890',
+      'constructor',
+    ]) {
+      expect([id, price(id, 1000, 1000).known]).toEqual([id, false]);
+    }
+  });
+});
+
+describe('prices that rise with the prompt length', () => {
+  const price = createCostCalculator(FIXTURE);
+
+  it('keeps the base price up to and including the threshold', () => {
+    expect(price('long-context', 100_000, 1000).usd).toBeCloseTo(100 + 2, 6);
+  });
+
+  it('charges the whole request the higher price above the threshold', () => {
+    expect(price('long-context', 101_000, 1000).usd).toBeCloseTo(101 * 2 + 4, 6);
+  });
+
+  it('counts fresh, cached and cache-write input together', () => {
+    const result = price('long-context', {
+      promptTokens: 1000,
+      cachedInputTokens: 99_000,
+      cacheWriteTokens: 1000,
+      completionTokens: 0,
+    });
+    expect(result.breakdown.freshInputUsd).toBeCloseTo(2, 6);
+    expect(result.breakdown.cachedInputUsd).toBeCloseTo(99 * 0.2, 6);
+    expect(result.breakdown.cacheWriteUsd).toBeCloseTo(2.5, 6);
+  });
+
+  it('prices each request by its own prompt when the counts add up several', () => {
+    const total = (...prompts: number[]) => {
+      const requests = prompts.map((promptTokens) => ({ promptTokens, completionTokens: 1000 }));
+      return price('long-context', {
+        promptTokens: prompts.reduce((sum, prompt) => sum + prompt, 0),
+        completionTokens: prompts.length * 1000,
+        requests,
+      });
+    };
+    expect(total(90_000, 60_000).usd).toBeCloseTo(150 + 2 * 2, 6);
+    const mixed = total(49_000, 101_000);
+    expect(mixed.usd).toBeCloseTo(49 + 2 + 101 * 2 + 4, 6);
+    expect(mixed.breakdown.outputUsd).toBeCloseTo(2 + 4, 6);
+  });
+
+  it('uses the highest tier the prompt passes, whatever their order', () => {
+    expect(price('long-context', 201_000, 0).usd).toBeCloseTo(201 * 4, 6);
+  });
+});
+
+describe('the shipped price table', () => {
+  const { models } = shippedTable as PricingTable;
+
+  it.each(Object.entries(models))('has sensible rates for %s', (_id, { tiers = [], ...base }) => {
+    for (const { in: input, out, cachedIn, cacheWrite } of [base, ...tiers]) {
+      for (const rate of [input, out, cachedIn ?? 0, cacheWrite ?? 0]) {
+        expect(Number.isFinite(rate) && rate >= 0).toBe(true);
+      }
+      expect(cachedIn ?? input).toBeLessThanOrEqual(input);
+    }
+    for (const tier of tiers) {
+      expect(tier.in).toBeGreaterThanOrEqual(base.in);
+      expect(tier.out).toBeGreaterThanOrEqual(base.out);
+    }
   });
 });

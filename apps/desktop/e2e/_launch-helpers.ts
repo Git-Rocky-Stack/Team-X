@@ -82,6 +82,9 @@
  *   Production installed builds never have CI=true and never run with
  *   `NODE_ENV=test`, so they are unaffected by either tier.
  */
+
+import type { ElectronApplication } from '@playwright/test';
+
 export function getCiLaunchArgs(): string[] {
   // GPU-disable is unconditional: the bootstrap-timing constraint documented
   // above is platform-independent, so every GPU-less host (xvfb, a headless
@@ -96,4 +99,25 @@ export function getCiLaunchArgs(): string[] {
   }
 
   return args;
+}
+
+/**
+ * Records what the app shows in the file manager instead of opening it, and
+ * returns a function that lists those paths.
+ *
+ * On a Linux runner without a desktop, the real call starts a browser. It
+ * outlives the app and holds its output open, so Playwright waits for the app
+ * to close until the whole run times out.
+ */
+export async function recordRevealedFiles(
+  app: ElectronApplication,
+): Promise<() => Promise<string[]>> {
+  const revealed = await app.evaluateHandle(({ shell }) => {
+    const paths: string[] = [];
+    shell.showItemInFolder = (path) => {
+      paths.push(path);
+    };
+    return paths;
+  });
+  return () => revealed.jsonValue();
 }

@@ -1,7 +1,7 @@
 import type { CompanyCloudLinkStatus } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
+import { type IpcCloudLinkService, type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
 
 function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
   const noop = {} as never;
@@ -65,6 +65,21 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
   } as unknown as IpcHandlerDeps;
 }
 
+function makeCloudLinkService(
+  getWorkspaceLink: IpcCloudLinkService['getWorkspaceLink'],
+): IpcCloudLinkService {
+  return {
+    ensureDeviceIdentity: vi.fn(() => 'device_1'),
+    getWorkspaceLink: vi.fn(getWorkspaceLink),
+    startLink: vi.fn(),
+    completeLink: vi.fn(),
+    linkWorkspace: vi.fn(),
+    unlinkWorkspace: vi.fn(),
+    reconnectWorkspace: vi.fn(),
+    failLink: vi.fn(),
+  };
+}
+
 describe('cloud link IPC handlers', () => {
   it('reads the current workspace link status through cloud.getWorkspaceLink', async () => {
     const link: CompanyCloudLinkStatus = {
@@ -85,12 +100,7 @@ describe('cloud link IPC handlers', () => {
       canLink: false,
       canUnlink: true,
     };
-    const deps = makeDeps({
-      cloudLinkService: {
-        ensureDeviceIdentity: vi.fn(() => 'device_1'),
-        getWorkspaceLink: vi.fn(() => link),
-      },
-    });
+    const deps = makeDeps({ cloudLinkService: makeCloudLinkService(() => link) });
     const handlers = createIpcHandlers(deps);
 
     const result = await handlers.cloudGetWorkspaceLink({
@@ -112,12 +122,10 @@ describe('cloud link IPC handlers', () => {
   });
 
   it('rejects unknown workspaces before reading link state', async () => {
-    const deps = makeDeps({
-      cloudLinkService: {
-        ensureDeviceIdentity: vi.fn(() => 'device_1'),
-        getWorkspaceLink: vi.fn(),
-      },
+    const cloudLinkService = makeCloudLinkService(() => {
+      throw new Error('the link of an unknown workspace must not be read');
     });
+    const deps = makeDeps({ cloudLinkService });
     const handlers = createIpcHandlers(deps);
 
     await expect(

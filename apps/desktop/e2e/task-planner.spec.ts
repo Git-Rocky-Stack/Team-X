@@ -34,7 +34,7 @@
  *
  *   1. Ctrl+K opens the palette.
  *   2. Typing "decompose the frontend redesign into tickets" yields
- *      an intent chip reading "Route to Agent".
+ *      an intent chip reading "Route to agent".
  *   3. Enter triggers `command.execute`. Because the phrase contains
  *      the write-side verbs `decompose` + `tickets`, command-service
  *      short-circuits with `needs_confirmation` + `gateKind:
@@ -177,11 +177,11 @@ test.describe('Team-X Phase 5 — M32 task planner (write-side)', () => {
     await input.fill(userPhrase);
     log('typed write-side complex_request input');
 
-    // --- 3. Intent chip → "Route to Agent" --------------------------------
+    // --- 3. Intent chip → "Route to agent" --------------------------------
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
     await expect(intentChip).toBeVisible({ timeout: 10_000 });
-    await expect(intentChip).toHaveAccessibleName(/Route to Agent/);
-    log('intent chip = Route to Agent');
+    await expect(intentChip).toHaveAccessibleName(/Route to agent/);
+    log('intent chip = Route to agent');
 
     // --- 4. Press Enter — write-side confirmation gate appears ------------
     // M32 T5: command-service returns `needs_confirmation` with
@@ -287,11 +287,11 @@ test.describe('Team-X Phase 5 — M32 task planner (write-side)', () => {
     await commandsTab.click();
     log('navigated to Dashboard → Commands subview');
 
-    // `complex_request` renders as "Route to Agent" in the Recent
+    // `complex_request` renders as "Route to agent" in the Recent
     // Commands card. This is the only surface on the view that
     // renders the intent label, so a top-level text match is
     // unambiguous.
-    await expect(window.getByText('Route to Agent').first()).toBeVisible({ timeout: 10_000 });
-    log('audit row visible — Route to Agent chip rendered (command.executed emitted)');
+    await expect(window.getByText('Route to agent').first()).toBeVisible({ timeout: 10_000 });
+    log('audit row visible — Route to agent chip rendered (command.executed emitted)');
   });
 });

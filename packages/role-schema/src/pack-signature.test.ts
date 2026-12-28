@@ -280,6 +280,35 @@ describe('pack-signature (directory tree)', () => {
       expect(result.error).toMatch(/Tree hash mismatch/);
     });
 
+    it.each([['.hidden'], ['dist'], ['node_modules']])(
+      'detects a role file added under %s, a folder the role loader reads',
+      (folder) => {
+        const kp = generatePackKeypair();
+        signPackDirectory(packRoot, kp.privateKey, kp.publicKey);
+        mkdirSync(join(packRoot, 'roles', folder));
+        writeFileSync(join(packRoot, 'roles', folder, 'extra.md'), '---\nid: extra\n---\n');
+        const result = verifyPackDirectory(packRoot, kp.publicKey);
+        expect(result.valid).toBe(false);
+        expect(result.error).toMatch(/Tree hash mismatch/);
+      },
+    );
+
+    it('detects a hidden role file', () => {
+      const kp = generatePackKeypair();
+      signPackDirectory(packRoot, kp.privateKey, kp.publicKey);
+      writeFileSync(join(packRoot, 'roles', 'ic', '.extra.md'), '---\nid: extra\n---\n');
+      expect(verifyPackDirectory(packRoot, kp.publicKey).valid).toBe(false);
+    });
+
+    it('still accepts a pack that gained files no loader reads', () => {
+      const kp = generatePackKeypair();
+      signPackDirectory(packRoot, kp.privateKey, kp.publicKey);
+      writeFileSync(join(packRoot, 'roles', '.DS_Store'), 'mac-noise');
+      mkdirSync(join(packRoot, 'roles', 'dist'));
+      writeFileSync(join(packRoot, 'roles', 'dist', 'bundle.js'), 'noise');
+      expect(verifyPackDirectory(packRoot, kp.publicKey).valid).toBe(true);
+    });
+
     it('detects file deletion', () => {
       const kp = generatePackKeypair();
       signPackDirectory(packRoot, kp.privateKey, kp.publicKey);

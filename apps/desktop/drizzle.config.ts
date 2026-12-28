@@ -13,7 +13,7 @@
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: './src/main/db/schema.ts',
+  schema: ['./src/main/db/schema.ts', './src/main/db/schema-turn-requests.ts'],
   out: './src/main/db/migrations',
   dialect: 'sqlite',
   // Placeholder URL — `drizzle-kit generate` only reads the schema; this

@@ -1,5 +1,6 @@
 import type { ActorKind, ArtifactRecord, RuntimeAuditUsageDelta } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
 import type { ArtifactRow, ArtifactsRepo } from '../db/repos/artifacts.js';
 
 export interface ListArtifactsInput {
@@ -57,18 +58,6 @@ export interface RecordRuntimeOutputArtifactInput {
   createdAt: number;
 }
 
-function parsePreviewJson(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Fall through.
-  }
-  return null;
-}
-
 function rowToArtifact(row: ArtifactRow): ArtifactRecord {
   return {
     id: row.id,
@@ -85,7 +74,7 @@ function rowToArtifact(row: ArtifactRow): ArtifactRecord {
     approvalItemId: row.approvalItemId,
     approvalDecisionId: row.approvalDecisionId,
     uri: row.uri,
-    preview: parsePreviewJson(row.previewJson),
+    preview: parseRecord(row.previewJson),
     createdByEmployeeId: row.createdByEmployeeId,
     createdByRoutineId: row.createdByRoutineId,
     approvedByOperatorId: row.approvedByOperatorId,
@@ -164,7 +153,7 @@ export function createArtifactService({ artifactsRepo }: { artifactsRepo: Artifa
         kind: 'vault-file',
         outcomeKind: 'artifact-created',
         title: input.originalName,
-        summary: `${input.mimeType} • ${input.sizeBytes} bytes`,
+        summary: `${input.mimeType}, ${input.sizeBytes} bytes`,
         sourceKind: 'vault-file',
         sourceRefId: input.fileId,
         fileId: input.fileId,

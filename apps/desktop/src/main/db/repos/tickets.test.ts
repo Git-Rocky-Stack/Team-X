@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type TestDbHandle, makeTestDb } from '../test-helpers.js';
 
@@ -162,6 +162,30 @@ describe('tickets repo', () => {
     });
   });
 
+  describe('update status', () => {
+    it('stamps closedAt when a status change finishes the ticket, and clears it on the way back', () => {
+      const id = tickets.create({ companyId, title: 'Drag me', reporterId: 'rocky' });
+
+      tickets.update(id, { status: 'done' });
+      const closedAt = tickets.getById(id)?.closedAt;
+      expect(closedAt).toBeTypeOf('number');
+
+      tickets.update(id, { status: 'done', title: 'Still done' });
+      expect(tickets.getById(id)?.closedAt).toBe(closedAt);
+
+      tickets.update(id, { status: 'in-progress' });
+      expect(tickets.getById(id)?.closedAt).toBeNull();
+    });
+
+    it('leaves closedAt alone when the status is not part of the change', () => {
+      const id = tickets.create({ companyId, title: 'Done', reporterId: 'rocky' });
+      tickets.close(id);
+      const closedAt = tickets.getById(id)?.closedAt;
+      tickets.update(id, { priority: 'high' });
+      expect(tickets.getById(id)?.closedAt).toBe(closedAt);
+    });
+  });
+
   describe('close', () => {
     it('sets status to done and stamps closedAt', () => {
       const id = tickets.create({ companyId, title: 'T', reporterId: 'rocky' });
@@ -182,6 +206,20 @@ describe('tickets repo', () => {
       const ticket = tickets.getById(id);
       expect(ticket?.status).toBe('open');
       expect(ticket?.closedAt).toBeNull();
+    });
+
+    it('says whether it did, and leaves a ticket that was finished again since', () => {
+      const id = tickets.create({ companyId, title: 'T', reporterId: 'rocky' });
+      expect(tickets.reopen(id)).toBe(false);
+      vi.useFakeTimers({ now: 1000 });
+      tickets.close(id);
+      expect(tickets.reopen(id, 1000)).toBe(true);
+      vi.setSystemTime(2000);
+      tickets.close(id);
+      vi.useRealTimers();
+
+      expect(tickets.reopen(id, 1000)).toBe(false);
+      expect(tickets.getById(id)).toMatchObject({ status: 'done', closedAt: 2000 });
     });
   });
 });

@@ -45,15 +45,8 @@
  */
 
 import type { Tool, ToolContext } from '@team-x/intelligence';
-import { normalizeLevel } from '@team-x/shared-types';
 import { z } from 'zod';
 
-import type {
-  DecomposedPlan,
-  DelegationResult,
-  ReviewResult,
-  SubtaskComplexity,
-} from './agentic-tools-write.js';
 import type {
   AgenticToolResult,
   EmployeeProjection,
@@ -64,6 +57,10 @@ import type {
   VaultProjection,
 } from './agentic-tools.js';
 import { MAX_ROWS } from './agentic-tools.js';
+import type { DecomposedPlan } from './planner-tools/decompose-project.js';
+import type { DelegationResult } from './planner-tools/delegate-subtask.js';
+import type { ReviewResult } from './planner-tools/review-deliverable.js';
+import type { SubtaskComplexity } from './planner-tools/scoring.js';
 
 // ---------------------------------------------------------------------------
 // Runtime guard — log loudly if a non-test caller imports this module.
@@ -86,7 +83,7 @@ if (process.env.NODE_ENV !== 'test') {
 
 /** Sentinel prefix. Embed `__ECHO_AGENT_TOOL__:{"rows":[...]}` in any
  *  string-valued arg to override the canned envelope on a single call. */
-export const ECHO_AGENT_TOOL_SENTINEL = '__ECHO_AGENT_TOOL__:';
+const ECHO_AGENT_TOOL_SENTINEL = '__ECHO_AGENT_TOOL__:';
 
 function extractSentinelEnvelope(args: Record<string, unknown>): AgenticToolResult<unknown> | null {
   for (const v of Object.values(args)) {
@@ -258,7 +255,7 @@ function buildTestTool<TArgs extends Record<string, unknown>, TRow>(
  * schemas as `createAgenticTools`, so the loop's system prompt and
  * registry-collision contract are identical.
  */
-export function createTestAgenticTools(_deps: TestAgenticToolsDeps): readonly Tool[] {
+function createTestAgenticTools(_deps: TestAgenticToolsDeps): readonly Tool[] {
   // `_deps.companyId` is intentionally unused — kept only for call-
   // site symmetry with `createAgenticTools`. Void-reference to keep
   // strict-unused-vars happy without a `// biome-ignore` pragma.
@@ -345,37 +342,11 @@ export function createTestAgenticTools(_deps: TestAgenticToolsDeps): readonly To
 //      the contract never-throw so the loop can either re-plan or
 //      complete with a final answer even on novel inputs.
 //
-// Level-gating mirrors `buildWriteSideTools` exactly — the lockstep
-// invariant called out in agentic-tools-write.ts §T4. ICs receive an
-// empty write-side array; system-agent receives all three tools.
+// As in production, every employee gets all three.
 // ===========================================================================
 
 /** Sentinel prefix for per-invocation write-side overrides. */
-export const ECHO_WRITE_SENTINEL = '__ECHO_WRITE__:';
-
-/**
- * Levels permitted to invoke `decompose_project`. MUST mirror the
- * `DECOMPOSE_LEVELS` constant in `agentic-tools-write.ts` exactly —
- * a divergence here would let a level pass the test gate that production
- * would reject (or vice-versa) and silently mask the bug under E2E runs.
- */
-const TEST_DECOMPOSE_LEVELS: readonly string[] = Object.freeze([
-  'officer',
-  'senior-management',
-  'management',
-  'system',
-]);
-
-/**
- * Levels permitted to invoke `delegate_subtask` and `review_deliverable`.
- * Same lockstep invariant as `TEST_DECOMPOSE_LEVELS`.
- */
-const TEST_DELEGATE_REVIEW_LEVELS: readonly string[] = Object.freeze([
-  'management',
-  'supervisor',
-  'lead',
-  'system',
-]);
+const ECHO_WRITE_SENTINEL = '__ECHO_WRITE__:';
 
 /** Schema mirrors the production `decomposeProjectSchema`. Strict so accidental
  *  arg drift surfaces in the loop's safeParse step rather than at runtime. */
@@ -462,6 +433,7 @@ const FIXTURE_REVIEW: ReviewResult = Object.freeze({
   outcome: 'approved',
   summary: 'Test deliverable approved by createTestWriteSideTools.',
   escalated: false,
+  reopened: false,
 }) as ReviewResult;
 
 // ---------------------------------------------------------------------------
@@ -550,7 +522,7 @@ function createTestReviewDeliverableTool(): Tool<TestReviewArgs, ReviewResult> {
     description:
       "Review a completed ticket's output. Required: `ticketId`, `action` " +
       '(approve|request_changes|reject). Optional: `comment`, `planId`. ' +
-      'Returns `{ticketId, outcome, summary, escalated}`. Test-mode mirror of ' +
+      'Returns `{ticketId, outcome, summary, escalated, reopened}`. Test-mode mirror of ' +
       'the production `review_deliverable` tool — schema-identical, deterministic.',
     schema: testReviewSchema,
     async execute(args, ctx) {
@@ -564,20 +536,10 @@ function createTestReviewDeliverableTool(): Tool<TestReviewArgs, ReviewResult> {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Level-gated composer — mirrors `buildWriteSideTools` semantics exactly.
-// ---------------------------------------------------------------------------
-
-/** Minimal employee shape the composer level-gates on. `roleId` is
- *  optional for backward compatibility with M31/M32 callers — the
- *  M33 T6 copilot branch observes it when present, falls through to
- *  the M32 write-side branch when absent or unequal to
- *  `SYSTEM_COPILOT_ROLE_ID`. */
 export interface TestEmployeeContext {
   readonly id: string;
   readonly level: string;
   readonly isSystem: boolean;
-  /** Role id — opt-in for callers that need the copilot branch. */
   readonly roleId?: string;
 }
 
@@ -587,56 +549,23 @@ export interface TestToolsForEmployeeArgs {
 }
 
 /**
- * Build the level-gated test-mode tool set for `employee`. Returns
- * read-side tools (always) PLUS the write-side subset gated on the
- * employee's level per Phase 5 §7.1 — same gates production uses
- * via `buildWriteSideTools`. Under M33 T6, when the employee is the
- * framework-internal `system-copilot` (roleId match), the composer
- * swaps the write-side subset for the copilot tool set
- * (`query_copilot_insights`) — mirroring the production composition
- * root in `main/index.ts`. The composition root wires this in place
- * of `[createAgenticTools, buildWriteSideTools]` under
- * `NODE_ENV === 'test'`.
+ * The tools of `employee` under `NODE_ENV=test`: the same set that
+ * `boot/agentic-loop.ts` composes in production, with canned answers.
  */
 export function createTestToolsForEmployee(args: TestToolsForEmployeeArgs): readonly Tool[] {
   const readSide = createTestAgenticTools({ companyId: args.companyId });
-  // Same normalization as production's `buildWriteSideTools`: the row
-  // carries the role-pack spelling (`senior_management`).
-  const level = normalizeLevel(args.employee.level);
-
-  // M33 T6 — copilot branch. The copilot NEVER receives the M32
-  // write-side tools; it only gets the read-side set + query_copilot_insights.
   if (args.employee.roleId === TEST_SYSTEM_COPILOT_ROLE_ID) {
     return [...readSide, createTestQueryCopilotInsightsTool()];
   }
-
-  const writeSide: Tool[] = [];
-  if (TEST_DECOMPOSE_LEVELS.includes(level)) {
-    writeSide.push(createTestDecomposeProjectTool());
-  }
-  if (TEST_DELEGATE_REVIEW_LEVELS.includes(level)) {
-    writeSide.push(createTestDelegateSubtaskTool());
-    writeSide.push(createTestReviewDeliverableTool());
-  }
-  return [...readSide, ...writeSide];
+  return [...readSide, ...createTestWriteSideTools()];
 }
 
-/**
- * Build only the write-side test tools for `employee`, level-gated. Useful
- * when callers want to compose the read-side themselves. Returns an empty
- * array for ICs and any level not on the decompose/delegate/review rosters.
- */
-export function createTestWriteSideTools(employee: TestEmployeeContext): readonly Tool[] {
-  const level = normalizeLevel(employee.level);
-  const out: Tool[] = [];
-  if (TEST_DECOMPOSE_LEVELS.includes(level)) {
-    out.push(createTestDecomposeProjectTool());
-  }
-  if (TEST_DELEGATE_REVIEW_LEVELS.includes(level)) {
-    out.push(createTestDelegateSubtaskTool());
-    out.push(createTestReviewDeliverableTool());
-  }
-  return out;
+export function createTestWriteSideTools(): readonly Tool[] {
+  return [
+    createTestDecomposeProjectTool(),
+    createTestDelegateSubtaskTool(),
+    createTestReviewDeliverableTool(),
+  ];
 }
 
 // ===========================================================================
@@ -680,7 +609,7 @@ export function createTestWriteSideTools(employee: TestEmployeeContext): readonl
 // ===========================================================================
 
 /** Sentinel prefix for per-invocation copilot-query overrides. */
-export const ECHO_COPILOT_QUERY_SENTINEL = '__ECHO_COPILOT_QUERY__:';
+const ECHO_COPILOT_QUERY_SENTINEL = '__ECHO_COPILOT_QUERY__:';
 
 /** Canonical system-copilot role id — duplicated from
  *  `@team-x/shared-types/roles.ts` so this test module stays

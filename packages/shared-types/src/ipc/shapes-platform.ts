@@ -3,6 +3,8 @@
  * providers, vault, backup, attachments, audit log, updater, RAG management.
  * Split from ipc.ts by bounded context (audit 2026-10-07 P1-7).
  */
+import type { CostStatus } from '../budgets.js';
+import type { ActorKind } from '../entities.js';
 import type { PrivacyTier, ProviderKind } from '../providers.js';
 
 // ---------------------------------------------------------------------------
@@ -25,6 +27,8 @@ export interface TelemetryCompanyStatsResponse {
   totalRuns: number;
   totalTokens: number;
   totalCostUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
   avgLatencyMs: number;
   totalToolCalls: number;
 }
@@ -45,6 +49,8 @@ export interface TelemetryDailyUsageRow {
   completionTokens: number;
   totalTokens: number;
   costUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
 }
 
 export interface TelemetryEmployeeStatsRequest {
@@ -58,6 +64,8 @@ export interface TelemetryEmployeeStatsRow {
   totalTokens: number;
   avgLatencyMs: number;
   costUsd: string;
+  /** Runs whose price is unknown, so the cost leaves them out. */
+  unpricedRuns: number;
   totalToolCalls: number;
 }
 
@@ -69,7 +77,7 @@ export interface TelemetryRecentRunsRequest {
 
 export interface TelemetryRecentRunRow {
   runId: string;
-  threadId: string | null;
+  threadId: string;
   threadSubject: string | null;
   employeeId: string;
   employeeName: string;
@@ -81,6 +89,8 @@ export interface TelemetryRecentRunRow {
   promptTokens: number;
   completionTokens: number;
   costUsd: string;
+  /** `unknown` means the model had no price: show that, not $0. */
+  costStatus: CostStatus;
   toolCallsCount: number;
   startedAt: number;
   endedAt: number | null;
@@ -101,6 +111,8 @@ export interface TelemetryCostBreakdownRow {
   totalRuns: number;
   totalTokens: number;
   costUsd: string;
+  /** Runs in this row whose price is unknown, so `costUsd` leaves them out. */
+  unpricedRuns: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -175,6 +187,12 @@ export interface SelectFileResponse {
   filePath: string | null;
 }
 
+/** Result of the native multi-file picker (`system.selectFiles`). */
+export interface SelectFilesResponse {
+  canceled: boolean;
+  filePaths: string[];
+}
+
 // ---------------------------------------------------------------------------
 // Extensions & authority shapes (Phase 6+ foundation)
 // ---------------------------------------------------------------------------
@@ -231,6 +249,15 @@ export interface CreateAuthorityGrantRequest {
   resourceId: string;
   permission: 'allow' | 'deny' | 'prompt';
   metadata?: Record<string, unknown> | null;
+}
+
+/** Permissions for a whole workspace that change together, or not at all. */
+export interface ChangeAuthorityGrantsRequest {
+  companyId: string;
+  /** Ids of the permissions to take away. One that is gone already is no error. */
+  remove: string[];
+  /** One that is there already is not added again. */
+  add: Array<Pick<CreateAuthorityGrantRequest, 'resourceKind' | 'resourceId' | 'permission'>>;
 }
 
 export interface DeleteAuthorityGrantRequest {
@@ -413,27 +440,9 @@ export interface BackupDeleteResponse {
   deletedPath: string;
 }
 
+/** Sent just before the app restarts, which is when the backup is put in place. */
 export interface BackupRestoreResponse {
   manifest: BackupManifest;
-  /**
-   * Post-restore system-employee bootstrap counts (M33 follow-up F4).
-   * Either or both `agentsCreated` / `copilotsCreated` are non-zero
-   * only when the restored backup pre-dates the migration that
-   * introduced the corresponding system row (M31 for agent, M33 for
-   * copilot). `skipped` captures per-company ensure failures without
-   * aborting the restore — callers surface a user-facing warning
-   * when non-empty.
-   *
-   * Optional for forward-compatibility with older handler
-   * implementations that predate F4; renderer consumers should
-   * tolerate `undefined`.
-   */
-  postRestoreSystemEmployees?: {
-    companiesScanned: number;
-    agentsCreated: number;
-    copilotsCreated: number;
-    skipped: Array<{ companyId: string; reason: string }>;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -491,6 +500,8 @@ export interface AuditFilter {
   companyId: string;
   eventTypes?: string[];
   actorId?: string;
+  /** Match who caused the event by kind: the operator, or the app's own services. */
+  actorKinds?: ActorKind[];
   fromMs?: number;
   toMs?: number;
   limit?: number;
@@ -517,16 +528,6 @@ export interface AuditExportResponse {
 // Updater shapes (Phase 4 — M25)
 // ---------------------------------------------------------------------------
 
-/** Status of the auto-updater lifecycle. */
-export type UpdaterStatus =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'not-available'
-  | 'downloading'
-  | 'downloaded'
-  | 'error';
-
 /** Result of checking for updates. */
 export interface UpdateCheckResult {
   status: 'available' | 'not-available' | 'error';
@@ -538,14 +539,6 @@ export interface UpdateCheckResult {
   releaseDate?: string;
   /** Set when status is 'error'. */
   error?: string;
-}
-
-/** Progress of an update download. */
-export interface UpdateDownloadProgress {
-  percent: number;
-  bytesPerSecond: number;
-  transferred: number;
-  total: number;
 }
 
 /** Result of installing an update. */
@@ -569,10 +562,14 @@ export interface RagStatsResponse {
   enabled: boolean;
 }
 
-/** Result of wiping + re-indexing every eligible source for a company. */
+/** Result of re-indexing every eligible source for a company. */
 export interface RagRebuildAllResponse {
-  /** Count of sources scheduled for re-embedding. */
+  /** Count of sources that were indexed again. */
   scheduled: number;
+  /** Count of sources that could not be; what was indexed for them before is kept. */
+  failed: number;
+  /** Why the last of them failed, in words to show; null when none did. */
+  failureReason: string | null;
 }
 
 /** Result of wiping every embedding for a company (no re-index). */

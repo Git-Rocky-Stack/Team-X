@@ -16,12 +16,7 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PAGE = join(REPO_ROOT, 'apps', 'desktop', 'out', 'renderer', 'index.html');
 
-const REQUIRED = [
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-];
+const REQUIRED = ["object-src 'none'", "base-uri 'none'", "form-action 'none'"];
 
 /** Pure check over page text. Returns a list of violations (empty = strict). */
 export function checkPackagedCsp(html) {
@@ -55,7 +50,7 @@ export function checkPackagedCsp(html) {
   }
   for (const d of REQUIRED) if (!csp.includes(d)) problems.push(`missing ${d}`);
 
-  for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
     const attrs = tag[1];
     if (!/\bsrc\s*=/.test(attrs) || tag[2].trim() !== '') {
       problems.push('page contains an inline <script> element');

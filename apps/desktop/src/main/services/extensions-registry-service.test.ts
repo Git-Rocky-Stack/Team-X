@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createExtensionsRepo } from '../db/repos/extensions.js';
 import { createMcpServersRepo } from '../db/repos/mcp-servers.js';
 import { companies, mcpServers } from '../db/schema.js';
-import type { TestDbHandle } from '../db/test-helpers.js';
-import { makeTestDb } from '../db/test-helpers.js';
+import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 
 import { createExtensionsRegistryService } from './extensions-registry-service.js';
 
@@ -155,7 +154,7 @@ describe('extensions registry service', () => {
 
     const installed = registry.syncMcpServer(serverId, {
       sourceKind: 'template',
-      sourceRef: 'Built-in template · Context7',
+      sourceRef: 'Built-in template, Context7',
       manifestPatch: {
         templateId: 'template-context7',
         templateName: 'Context7',
@@ -164,7 +163,7 @@ describe('extensions registry service', () => {
 
     expect(installed).toMatchObject({
       sourceKind: 'template',
-      sourceRef: 'Built-in template · Context7',
+      sourceRef: 'Built-in template, Context7',
     });
 
     ctx.db
@@ -179,7 +178,7 @@ describe('extensions registry service', () => {
 
     expect(resynced).toMatchObject({
       sourceKind: 'template',
-      sourceRef: 'Built-in template · Context7',
+      sourceRef: 'Built-in template, Context7',
     });
     expect(resynced?.manifestJson).toContain('template-context7');
     expect(resynced?.manifestJson).toContain('missing package');

@@ -1,197 +1,127 @@
-import type { AutonomyDoctorFindingSeverity, AutonomyDoctorStatus } from '@team-x/shared-types';
-import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from 'lucide-react';
+import type {
+  AutonomyDoctorCheck,
+  AutonomyDoctorFinding,
+  AutonomyDoctorFindingSeverity,
+} from '@team-x/shared-types';
 
-import {
-  LampTile,
-  type LampTone,
-  MetricTile,
-  RecessedWell,
-  SubviewState,
-  Tag,
-  VuMeter,
-} from '@/components/console/index.js';
+import { DOCTOR_CHECKS } from './doctor-checks.js';
+import { LoadError } from './load-error.js';
+
+import { Lamp, type LampTone, Plate, ViewState } from '@/components/console/index.js';
+import { Button } from '@/components/ui/button.js';
+import { FormError } from '@/components/ui/form-error.js';
 import { useAutonomyDoctor } from '@/hooks/use-autonomy-doctor.js';
+import { formatRelative, plural } from '@/lib/format.js';
 
-function statusTone(status: AutonomyDoctorStatus): LampTone {
-  if (status === 'blocked') return 'nogo';
-  if (status === 'warning') return 'hold';
-  return 'go';
+const SEVERITY: Record<AutonomyDoctorFindingSeverity, { label: string; tone: LampTone }> = {
+  blocked: { label: 'Fix first', tone: 'fault' },
+  warning: { label: 'Look into', tone: 'hold' },
+  info: { label: 'Note', tone: 'off' },
+};
+
+/** Refs mix database ids with paths and config keys. Only the second kind means anything to a person. */
+const isReadableRef = (ref: string) => /[\\/.]/.test(ref);
+
+function FindingRow({ finding }: { finding: AutonomyDoctorFinding }) {
+  const severity = SEVERITY[finding.severity];
+  const refs = finding.refs.filter(isReadableRef);
+  return (
+    <div className="display-row items-start py-3" data-autonomy-doctor-finding={finding.id}>
+      <div className="min-w-0 max-w-[80ch] flex-1 space-y-1">
+        <p className="text-body-strong">{finding.title}</p>
+        <p className="text-body-sm text-muted-foreground">{finding.detail}</p>
+        {finding.action ? <p className="text-body-sm">{finding.action}</p> : null}
+        {refs.map((ref) => (
+          <p key={ref} className="break-all text-code-sm text-muted-foreground">
+            {ref}
+          </p>
+        ))}
+      </div>
+      <Lamp label={severity.label} tone={severity.tone} className="ml-auto shrink-0" />
+    </div>
+  );
 }
 
-function severityTone(severity: AutonomyDoctorFindingSeverity): LampTone {
-  if (severity === 'blocked') return 'nogo';
-  if (severity === 'warning') return 'hold';
-  return 'off';
-}
-
-function formatTimestamp(value: number): string {
-  return new Date(value).toLocaleString();
+function CheckFindings({ check }: { check: AutonomyDoctorCheck }) {
+  return (
+    <section className="space-y-2" data-autonomy-doctor-check={check.id}>
+      <h3 className="text-silk text-muted-foreground">{DOCTOR_CHECKS[check.id].label}</h3>
+      <div className="glass divide-y divide-hairline">
+        {check.findings.map((finding) => (
+          <FindingRow key={finding.id} finding={finding} />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export function AutonomyDoctorPanel({ companyId }: { companyId: string }) {
-  const doctorQuery = useAutonomyDoctor(companyId);
-  const report = doctorQuery.data;
+  const doctor = useAutonomyDoctor(companyId);
 
-  if (doctorQuery.isLoading) {
+  if (doctor.isLoading) return <ViewState state="loading" title="Running the checks" />;
+  if (!doctor.data) {
     return (
-      <SubviewState
-        lampLabel="STBY"
-        lampTone="off"
-        title="Running Autonomy Doctor"
-        description="Team-X is checking database integrity, runtime posture, secrets, providers, budgets, MCP health, and recovery readiness."
+      <LoadError
+        title="The checks could not run"
+        error={doctor.error}
+        onRetry={() => void doctor.refetch()}
       />
     );
   }
 
-  if (doctorQuery.isError || !report) {
-    return (
-      <SubviewState
-        lampLabel="NO-GO"
-        lampTone="nogo"
-        title="Autonomy Doctor could not run"
-        description="The doctor workflow is wired, but the report could not be generated for this workspace. Inspect the main-process logs before launching new unattended runtime work."
-      />
-    );
-  }
+  const { checks, generatedAt } = doctor.data;
+  const reporting = checks.filter((check) => check.findings.length > 0);
+  const clear = checks.filter((check) => check.findings.length === 0);
+  const findingCount = reporting.reduce((sum, check) => sum + check.findings.length, 0);
+
+  const controls = (
+    <>
+      <span className="text-caption text-muted-foreground">
+        Checked {formatRelative(generatedAt).toLowerCase()}
+      </span>
+      <Button size="xs" disabled={doctor.isFetching} onClick={() => void doctor.refetch()}>
+        {doctor.isFetching ? 'Checking…' : 'Check Again'}
+      </Button>
+    </>
+  );
 
   return (
-    <div className="space-y-4" data-autonomy-doctor-panel="">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-h2 text-foreground">Autonomy Doctor</h2>
-            <LampTile
-              label={report.status}
-              tone={statusTone(report.status)}
-              small
-              interactive={false}
-            />
-          </div>
-          <p className="text-caption text-muted-foreground">
-            Last checked {formatTimestamp(report.generatedAt)}.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <VuMeter
-            className="w-40"
-            value={report.checks.length > 0 ? report.totals.ok / report.checks.length : 0}
-            label="Doctor checks passing"
-          />
-          <button
-            type="button"
-            title="Rerun Autonomy Doctor"
-            onClick={() => {
-              void doctorQuery.refetch();
-            }}
-            disabled={doctorQuery.isFetching}
-            className="cap flex h-10 w-10 items-center justify-center disabled:opacity-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-4">
-        <MetricTile
-          label="Checks"
-          value={String(report.checks.length)}
-          hint="Operator health gates"
-          icon={Activity}
-        />
-        <MetricTile
-          label="Clear"
-          value={String(report.totals.ok)}
-          hint="No action required"
-          icon={CheckCircle2}
-        />
-        <MetricTile
-          label="Warnings"
-          value={String(report.totals.warning)}
-          hint="Review before long runs"
-          icon={AlertTriangle}
-          tone={report.totals.warning > 0 ? 'amber' : undefined}
-        />
-        <MetricTile
-          label="Blocked"
-          value={String(report.totals.blocked)}
-          hint="Resolve before launch"
-          icon={ShieldAlert}
-          tone={report.totals.blocked > 0 ? 'red' : undefined}
-        />
-      </div>
-
-      <div className="grid gap-3">
-        {report.checks.map((check) => {
-          return (
-            <RecessedWell
-              key={check.id}
-              className="space-y-3 p-4"
-              data-autonomy-doctor-check={check.id}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-body-strong text-foreground">{check.label}</span>
-                    <LampTile
-                      label={check.status}
-                      tone={statusTone(check.status)}
-                      small
-                      interactive={false}
-                    />
-                  </div>
-                  <p className="text-caption text-muted-foreground">{check.summary}</p>
-                </div>
-                <Tag mono>{formatTimestamp(check.checkedAt)}</Tag>
+    <div className="rack" data-autonomy-doctor-panel="">
+      {reporting.length > 0 ? (
+        <Plate
+          title="Findings"
+          note={plural(findingCount, 'finding')}
+          action={controls}
+          bodyClassName="space-y-4"
+        >
+          {/* A failed rerun leaves the last report up, so it has to say so. */}
+          <FormError error={doctor.error} />
+          {reporting.map((check) => (
+            <CheckFindings key={check.id} check={check} />
+          ))}
+        </Plate>
+      ) : null}
+      {clear.length > 0 ? (
+        <Plate
+          title="Passed"
+          note={`${clear.length} of ${checks.length}`}
+          action={reporting.length === 0 ? controls : undefined}
+          bodyClassName="space-y-4"
+        >
+          {reporting.length === 0 ? <FormError error={doctor.error} /> : null}
+          <div className="glass divide-y divide-hairline">
+            {clear.map((check) => (
+              <div key={check.id} className="display-row" data-autonomy-doctor-check={check.id}>
+                <span className="w-40 shrink-0 text-body-sm">{DOCTOR_CHECKS[check.id].label}</span>
+                <span className="min-w-0 flex-1 text-body-sm text-muted-foreground">
+                  {DOCTOR_CHECKS[check.id].clear}
+                </span>
+                <Lamp label="Clear" tone="go" />
               </div>
-
-              {check.findings.length === 0 ? (
-                <RecessedWell className="px-3 py-2 text-caption text-muted-foreground">
-                  No findings for this check.
-                </RecessedWell>
-              ) : (
-                <div className="space-y-2">
-                  {check.findings.map((finding) => (
-                    <RecessedWell
-                      key={finding.id}
-                      className="px-3 py-3"
-                      data-autonomy-doctor-finding={finding.id}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-body-strong text-foreground">
-                              {finding.title}
-                            </span>
-                            <LampTile
-                              label={finding.severity}
-                              tone={severityTone(finding.severity)}
-                              small
-                              interactive={false}
-                            />
-                          </div>
-                          <p className="text-caption text-muted-foreground">{finding.detail}</p>
-                        </div>
-                      </div>
-                      {finding.action ? (
-                        <p className="mt-2 text-caption text-foreground">{finding.action}</p>
-                      ) : null}
-                      {finding.refs.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {finding.refs.map((ref) => (
-                            <Tag key={ref} mono>
-                              {ref}
-                            </Tag>
-                          ))}
-                        </div>
-                      ) : null}
-                    </RecessedWell>
-                  ))}
-                </div>
-              )}
-            </RecessedWell>
-          );
-        })}
-      </div>
+            ))}
+          </div>
+        </Plate>
+      ) : null}
     </div>
   );
 }

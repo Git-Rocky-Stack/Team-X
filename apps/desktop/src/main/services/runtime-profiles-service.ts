@@ -11,6 +11,7 @@ import type {
   RuntimeProfileValidation,
 } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type {
   EmployeeRuntimeBindingRow,
@@ -88,18 +89,6 @@ function ensureNonEmptyString(value: string, label: string): string {
   return next;
 }
 
-function parseConfigJson(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Fall through to null.
-  }
-  return null;
-}
-
 function normalizeConfig(
   input: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> {
@@ -109,7 +98,7 @@ function normalizeConfig(
   return { ...input };
 }
 
-export function isSensitiveRuntimeConfigKey(key: string): boolean {
+function isSensitiveRuntimeConfigKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
   return (
     normalized === 'apikey' ||
@@ -123,7 +112,7 @@ export function isSensitiveRuntimeConfigKey(key: string): boolean {
   );
 }
 
-export function findInlineRuntimeSecretPaths(value: unknown, path = 'config'): string[] {
+function findInlineRuntimeSecretPaths(value: unknown, path = 'config'): string[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
   const record = value as Record<string, unknown>;
   const paths: string[] = [];
@@ -183,7 +172,7 @@ function rowToRuntimeProfile(row: RuntimeProfileRow): RuntimeProfile {
     slug: row.slug,
     kind: row.kind as RuntimeProfileKind,
     enabled: row.enabled,
-    config: parseConfigJson(row.configJson),
+    config: parseRecord(row.configJson),
     lastHealthStatus: row.lastHealthStatus as RuntimeProfileHealthStatus,
     lastHealthMessage: row.lastHealthMessage,
     lastValidatedAt: row.lastValidatedAt,

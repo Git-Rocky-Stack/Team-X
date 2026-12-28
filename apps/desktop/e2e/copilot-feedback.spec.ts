@@ -166,6 +166,7 @@ test.describe('Team-X Phase 6 — M38 copilot feedback loop', () => {
     await expect(sidebar).not.toBeVisible({ timeout: 10_000 });
 
     await window.getByRole('button', { name: 'Settings', exact: true }).click();
+    await window.getByRole('button', { name: 'Agents', exact: true }).click();
     const costWeightRow = window.locator('[data-copilot-weight-category="cost"]');
     await expect(costWeightRow).toContainText('0.5x', { timeout: 10_000 });
   });

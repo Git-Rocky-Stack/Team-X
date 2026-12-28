@@ -123,9 +123,9 @@ test.describe('Team-X Phase 2 ticket flow', () => {
     // --- 1. App shell renders ------------------------------------------------
     await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
     log('Strategia-X visible');
-    await expect(window.getByText('Phase 6', { exact: true })).toBeVisible();
-    log('Phase 6 badge visible');
-    // M35 T9 stable-selector anchor — top-bar Copilot Sparkles button
+    await expect(window.locator('[data-app-version]')).toBeVisible();
+    log('app version visible');
+    // M35 T9 stable-selector anchor — top-bar Copilot key
     // (data-copilot-toolbar-toggle) proves the Phase 5 UI mounted.
     // Required by apps/desktop/src/e2e-regression-guards.test.ts.
     await expect(window.locator('[data-copilot-toolbar-toggle]')).toBeVisible();
@@ -142,15 +142,15 @@ test.describe('Team-X Phase 2 ticket flow', () => {
 
     // The fresh-seed company has zero tickets, so the tickets view
     // renders the empty-state surface (`data-tickets-view-state="empty"`)
-    // — KanbanBoard only mounts after the first ticket exists. Assert
-    // the empty state and use the "File the first ticket" CTA to open
-    // the create dialog. Once a ticket is created, the kanban columns
+    // — the board only mounts after the first ticket exists. Assert
+    // the empty state and use the header's Create Ticket key to open the
+    // dialog. Once a ticket is created, the board's lanes
     // are verified at step 6 below.
     await expect(window.locator('[data-tickets-view-state="empty"]')).toBeVisible();
     log('empty tickets state visible');
 
     // --- 4. Open Create Ticket dialog ---------------------------------------
-    const createBtn = window.getByRole('button', { name: 'File the first ticket' });
+    const createBtn = window.getByRole('button', { name: 'Create Ticket' });
     await expect(createBtn).toBeVisible();
     await createBtn.click();
     log('Create Ticket dialog opened');
@@ -176,9 +176,7 @@ test.describe('Team-X Phase 2 ticket flow', () => {
 
     // Assign to SWE (Mateo Reyes)
     const assigneeSelect = window.locator('#ticket-assignee');
-    // The option text is "Mateo Reyes (Senior Fullstack Engineer)".
-    // selectOption with label: string matches the visible text.
-    await assigneeSelect.selectOption({ label: 'Mateo Reyes (Senior Fullstack Engineer)' });
+    await assigneeSelect.selectOption({ label: 'Mateo Reyes, Senior Fullstack Engineer' });
     log('assignee set to SWE');
 
     // --- 6. Submit the ticket -----------------------------------------------

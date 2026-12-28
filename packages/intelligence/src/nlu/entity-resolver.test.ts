@@ -32,15 +32,13 @@ import {
 
 function makeEmployee(overrides: Partial<EmployeeRow> & { id: string; name: string }): EmployeeRow {
   return {
-    id: overrides.id,
-    companyId: overrides.companyId ?? 'company_test',
-    roleId: overrides.roleId ?? 'role_ic_eng',
-    roleMdSha: overrides.roleMdSha ?? 'sha1234',
-    level: overrides.level ?? 'ic',
-    name: overrides.name,
-    title: overrides.title ?? 'Software Engineer',
-    status: overrides.status ?? 'active',
-    createdAt: overrides.createdAt ?? 0,
+    companyId: 'company_test',
+    roleId: 'role_ic_eng',
+    roleMdSha: 'sha1234',
+    level: 'ic',
+    title: 'Software Engineer',
+    status: 'idle',
+    createdAt: 0,
     ...overrides,
   };
 }
@@ -52,10 +50,10 @@ function makeTicket(overrides: Partial<TicketRow> & { id: string; title: string 
     title: overrides.title,
     description: overrides.description ?? 'desc',
     status: overrides.status ?? 'open',
-    priority: overrides.priority ?? 'p2',
+    priority: overrides.priority ?? 'medium',
     assigneeId: overrides.assigneeId ?? null,
     reporterId: overrides.reporterId ?? 'rocky',
-    reporterKind: overrides.reporterKind ?? 'human',
+    reporterKind: overrides.reporterKind ?? 'user',
     labelsJson: overrides.labelsJson ?? '[]',
     dependenciesJson: overrides.dependenciesJson ?? '[]',
     slaHours: overrides.slaHours ?? null,

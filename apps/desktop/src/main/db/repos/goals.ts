@@ -20,7 +20,7 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { goals, projects } from '../schema.js';
+import { goals, projects, tickets } from '../schema.js';
 
 export type GoalRow = typeof goals.$inferSelect;
 
@@ -94,9 +94,13 @@ export function createGoalsRepo<TRunResult>(db: GoalsDb<TRunResult>) {
       db.update(goals).set(set).where(eq(goals.id, id)).run();
     },
 
-    /** Hard-delete a goal by id. */
+    /** Hard-delete a goal by id. Its projects and tickets stay, without a goal. */
     delete(id: string): void {
-      db.delete(goals).where(eq(goals.id, id)).run();
+      db.transaction((tx) => {
+        tx.update(projects).set({ goalId: null }).where(eq(projects.goalId, id)).run();
+        tx.update(tickets).set({ goalId: null }).where(eq(tickets.goalId, id)).run();
+        tx.delete(goals).where(eq(goals.id, id)).run();
+      });
     },
 
     /**

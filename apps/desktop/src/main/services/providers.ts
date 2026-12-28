@@ -31,6 +31,7 @@ import { eq } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 
 import { type Schema, getDb } from '../db/client.js';
+import { parseRecord } from '../db/json-columns.js';
 import { providers } from '../db/schema.js';
 
 import { SecretsStore } from './secrets.js';
@@ -110,23 +111,11 @@ export interface ProvidersService {
   remove(id: string): Promise<void>;
 }
 
-/**
- * Parse a `config_json` column value defensively. A corrupted or hand-edited
- * row must not crash `list()` or `get()` — we prefer to surface the row with
- * an empty config over throwing from the provider service.
- */
-function parseConfigJson(configJson: string): { baseUrl?: string; defaultModel?: string } {
-  try {
-    const parsed = JSON.parse(configJson) as { baseUrl?: string; defaultModel?: string };
-    if (parsed && typeof parsed === 'object') return parsed;
-    return {};
-  } catch {
-    return {};
-  }
-}
+const parseConfig = (configJson: string) =>
+  (parseRecord(configJson) ?? {}) as { baseUrl?: string; defaultModel?: string };
 
 function rowToProviderConfig(row: ProviderRow): ProviderConfig {
-  const config = parseConfigJson(row.configJson);
+  const config = parseConfig(row.configJson);
   return {
     id: row.id,
     name: row.name,
@@ -230,13 +219,10 @@ export function createProvidersService<TRunResult>(
           ])
           .run();
       } else {
-        // Auto-fix: correct Ollama baseURL for all patterns
-        // The ollama-ai-provider SDK expects baseURL to include /api and appends /chat or /embed
-        // Correct: http://localhost:11434/api → http://localhost:11434/api/chat
-        // Wrong: http://localhost:11434 → http://localhost:11434/chat (404 from Ollama)
+        // The stored address must end in /api. Older versions wrote it in other shapes.
         const ollamaRow = existing.find((r) => r.id === DEFAULT_OLLAMA_LOCAL_ID);
         if (ollamaRow) {
-          const config = parseConfigJson(ollamaRow.configJson);
+          const config = parseConfig(ollamaRow.configJson);
           let fixedBaseUrl: string | undefined;
 
           if (!config.baseUrl) {
@@ -376,13 +362,4 @@ export function seedDefaultProviders(): void {
       `[providers] seeded defaults: ${DEFAULT_OLLAMA_LOCAL_ID} + ${DEFAULT_ANTHROPIC_ID}`,
     );
   }
-}
-
-/**
- * Reset the module-level singleton. **Test-only** — exported for integration
- * tests that need to construct multiple providers services against different
- * databases in the same process. Production code must never call this.
- */
-export function __resetProvidersServiceForTests(): void {
-  _service = null;
 }

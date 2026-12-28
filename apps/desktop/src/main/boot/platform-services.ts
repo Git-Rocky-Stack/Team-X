@@ -19,6 +19,7 @@ import {
   createFileAllowlist,
   defaultAllowlistPath as mcpDefaultAllowlistPath,
 } from '../services/mcp-security.js';
+import { createModelCallGate } from '../services/model-call-gate.js';
 import { createOperatorAccessService } from '../services/operator-access-service.js';
 import { isTestMode } from '../services/provider-factory.js';
 import { createRunCheckpointService } from '../services/run-checkpoint-service.js';
@@ -35,6 +36,7 @@ export interface PlatformServicesDeps
     Repositories,
     | 'companiesRepo'
     | 'settingsRepo'
+    | 'getMaxPrivacyTier'
     | 'operatorsRepo'
     | 'artifactsRepo'
     | 'threadDigestsRepo'
@@ -60,6 +62,7 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     db,
     companiesRepo,
     settingsRepo,
+    getMaxPrivacyTier,
     operatorsRepo,
     artifactsRepo,
     threadDigestsRepo,
@@ -95,9 +98,9 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
   const runCheckpointService = createRunCheckpointService({
     runCheckpointsRepo,
   });
-  const recoveredInterruptedRuns = runsRepo.recoverInterruptedWorkRuns();
-  if (recoveredInterruptedRuns > 0) {
-    console.warn(`[runs] recovered ${recoveredInterruptedRuns} interrupted work run(s)`);
+  const interruptedRunIds = runsRepo.recoverInterruptedRuns();
+  if (interruptedRunIds.length > 0) {
+    console.warn(`[runs] closed ${interruptedRunIds.length} interrupted run(s)`);
   }
 
   // Seed default settings on first boot (runtime_strategy, privacy tier, caps).
@@ -158,6 +161,7 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     mcpServersRepo,
     toolCallsRepo,
     bus,
+    isLocalOnly: () => getMaxPrivacyTier() === 'local',
     userDataDir: userDataDir(),
     executableAllowlist: createFileAllowlist(mcpAllowlistPath),
   });
@@ -183,6 +187,11 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
   // the IPC handler layer (which exposes providers.* channels) can
   // always reach them — the constructors are cheap (no keytar or DB
   // call until a method is actually invoked).
+  const modelCallGate = createModelCallGate({
+    companiesRepo,
+    isCapReached: (payer) => runtime.budgetGovernanceServiceInstance?.isCapReached(payer) ?? false,
+  });
+  runtime.modelCallGateInstance = modelCallGate;
   const testMode = isTestMode();
   const secretsStore = new SecretsStore();
 
@@ -194,9 +203,11 @@ export async function bootPlatformServices(deps: PlatformServicesDeps) {
     runCheckpointService,
     skillsService,
     bus,
+    modelCallGate,
     vaultService,
     mcpHost,
     testMode,
     secretsStore,
+    interruptedRunIds,
   };
 }

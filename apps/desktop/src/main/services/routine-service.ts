@@ -7,9 +7,12 @@ import type {
   TicketPriority,
 } from '@team-x/shared-types';
 
+import { parseRecord } from '../db/json-columns.js';
 import type { CompanyRow } from '../db/repos/companies.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { RoutineRow, RoutineRunRow, RoutinesRepo } from '../db/repos/routines.js';
+
+import { findStaff } from './staff.js';
 
 type IntervalHandle = ReturnType<typeof setInterval>;
 
@@ -117,6 +120,8 @@ export interface RoutineService {
   delete(routineId: string): void;
   runNow(input: RunRoutineNowInput): Promise<RoutineRun>;
   tick(companyId: string): Promise<RoutineRun[]>;
+  /** Moves routines whose time has passed on to their next time, without running them. */
+  skipMissed(companyId: string): void;
 }
 
 function slugify(value: string): string {
@@ -134,18 +139,6 @@ function ensureNonEmptyString(value: string, label: string): string {
     throw new Error(`[routines] ${label} is required`);
   }
   return next;
-}
-
-function parseObjectJson(raw: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Fall through.
-  }
-  return {};
 }
 
 function isTicketPriority(value: unknown): value is TicketPriority {
@@ -225,10 +218,12 @@ function rowToRoutine(row: RoutineRow): Routine {
     slug: row.slug,
     enabled: row.enabled,
     triggerKind: row.triggerKind as Routine['triggerKind'],
-    schedule: normalizeSchedule(parseObjectJson(row.scheduleJson) as unknown as RoutineSchedule),
+    schedule: normalizeSchedule(
+      (parseRecord(row.scheduleJson) ?? {}) as unknown as RoutineSchedule,
+    ),
     workKind: row.workKind as Routine['workKind'],
     workConfig: normalizeWorkConfig(
-      parseObjectJson(row.workConfigJson) as unknown as RoutineTicketWorkConfig,
+      (parseRecord(row.workConfigJson) ?? {}) as unknown as RoutineTicketWorkConfig,
     ),
     lastRunStatus: row.lastRunStatus as Routine['lastRunStatus'],
     lastRunMessage: row.lastRunMessage,
@@ -282,26 +277,25 @@ function computeNextRunAt(schedule: RoutineSchedule, referenceMs: number): numbe
     return referenceMs + schedule.intervalMinutes * 60_000;
   }
 
-  const base = new Date(referenceMs);
+  const reference = new Date(referenceMs);
   const { hour, minute } = parseTimeOfDay(schedule.timeOfDay);
+  const cycleDays = schedule.triggerKind === 'daily' ? 1 : 7;
+  const daysUntilFirst =
+    schedule.triggerKind === 'daily' ? 0 : (schedule.dayOfWeek - reference.getDay() + 7) % 7;
 
-  if (schedule.triggerKind === 'daily') {
-    const next = new Date(referenceMs);
-    next.setHours(hour, minute, 0, 0);
-    if (next.getTime() <= referenceMs) {
-      next.setDate(next.getDate() + 1);
-    }
-    return next.getTime();
-  }
+  // Each candidate starts from the calendar date. Moving a date that the clock
+  // change has shifted would carry that shift into the days after it.
+  const occurrence = (daysAhead: number): number =>
+    new Date(
+      reference.getFullYear(),
+      reference.getMonth(),
+      reference.getDate() + daysAhead,
+      hour,
+      minute,
+    ).getTime();
 
-  const next = new Date(referenceMs);
-  next.setHours(hour, minute, 0, 0);
-  const dayDelta = (schedule.dayOfWeek - base.getDay() + 7) % 7;
-  next.setDate(base.getDate() + dayDelta);
-  if (next.getTime() <= referenceMs) {
-    next.setDate(next.getDate() + 7);
-  }
-  return next.getTime();
+  const first = occurrence(daysUntilFirst);
+  return first > referenceMs ? first : occurrence(daysUntilFirst + cycleDays);
 }
 
 function buildRoutineDescription(routine: Routine): string {
@@ -358,9 +352,10 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
 
   function assertEmployee(companyId: string, employeeId: string | null): void {
     if (!employeeId) return;
-    const employee = employeesRepo.getById(employeeId);
-    if (!employee || employee.companyId !== companyId) {
-      throw new Error(`[routines] employee ${employeeId} is not available in company ${companyId}`);
+    if (findStaff(employeesRepo, employeeId)?.companyId !== companyId) {
+      throw new Error(
+        'The person this routine is assigned to no longer works here. Choose somebody else.',
+      );
     }
   }
 
@@ -439,6 +434,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
     });
 
     try {
+      assertEmployee(routine.companyId, routine.workConfig.assigneeId);
       if (budgetGovernance) {
         const admission = await budgetGovernance.assertExecutionAllowed({
           companyId: routine.companyId,
@@ -478,12 +474,12 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
           });
 
           console.log(
-            `[routines] ✅ Agent wakeup queued for ${routine.workConfig.assigneeId} - routine completed, ticket created: ${ticketResult.ticketId}`,
+            `[routines] Agent wakeup queued for ${routine.workConfig.assigneeId} - routine completed, ticket created: ${ticketResult.ticketId}`,
           );
         } catch (wakeupError) {
           // Log but don't fail the routine run if wakeup fails
           logger?.error(
-            `[routines] ⚠️ Failed to queue agent wakeup for ${routine.workConfig.assigneeId}:`,
+            `[routines] Failed to queue agent wakeup for ${routine.workConfig.assigneeId}:`,
             wakeupError,
           );
         }
@@ -652,7 +648,8 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
       const workConfig =
         input.workConfig !== undefined ? normalizeWorkConfig(input.workConfig) : current.workConfig;
       const enabled = input.enabled ?? current.enabled;
-      assertEmployee(current.companyId, workConfig.assigneeId);
+      // Only when it is being chosen: a routine whose assignee left can still be turned off.
+      if (input.workConfig !== undefined) assertEmployee(current.companyId, workConfig.assigneeId);
       const routines = routinesRepo.listByCompany(current.companyId).map(rowToRoutine);
       const slug =
         input.name !== undefined
@@ -710,6 +707,15 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService {
         runs.push(run);
       }
       return runs;
+    },
+
+    skipMissed(companyId) {
+      const nowMs = now();
+      for (const { id, schedule } of routinesRepo
+        .listDueByCompany(companyId, nowMs)
+        .map(rowToRoutine)) {
+        routinesRepo.update(id, { nextRunAt: computeNextRunAt(schedule, nowMs) });
+      }
     },
   };
 

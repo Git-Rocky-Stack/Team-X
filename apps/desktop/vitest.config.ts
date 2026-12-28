@@ -24,7 +24,10 @@ import { resolve } from 'node:path';
 
 import { defineConfig } from 'vitest/config';
 
+import { version } from './package.json';
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: {
     alias: {
       '@': resolve(import.meta.dirname, 'src/renderer/src'),

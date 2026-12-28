@@ -15,6 +15,3 @@ import type { IpcContractWorkspace } from './contract-workspace.js';
  * A channel name belongs to exactly one half.
  */
 export interface IpcContract extends IpcContractWorkspace, IpcContractOperations {}
-
-export type IpcChannel = keyof IpcContract;
-export type EventChannel = 'events.dashboard';

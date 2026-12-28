@@ -147,6 +147,30 @@ describe('messages repo', () => {
     });
   });
 
+  describe('the order of a conversation', () => {
+    const say = (content: string, parentId?: string) =>
+      messages.append({ threadId, authorId: 'a', authorKind: 'employee', content, parentId });
+    const said = () => messages.listByThread(threadId).map(({ content }) => content);
+
+    it('has every reply below the message it answers', () => {
+      const first = say('Q1');
+      const second = say('Q2');
+      say('A1', first);
+      say('notice');
+      say('A2', second);
+      say('A1 again', first);
+      expect(said()).toEqual(['Q1', 'A1', 'A1 again', 'Q2', 'A2', 'notice']);
+    });
+
+    it('loses no message whose parent is a reply itself, or in another thread', () => {
+      const reply = say('A1', say('Q1'));
+      say('Q2');
+      say('to a reply', reply);
+      say('to nobody here', 'gone');
+      expect(said()).toEqual(['Q1', 'A1', 'Q2', 'to a reply', 'to nobody here']);
+    });
+  });
+
   describe('listByThread', () => {
     it('returns an empty array for a thread with no messages', () => {
       expect(messages.listByThread(threadId)).toEqual([]);

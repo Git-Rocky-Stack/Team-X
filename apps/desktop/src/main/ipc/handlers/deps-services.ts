@@ -118,35 +118,12 @@ export interface IpcBackupService {
   create(
     destination?: string,
   ): Promise<{ backupPath: string; manifest: import('@team-x/shared-types').BackupManifest }>;
+  /** Asks for the backup to replace everything, then restarts the app. */
   restore(backupPath: string): Promise<import('@team-x/shared-types').BackupManifest>;
   list(): Promise<BackupEntry[]>;
   /** Delete a backup directory permanently. Path must resolve inside the
    *  app's backups directory; service throws otherwise. */
   delete(backupPath: string): Promise<{ deletedPath: string }>;
-  /**
-   * Post-restore sweep that re-bootstraps `system-agent` +
-   * `system-copilot` for every company in the restored DB. Handler
-   * composes `listCompanyIds` + `ensureSystemForCompany` from the
-   * live db + roleLookup so the backup service stays free of
-   * drizzle + role-loader imports. Phase 5 — M33 follow-up F4.
-   */
-  ensurePostRestoreSystemEmployees(args: {
-    listCompanyIds: () => string[];
-    ensureSystemForCompany: (companyId: string) => {
-      agentCreated: boolean;
-      copilotCreated: boolean;
-    };
-  }): {
-    companiesScanned: number;
-    agentsCreated: number;
-    copilotsCreated: number;
-    perCompany: Array<{
-      companyId: string;
-      agentCreated: boolean;
-      copilotCreated: boolean;
-    }>;
-    skipped: Array<{ companyId: string; reason: string }>;
-  };
 }
 
 /** Narrow vault-service surface the IPC handlers need. */
@@ -165,6 +142,10 @@ export interface IpcVaultService {
   list(companyId: string): VaultFile[];
   get(fileId: string): VaultFile | null;
   stats(companyId: string): { fileCount: number; totalBytes: number };
+  /** Move everything a workspace keeps on disk to the folder of its new slug. */
+  moveWorkspaceFolder(fromSlug: string, toSlug: string): Promise<void>;
+  /** Delete everything a workspace keeps on disk. */
+  removeWorkspaceFolder(slug: string): Promise<void>;
 }
 
 /** Narrow audit-repo surface the IPC handlers need. */
@@ -173,7 +154,6 @@ export interface IpcAuditRepo {
   stats(companyId: string): AuditStats;
   exportJson(filter: AuditFilter): string;
   exportCsv(filter: AuditFilter): string;
-  distinctEventTypes(companyId: string): string[];
 }
 
 /** Narrow copilot-insights repo surface the IPC export handler needs. */
@@ -362,6 +342,7 @@ export interface IpcRoutineService {
   update(input: UpdateRoutineRequest): void;
   delete(routineId: string): void;
   runNow(input: RunRoutineNowRequest): Promise<RoutineRun>;
+  skipMissed(companyId: string): void;
 }
 
 export interface IpcBudgetGovernanceService {

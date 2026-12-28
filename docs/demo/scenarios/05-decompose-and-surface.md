@@ -147,7 +147,7 @@ viewer sees Team-X as a guided operator with auditable guardrails.
 | `data-step-kind="delegation_made"` | Step log card |
 | `data-copilot-sidebar-root` | Sidebar root element |
 | `data-copilot-insight-id="<uuid>"` | Every insight card |
-| `data-copilot-toolbar-toggle` | Sparkles toolbar button |
+| `data-copilot-toolbar-toggle` | top-bar Copilot key |
 
 ---
 

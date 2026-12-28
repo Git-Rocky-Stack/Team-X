@@ -13,12 +13,12 @@
  * - Track wakeup history and execution results
  */
 
-import { and, asc, desc, eq, gt, isNotNull, lte, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, lt, lte, ne, or } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { agentWakeupRequests } from '../schema.js';
+import { agentWakeupRequests, companies } from '../schema.js';
 
 export type AgentWakeupRequestRow = typeof agentWakeupRequests.$inferSelect;
 
@@ -40,6 +40,18 @@ export interface UpdateAgentWakeupInput {
   nextRetryAt?: number;
   result?: Record<string, unknown>;
 }
+
+/** Failed, with attempts left. One that used them all keeps its last retry time, so the time alone says nothing. */
+const willRetry = and(
+  eq(agentWakeupRequests.status, 'failed'),
+  lt(agentWakeupRequests.attemptCount, agentWakeupRequests.maxAttempts),
+);
+
+/**
+ * Still to be done. Only one thing at a time works through these, so one that is
+ * marked as processing when somebody looks is one the app closed on.
+ */
+const isWaiting = inArray(agentWakeupRequests.status, ['pending', 'processing']);
 
 type AgentWakeupRequestsDb<TRunResult> = BaseSQLiteDatabase<'sync', TRunResult, Schema>;
 
@@ -110,7 +122,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
     },
 
     /**
-     * Return pending wakeup requests that are due to execute.
+     * Return the wakeup requests that are due to execute.
      */
     listPendingDue(companyId: string): AgentWakeupRequestRow[] {
       const now = Date.now();
@@ -120,7 +132,7 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
         .where(
           and(
             eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'pending'),
+            isWaiting,
             lte(agentWakeupRequests.scheduledFor, now),
           ),
         )
@@ -139,10 +151,8 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
         .where(
           and(
             eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'failed'),
-            isNotNull(agentWakeupRequests.completedAt),
-            gt(agentWakeupRequests.attemptCount, 0), // Has been attempted at least once
-            lte(agentWakeupRequests.nextRetryAt, now), // Retry time has passed
+            willRetry,
+            lte(agentWakeupRequests.nextRetryAt, now),
           ),
         )
         .orderBy(asc(agentWakeupRequests.nextRetryAt))
@@ -267,18 +277,27 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
       return retryDelay;
     },
 
-    /**
-     * Cancel a pending wakeup request.
-     */
+    /** Cancel a wakeup that is still ahead. One that has ended keeps how it ended. */
     cancel(id: string): void {
       const now = Date.now();
       db.update(agentWakeupRequests)
-        .set({
-          status: 'cancelled',
-          completedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(agentWakeupRequests.id, id))
+        .set({ status: 'cancelled', completedAt: now, updatedAt: now })
+        .where(and(eq(agentWakeupRequests.id, id), or(isWaiting, willRetry)))
+        .run();
+    },
+
+    /** Drop the work of a workspace whose time has come. What is still ahead stays. */
+    cancelDue(companyId: string): void {
+      const now = Date.now();
+      db.update(agentWakeupRequests)
+        .set({ status: 'cancelled', completedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(agentWakeupRequests.companyId, companyId),
+            lte(agentWakeupRequests.scheduledFor, now),
+            or(isWaiting, willRetry),
+          ),
+        )
         .run();
     },
 
@@ -299,25 +318,21 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
     },
 
     /**
-     * Return companies that currently have due wakeup work. The heartbeat
-     * loop uses this so it can stay repo-driven instead of depending on
-     * the broader companies table.
+     * The workspaces that have work due. An archived one starts nothing, and
+     * `cancelDue` drops what it missed when it is restored.
      */
     listCompaniesWithDueWork(): string[] {
       const now = Date.now();
       const rows = db
         .select({ companyId: agentWakeupRequests.companyId })
         .from(agentWakeupRequests)
+        .innerJoin(companies, eq(companies.id, agentWakeupRequests.companyId))
         .where(
-          or(
-            and(
-              eq(agentWakeupRequests.status, 'pending'),
-              lte(agentWakeupRequests.scheduledFor, now),
-            ),
-            and(
-              eq(agentWakeupRequests.status, 'failed'),
-              isNotNull(agentWakeupRequests.nextRetryAt),
-              lte(agentWakeupRequests.nextRetryAt, now),
+          and(
+            ne(companies.status, 'archived'),
+            or(
+              and(isWaiting, lte(agentWakeupRequests.scheduledFor, now)),
+              and(willRetry, lte(agentWakeupRequests.nextRetryAt, now)),
             ),
           ),
         )
@@ -334,51 +349,21 @@ export function createAgentWakeupRequestsRepo<TRunResult>(db: AgentWakeupRequest
       completed: number;
       failed: number;
     } {
-      const pending = db
-        .select()
-        .from(agentWakeupRequests)
-        .where(
-          and(
-            eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'pending'),
-          ),
-        )
-        .all().length;
-
-      const processing = db
-        .select()
-        .from(agentWakeupRequests)
-        .where(
-          and(
-            eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'processing'),
-          ),
-        )
-        .all().length;
-
-      const completed = db
-        .select()
-        .from(agentWakeupRequests)
-        .where(
-          and(
-            eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'completed'),
-          ),
-        )
-        .all().length;
-
-      const failed = db
-        .select()
-        .from(agentWakeupRequests)
-        .where(
-          and(
-            eq(agentWakeupRequests.companyId, companyId),
-            eq(agentWakeupRequests.status, 'failed'),
-          ),
-        )
-        .all().length;
-
-      return { pending, processing, completed, failed };
+      const totals = new Map(
+        db
+          .select({ status: agentWakeupRequests.status, total: count() })
+          .from(agentWakeupRequests)
+          .where(eq(agentWakeupRequests.companyId, companyId))
+          .groupBy(agentWakeupRequests.status)
+          .all()
+          .map((row) => [row.status, row.total]),
+      );
+      return {
+        pending: totals.get('pending') ?? 0,
+        processing: totals.get('processing') ?? 0,
+        completed: totals.get('completed') ?? 0,
+        failed: totals.get('failed') ?? 0,
+      };
     },
   };
   return impl;

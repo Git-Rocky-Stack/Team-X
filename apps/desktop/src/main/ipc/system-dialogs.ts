@@ -18,7 +18,11 @@
 
 import type { IpcMain } from 'electron';
 
-export const SYSTEM_DIALOG_CHANNELS = ['system.selectDirectory', 'system.selectGgufFile'] as const;
+export const SYSTEM_DIALOG_CHANNELS = [
+  'system.selectDirectory',
+  'system.selectGgufFile',
+  'system.selectFiles',
+] as const;
 
 /** The slice of Electron's `dialog.showOpenDialog` these handlers consume. */
 export type ShowOpenDialogFn = (
@@ -31,6 +35,7 @@ export interface SystemDialogDeps {
 
 const DEFAULT_DIRECTORY_TITLE = 'Select folder';
 const DEFAULT_GGUF_TITLE = 'Select a GGUF model file';
+const DEFAULT_FILES_TITLE = 'Select files';
 
 export function registerSystemDialogHandlers(ipc: IpcMain, deps: SystemDialogDeps): void {
   ipc.handle(
@@ -74,5 +79,17 @@ export function registerSystemDialogHandlers(ipc: IpcMain, deps: SystemDialogDep
         filePath: result.filePaths[0] ?? null,
       };
     },
+  );
+
+  ipc.handle(
+    'system.selectFiles',
+    async (
+      _event,
+      options?: { title?: string },
+    ): Promise<{ canceled: boolean; filePaths: string[] }> =>
+      deps.showOpenDialog({
+        title: options?.title ?? DEFAULT_FILES_TITLE,
+        properties: ['openFile', 'multiSelections'],
+      }),
   );
 }

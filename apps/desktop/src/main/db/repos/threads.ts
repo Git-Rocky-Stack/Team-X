@@ -15,23 +15,25 @@
  * see docs/plans/... Task 21 decision for the full rationale.
  */
 
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
 import type { Schema } from '../client.js';
-import { messages, threadMembers, threads } from '../schema.js';
+import { threadMembers, threads } from '../schema.js';
 
 export type ThreadRow = typeof threads.$inferSelect;
 export type ThreadMemberRow = typeof threadMembers.$inferSelect;
 
-export type ThreadKind = 'dm' | 'group' | 'meeting' | 'ticket' | 'broadcast';
+export type ThreadKind = 'dm' | 'group' | 'meeting' | 'ticket' | 'broadcast' | 'proactive';
 
 export interface CreateThreadInput {
   companyId: string;
   kind: ThreadKind;
   createdBy: string;
   subject?: string;
+  /** The ticket this is about, when it is not that ticket's own discussion. */
+  ticketId?: string;
 }
 
 export interface AddThreadMemberInput {
@@ -87,6 +89,7 @@ export function createThreadsRepo<TRunResult>(db: ThreadsDb<TRunResult>) {
           subject: input.subject ?? null,
           createdBy: input.createdBy,
           createdAt: Date.now(),
+          ticketId: input.ticketId ?? null,
         })
         .run();
       return id;
@@ -328,28 +331,42 @@ export function createThreadsRepo<TRunResult>(db: ThreadsDb<TRunResult>) {
      * from message history and project the repaired timestamp.
      */
     listByCompanyWithMembers(companyId: string): ThreadWithMembers[] {
-      const rows = db.select().from(threads).where(eq(threads.companyId, companyId)).all();
+      const ofCompany = eq(threads.companyId, companyId);
+      const rows = db
+        .select({
+          thread: threads,
+          // Plain names: drizzle leaves the table off a column here, and `id` would be the message's.
+          recoveredLastMessageAt: sql<number | null>`coalesce(threads.last_message_at, (
+            SELECT max(messages.created_at) FROM messages WHERE messages.thread_id = threads.id
+          ))`,
+        })
+        .from(threads)
+        .where(ofCompany)
+        .all();
+
+      const membersByThread = new Map<string, ThreadMemberRow[]>();
+      const members = db
+        .select()
+        .from(threadMembers)
+        .where(
+          inArray(
+            threadMembers.threadId,
+            db.select({ id: threads.id }).from(threads).where(ofCompany),
+          ),
+        )
+        .all();
+      for (const member of members) {
+        const known = membersByThread.get(member.threadId);
+        if (known) known.push(member);
+        else membersByThread.set(member.threadId, [member]);
+      }
 
       return rows
-        .map((row) => {
-          const latestMessage = db
-            .select({ createdAt: messages.createdAt })
-            .from(messages)
-            .where(eq(messages.threadId, row.id))
-            .orderBy(desc(messages.createdAt))
-            .limit(1)
-            .get();
-
-          return {
-            ...row,
-            lastMessageAt: row.lastMessageAt ?? latestMessage?.createdAt ?? null,
-            members: db
-              .select()
-              .from(threadMembers)
-              .where(eq(threadMembers.threadId, row.id))
-              .all(),
-          };
-        })
+        .map(({ thread, recoveredLastMessageAt }) => ({
+          ...thread,
+          lastMessageAt: recoveredLastMessageAt,
+          members: membersByThread.get(thread.id) ?? [],
+        }))
         .sort((a, b) => {
           const aRecency = a.lastMessageAt ?? Number.NEGATIVE_INFINITY;
           const bRecency = b.lastMessageAt ?? Number.NEGATIVE_INFINITY;

@@ -261,7 +261,7 @@ export interface LoopProviderToolDescriptor {
 // ---------------------------------------------------------------------------
 // Structured chat transcript.
 //
-// The loop maintains a CoreMessage-shaped history so a multi-turn tool
+// The loop maintains a structured history so a multi-turn tool
 // conversation round-trips cleanly to the provider. Each turn the model
 // emits a tool-call assistant message; the loop appends a tool-result
 // `tool` message; the provider's next call has the proper structure to
@@ -293,11 +293,6 @@ export interface LoopMessageToolResultPart {
   readonly result: string;
 }
 
-export type LoopMessageContentPart =
-  | LoopMessageTextPart
-  | LoopMessageToolCallPart
-  | LoopMessageToolResultPart;
-
 /**
  * Structured chat history element.
  *
@@ -307,7 +302,7 @@ export type LoopMessageContentPart =
  * - `tool` messages carry one or more `tool-result` parts answering the
  *   immediately preceding assistant tool-call message.
  *
- * The wrapper translates this to Vercel AI SDK `CoreMessage` shape at the
+ * The wrapper translates this to the AI SDK's message shape at the
  * provider boundary; tests that need a simple text history can pass
  * `{ role: 'user', content: '...' }` exactly as before.
  */
@@ -321,8 +316,6 @@ export type LoopMessage =
       readonly role: 'tool';
       readonly content: ReadonlyArray<LoopMessageToolResultPart>;
     };
-
-export type LoopMessageRole = LoopMessage['role'];
 
 export interface LoopProviderUsage {
   readonly promptTokens: number;
@@ -393,8 +386,13 @@ export interface LoopDeps {
   readonly maxSteps?: number;
   /** Default: 8000. Summed across all completions in the run. */
   readonly maxTokens?: number;
-  /** Default: 120_000 (120s). Wall-clock from start to terminal step. */
+  /** Default: 120_000 (120s). Working time from start to terminal step. */
   readonly timeoutMs?: number;
+  /**
+   * Awaited before every LLM call, so the caller can hold the run back while
+   * its workspace is paused. The wait does not count against `timeoutMs`.
+   */
+  readonly waitForTurn?: (signal: AbortSignal) => Promise<void>;
   /** Default: 30_000 per tool call. */
   readonly toolTimeoutMs?: number;
   /** Optional override for the system prompt prefix (before the tool list). */

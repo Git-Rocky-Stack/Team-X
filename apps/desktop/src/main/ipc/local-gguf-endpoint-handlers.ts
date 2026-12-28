@@ -13,17 +13,13 @@
  * contract the channel encodes, and returns the service promise directly.
  */
 
-import type { LocalGgufError, RemoteEndpoint } from '@team-x/shared-types';
+import type { RemoteEndpoint } from '@team-x/shared-types';
 import type { IpcMain } from 'electron';
 
-import type { EndpointService } from '../services/local-gguf/endpoint-service.js';
-
-/** Result of a localGguf.endpoint.test reachability probe. */
-export interface EndpointTestResult {
-  reachable: boolean;
-  latencyMs?: number;
-  error?: LocalGgufError;
-}
+import type {
+  EndpointService,
+  EndpointTestResult,
+} from '../services/local-gguf/endpoint-service.js';
 
 export const LOCAL_GGUF_ENDPOINT_CHANNELS = [
   'localGguf.endpoint.list',

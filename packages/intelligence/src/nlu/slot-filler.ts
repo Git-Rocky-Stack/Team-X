@@ -161,6 +161,15 @@ const MISSING_SLOT_PROMPTS: Record<string, string> = {
   query: 'What should I search for?',
 };
 
+/** What each resolved slot refers to, and what to ask when nothing matched. */
+const NOT_FOUND_PROMPTS: Record<string, { thing: string; question: string }> = {
+  employeeId: { thing: 'anyone', question: 'Who did you mean?' },
+  roleId: { thing: 'a role', question: 'Which role did you mean?' },
+  newLevel: { thing: 'a role', question: 'Which role did you mean?' },
+  ticketId: { thing: 'a ticket', question: 'What is its title?' },
+  meetingId: { thing: 'a meeting', question: 'Which meeting did you mean?' },
+};
+
 // `DESTRUCTIVE_INTENTS` is the canonical destructive set imported from
 // `./intent-classifier.js` — see its doc-comment for membership criteria.
 // It drives both this file's `needs_confirmation` routing AND the H7 elevated
@@ -259,7 +268,7 @@ function fillImpl(
       kind: 'needs_confirmation',
       intent: intent.intent,
       entities: flattened,
-      summary: buildSummary(intent.intent, flattened, resolved),
+      summary: buildSummary(intent.intent, resolved),
     };
   }
 
@@ -297,10 +306,14 @@ function notFoundSlot(canonicalKey: string, classifierValue: string | undefined)
   if (raw.length === 0) {
     return missingSlot(canonicalKey);
   }
+  const { thing, question } = NOT_FOUND_PROMPTS[canonicalKey] ?? {
+    thing: 'anything',
+    question: 'What did you mean?',
+  };
   return {
     kind: 'needs_clarification',
     missing: canonicalKey,
-    prompt: `I couldn't find anyone matching '${raw}'. Who did you mean?`,
+    prompt: `I couldn't find ${thing} matching "${raw}". ${question}`,
   };
 }
 
@@ -309,7 +322,7 @@ function ambiguousPrompt(canonicalKey: string, classifierValue: string | undefin
   if (raw.length === 0) {
     return MISSING_SLOT_PROMPTS[canonicalKey] ?? 'Which one?';
   }
-  return `Multiple matches for '${raw}'. Which one?`;
+  return `Multiple matches for "${raw}". Which one?`;
 }
 
 /**
@@ -372,48 +385,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // Summary builders for destructive-action confirmations
 // ---------------------------------------------------------------------------
 
-function resolvedFor(
-  resolved: ResolvedEntities,
-  canonicalKey: string,
-): ResolvedEntity<unknown> | undefined {
-  const aliasKey = SLOT_KEY_ALIASES[canonicalKey] ?? canonicalKey;
-  return resolved[aliasKey];
+/** The name of what a slot was resolved to, or undefined. Never its id. */
+function nameOf(resolved: ResolvedEntities, canonicalKey: string): string | undefined {
+  const value = uniqueValue(resolved[SLOT_KEY_ALIASES[canonicalKey] ?? canonicalKey]);
+  const role = isRecord(value) ? readString(value.frontmatter, 'name') : undefined;
+  return role ?? readString(value, 'name') ?? readString(value, 'title');
 }
 
-function buildSummary(
-  intent: IntentName,
-  flattened: Record<string, string>,
-  resolved: ResolvedEntities,
-): string {
+function buildSummary(intent: IntentName, resolved: ResolvedEntities): string {
+  const employee = nameOf(resolved, 'employeeId') ?? 'this employee';
   switch (intent) {
     case 'fire_employee': {
-      const emp = uniqueValue(resolvedFor(resolved, 'employeeId'));
-      const name = readString(emp, 'name') ?? flattened.employeeId ?? 'this employee';
-      const title = readString(emp, 'title');
-      return title ? `Fire ${name} (${title})?` : `Fire ${name}?`;
+      const jobTitle = readString(uniqueValue(resolved.employeeQuery), 'title');
+      return jobTitle ? `Fire ${employee} (${jobTitle})?` : `Fire ${employee}?`;
     }
     case 'close_ticket': {
-      const tk = uniqueValue(resolvedFor(resolved, 'ticketId'));
-      const id = readString(tk, 'id') ?? flattened.ticketId ?? '';
-      const title = readString(tk, 'title');
-      if (id && title) return `Close ticket #${id} '${title}'?`;
-      if (title) return `Close ticket '${title}'?`;
-      if (id) return `Close ticket #${id}?`;
-      return 'Close this ticket?';
+      const title = nameOf(resolved, 'ticketId');
+      return title ? `Close ticket "${title}"?` : 'Close this ticket?';
     }
     case 'end_meeting': {
-      const mt = uniqueValue(resolvedFor(resolved, 'meetingId'));
-      const title = readString(mt, 'title') ?? readString(mt, 'name');
-      if (title) return `End meeting '${title}'?`;
-      const id = readString(mt, 'id') ?? flattened.meetingId ?? '';
-      return id ? `End meeting ${id}?` : 'End this meeting?';
+      const title = nameOf(resolved, 'meetingId');
+      return title ? `End meeting "${title}"?` : 'End this meeting?';
     }
-    case 'promote_employee': {
-      const emp = uniqueValue(resolvedFor(resolved, 'employeeId'));
-      const name = readString(emp, 'name') ?? flattened.employeeId ?? 'this employee';
-      const level = flattened.newLevel ?? '(unspecified)';
-      return `Promote ${name} to level ${level}?`;
-    }
+    case 'promote_employee':
+      return `Promote ${employee} to ${nameOf(resolved, 'newLevel') ?? 'this role'}?`;
     default:
       // Should not reach here — DESTRUCTIVE_INTENTS is exhaustive — but
       // keep the fallback to satisfy the exhaustiveness checker.

@@ -86,6 +86,6 @@ export function pickStrategy(input: StrategyInput): StrategyResult {
   return {
     strategy: 'lean',
     slots: STRATEGY_SLOTS.lean,
-    reason: 'Conservative default — limited hardware or providers',
+    reason: 'Conservative default: limited hardware or providers',
   };
 }

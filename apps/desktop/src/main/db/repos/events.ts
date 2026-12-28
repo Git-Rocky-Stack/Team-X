@@ -26,7 +26,7 @@
  */
 
 import type { ActorKind } from '@team-x/shared-types';
-import { and, asc, desc, eq, gt, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, ne } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { nanoid } from 'nanoid';
 
@@ -130,11 +130,11 @@ export function createEventsRepo<TRunResult>(db: EventsDb<TRunResult>) {
      * `createdAt DESC`. Pass `cursor` (a createdAt timestamp) to fetch
      * events older than the last page's final entry.
      *
-     * Excludes `token.delta` events since they are high-frequency
-     * streaming noise that clutters the timeline.
+     * Leaves out `token.delta`: one reply streams hundreds of them, which
+     * would crowd everything else off the page.
      */
     listByCompany(companyId: string, cursor: number | undefined, limit: number): EventRow[] {
-      const conditions = [eq(events.companyId, companyId)];
+      const conditions = [eq(events.companyId, companyId), ne(events.eventType, 'token.delta')];
       if (cursor !== undefined) {
         conditions.push(lt(events.createdAt, cursor));
       }

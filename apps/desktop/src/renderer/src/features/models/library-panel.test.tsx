@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LibraryPanel } from './library-panel.js';
 
@@ -81,6 +81,7 @@ function makeBridge(
         setSystemPrompt: vi.fn().mockResolvedValue(QWEN),
         setChatTemplate: vi.fn().mockResolvedValue(QWEN),
         setAdvancedParams: vi.fn().mockResolvedValue({ modelId: 'm1' }),
+        getAdvancedParams: vi.fn().mockResolvedValue(null),
         resetAdvanced: vi.fn().mockResolvedValue({ modelId: 'm1' }),
         listBySourceType: vi.fn().mockResolvedValue([]),
       },
@@ -139,6 +140,20 @@ beforeEach(() => {
   });
 });
 
+describe('a model that arrives by itself', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shows up while the library is open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setBridge(makeBridge({ models: [] }));
+    mount();
+    await waitFor(() => expect(bridge.localGguf.library.list).toHaveBeenCalled());
+    bridge.localGguf.library.list.mockResolvedValue([QWEN]);
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(await screen.findByText(QWEN.displayName)).toBeInTheDocument();
+  });
+});
+
 describe('LibraryPanel — the model list', () => {
   it('lists each registered model by name', async () => {
     mount();
@@ -148,11 +163,9 @@ describe('LibraryPanel — the model list', () => {
   it('shows the parsed GGUF metadata', async () => {
     mount();
     await screen.findByText('Qwen3 8B Q4_K_M');
-    expect(screen.getByText('Q4_K_M')).toBeInTheDocument();
-    expect(screen.getByText(/qwen2/i)).toBeInTheDocument();
-    // Exact: the display name also contains "8B", so a loose pattern matches
-    // two nodes and proves nothing about the parameter-count tag.
-    expect(screen.getByText('8.0B')).toBeInTheDocument();
+    // Exact: the display name also contains "8B" and "Q4_K_M", so a loose
+    // pattern matches two nodes and proves nothing about the parsed line.
+    expect(screen.getByText('qwen2, Q4_K_M, 8.0B parameters, calls tools')).toBeInTheDocument();
   });
 
   it('renders a human file size rather than a raw byte count', async () => {
@@ -190,13 +203,15 @@ describe('LibraryPanel — the model list', () => {
     expect(await screen.findByText(/no models/i)).toBeInTheDocument();
   });
 
-  it('reports a failed load as a steady NO-GO fault', async () => {
+  it('reports a failed load as a steady fault with its reason', async () => {
     const b = makeBridge();
     b.localGguf.library.list = vi.fn().mockRejectedValue(new Error('database is locked'));
     setBridge(b);
     const { container } = mount();
 
-    expect((await screen.findAllByText('NO-GO')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('The model library could not be read')).toBeInTheDocument();
+    expect(screen.getByText('Database is locked')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(container.querySelector('.animate-lamp-blink')).toBeNull();
   });
 });
@@ -299,6 +314,28 @@ describe('LibraryPanel — per-model actions', () => {
     await waitFor(() => expect(bridge.localGguf.library.removeModel).toHaveBeenCalledWith('m1'));
   });
 
+  it.each([
+    ['load', /^load$/i, 'Not enough memory'],
+    ['remove', /^remove$/i, 'Model is in use'],
+  ])('says why it could not %s a model', async (action, name, reason) => {
+    const failure = vi.fn().mockRejectedValue(new Error(reason));
+    if (action === 'load') bridge.localGguf.pool.load = failure;
+    else bridge.localGguf.library.removeModel = failure;
+
+    const user = await openRowMenu(name);
+    if (action === 'remove') {
+      await user.click(screen.getByRole('button', { name: /^remove model$/i }));
+    }
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+  });
+
+  it('does not offer to load a model that is already loading', async () => {
+    setBridge(makeBridge({ models: [{ ...QWEN, status: 'loading' }] }));
+    mount();
+    await screen.findByText('Qwen3 8B Q4_K_M');
+    expect(screen.getByRole('button', { name: 'Load' })).toBeDisabled();
+  });
+
   it('opens the detail drawer for a model', async () => {
     const user = userEvent.setup();
     mount();
@@ -390,7 +427,7 @@ describe('LibraryPanel — watched folders', () => {
     await waitFor(() => expect(bridge.localGguf.library.removeFolder).toHaveBeenCalledWith('f1'));
   });
 
-  it('shows an unreachable folder as a settled NO-GO with its error', async () => {
+  it('shows an unreachable folder as a steady fault with its error', async () => {
     setBridge(
       makeBridge({
         folders: [{ ...FOLDER, status: 'unreachable', lastScanError: 'ENOENT: share offline' }],
@@ -399,7 +436,7 @@ describe('LibraryPanel — watched folders', () => {
     const { container } = mount();
 
     expect(await screen.findByText(/share offline/i)).toBeInTheDocument();
-    expect(screen.getAllByText('NO-GO').length).toBeGreaterThan(0);
+    expect(screen.getByText('Not found')).toBeInTheDocument();
     expect(container.querySelector('.animate-lamp-blink')).toBeNull();
   });
 

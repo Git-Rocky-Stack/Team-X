@@ -21,19 +21,42 @@ export interface SpawnServerOptions {
   mmap?: boolean;
   mlock?: boolean;
   readyTimeoutMs?: number;
+  /** Aborting before the server is ready kills it and rejects with the abort reason. */
+  signal?: AbortSignal;
   spawnFn?: typeof nodeSpawn;
   onLog?: (chunk: string, stream: 'stdout' | 'stderr') => void;
 }
 
-export interface ServerHandle {
-  port: number;
+export interface ServerProcess {
   pid: number;
-  baseUrl: string;
+  /** Resolves once the process has ended. Rejects with `ServerStillRunningError` when it does not. */
   stop: (signal?: 'SIGTERM' | 'SIGKILL') => Promise<void>;
+  /** Resolves when the process ends, whenever and for whatever reason. */
+  exited: Promise<void>;
+}
+
+/** A server that was told to stop and killed, and has not ended. It still holds its memory. */
+export class ServerStillRunningError extends Error {
+  constructor(public readonly server: ServerProcess) {
+    super(
+      `A local model server (process ${server.pid}) could not be stopped and still takes up memory. ` +
+        `End process ${server.pid} yourself, or try again.`,
+    );
+    this.name = 'ServerStillRunningError';
+  }
+}
+
+export interface ServerHandle extends ServerProcess {
+  port: number;
+  baseUrl: string;
   onCrash: (cb: (info: { exitCode: number | null; stderr: string }) => void) => void;
 }
 
 const DEFAULT_READY_TIMEOUT_MS = 60_000;
+/** How long a server may take to stop by itself before it is killed. */
+const STOP_GRACE_MS = 5_000;
+/** How long to wait for a killed process to go before giving up on it. */
+const KILL_WAIT_MS = 2_000;
 // Readiness-line union, validated against llama.cpp b9371 on real hardware
 // (docs/spikes/2026-05-27-S4-llama-server-lifecycle.md). b9371 emits
 // `srv  llama_server: model loaded` immediately followed by
@@ -48,13 +71,65 @@ const READY_LINE_REGEX =
 // uncapped buffer is an unbounded heap-growth (OOM) vector in the host process.
 const STDERR_RETAIN_BYTES = 65_536;
 
+/** Follows a process from its start, so that its end is never missed. */
+function followProcess(proc: ChildProcess): ServerProcess {
+  let wasTold = false;
+  let hasEnded = false;
+  const exited = new Promise<void>((resolve) => {
+    const end = () => {
+      hasEnded = true;
+      resolve();
+    };
+    proc.once('exit', end);
+    // An error that no signal of ours caused means that the process never started.
+    proc.once('error', () => {
+      if (!wasTold) end();
+    });
+  });
+
+  function kill(signal: 'SIGTERM' | 'SIGKILL'): void {
+    wasTold = true;
+    try {
+      proc.kill(signal);
+    } catch {
+      // It is gone, or it cannot be killed. Its exit tells which.
+    }
+  }
+
+  async function endsWithin(timeoutMs: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    await Promise.race([exited, timeout]);
+    clearTimeout(timer);
+    return hasEnded;
+  }
+
+  const server: ServerProcess = {
+    pid: proc.pid ?? -1,
+    exited,
+    async stop(signal = 'SIGTERM') {
+      if (hasEnded) return;
+      kill(signal);
+      if (await endsWithin(STOP_GRACE_MS)) return;
+      kill('SIGKILL');
+      if (await endsWithin(KILL_WAIT_MS)) return;
+      throw new ServerStillRunningError(server);
+    },
+  };
+  return server;
+}
+
 export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandle> {
+  opts.signal?.throwIfAborted();
   const spawnFn = opts.spawnFn ?? nodeSpawn;
   const args = buildArgs(opts);
 
   const proc = spawnFn(opts.binaryPath, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
   }) as ChildProcess;
+  const server = followProcess(proc);
 
   let stderrBuf = '';
   let stdoutBuf = '';
@@ -97,12 +172,19 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
     }
   });
 
-  await waitForReadyOrExit(
-    proc,
-    () => ready,
-    () => stderrBuf,
-    opts.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
-  );
+  try {
+    await waitForReadyOrExit(
+      proc,
+      () => ready,
+      () => stderrBuf,
+      opts.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
+      opts.signal,
+    );
+  } catch (error) {
+    // Too slow, or no longer wanted. A server that is still loading has nothing to finish.
+    await server.stop('SIGKILL');
+    throw error;
+  }
 
   if (proc.pid === undefined) {
     throw new ServerLifecycleError({
@@ -128,30 +210,12 @@ export async function spawnServer(opts: SpawnServerOptions): Promise<ServerHandl
   });
 
   return {
+    ...server,
     port: opts.port,
-    pid: proc.pid,
     baseUrl: `http://127.0.0.1:${opts.port}`,
-    async stop(signal = 'SIGTERM') {
+    stop(signal) {
       stopped = true;
-      // exitCode is null while process is running; non-null once exited.
-      // signalCode may also be non-null on signal termination.
-      // For injected fake procs in tests these may be undefined — treat undefined as null.
-      const exitCode = (proc as ChildProcess & { exitCode: number | null | undefined }).exitCode;
-      const signalCode = (proc as ChildProcess & { signalCode: string | null | undefined })
-        .signalCode;
-      if (exitCode != null || signalCode != null) return;
-      try {
-        proc.kill(signal);
-      } catch {
-        /* already dead */
-      }
-      await new Promise<void>((resolve) => {
-        // Re-check in case process exited between the guard above and here.
-        const ec = (proc as ChildProcess & { exitCode: number | null | undefined }).exitCode;
-        const sc = (proc as ChildProcess & { signalCode: string | null | undefined }).signalCode;
-        if (ec != null || sc != null) return resolve();
-        proc.once('exit', () => resolve());
-      });
+      return server.stop(signal);
     },
     onCrash(cb) {
       // Deliver immediately if the process already crashed before this
@@ -182,7 +246,9 @@ function buildArgs(opts: SpawnServerOptions): string[] {
     '-t',
     String(opts.nThreads),
   ];
-  if (opts.flashAttention) args.push('--flash-attn');
+  if (opts.flashAttention !== undefined) {
+    args.push('--flash-attn', opts.flashAttention ? 'on' : 'off');
+  }
   if (opts.mmap === false) args.push('--no-mmap');
   if (opts.mlock) args.push('--mlock');
   return args;
@@ -193,18 +259,21 @@ function buildArgs(opts: SpawnServerOptions): string[] {
  *   (a) isReady() returns true → resolves
  *   (b) proc emits 'error' (e.g. ENOENT — bad binary path) → rejects immediately
  *       with the spawn error, instead of waiting out the full timeout
- *   (c) proc emits 'exit' before ready → rejects with server-spawn-failed
- *       (unless the ready-line landed in the same tick — ready wins)
- *   (d) timeoutMs elapses without ready → kills proc, rejects
+ *   (c) proc emits 'exit' first → rejects with server-spawn-failed, also when
+ *       its ready line came just before: nobody can use a server that has ended
+ *   (d) timeoutMs elapses without ready → rejects
+ *   (e) `signal` aborts → rejects with the abort reason
+ * The caller ends a process that is left running.
  *
  * Timer/listener-leak safety: `settle()` runs once (guarded by `settled`),
- * clears BOTH timers, and removes the 'exit'/'error' listeners it registered.
+ * clears BOTH timers, and removes every listener it registered.
  */
 function waitForReadyOrExit(
   proc: ChildProcess,
   isReady: () => boolean,
   stderrSnap: () => string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -219,13 +288,14 @@ function waitForReadyOrExit(
       );
 
     const onExit = (code: number | null) => {
-      // Ready-line may have landed in the same tick as exit — ready wins.
-      if (isReady()) settle(() => resolve());
-      else settle(() => rejectSpawnFailed(code));
+      settle(() => rejectSpawnFailed(code));
     };
     const onError = (err: Error) => {
       // Spawn-level failure (ENOENT, EACCES). Surface it now, don't time out.
       settle(() => rejectSpawnFailed(null, err.message));
+    };
+    const onAbort = () => {
+      settle(() => reject(signal?.reason));
     };
 
     const settle = (fn: () => void) => {
@@ -235,25 +305,20 @@ function waitForReadyOrExit(
       clearTimeout(timeoutHandle);
       proc.removeListener('exit', onExit);
       proc.removeListener('error', onError);
+      signal?.removeEventListener('abort', onAbort);
       fn();
     };
 
     proc.on('exit', onExit);
     proc.on('error', onError);
+    signal?.addEventListener('abort', onAbort);
 
     const interval = setInterval(() => {
       if (isReady()) settle(() => resolve());
     }, 50);
 
     const timeoutHandle = setTimeout(() => {
-      settle(() => {
-        try {
-          proc.kill('SIGKILL');
-        } catch {
-          /* already dead */
-        }
-        rejectSpawnFailed(null);
-      });
+      settle(() => rejectSpawnFailed(null));
     }, timeoutMs);
   });
 }

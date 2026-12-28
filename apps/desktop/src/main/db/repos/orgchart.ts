@@ -138,7 +138,7 @@ export function createOrgEdgesRepo<TRunResult>(db: OrgEdgesDb<TRunResult>) {
         // write into.
         if (input.managerId === input.reportId) {
           throw new Error(
-            `[org-edges] setManager: would create cycle — ${input.managerId} cannot manage itself (self-edge)`,
+            `[org-edges] setManager: would create cycle: ${input.managerId} cannot manage itself (self-edge)`,
           );
         }
         const visited = new Set<string>();
@@ -146,12 +146,12 @@ export function createOrgEdgesRepo<TRunResult>(db: OrgEdgesDb<TRunResult>) {
         for (let depth = 0; depth < MAX_CHAIN_DEPTH; depth++) {
           if (current === input.reportId) {
             throw new Error(
-              `[org-edges] setManager: would create cycle — ${input.managerId} already reports (directly or transitively) to ${input.reportId}`,
+              `[org-edges] setManager: would create cycle: ${input.managerId} already reports (directly or transitively) to ${input.reportId}`,
             );
           }
           if (visited.has(current)) {
             throw new Error(
-              `[org-edges] setManager: would create cycle — pre-existing cycle detected at ${current}`,
+              `[org-edges] setManager: would create cycle: pre-existing cycle detected at ${current}`,
             );
           }
           visited.add(current);
@@ -165,7 +165,7 @@ export function createOrgEdgesRepo<TRunResult>(db: OrgEdgesDb<TRunResult>) {
         }
         if (visited.size >= MAX_CHAIN_DEPTH) {
           throw new Error(
-            `[org-edges] setManager: would create cycle — chain exceeds MAX_CHAIN_DEPTH=${MAX_CHAIN_DEPTH}`,
+            `[org-edges] setManager: would create cycle: chain exceeds MAX_CHAIN_DEPTH=${MAX_CHAIN_DEPTH}`,
           );
         }
 

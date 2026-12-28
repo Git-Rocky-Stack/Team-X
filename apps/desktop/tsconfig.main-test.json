@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.main.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "rootDir": "../..",
+    "tsBuildInfoFile": "./out/tsconfig.main-test.tsbuildinfo"
+  },
+  "include": ["src/main/**/*", "src/preload/**/*", "test/**/*"],
+  "exclude": []
+}

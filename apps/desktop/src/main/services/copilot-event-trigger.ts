@@ -7,14 +7,12 @@
  *
  *   1. Signals (locked by Phase 5 §8.5):
  *        - meeting.ended
- *        - ticket.closed        (future-ready — not in today's EventType union)
+ *        - ticket.closed
  *        - goal.progressChanged (future-ready — not in today's EventType union)
  *        - agentic.failed + payload.reason is a budget reason
  *
- *      The two "future-ready" signals have no producer in the codebase
- *      today; the trigger listens anyway so the wiring is ready the day
- *      the upstream events are added. Harmless — a subscription that
- *      never receives an event is zero-cost.
+ *      Nothing emits `goal.progressChanged` yet. The trigger listens for it
+ *      so that it works from the day something does.
  *
  *      "Budget reason" is NOT the string 'budget_exhausted'. That is the
  *      run STATUS (`LoopStatus`). `finishRun` in `agentic-loop-service.ts`
@@ -48,7 +46,7 @@
 import type { LoopErrorReason, LoopStatus } from '@team-x/intelligence';
 import type { CopilotAnalyzedReason, DashboardEvent } from '@team-x/shared-types';
 
-import type { CopilotAnalyzerTickResult } from './copilot-analyzer-service.js';
+import type { CopilotAnalyzerTickResult } from './copilot-analyzer-types.js';
 
 export interface CopilotEventTriggerBus {
   subscribe(listener: (event: DashboardEvent) => void): () => void;
@@ -88,7 +86,7 @@ export interface CopilotEventTrigger {
   triggerAnalysis(companyId: string, reason: CopilotAnalyzedReason): void;
 }
 
-export const DEFAULT_DEBOUNCE_MS = 30_000;
+const DEFAULT_DEBOUNCE_MS = 30_000;
 
 /**
  * Signal-type → analyzer reason mapping. The `agentic.failed` signal
@@ -214,9 +212,3 @@ export function createCopilotEventTrigger(deps: CopilotEventTriggerDeps): Copilo
 
   return { start, stop, triggerAnalysis };
 }
-
-/** Exposed for tests only — NEVER depend on this from production code. */
-export const __TEST_INTERNALS__ = {
-  DEFAULT_DEBOUNCE_MS,
-  SIGNAL_TYPES,
-} as const;

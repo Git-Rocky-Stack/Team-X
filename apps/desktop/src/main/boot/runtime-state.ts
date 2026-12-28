@@ -13,22 +13,26 @@
 
 import type { HeartbeatService } from '../orchestrator/heartbeat-service.js';
 import type { Orchestrator } from '../orchestrator/index.js';
-import type { AgenticLoopService } from '../services/agentic-loop-service.js';
+import type { AgenticLoopService } from '../services/agentic-loop-types.js';
 import type { createApprovalInboxService } from '../services/approval-inbox-service.js';
 import type { createBudgetGovernanceService } from '../services/budget-governance-service.js';
-import type { CommandService } from '../services/command-service.js';
-import type { CopilotAnalyzerService } from '../services/copilot-analyzer-service.js';
+import type { CommandService } from '../services/command-types.js';
+import type { CopilotAnalyzerService } from '../services/copilot-analyzer-types.js';
 import type { CopilotEventTrigger } from '../services/copilot-event-trigger.js';
 import type { CopilotEventWindow } from '../services/copilot-event-window.js';
 import type { HfService } from '../services/local-gguf/hf-service.js';
 import type { LibraryService } from '../services/local-gguf/library-service.js';
 import type { PoolService } from '../services/local-gguf/pool-service.js';
+import type { RuntimeService } from '../services/local-gguf/runtime-service.js';
 import type { McpHost } from '../services/mcp-host.js';
+import type { ModelCallGate } from '../services/model-call-gate.js';
 import type { ProactiveTriggerService } from '../services/proactive-trigger-service.js';
 import type { RoutineService } from '../services/routine-service.js';
 
 export interface RuntimeState {
   orchestrator: Orchestrator | null;
+  /** Keeps budget pauses current: an approval listener and a timer for the new month. */
+  companyPausesInstance: { stop: () => void } | null;
   unregisterIpc: (() => void) | null;
   mcpHostInstance: McpHost | null;
   ragIndexerInstance: { stop: () => void } | null;
@@ -56,6 +60,8 @@ export interface RuntimeState {
    * tear-down handles and to stay safe during early-crash cleanup.
    */
   agenticLoopServiceInstance: AgenticLoopService | null;
+  /** The last look before a model is called outside an agent turn. A quit closes it first. */
+  modelCallGateInstance: ModelCallGate | null;
   /**
    * Copilot analyzer (M33 T4) — periodic + event-triggered scheduler
    * producing proactive insights for each company. Observes the
@@ -82,6 +88,8 @@ export interface RuntimeState {
    * before the SQLite handle closes.
    */
   poolServiceInstance: PoolService | null;
+  /** Its GPU probe runs in the background after boot and writes what it found. */
+  localGgufRuntimeInstance: RuntimeService | null;
   /**
    * Local GGUF library service (v3.3.0 Phase 3). Held at module scope so the
    * will-quit handler can `dispose()` its live chokidar folder watchers and
@@ -100,6 +108,7 @@ export interface RuntimeState {
 
 export const runtime: RuntimeState = {
   orchestrator: null,
+  companyPausesInstance: null,
   unregisterIpc: null,
   mcpHostInstance: null,
   ragIndexerInstance: null,
@@ -107,6 +116,7 @@ export const runtime: RuntimeState = {
   commandServiceInstance: null,
   heartbeatServiceInstance: null,
   agenticLoopServiceInstance: null,
+  modelCallGateInstance: null,
   copilotAnalyzerServiceInstance: null,
   proactiveTriggerServiceInstance: null,
   routineServiceInstance: null,
@@ -114,6 +124,7 @@ export const runtime: RuntimeState = {
   approvalInboxServiceInstance: null,
   copilotEventTriggerInstance: null,
   poolServiceInstance: null,
+  localGgufRuntimeInstance: null,
   libraryServiceInstance: null,
   hfServiceInstance: null,
 };

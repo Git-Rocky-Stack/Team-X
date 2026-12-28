@@ -16,6 +16,7 @@
 import type { Employee } from '@team-x/shared-types';
 
 import type { EmployeeLiveState } from '@/store/app-store.js';
+import type { Turns } from '@/store/turns.js';
 
 /** Number of the given employees whose live state is currently `thinking`. */
 export function countThinking(
@@ -35,4 +36,10 @@ export function countIdle(
   employeeLive: Record<string, EmployeeLiveState>,
 ): number {
   return employees.length - countThinking(employees, employeeLive);
+}
+
+/** Turns the given employees are on right now. One person can have several. */
+export function countRuns(employees: Employee[], turns: Turns): number {
+  const roster = new Set(employees.map((employee) => employee.id));
+  return Object.values(turns).filter((turn) => roster.has(turn.employeeId)).length;
 }

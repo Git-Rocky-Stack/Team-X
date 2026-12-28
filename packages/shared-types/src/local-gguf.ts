@@ -174,18 +174,6 @@ export type LocalGgufError =
   | { kind: 'pool-full'; current: number; max: number }
   | { kind: 'context-too-large'; requested: number; max: number };
 
-/**
- * Structural type guard. Confirms an unknown value is shaped like a
- * LocalGgufError (object with a string `kind`). Does NOT enforce that
- * `kind` is one of the declared variants — that's TypeScript's job at
- * compile time. Useful at IPC + JSON deserialization boundaries.
- */
-export function isLocalGgufError(value: unknown): value is LocalGgufError {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as { kind?: unknown };
-  return typeof v.kind === 'string';
-}
-
 // ---------------------------------------------------------------------------
 // Hugging Face Hub browser types
 // ---------------------------------------------------------------------------
@@ -255,6 +243,8 @@ export interface LocalGgufApi {
     scanFolder(id: string): Promise<{ addedCount: number; removedCount: number }>;
     setSystemPrompt(id: string, prompt: string | null): Promise<LocalModel>;
     setChatTemplate(id: string, template: string | null): Promise<LocalModel>;
+    /** The tuning saved for a model, or null when all of it is automatic. */
+    getAdvancedParams(id: string): Promise<AdvancedParams | null>;
     setAdvancedParams(id: string, params: Partial<AdvancedParams>): Promise<AdvancedParams>;
     /**
      * Clear the user's advanced-params override for `id`, then return the

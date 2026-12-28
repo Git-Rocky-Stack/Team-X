@@ -6,7 +6,6 @@ import {
   resetDashboardLayout,
   resolveDashboardLayout,
   setDashboardPanelVisibility,
-  visiblePrimaryPanelCount,
   withDashboardLayoutInCompanySettings,
 } from './dashboard-layout.js';
 
@@ -59,10 +58,5 @@ describe('dashboard-layout', () => {
         showEmployeeQueues: true,
       },
     });
-  });
-
-  it('counts visible primary panels after resolution', () => {
-    expect(visiblePrimaryPanelCount({ agentRuns: true, employeeQueues: false })).toBe(1);
-    expect(visiblePrimaryPanelCount({ agentRuns: false, employeeQueues: false })).toBe(0);
   });
 });

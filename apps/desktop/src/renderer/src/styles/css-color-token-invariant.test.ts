@@ -5,18 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Design-system invariant: a CSS custom property defined as a FULL color value
- * (`#hex` or `rgb()/rgba()`) must never be wrapped in `hsl()`.
- *
- * `hsl(var(--token))` only resolves when `--token` is an HSL channel triplet
- * (e.g. `0 0% 15%`, the shadcn convention). When `--token` is already a complete
- * color — `--hairline: rgba(255,255,255,0.08)`, `--display-fg: #b3b3b3` — the
- * declaration becomes `hsl(rgba(...))` / `hsl(#hex)`, which is invalid CSS. The
- * browser silently drops it and the element falls back to an inherited value
- * (e.g. an intended hairline border renders as `border-border`, dim phosphor
- * text renders at full platinum). The Phase-1/2 shell uses the correct bare
- * `[var(--token)]` form; this test locks that convention in for every later
- * sweep so the regression cannot return.
+ * A CSS custom property that holds a whole colour (`#hex` or `rgb()`) must not
+ * be wrapped in `rgb()` or `hsl()` again: `rgb(var(--hairline))` is invalid, and
+ * the browser drops it without a word. Only channel tokens (`--foreground: 18 20
+ * 23`) take a wrapper.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +49,7 @@ describe('CSS color-token invariant', () => {
     // If the parser regressed and collected nothing, the offender scan below
     // would pass for the wrong reason. Anchor it on tokens we know are full
     // colors so a broken parser fails loudly here instead.
-    for (const expected of ['hairline', 'display-fg', 'void', 'armed-edge', 'armed-soft']) {
+    for (const expected of ['hairline', 'chassis', 'plate-top', 'tray']) {
       expect(
         tokens.has(expected),
         `expected '${expected}' to be parsed as a full-color token`,
@@ -66,9 +58,9 @@ describe('CSS color-token invariant', () => {
     expect(tokens.size).toBeGreaterThan(10);
   });
 
-  it('never wraps a full-color token in hsl() anywhere in renderer src', () => {
+  it('never wraps a full-color token in rgb() or hsl()', () => {
     const alternation = [...tokens].join('|');
-    const offenderRe = new RegExp(`hsl\\(var\\(--(${alternation})\\)`, 'g');
+    const offenderRe = new RegExp(`(?:rgb|hsl)a?\\(\\s*var\\(--(${alternation})\\)`, 'g');
 
     const offenders: string[] = [];
     for (const file of collectSourceFiles(srcRoot)) {
@@ -76,13 +68,13 @@ describe('CSS color-token invariant', () => {
       const content = readFileSync(file, 'utf8');
       for (const hit of content.matchAll(offenderRe)) {
         const token = hit[1] ?? 'unknown';
-        offenders.push(`${relative(srcRoot, file)} → hsl(var(--${token}))`);
+        offenders.push(`${relative(srcRoot, file)} wraps var(--${token})`);
       }
     }
 
     expect(
       offenders,
-      `Full-color CSS tokens must use bare var(--token), not hsl(var(--token)):\n${offenders.join('\n')}`,
+      `Full-color tokens take a bare var(--token):\n${offenders.join('\n')}`,
     ).toEqual([]);
   });
 });

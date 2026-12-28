@@ -41,7 +41,7 @@ production code is written:
    variants.
 
 The spike ships two artifacts: a pure-Node lifecycle harness at
-[`scripts/spike-S4/lifecycle-test.mjs`](../../scripts/spike-S4/lifecycle-test.mjs)
+`scripts/spike-S4/lifecycle-test.mjs` (removed since; in git history)
 and the [hardware runbook](./S4-hardware-runbook.md) Rocky executes on his
 rigs to fill the measurement cells in this writeup. The harness is real,
 not a stub — it spawns a real `llama-server` against a real GGUF, hits

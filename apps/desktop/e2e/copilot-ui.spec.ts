@@ -15,7 +15,7 @@
  *      rows to feed `buildAnalysisPrompt`.
  *   4. Force a manual analyzer tick via `copilot.configure` so at
  *      least one insight row exists before the UI renders.
- *   5. Click the Sparkles toolbar button (`data-copilot-toolbar-toggle`)
+ *   5. Click the top-bar Copilot key (`data-copilot-toolbar-toggle`)
  *      → assert the sidebar sheet mounts and the insight card is
  *      visible via `data-copilot-insight-id`.
  *   6. Click the dismiss `X` on the card → assert the card leaves the
@@ -187,11 +187,11 @@ test.describe('Team-X Phase 5 — M34 copilot UI', () => {
     expect(tickResult.insightsGenerated).toBeGreaterThanOrEqual(1);
     log(`tick generated ${tickResult.insightsGenerated} insight(s)`);
 
-    // --- 4. Open the sidebar via the toolbar Sparkles button -------------
+    // --- 4. Open the sidebar via the top-bar Copilot key -------------
     const toolbarToggle = window.locator('[data-copilot-toolbar-toggle]');
     await expect(toolbarToggle).toBeVisible();
     await toolbarToggle.click();
-    log('clicked toolbar Sparkles — sidebar should mount');
+    log('clicked top-bar Copilot key — sidebar should mount');
 
     // The Sheet renders inside a Radix portal; its content carries
     // `data-copilot-sidebar-root` so the spec can scope all locators.

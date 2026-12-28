@@ -6,6 +6,7 @@
  */
 
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 
 import type { TeamXDb } from './client.js';
 
@@ -19,4 +20,9 @@ import type { TeamXDb } from './client.js';
  */
 export function runMigrations(db: TeamXDb, migrationsFolder: string): void {
   migrate(db, { migrationsFolder });
+}
+
+/** The newest migration this version has. A database records it as `created_at`. */
+export function newestMigrationTime(migrationsFolder: string): number {
+  return Math.max(...readMigrationFiles({ migrationsFolder }).map((file) => file.folderMillis));
 }

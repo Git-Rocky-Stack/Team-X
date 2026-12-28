@@ -1,8 +1,10 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * McpHost unit tests — exercises the singleton MCP connection pool's
@@ -59,11 +61,42 @@ vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
   }),
 }));
 
+type RemoteFetch = (url: string | URL) => Promise<Response>;
+
+const { remoteTransports, remoteFetches, HttpError } = vi.hoisted(() => ({
+  remoteTransports: [] as string[],
+  remoteFetches: [] as RemoteFetch[],
+  HttpError: class extends Error {
+    constructor(readonly code: number) {
+      super(`HTTP ${code}`);
+    }
+  },
+}));
 vi.mock('@modelcontextprotocol/sdk/client/sse.js', () => ({
-  SSEClientTransport: vi.fn(),
+  SSEClientTransport: vi.fn(function (this: object, url: URL, options: { fetch: RemoteFetch }) {
+    remoteTransports.push(`sse ${url.href}`);
+    remoteFetches.push(options.fetch);
+  }),
+}));
+vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
+  StreamableHTTPClientTransport: vi.fn(function (
+    this: object,
+    url: URL,
+    options: { fetch: RemoteFetch },
+  ) {
+    remoteTransports.push(`http ${url.href}`);
+    remoteFetches.push(options.fetch);
+  }),
+  StreamableHTTPError: HttpError,
 }));
 
-import { type McpHostDeps, type McpServerConfig, createMcpHost } from './mcp-host.js';
+import { present } from '../test-utils/present.js';
+
+import {
+  type McpHostDeps,
+  type McpServerConfig,
+  createMcpHost as createRealMcpHost,
+} from './mcp-host.js';
 import type { McpExecutableAllowlist } from './mcp-security.js';
 
 // ---------------------------------------------------------------------------
@@ -90,19 +123,25 @@ afterAll(() => {
 // Helpers
 // ---------------------------------------------------------------------------
 
+type McpServersRepo = McpHostDeps['mcpServersRepo'];
+type ToolCallsRepo = McpHostDeps['toolCallsRepo'];
+
 function makeFakeRepos() {
   const toolCallsCreated: unknown[] = [];
+  const mcpServersRepo = {
+    listEnabled: vi.fn<McpServersRepo['listEnabled']>(() => []),
+    updateHealth: vi.fn<McpServersRepo['updateHealth']>(),
+  };
+  const toolCallsRepo = {
+    create: vi.fn<ToolCallsRepo['create']>((input) => {
+      toolCallsCreated.push(input);
+      return 'tc-1';
+    }),
+  };
   return {
-    mcpServersRepo: {
-      listEnabled: vi.fn().mockReturnValue([]),
-      updateHealth: vi.fn(),
-    } as unknown as McpHostDeps['mcpServersRepo'],
-    toolCallsRepo: {
-      create: vi.fn((input: unknown) => {
-        toolCallsCreated.push(input);
-        return 'tc-1';
-      }),
-    } as unknown as McpHostDeps['toolCallsRepo'],
+    // The host calls only these methods of the two repos.
+    mcpServersRepo: mcpServersRepo as typeof mcpServersRepo & McpServersRepo,
+    toolCallsRepo: toolCallsRepo as typeof toolCallsRepo & ToolCallsRepo,
     toolCallsCreated,
   };
 }
@@ -120,6 +159,10 @@ function makeAllowlist(entries?: { command: string; sha256?: string }[]): McpExe
   const list = entries ?? [{ command: fakeBinaryPath }];
   return { entries: () => list };
 }
+
+type HostDeps = Omit<McpHostDeps, 'isLocalOnly'> & Partial<Pick<McpHostDeps, 'isLocalOnly'>>;
+
+const createMcpHost = (deps: HostDeps) => createRealMcpHost({ isLocalOnly: () => false, ...deps });
 
 const SERVER_CONFIG: McpServerConfig = {
   id: 'srv-1',
@@ -225,6 +268,127 @@ describe('McpHost', () => {
       await host.shutdown();
       expect(host.listServers()).toHaveLength(0);
       expect(mockClose).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('a server on the web', () => {
+    const connect = async (url: string, isLocalOnly = () => false) => {
+      remoteTransports.length = 0;
+      remoteFetches.length = 0;
+      const host = createMcpHost({ ...makeFakeRepos(), bus: makeFakeBus(), isLocalOnly });
+      const config = { ...SERVER_CONFIG, transport: 'sse' as const };
+      await host.connectToServer({ ...config, configJson: JSON.stringify({ url }) });
+      return host;
+    };
+
+    it('is spoken to over HTTP, or over SSE when its address says so', async () => {
+      await connect('https://mcp.example.test/mcp');
+      expect(remoteTransports).toEqual(['http https://mcp.example.test/mcp']);
+      await connect('https://mcp.example.test/sse');
+      expect(remoteTransports).toEqual(['sse https://mcp.example.test/sse']);
+    });
+
+    it('is tried over SSE when it does not know the newer way', async () => {
+      mockConnect.mockRejectedValueOnce(new HttpError(405));
+      const host = await connect('https://mcp.example.test/events');
+      expect(remoteTransports).toEqual([
+        'http https://mcp.example.test/events',
+        'sse https://mcp.example.test/events',
+      ]);
+      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(host.listServers()).toHaveLength(1);
+    });
+
+    it('is not tried twice when it is down or refuses the caller', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      for (const error of [new HttpError(503), new HttpError(401), new Error('fetch failed')]) {
+        mockConnect.mockRejectedValueOnce(error);
+        await expect(connect('https://mcp.example.test/mcp')).rejects.toBe(error);
+        expect(remoteTransports).toHaveLength(1);
+      }
+      logged.mockRestore();
+    });
+
+    describe('under Local Only', () => {
+      const TOOL = { name: 'look_up', inputSchema: { type: 'object' } };
+      let localOnly: boolean;
+      const globalFetch = vi.fn(async () => new Response('from the web'));
+
+      beforeEach(() => {
+        localOnly = false;
+        mockListTools.mockResolvedValue({ tools: [TOOL] });
+        globalFetch.mockClear();
+        vi.stubGlobal('fetch', globalFetch);
+      });
+
+      afterEach(() => {
+        mockListTools.mockResolvedValue({ tools: [] });
+        vi.unstubAllGlobals();
+      });
+
+      it('is not asked anything from the moment the tier changes', async () => {
+        await connect('https://mcp.example.test/mcp', () => localOnly);
+        const [request] = remoteFetches;
+        await expect(request?.('https://mcp.example.test/mcp')).resolves.toBeInstanceOf(Response);
+
+        localOnly = true;
+
+        await expect(request?.('https://mcp.example.test/mcp')).rejects.toThrow(
+          'Team-X is set to Local Only, and mcp.example.test is not on your network.',
+        );
+        expect(globalFetch).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not offer its tools', async () => {
+        const host = await connect('https://mcp.example.test/mcp', () => localOnly);
+        expect(host.listTools('company-A')).toEqual([TOOL]);
+        expect(host.findServerForTool('look_up', 'company-A')).toBe('srv-1');
+
+        localOnly = true;
+
+        expect(host.listTools('company-A')).toEqual([]);
+        expect(host.findServerForTool('look_up', 'company-A')).toBeNull();
+      });
+
+      it('still works when it is on this network', async () => {
+        localOnly = true;
+        const server = createServer((_request, response) => response.end('from the desk'));
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        try {
+          const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+          const host = await connect(url, () => localOnly);
+
+          expect(host.listTools('company-A')).toEqual([TOOL]);
+          const answer = await remoteFetches[0]?.(url);
+          expect(await answer?.text()).toBe('from the desk');
+          expect(globalFetch).not.toHaveBeenCalled();
+        } finally {
+          server.close();
+        }
+      });
+    });
+  });
+
+  describe('a server that fails while connecting', () => {
+    it('is not left running, and the first error is the one reported', async () => {
+      const { mcpServersRepo, toolCallsRepo } = makeFakeRepos();
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockListTools.mockRejectedValueOnce(new Error('tools/list failed'));
+      mockClose.mockRejectedValueOnce(new Error('already gone'));
+
+      const host = createMcpHost({
+        mcpServersRepo,
+        toolCallsRepo,
+        bus: makeFakeBus(),
+        userDataDir,
+        executableAllowlist: makeAllowlist(),
+      });
+
+      await expect(host.connectToServer(SERVER_CONFIG)).rejects.toThrow('tools/list failed');
+      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(host.listServers()).toHaveLength(0);
+      expect(logged).toHaveBeenCalledTimes(2);
+      logged.mockRestore();
     });
   });
 
@@ -355,6 +519,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: ['read_file'],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
@@ -390,6 +555,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: ['read_file'],
+        isPathAllowed: () => true,
       });
 
       expect(bus.emit).toHaveBeenCalledWith(
@@ -413,6 +579,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: ['write_file', 'list_dir'],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
@@ -433,6 +600,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(true);
@@ -452,6 +620,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: ['read_file', 'write_file'],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(true);
@@ -470,10 +639,32 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: ['read_file'],
         toolsDenied: ['read_file'],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
       expect(result.status).toBe('denied');
+    });
+
+    it('refuses a file call that leaves the allowed folders', async () => {
+      const { host, repos } = await setupHostWithTool();
+
+      const result = await host.callTool({
+        companyId: 'company-1',
+        serverId: 'srv-1',
+        toolName: 'read_file',
+        toolArgs: { path: 'C:/Users/Ada/.ssh/id_ed25519' },
+        runId: 'run-1',
+        employeeId: 'emp-1',
+        toolsAllowed: ['filesystem.read'],
+        toolsDenied: [],
+        isPathAllowed: (path) => path.startsWith('C:/Users/Ada/Documents'),
+      });
+
+      expect(result).toMatchObject({ success: false, status: 'denied' });
+      expect(result.error).toContain('.ssh');
+      expect(mockCallTool).not.toHaveBeenCalled();
+      expect(repos.toolCallsRepo.create).toHaveBeenCalledTimes(1);
     });
 
     it('returns error when server is not connected', async () => {
@@ -488,6 +679,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.success).toBe(false);
@@ -508,14 +700,54 @@ describe('McpHost', () => {
         employeeId: 'emp-7',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(repos.toolCallsRepo.create).toHaveBeenCalledTimes(1);
-      const recorded = repos.toolCallsRepo.create.mock.calls[0]?.[0] as Record<string, unknown>;
+      const recorded = present(repos.toolCallsRepo.create.mock.calls[0]?.[0], 'the recorded call');
       expect(recorded.runId).toBe('run-42');
       expect(recorded.toolName).toBe('read_file');
       expect(recorded.mcpServerId).toBe('srv-1');
       expect(recorded.status).toBe('success');
+    });
+
+    it('records a failure the tool reports about itself, in its own words', async () => {
+      const { host, repos } = await setupHostWithTool();
+      mockCallTool.mockResolvedValueOnce({
+        isError: true,
+        content: [
+          { type: 'text', text: 'No such file: plan.md' },
+          { type: 'image', data: '', mimeType: 'image/png' },
+          { type: 'text', text: 'Try list_directory.' },
+        ],
+      });
+      const args = {
+        companyId: 'co-1',
+        serverId: 'srv-1',
+        toolName: 'read_file',
+        toolArgs: {},
+        runId: 'run-1',
+        employeeId: 'emp-1',
+        toolsAllowed: [],
+        toolsDenied: [],
+        isPathAllowed: () => true,
+      };
+
+      await expect(host.callTool(args)).resolves.toMatchObject({
+        success: false,
+        status: 'error',
+        error: 'No such file: plan.md\nTry list_directory.',
+      });
+      expect(repos.toolCallsCreated.at(-1)).toMatchObject({
+        status: 'error',
+        error: 'No such file: plan.md\nTry list_directory.',
+      });
+
+      mockCallTool.mockResolvedValueOnce({ isError: true, content: [] });
+      await expect(host.callTool(args)).resolves.toMatchObject({
+        success: false,
+        error: "Tool 'read_file' failed without saying why.",
+      });
     });
 
     it('measures latency for successful tool calls', async () => {
@@ -548,6 +780,7 @@ describe('McpHost', () => {
         employeeId: 'emp-1',
         toolsAllowed: [],
         toolsDenied: [],
+        isPathAllowed: () => true,
       });
 
       expect(result.latencyMs).toBe(250);
@@ -566,6 +799,7 @@ describe('McpHost', () => {
           configJson: JSON.stringify({ command: fakeBinaryPath }),
           enabled: true,
           lastHealth: null,
+          installedAt: 1,
         },
         {
           id: 's2',
@@ -575,6 +809,7 @@ describe('McpHost', () => {
           configJson: JSON.stringify({ command: fakeBinaryPath }),
           enabled: true,
           lastHealth: null,
+          installedAt: 1,
         },
       ]);
       mockListTools.mockResolvedValue({ tools: [] });
@@ -602,6 +837,7 @@ describe('McpHost', () => {
           configJson: JSON.stringify({ command: fakeBinaryPath }),
           enabled: true,
           lastHealth: null,
+          installedAt: 1,
         },
         {
           id: 's2',
@@ -611,6 +847,7 @@ describe('McpHost', () => {
           configJson: JSON.stringify({ command: fakeBinaryPath }),
           enabled: true,
           lastHealth: null,
+          installedAt: 1,
         },
       ]);
 

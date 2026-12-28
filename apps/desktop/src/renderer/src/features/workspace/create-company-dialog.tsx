@@ -1,9 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { Company, CompanyTemplateSummary } from '@team-x/shared-types';
-import { Building2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 
-import { chooserCapBase, chooserCapFocus } from './chooser-cap.js';
+import { WorkspaceIdentityFields, WorkspaceThemeField } from './workspace-fields.js';
+import {
+  NO_FIELD_ERRORS,
+  type WorkspaceTheme,
+  slugTakenError,
+  suggestSlug,
+  validateWorkspace,
+} from './workspace-rules.js';
 
 import { Button } from '@/components/ui/button.js';
 import {
@@ -14,492 +20,251 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
-import { Input } from '@/components/ui/input.js';
-import { Label } from '@/components/ui/label.js';
+import { Field } from '@/components/ui/field.js';
+import { FormError } from '@/components/ui/form-error.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { RadioPads } from '@/components/ui/radio-pads.js';
 import {
   useCompanyTemplatePreview,
   useCompanyTemplates,
   useImportCompanyPackage,
 } from '@/hooks/use-company-portability.js';
 import { useCreateCompany } from '@/hooks/use-create-company.js';
-import { cn } from '@/lib/utils.js';
+import { errorMessage } from '@/lib/errors.js';
+import { plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
 
-/**
- * Phase 5.6 M-D step (b) — `CreateCompanyDialog`.
- *
- * Wires the workspace create flow end-to-end. Per Rocky's iron-rule
- * directive (no disabled "Soon" placeholders, no deferred corner-
- * cutting — documented in the 2026-04-19 ground-zero audit remediation
- * section), the dialog is a full ship: name + slug + theme fields,
- * client-side validation mirroring the M-C step b handler contract,
- * auto-slug suggestion from name with a dirty-flag opt-out, submit
- * path to `companies.create` + `setCompanyId` flip on success.
- *
- * Validation mirrors the main-side handler contract exactly so a
- * server-side rejection is a genuine edge case (duplicate slug
- * under concurrency) rather than a trivial typo the client could
- * have caught:
- *   - name: trimmed, non-empty, ≤120 chars.
- *   - slug: `/^[a-z0-9][a-z0-9-]{0,62}$/` (lowercase alphanumerics +
- *     hyphen, 1–63 chars, no leading hyphen).
- *   - theme: optional, one of `'dark' | 'light'` when supplied.
- *   - settings: optional; omitted in step (b) — step (c)
- *     CompanySettings panel surfaces the mcp_configs_json /
- *     provider_prefs_json / max_concurrent_agents editors.
- *
- * Success path:
- *   - `setCompanyId(result.companyId)` flips the active workspace so
- *     the switcher + every downstream view re-scope immediately.
- *   - Dialog closes.
- *   - No toast — matches the existing HireDialog convention (the
- *     switcher re-render itself is the visual confirmation). A
- *     repo-wide toast infrastructure does not exist today; adding it
- *     is a future cross-cutting concern, not a step (b) scope.
- *
- * Error path:
- *   - Duplicate slug → handler re-wraps as `slug "X" is already in
- *     use`. Renderer pattern-matches the message and surfaces it as
- *     an inline field error on the slug input without closing the
- *     dialog, so the user can correct and resubmit.
- *   - Other errors → inline generic error row under the footer; user
- *     can retry.
- *
- * Anchors stable `data-create-company-*` selectors across the 5 F10
- * states (loading during submit / field-error / duplicate-slug-error /
- * generic-error / disabled-submit) for the step (g) E2E spec.
- */
+type CreateMode = 'blank' | 'template';
+
+const MODES: readonly { value: CreateMode; label: string }[] = [
+  { value: 'blank', label: 'Blank workspace' },
+  { value: 'template', label: 'From a template' },
+];
+
 interface CreateCompanyDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-// Matches the main-side handler contract in `apps/desktop/src/main/ipc/
-// handlers.ts companiesCreate`. Changing either side in isolation
-// would introduce a client/server validation gap.
-const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const MAX_NAME_LENGTH = 120;
-
-type ThemeChoice = 'dark' | 'light';
-type CreateCompanyMode = 'blank' | 'template';
-
-const selectClass =
-  'well-input flex h-10 w-full rounded-control px-3 py-2 text-body focus-visible:outline-none';
-
-function suggestSlug(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 63);
+export function CreateCompanyDialog({ open, onOpenChange }: CreateCompanyDialogProps) {
+  // Mounted per opening, so every workspace starts from an empty form.
+  return open ? <CreateCompanyForm onOpenChange={onOpenChange} /> : null;
 }
 
-export function CreateCompanyDialog({ open, onOpenChange }: CreateCompanyDialogProps) {
-  const [mode, setMode] = useState<CreateCompanyMode>('blank');
-  const [name, setName] = useState('');
-  const [nameDirty, setNameDirty] = useState(false);
-  const [slug, setSlug] = useState('');
-  const [slugDirty, setSlugDirty] = useState(false);
-  const [selectedTemplatePath, setSelectedTemplatePath] = useState('');
-  const [theme, setTheme] = useState<ThemeChoice>('dark');
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [slugError, setSlugError] = useState<string | null>(null);
+function CreateCompanyForm({ onOpenChange }: Pick<CreateCompanyDialogProps, 'onOpenChange'>) {
+  const [mode, setMode] = useState<CreateMode>('blank');
+  /** Null until typed: a suggestion fills the field until then. */
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [typedSlug, setTypedSlug] = useState<string | null>(null);
+  const [templatePath, setTemplatePath] = useState('');
+  const [theme, setTheme] = useState<WorkspaceTheme>('dark');
+  const [fieldErrors, setFieldErrors] = useState(NO_FIELD_ERRORS);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const setCompanyId = useAppStore((s) => s.setCompanyId);
   const queryClient = useQueryClient();
-  const createMutation = useCreateCompany();
-  const importMutation = useImportCompanyPackage();
+  const createCompany = useCreateCompany();
+  const importPackage = useImportCompanyPackage();
   const templatesQuery = useCompanyTemplates();
-  const templates = useMemo(() => templatesQuery.data ?? [], [templatesQuery.data]);
-  const selectedTemplate =
-    templates.find((template) => template.packagePath === selectedTemplatePath) ??
-    templates[0] ??
-    null;
-  const templatePreview = useCompanyTemplatePreview(
-    mode === 'template' ? (selectedTemplate?.packagePath ?? null) : null,
-  );
+  const templates = templatesQuery.data ?? [];
+  const template =
+    mode === 'template'
+      ? (templates.find((entry) => entry.packagePath === templatePath) ?? templates[0] ?? null)
+      : null;
+  const preview = useCompanyTemplatePreview(template?.packagePath ?? null);
 
-  // Auto-suggest slug from name UNTIL the user manually edits the slug
-  // field, matching the standard create-flow UX convention. Once the
-  // user touches the slug, `slugDirty` latches and typing in the name
-  // no longer overwrites the user's custom slug.
-  useEffect(() => {
-    if (slugDirty) return;
-    setSlug(suggestSlug(name));
-  }, [name, slugDirty]);
+  const suggestion = template ? preview.data : undefined;
+  const name = typedName ?? suggestion?.suggestedCompanyName ?? '';
+  const slug =
+    typedSlug ?? (typedName === null && suggestion ? suggestion.suggestedSlug : suggestSlug(name));
 
-  useEffect(() => {
-    if (mode !== 'template') return;
-    if (selectedTemplatePath || templates.length === 0) return;
-    setSelectedTemplatePath(templates[0]?.packagePath ?? '');
-  }, [mode, selectedTemplatePath, templates]);
+  const pending = createCompany.isPending || importPackage.isPending;
+  const canSubmit =
+    name.trim().length > 0 && slug.length > 0 && (mode === 'blank' || template !== null);
 
-  useEffect(() => {
-    if (mode !== 'template' || !templatePreview.data) return;
-    if (!nameDirty) setName(templatePreview.data.suggestedCompanyName);
-    if (!slugDirty) setSlug(templatePreview.data.suggestedSlug);
-  }, [mode, nameDirty, slugDirty, templatePreview.data]);
-
-  function reset() {
-    setMode('blank');
-    setName('');
-    setNameDirty(false);
-    setSlug('');
-    setSlugDirty(false);
-    setSelectedTemplatePath('');
-    setTheme('dark');
-    setNameError(null);
-    setSlugError(null);
-    setSubmitError(null);
-    createMutation.reset();
-    importMutation.reset();
-  }
-
-  function handleOpenChange(nextOpen: boolean) {
-    if (!nextOpen) reset();
-    onOpenChange(nextOpen);
-  }
-
-  function validate(): boolean {
-    let valid = true;
-    const trimmedName = name.trim();
-    if (trimmedName.length === 0) {
-      setNameError('Name is required.');
-      valid = false;
-    } else if (trimmedName.length > MAX_NAME_LENGTH) {
-      setNameError(`Name must be ${MAX_NAME_LENGTH} characters or fewer.`);
-      valid = false;
-    } else {
-      setNameError(null);
+  async function create(): Promise<Company> {
+    const identity = { name: name.trim(), slug };
+    if (!template) {
+      const { companyId } = await createCompany.mutateAsync({ ...identity, theme });
+      return {
+        ...identity,
+        id: companyId,
+        status: 'running',
+        icon: null,
+        theme,
+        createdAt: Date.now(),
+        settings: { theme },
+      };
     }
-
-    if (!SLUG_REGEX.test(slug)) {
-      setSlugError('Slug must be 1–63 chars, lowercase letters/digits/hyphens, no leading hyphen.');
-      valid = false;
-    } else {
-      setSlugError(null);
-    }
-
-    setSubmitError(null);
-    return valid;
+    const { companyId, manifest } = await importPackage.mutateAsync({
+      ...identity,
+      packagePath: template.packagePath,
+    });
+    return {
+      ...identity,
+      id: companyId,
+      status: 'running',
+      icon: template.company.icon ?? null,
+      theme: template.company.theme,
+      createdAt: Date.now(),
+      workspaceOriginId: manifest.workspaceOriginId,
+      companyOriginId: manifest.companyOriginId,
+      settings: template.company.settings,
+    };
   }
 
-  function handleSubmit() {
-    if (createMutation.isPending || importMutation.isPending) return;
-    if (!validate()) return;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (pending || !canSubmit) return;
+    const invalid = validateWorkspace(name, slug);
+    setFieldErrors(invalid ?? NO_FIELD_ERRORS);
+    setSubmitError(null);
+    if (invalid) return;
 
-    const trimmedName = name.trim();
-    const nextSlug = slug;
-    const onSuccess = async (result: { companyId: string }, createdCompany: Company) => {
-      queryClient.setQueryData<Company[]>(['companies'], (current = []) => {
-        if (current.some((company) => company.id === createdCompany.id)) return current;
-        return [...current, createdCompany];
-      });
-
-      try {
-        await queryClient.invalidateQueries({ queryKey: ['companies'] });
-        await queryClient.invalidateQueries({ queryKey: ['company-templates'] });
-      } finally {
-        setCompanyId(result.companyId);
-        reset();
-        onOpenChange(false);
-      }
-    };
-    const onError = (err: unknown, fallback: string) => {
-      const message = err instanceof Error ? err.message : String(err);
-      if (/slug\s+["']?.*["']?\s+is already in use/i.test(message)) {
-        setSlugError('A workspace with this slug already exists.');
-        return;
-      }
-      setSubmitError(message || fallback);
-    };
-
-    if (mode === 'template') {
-      if (!selectedTemplate) {
-        setSubmitError('Choose a template before creating a workspace.');
-        return;
-      }
-      importMutation.mutate(
-        {
-          packagePath: selectedTemplate.packagePath,
-          name: trimmedName,
-          slug: nextSlug,
-        },
-        {
-          onSuccess: async (result) => {
-            const createdCompany: Company = {
-              id: result.companyId,
-              name: trimmedName,
-              slug: nextSlug,
-              status: 'running',
-              icon: selectedTemplate.company.icon ?? null,
-              theme: selectedTemplate.company.theme,
-              createdAt: Date.now(),
-              workspaceOriginId: result.manifest.workspaceOriginId,
-              companyOriginId: result.manifest.companyOriginId,
-              settings: selectedTemplate.company.settings,
-            };
-            await onSuccess(result, createdCompany);
-          },
-          onError: (err) => onError(err, 'Failed to create workspace from template.'),
-        },
-      );
+    let company: Company;
+    try {
+      company = await create();
+    } catch (error) {
+      const message = errorMessage(error, 'The workspace was not created.');
+      const taken = slugTakenError(message);
+      if (taken) setFieldErrors({ name: null, slug: taken });
+      else setSubmitError(message);
       return;
     }
 
-    createMutation.mutate(
-      { name: trimmedName, slug: nextSlug, theme },
-      {
-        onSuccess: async (result, variables) => {
-          const createdCompany: Company = {
-            id: result.companyId,
-            name: variables.name,
-            slug: variables.slug,
-            status: 'running',
-            icon: null,
-            theme:
-              variables.theme === 'light' || variables.theme === 'dark' ? variables.theme : 'dark',
-            createdAt: Date.now(),
-            settings:
-              variables.theme === 'light' || variables.theme === 'dark'
-                ? { theme: variables.theme }
-                : {},
-          };
-          await onSuccess(result, createdCompany);
-        },
-        onError: (err) => onError(err, 'Failed to create workspace.'),
-      },
+    // The list has to hold the workspace before it becomes the open one.
+    queryClient.setQueryData<Company[]>(['companies'], (current = []) =>
+      current.some((entry) => entry.id === company.id) ? current : [...current, company],
     );
+    setCompanyId(company.id);
+    onOpenChange(false);
+    queryClient.invalidateQueries({ queryKey: ['companies'] });
+    queryClient.invalidateQueries({ queryKey: ['company-templates'] });
   }
 
-  const submitDisabled =
-    createMutation.isPending ||
-    importMutation.isPending ||
-    name.trim().length === 0 ||
-    slug.length === 0 ||
-    (mode === 'template' && !selectedTemplate);
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg" data-create-company-dialog="">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-primary" />
-            Create workspace
-          </DialogTitle>
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent
+        showClose={false}
+        className="max-h-[88vh] max-w-xl grid-rows-[auto_minmax(0,1fr)]"
+        data-create-company-dialog=""
+      >
+        <DialogHeader className="pr-0">
+          <DialogTitle>Create workspace</DialogTitle>
           <DialogDescription>
-            Spin up a new Strategia workspace. The system-agent and system-copilot are provisioned
-            automatically so the workspace is usable on first open.
+            One company with its own people, work and files. It opens as soon as it exists.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4 py-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="create-company-mode">Workspace source</Label>
-            <select
-              id="create-company-mode"
-              value={mode}
-              onChange={(event) => {
-                setMode(event.target.value as CreateCompanyMode);
-                setSubmitError(null);
-              }}
-              className={selectClass}
-              data-create-company-mode=""
-            >
-              <option value="blank">Blank Workspace</option>
-              <option value="template">From Template</option>
-            </select>
-          </div>
+        <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">
+          <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto p-1">
+            <div data-create-company-mode={mode}>
+              <RadioPads
+                label="Start with"
+                options={MODES}
+                value={mode}
+                onChange={(next) => {
+                  setMode(next);
+                  setSubmitError(null);
+                }}
+              />
+            </div>
 
-          {mode === 'template' ? (
-            <div className="well space-y-3 rounded-control p-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="create-company-template">Template</Label>
-                <select
+            {mode === 'template' ? (
+              <Field label="Template" htmlFor="create-company-template">
+                <NativeSelect
                   id="create-company-template"
-                  value={selectedTemplate?.packagePath ?? ''}
-                  onChange={(event) => setSelectedTemplatePath(event.target.value)}
-                  className={selectClass}
-                  disabled={templatesQuery.isLoading || templates.length === 0}
+                  value={template?.packagePath ?? ''}
+                  onChange={(event) => setTemplatePath(event.target.value)}
+                  disabled={templates.length === 0}
                   data-create-company-template=""
                 >
-                  {templates.length === 0 ? (
-                    <option value="">No templates available</option>
-                  ) : (
-                    templates.map((template) => (
-                      <option key={template.packagePath} value={template.packagePath}>
-                        {template.company.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              {templatesQuery.isLoading ? (
-                <p className="text-caption text-muted-foreground">Loading template library...</p>
-              ) : templatesQuery.isError ? (
-                <p className="text-caption text-destructive">Failed to load local templates.</p>
-              ) : selectedTemplate ? (
-                <TemplatePreviewCard
-                  template={selectedTemplate}
-                  warnings={templatePreview.data?.warnings ?? []}
+                  {templates.length === 0 ? <option value="">No templates</option> : null}
+                  {templates.map((entry) => (
+                    <option key={entry.packagePath} value={entry.packagePath}>
+                      {entry.company.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <TemplateNote
+                  template={template}
+                  loading={templatesQuery.isLoading}
+                  error={templatesQuery.error ?? preview.error}
+                  warnings={preview.data?.warnings ?? []}
                 />
-              ) : (
-                <p className="text-caption text-muted-foreground">
-                  Save a workspace as a template from Settings &gt; Portability &amp; Templates to
-                  unlock this flow.
-                </p>
-              )}
-            </div>
-          ) : null}
+              </Field>
+            ) : null}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="create-company-name">Workspace name</Label>
-            <Input
-              id="create-company-name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (!nameDirty) setNameDirty(true);
-              }}
-              placeholder="e.g. Dynasty-X"
-              maxLength={MAX_NAME_LENGTH + 20}
-              aria-invalid={nameError !== null}
-              aria-describedby={nameError ? 'create-company-name-error' : undefined}
-              data-create-company-field="name"
-            />
-            {nameError ? (
-              <p
-                id="create-company-name-error"
-                className="text-caption text-destructive"
-                data-create-company-error="name"
-              >
-                {nameError}
-              </p>
+            <div className="grid grid-cols-2 gap-4">
+              <WorkspaceIdentityFields
+                form="create-company"
+                name={name}
+                slug={slug}
+                errors={fieldErrors}
+                onNameChange={setTypedName}
+                onSlugChange={setTypedSlug}
+              />
+            </div>
+
+            {mode === 'blank' ? (
+              <WorkspaceThemeField form="create-company" value={theme} onChange={setTheme} />
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="create-company-slug">
-              Slug
-              <span className="ml-1 font-normal text-muted-foreground/70">
-                (URL-safe identifier — auto-suggested from name)
-              </span>
-            </Label>
-            <Input
-              id="create-company-slug"
-              value={slug}
-              onChange={(e) => {
-                setSlug(e.target.value);
-                if (!slugDirty) setSlugDirty(true);
-              }}
-              placeholder="e.g. dynasty-x"
-              maxLength={80}
-              aria-invalid={slugError !== null}
-              aria-describedby={slugError ? 'create-company-slug-error' : undefined}
-              data-create-company-field="slug"
-            />
-            {slugError ? (
-              <p
-                id="create-company-slug-error"
-                className="text-caption text-destructive"
-                data-create-company-error="slug"
-              >
-                {slugError}
-              </p>
-            ) : null}
+          <div data-create-company-error={submitError ? 'submit' : undefined}>
+            <FormError error={submitError} />
           </div>
-
-          {mode === 'blank' ? (
-            <fieldset className="space-y-1.5 border-0 p-0">
-              <legend className="text-label text-muted-foreground">Theme</legend>
-              <div className="flex gap-2">
-                {(['dark', 'light'] as ThemeChoice[]).map((choice) => {
-                  const isSelected = theme === choice;
-                  return (
-                    <label
-                      key={choice}
-                      data-create-company-theme={choice}
-                      className={cn(chooserCapBase, chooserCapFocus, isSelected && 'cap-select')}
-                    >
-                      <input
-                        type="radio"
-                        name="create-company-theme"
-                        value={choice}
-                        checked={isSelected}
-                        onChange={() => setTheme(choice)}
-                        className="sr-only"
-                      />
-                      <span>{choice}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ) : (
-            <div className="well rounded-control px-3 py-2 text-caption text-[var(--display-fg)]">
-              Theme and baseline settings come from the selected template. You can adjust them in
-              Company Settings after creation.
-            </div>
-          )}
-        </div>
-
-        {submitError ? (
-          <p className="text-caption text-destructive" data-create-company-error="submit">
-            {submitError}
-          </p>
-        ) : null}
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => handleOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={submitDisabled}
-            data-create-company-submit=""
-            variant="default"
-          >
-            {createMutation.isPending || importMutation.isPending
-              ? mode === 'template'
-                ? 'Creating from template...'
-                : 'Creating...'
-              : mode === 'template'
-                ? 'Create from template'
-                : 'Create workspace'}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button variant="outline" size="sm" type="button" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              type="submit"
+              disabled={!canSubmit || pending}
+              data-create-company-submit=""
+            >
+              {pending ? 'Creating…' : 'Create workspace'}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-function TemplatePreviewCard({
-  template,
-  warnings,
-}: {
-  template: CompanyTemplateSummary;
-  warnings: string[];
-}) {
+interface TemplateNoteProps {
+  template: CompanyTemplateSummary | null;
+  loading: boolean;
+  error: unknown;
+  warnings: readonly string[];
+}
+
+/** What the chosen template brings with it, or why there is none to choose. */
+function TemplateNote({ template, loading, error, warnings }: TemplateNoteProps) {
+  if (error) return <FormError error={error} />;
+  if (!template) {
+    return (
+      <p className="text-caption text-muted-foreground">
+        {loading
+          ? 'Loading templates.'
+          : 'To make one, save a workspace as a template in Settings, Data.'}
+      </p>
+    );
+  }
   return (
-    <div className="well rounded-control px-3 py-3">
-      <div>
-        <div className="text-body-strong text-foreground">{template.company.name}</div>
-        <div className="text-caption text-muted-foreground">
-          {template.employeeCount} employees · {template.runtimeProfileCount} runtimes ·{' '}
-          {template.routineCount} routines · {template.extensionCount} extensions
-        </div>
-      </div>
-      {warnings.length > 0 && (
-        <div className="mt-3 space-y-1">
-          {warnings.slice(0, 2).map((warning) => (
-            <p key={warning} className="text-caption text-muted-foreground">
-              {warning}
-            </p>
-          ))}
-        </div>
-      )}
+    <div className="space-y-1 text-caption text-muted-foreground">
+      <p>
+        Brings {plural(template.employeeCount, 'employee')},{' '}
+        {plural(template.runtimeProfileCount, 'runtime')},{' '}
+        {plural(template.routineCount, 'routine')} and{' '}
+        {plural(template.extensionCount, 'extension')}, with its own finish and settings.
+      </p>
+      {warnings.map((warning) => (
+        <p key={warning} className="text-hold">
+          {warning}
+        </p>
+      ))}
     </div>
   );
 }

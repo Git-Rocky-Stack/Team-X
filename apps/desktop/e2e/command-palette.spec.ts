@@ -10,7 +10,7 @@
  *   2. Typing "hire a senior frontend engineer" runs the canned
  *      classifier, resolves roleQuery to an existing role, the slot
  *      filler returns `ready` (hire is non-destructive), the intent
- *      chip reads "Hire Employee", and the role entity chip is
+ *      chip reads "Hire employee", and the role entity chip is
  *      visible.
  *   3. Pressing Enter fires `command.execute`, the palette closes,
  *      and the new employee appears in the sidenav Team list.
@@ -155,8 +155,8 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     // cold React Query + the canned classifier + resolver + slot-filler.
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
     await expect(intentChip).toBeVisible({ timeout: 10_000 });
-    await expect(intentChip).toHaveAccessibleName(/Hire Employee/);
-    log('intent chip = Hire Employee');
+    await expect(intentChip).toHaveAccessibleName(/Hire employee/);
+    log('intent chip = Hire employee');
 
     // Role entity chip — label is "Entity <key>: <value>". The canned
     // table maps "hire a senior frontend engineer" → roleQuery: "Growth

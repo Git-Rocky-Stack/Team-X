@@ -1,57 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  type AdvancedParams,
-  type GpuBackend,
-  type GpuInventory,
-  type LocalGgufError,
-  type LocalGgufRuntimeSettings,
-  type LocalModel,
-  type ModelStatus,
-  type RemoteEndpoint,
-  type SourceType,
-  type WatchFolder,
-  isLocalGgufError,
+import type {
+  AdvancedParams,
+  GpuBackend,
+  GpuInventory,
+  LocalGgufError,
+  LocalGgufRuntimeSettings,
+  LocalModel,
+  ModelStatus,
+  RemoteEndpoint,
+  SourceType,
+  WatchFolder,
 } from './local-gguf.js';
-
-describe('isLocalGgufError', () => {
-  it('returns true for any LocalGgufError variant', () => {
-    const variants: LocalGgufError[] = [
-      { kind: 'binary-not-found', backend: 'cuda', path: '/nope' },
-      { kind: 'binary-unsupported', backend: 'rocm', osVersion: 'Windows 7' },
-      { kind: 'gpu-probe-failed', reason: 'nvidia-smi missing' },
-      { kind: 'oom-predicted', requiredMb: 9000, availableMb: 4000 },
-      { kind: 'oom-runtime', lastStderr: 'CUDA OOM' },
-      { kind: 'gguf-parse-failed', path: '/x.gguf', reason: 'EOF' },
-      { kind: 'gguf-corrupt', path: '/x.gguf' },
-      { kind: 'server-spawn-failed', exitCode: 1, stderr: 'no model' },
-      { kind: 'server-crashed', pid: 1234, exitCode: null, stderr: 'sigsegv' },
-      { kind: 'port-exhausted' },
-      { kind: 'source-unreachable', path: '//NAS/models' },
-      { kind: 'hf-download-failed', repo: 'a/b', file: 'c.gguf', httpStatus: 500, body: 'oops' },
-      { kind: 'hf-rate-limited', retryAfterS: 60 },
-      { kind: 'endpoint-unreachable', url: 'http://x:1234' },
-      { kind: 'endpoint-auth-failed', url: 'http://x:1234' },
-      { kind: 'pool-full', current: 1, max: 1 },
-      { kind: 'context-too-large', requested: 99999, max: 4096 },
-    ];
-    for (const v of variants) {
-      expect(isLocalGgufError(v)).toBe(true);
-    }
-  });
-
-  it('returns false for non-error values', () => {
-    expect(isLocalGgufError(null)).toBe(false);
-    expect(isLocalGgufError(undefined)).toBe(false);
-    expect(isLocalGgufError('error')).toBe(false);
-    expect(isLocalGgufError(42)).toBe(false);
-    expect(isLocalGgufError({})).toBe(false);
-    expect(isLocalGgufError({ kind: 42 })).toBe(false);
-    // Any non-empty (or empty) string `kind` passes the structural check;
-    // spec-level validity of the discriminant is enforced by TypeScript.
-    expect(isLocalGgufError({ kind: '' })).toBe(true);
-  });
-});
 
 describe('LocalGgufError kind exhaustiveness', () => {
   // Compile-time exhaustiveness check — if a new variant is added to

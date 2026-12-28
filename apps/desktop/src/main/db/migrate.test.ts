@@ -16,7 +16,8 @@ vi.mock('drizzle-orm/better-sqlite3/migrator', () => ({
   migrate: migrateMock,
 }));
 
-import { runMigrations } from './migrate.js';
+import { newestMigrationTime, runMigrations } from './migrate.js';
+import { makeTestDb, migrationsFolder } from './test-helpers.js';
 
 describe('db/migrate', () => {
   beforeEach(() => {
@@ -30,6 +31,13 @@ describe('db/migrate', () => {
     expect(migrateMock).toHaveBeenCalledWith(fakeDb, {
       migrationsFolder: '/abs/path/to/migrations',
     });
+  });
+
+  it('knows the time that an up-to-date database has recorded last', async () => {
+    const { raw, close } = await makeTestDb();
+    const [result] = raw.exec('select max(created_at) from __drizzle_migrations');
+    close();
+    expect(newestMigrationTime(migrationsFolder)).toBe(Number(result?.values[0]?.[0]));
   });
 
   it('propagates errors from drizzle migrate unchanged', () => {

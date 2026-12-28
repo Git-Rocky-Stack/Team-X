@@ -1,40 +1,13 @@
-/**
- * Pure helpers for the Copilot UI (Phase 5 — M34).
- *
- * Extracted from `copilot-insight-card.tsx`, `copilot-sidebar.tsx`, and
- * `copilot-dashboard-widget.tsx` so unit tests can cover the logic
- * without DOM/jsdom infrastructure. Mirrors the step-card-narrow.ts
- * pattern established in M32 T6.
- *
- * All functions in this module are pure: no React, no IPC, no side
- * effects. Determinism allows exhaustive test coverage with trivial
- * fixtures.
- */
-
 import type { CopilotCategory, CopilotInsight, CopilotSeverity } from '@team-x/shared-types';
 
-// ---------------------------------------------------------------------------
-// Severity rank + sort comparator
-// ---------------------------------------------------------------------------
-
-/**
- * Rank used by the sidebar feed and dashboard widget — lower is shown
- * first. Critical insights float above warning; warning above info.
- */
+/** Lower is shown first. */
 export const SEVERITY_RANK: Record<CopilotSeverity, number> = {
   critical: 0,
   warning: 1,
   info: 2,
 };
 
-/**
- * Stable comparator: first by severity rank (critical > warning >
- * info), then by `createdAt` descending (newest within a bucket wins).
- *
- * Input is copied before sorting so callers can pass React Query-owned
- * arrays without mutating the cache. O(n log n) and safe to call every
- * render because `useMemo` already gates the call-sites.
- */
+/** Most severe first, newest first within a severity. Copies, so a cached array is never reordered. */
 export function sortBySeverity<T extends Pick<CopilotInsight, 'severity' | 'createdAt'>>(
   insights: readonly T[],
 ): T[] {
@@ -45,18 +18,9 @@ export function sortBySeverity<T extends Pick<CopilotInsight, 'severity' | 'crea
   });
 }
 
-// ---------------------------------------------------------------------------
-// Action entity parsing
-// ---------------------------------------------------------------------------
-
 /**
- * Insights store their `actionEntities` as a JSON string so the wire
- * stays JSON-safe. The renderer unpacks at dispatch time with
- * defensive parsing — malformed JSON, null, non-objects, and arrays
- * all degrade gracefully to the empty map. We only accept
- * string-valued entries because the downstream `command.execute`
- * contract (`IpcExecuteRequest.entities: Record<string, string>`)
- * rejects anything else.
+ * Entities travel as a JSON string. `command.execute` accepts only string
+ * values, so anything malformed or of another type is left out.
  */
 export function parseActionEntities(raw: string | null): Record<string, string> {
   if (!raw) return {};
@@ -78,17 +42,9 @@ export function parseActionEntities(raw: string | null): Record<string, string> 
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Dashboard widget cap
-// ---------------------------------------------------------------------------
-
-/** The dashboard widget always shows at most this many insights. */
+/** Insights the dashboard shows; the rest are in the drawer. */
 export const DASHBOARD_CAP = 3;
 
-/**
- * Project a sorted list into `(topN, hasMore)` for the dashboard
- * widget footer. Single-pass slice.
- */
 export function pickDashboardTopN<T>(
   sorted: readonly T[],
   cap: number = DASHBOARD_CAP,
@@ -101,14 +57,10 @@ export function pickDashboardTopN<T>(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Feedback weighting labels
-// ---------------------------------------------------------------------------
-
-const CATEGORY_LABELS: Record<CopilotCategory, string> = {
+export const COPILOT_CATEGORY_LABEL: Record<CopilotCategory, string> = {
   operational: 'Operational',
   cost: 'Cost',
-  org: 'Org Health',
+  org: 'Org',
   workflow: 'Workflow',
   anomaly: 'Anomaly',
 };
@@ -121,7 +73,7 @@ export function formatFeedbackSuggestionPrompt(suggestion: {
   category: CopilotCategory;
   suggestedWeight: number;
 }): string {
-  return `Reduce ${CATEGORY_LABELS[suggestion.category]} insights to ${formatCopilotWeightLabel(
+  return `Reduce ${COPILOT_CATEGORY_LABEL[suggestion.category]} insights to ${formatCopilotWeightLabel(
     suggestion.suggestedWeight,
   )}?`;
 }

@@ -4,9 +4,8 @@ import { GUIDE_TASKS } from './guide-tasks.js';
 import type { GuideSignals, GuideTask } from './guide-types.js';
 
 /**
- * Guide preferences and checklist progress: everything the always-mounted
- * sidenav badge needs, with no dependency on the guide's section copy
- * (audit 2026-10-07 P2-2). guide-progress.ts re-exports these for the view.
+ * Guide preferences and checklist progress. The left rail is always mounted and
+ * needs only this, so nothing here may import the guide's text.
  */
 
 const EMPTY_COMPLETED_TASK_IDS: string[] = [];
@@ -40,11 +39,11 @@ export function userGuidePreferencesFromCompanySettings(
   };
 }
 
-export function guideTasksForRole(role: UserGuideRole): GuideTask[] {
+function guideTasksForRole(role: UserGuideRole): GuideTask[] {
   return GUIDE_TASKS.filter((task) => task.roles.includes(role));
 }
 
-export function isGuideTaskAutoCompleted(task: GuideTask, signals: GuideSignals): boolean {
+function isGuideTaskAutoCompleted(task: GuideTask, signals: GuideSignals): boolean {
   switch (task.autoRule) {
     case 'provider-enabled':
       return signals.hasEnabledProvider;
@@ -68,7 +67,7 @@ export function isGuideTaskCompleted(
   return preferences.completedTaskIds.includes(task.id);
 }
 
-export function coreGuideTasksForRole(role: UserGuideRole): GuideTask[] {
+function coreGuideTasksForRole(role: UserGuideRole): GuideTask[] {
   return guideTasksForRole(role).filter((task) => task.priority === 'core');
 }
 

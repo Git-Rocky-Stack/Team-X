@@ -11,128 +11,46 @@
  * Phase 6 — Proactive Execution System — Slice 3
  */
 
-import type {
-  ProactiveDecomposeGoalRequest,
-  ProactiveDecomposeGoalResponse,
-  ProactiveScanForWorkRequest,
-  ProactiveScanForWorkResponse,
-  ProactiveSetEnabledRequest,
-} from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
 
-type ProactiveHandlers = ReturnType<typeof createIpcHandlers> & {
-  proactiveSetEnabled(req: ProactiveSetEnabledRequest): Promise<void>;
-  proactiveDecomposeGoal(
-    req: ProactiveDecomposeGoalRequest,
-  ): Promise<ProactiveDecomposeGoalResponse>;
-  proactiveScanForWork(req: ProactiveScanForWorkRequest): Promise<ProactiveScanForWorkResponse>;
-  proactiveGetState(req: { companyId: string }): Promise<{
-    enabled: boolean;
-    activeWork: number;
-    queuedWork: number;
-    lastScanAt: number | null;
-  }>;
-};
+import {
+  type IpcHandlerDeps,
+  type IpcProactiveTriggerService,
+  createIpcHandlers,
+} from './handlers.js';
 
-function asProactiveHandlers(handlers: ReturnType<typeof createIpcHandlers>) {
-  return handlers as ProactiveHandlers;
-}
-
-/**
- * Minimal deps harness for proactive handler tests.
- */
-function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
-  const noop = {} as never;
+function makeDeps() {
+  const proactiveTriggerService = {
+    isEnabled: vi.fn((_companyId: string) => true),
+    setEnabled: vi.fn(),
+    decomposeGoal: vi.fn(async () => undefined),
+    scanForWork: vi.fn(async () => ({ queuedCount: 0 })),
+    getState: vi.fn<IpcProactiveTriggerService['getState']>(() => ({
+      activeWork: 0,
+      queuedWork: 0,
+      lastScanAt: null,
+    })),
+  } satisfies IpcProactiveTriggerService;
   const settingsRepo = {
-    get: vi.fn(),
-    set: vi.fn(),
-    getAgentic: vi.fn(),
-    setAgentic: vi.fn(),
-    getPlanner: vi.fn(),
-    setPlanner: vi.fn(),
-    getCopilot: vi.fn(),
-    setCopilot: vi.fn(),
-    getCopilotWeights: vi.fn(),
-    setCopilotWeights: vi.fn(),
     getProactive: vi.fn(() => ({ enabled: true, autonomyMode: 'balanced' })),
     setProactive: vi.fn(),
-  } as unknown as IpcHandlerDeps['settingsRepo'];
-
-  const proactiveTriggerService = {
-    isEnabled: vi.fn(() => true),
-    setEnabled: vi.fn(),
-    decomposeGoal: vi.fn().mockResolvedValue(undefined),
-    scanForWork: vi.fn().mockResolvedValue({ queuedCount: 0 }),
-    getState: vi.fn(() => ({ activeWork: 0, queuedWork: 0, lastScanAt: null })),
   };
-
-  const bus = {
-    emit: vi.fn(),
-    replaySince: vi.fn(() => []),
-  };
-
   return {
-    companiesRepo: noop,
-    employeesRepo: noop,
-    threadsRepo: noop,
-    messagesRepo: noop,
-    ticketsRepo: noop,
-    ticketAttachmentsRepo: noop,
-    goalsRepo: noop,
-    projectsRepo: noop,
-    meetingsRepo: noop,
-    runsRepo: noop,
-    eventsRepo: noop,
-    orchestrator: noop,
-    meetingService: noop,
-    roleLookup: noop,
-    mcpHost: noop,
-    mcpServersRepo: noop,
-    extensionsRegistry: noop,
-    skillsService: noop,
-    operatorAccessService: noop,
-    cloudLinkService: noop,
-    runtimeProfilesService: noop,
-    runtimeOperationsService: noop,
-    autonomyDoctorService: noop,
-    autonomyBenchmarkService: noop,
-    routineService: noop,
-    budgetGovernanceService: noop,
-    approvalInboxService: noop,
-    artifactService: noop,
-    companyPortabilityService: noop,
-    threadDigestService: noop,
-    runCheckpointService: noop,
-    contextAssemblerService: noop,
-    contextPackerService: noop,
-    authorityRepo: noop,
-    authorityResolver: noop,
-    providersService: noop,
-    secretsStore: noop,
-    settingsRepo,
-    vaultService: noop,
-    backupService: noop,
-    auditRepo: noop,
-    updaterService: noop,
-    copilotInsightsRepo: noop,
-    copilotAnalyzerService: noop,
-    copilotEventWindow: noop,
-    bus,
-    ensurePostRestoreBootstrap: noop,
-    ensureSystemForCompany: noop,
-    getHardwareProfile: noop,
+    ...makeHandlerDeps({
+      settingsRepo: settingsRepo as unknown as IpcHandlerDeps['settingsRepo'],
+      bus: { emit: vi.fn() },
+    }),
     proactiveTriggerService,
-    ...overrides,
-  } as IpcHandlerDeps;
+  };
 }
 
 describe('proactive IPC handlers', () => {
   describe('proactive.setEnabled', () => {
     it('toggles proactive mode via service', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await handlers.proactiveSetEnabled({
         companyId: 'company-123',
@@ -152,7 +70,7 @@ describe('proactive IPC handlers', () => {
       // trigger service in that company's settings; the global master flag
       // is only written through settings.setProactive.
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await handlers.proactiveSetEnabled({ companyId: 'company-a', enabled: false });
       await handlers.proactiveSetEnabled({ companyId: 'company-a', enabled: true });
@@ -170,7 +88,7 @@ describe('proactive IPC handlers', () => {
 
     it('rejects a non-boolean enabled flag', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await expect(
         handlers.proactiveSetEnabled({
@@ -183,7 +101,7 @@ describe('proactive IPC handlers', () => {
 
     it('validates companyId is a non-empty string', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await expect(
         handlers.proactiveSetEnabled({
@@ -197,7 +115,7 @@ describe('proactive IPC handlers', () => {
   describe('proactive.decomposeGoal', () => {
     it('calls proactiveTriggerService.decomposeGoal with correct args', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       const result = await handlers.proactiveDecomposeGoal({
         companyId: 'company-123',
@@ -215,7 +133,7 @@ describe('proactive IPC handlers', () => {
 
     it('validates companyId is a non-empty string', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await expect(
         handlers.proactiveDecomposeGoal({
@@ -227,7 +145,7 @@ describe('proactive IPC handlers', () => {
 
     it('validates goalId is a non-empty string', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await expect(
         handlers.proactiveDecomposeGoal({
@@ -242,7 +160,7 @@ describe('proactive IPC handlers', () => {
     it('calls proactiveTriggerService.scanForWork and returns count', async () => {
       const deps = makeDeps();
       deps.proactiveTriggerService.scanForWork.mockResolvedValue({ queuedCount: 3 });
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       const result = await handlers.proactiveScanForWork({
         companyId: 'company-123',
@@ -258,7 +176,7 @@ describe('proactive IPC handlers', () => {
 
     it('validates companyId is a non-empty string', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await expect(
         handlers.proactiveScanForWork({
@@ -282,7 +200,7 @@ describe('proactive IPC handlers', () => {
         queuedWork: 5,
         lastScanAt: 1_700_000_000_000,
       });
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       const result = await handlers.proactiveGetState({
         companyId: 'company-123',
@@ -306,7 +224,7 @@ describe('proactive IPC handlers', () => {
         queuedWork: 0,
         lastScanAt: null,
       });
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       const result = await handlers.proactiveGetState({ companyId: 'company-123' });
 
@@ -320,7 +238,7 @@ describe('proactive IPC handlers', () => {
 
     it('validates companyId is a non-empty string', async () => {
       const deps = makeDeps();
-      const handlers = asProactiveHandlers(createIpcHandlers(deps));
+      const handlers = createIpcHandlers(deps);
 
       await expect(
         handlers.proactiveGetState({

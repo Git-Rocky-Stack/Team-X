@@ -2,16 +2,11 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 
-import '@fontsource-variable/archivo/wdth.css';
-import '@fontsource-variable/public-sans';
-import './styles/fonts/departure-mono.css';
-import './styles/fonts/iosevka.css';
-
 import App from './App.js';
 import { queryClient } from './lib/query-client.js';
 import './styles/globals.css';
 
-// Apply dark mode by default (matches CLAUDE.md design system: "dark by default").
+// The dark finish until the active company's theme is known (use-finish.ts).
 document.documentElement.classList.add('dark');
 
 const rootEl = document.getElementById('root');

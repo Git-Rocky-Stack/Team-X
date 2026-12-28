@@ -82,19 +82,19 @@ describe('EndpointsPanel — the list', () => {
   });
 
   it.each([
-    ['reachable', 'GO'],
-    ['unknown', 'STBY'],
-    ['unreachable', 'NO-GO'],
-    ['auth-failed', 'NO-GO'],
-  ])('renders %s as the %s stencil word', async (status, word) => {
+    ['reachable', 'Ready'],
+    ['unknown', 'Not checked'],
+    ['unreachable', 'Unreachable'],
+    ['auth-failed', 'Not authorized'],
+  ])('renders %s as "%s"', async (status, word) => {
     setBridge(makeBridge({ endpoints: [{ ...BENCH, status }] }));
     mount();
     await screen.findByText('LM Studio on bench');
-    expect(screen.getAllByText(word).length).toBeGreaterThan(0);
+    expect(screen.getByText(word)).toBeInTheDocument();
   });
 
   it('never blinks for a settled endpoint fault', async () => {
-    // DESIGN.md dual-form red: an unreachable endpoint is a settled NO-GO.
+    // Blinking means a person is needed; an unreachable endpoint is settled.
     setBridge(makeBridge({ endpoints: [{ ...BENCH, status: 'unreachable' }] }));
     const { container } = mount();
     await screen.findByText('LM Studio on bench');
@@ -104,7 +104,7 @@ describe('EndpointsPanel — the list', () => {
   it('shows the last recorded error so a red lamp is explainable', async () => {
     setBridge(
       makeBridge({
-        endpoints: [{ ...BENCH, status: 'unreachable', lastError: 'HTTP 502 — Bad Gateway.' }],
+        endpoints: [{ ...BENCH, status: 'unreachable', lastError: 'HTTP 502, Bad Gateway.' }],
       }),
     );
     mount();

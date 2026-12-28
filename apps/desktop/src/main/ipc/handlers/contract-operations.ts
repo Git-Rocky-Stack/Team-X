@@ -181,7 +181,7 @@ export interface IpcHandlersOperations {
   telemetryDailyUsage(req: TelemetryDailyUsageRequest): Promise<TelemetryDailyUsageRow[]>;
   /** `telemetry.employeeStats` — per-employee breakdown. */
   telemetryEmployeeStats(req: TelemetryEmployeeStatsRequest): Promise<TelemetryEmployeeStatsRow[]>;
-  /** `telemetry.recentRuns` — newest-first persisted run summaries for dashboard backfill. */
+  /** `telemetry.recentRuns`: the newest runs in a conversation, and every older one still in progress. */
   telemetryRecentRuns(req: TelemetryRecentRunsRequest): Promise<TelemetryRecentRunRow[]>;
   /** `telemetry.costBreakdown` — cost by provider/model with optional date range. */
   telemetryCostBreakdown(req: TelemetryCostBreakdownRequest): Promise<TelemetryCostBreakdownRow[]>;
@@ -285,6 +285,8 @@ export interface IpcHandlersOperations {
   vaultUpload(req: VaultUploadRequest): Promise<VaultUploadResponse>;
   /** `vault.download` — get file metadata + absolute path for opening. */
   vaultDownload(req: { fileId: string }): Promise<VaultDownloadResponse>;
+  /** `vault.reveal` — show the file in the operating system's file manager. */
+  vaultReveal(req: { fileId: string }): Promise<void>;
   /** `vault.list` — list all files in a company vault. */
   vaultList(req: { companyId: string }): Promise<VaultFile[]>;
   /** `vault.search` — full-text search across vault files. */

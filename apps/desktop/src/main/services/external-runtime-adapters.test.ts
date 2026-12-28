@@ -533,7 +533,7 @@ describe('external runtime adapters', () => {
         expect(chunk).toBeDefined();
       }
     };
-    await expect(drainRuntime()).rejects.toThrow(/already checked out/);
+    await expect(drainRuntime()).rejects.toThrow('Someone else is already working on this ticket.');
 
     expect(spawnFn).not.toHaveBeenCalled();
     expect(runtimeSessionService.heartbeat).toHaveBeenCalledWith(
@@ -621,6 +621,10 @@ describe('external runtime adapters', () => {
     expect(budgetAdmissionGate.assertExecutionAllowed).toHaveBeenCalledWith({
       companyId: 'company-1',
       employeeId: 'employee-1',
+      threadId: null,
+      ticketId: 'ticket-1',
+      runtimeProfileId: 'profile-bash',
+      runId: 'run-1',
       executionKind: 'agentic',
     });
     expect(spawnFn).not.toHaveBeenCalled();

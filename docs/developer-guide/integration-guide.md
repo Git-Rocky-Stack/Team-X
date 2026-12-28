@@ -90,26 +90,26 @@ await invoke('providers.add', {
   privacyTier: 'local',
   configJson: JSON.stringify({
     baseUrl: 'http://localhost:8000/v1',
-    models: ['meta-llama/Llama-3-70B-Instruct'],
+    defaultModel: 'meta-llama/Llama-3-70B-Instruct',
   }),
   apiKey: 'dummy',
 });
 ```
 
-API keys are stored in the OS keychain via `keytar`, never in plain text on disk and never in the SQLite database. Test the connection before trusting it:
+API keys are stored in the OS keychain via `keytar`, never in plain text on disk and never in the SQLite database. A custom server needs a `defaultModel`, because Team-X cannot know which models it has. Test the connection before trusting it. For every kind but Ollama this asks the default model for one word, which is billed like any other request:
 
 ```typescript
 const result = await invoke('providers.testConnection', {
   providerId: 'prv_anthropic_123',
 });
-if (!result.success) {
+if (!result.ok) {
   console.error(result.error);
 }
 ```
 
 ### Writing a new provider adapter
 
-If your model lives behind a non-standard API, write an adapter that implements the `ProviderAdapter` interface in `packages/provider-router/src/types.ts`. The interface is small: a `name`, a streaming `complete()` method, a `listModels()` method, and a `testConnection()` health check. Existing adapters in `packages/provider-router/src/adapters/` are the reference implementations.
+If your model lives behind a non-standard API, add a file to `packages/provider-router/src/adapters/` that exports a `make...Stream` function. It takes the key, the model and an optional address, and returns a `ProviderStreamFn`: a function that yields text, tool calls and usage as they arrive. An API with an AI SDK provider needs only a few lines, because `makeSdkStream` does the rest; `groq.ts` is the shortest example. Then add the kind to `ProviderKind` in `packages/shared-types`, to `KEYED_STREAMS` and `DEFAULT_MODEL_BY_KIND` in `apps/desktop/src/main/services/provider-factory.ts`, and to `PROVIDER_KINDS` in the provider settings.
 
 For operator-facing provider setup walkthrough, see [Configuring providers](../user-guide/configuring-providers.md).
 
@@ -197,7 +197,7 @@ For MCP server authoring patterns (server skeleton, tool registration, best prac
 
 ## 3. Skills extensions
 
-Skills are a higher-level extension surface than MCP tools. A Skill is a folder containing a `SKILL.md` (the instruction document) and any supporting scripts, prompts, or data files. The agent runtime treats a Skill as a labeled capability that can be invoked by name.
+Skills are a higher-level extension surface than MCP tools. A Skill is a folder with a `teamx-skill.json` manifest that names a prompt file and up to 100 instruction files. Those texts are added to the instructions of the employees it is assigned to.
 
 Two installation paths.
 
@@ -253,43 +253,48 @@ await invoke('extensions.removeSkill', {
 
 ## 4. Workspace portability: export and import
 
-Every Team-X workspace is portable. A workspace export is a `.tx-pack` archive containing the full state: employees, tickets, projects, goals, threads, meetings, runs, audit log, vault file index, role-pack references, MCP config, Skill assignments, settings. The archive is self-contained, deterministic, and re-importable on any other Team-X install.
+A workspace can be saved as one `.teamx-package.json` file and opened on another Team-X install. There are two kinds:
+
+- **`workspace-export`** holds employees, the org chart, goals, projects, tickets, runtimes, routines, budgets, extensions and their permissions, Skill assignments and settings.
+- **`template`** is the same without goals, projects and tickets.
+
+Neither holds conversations, meetings, runs, the audit log, vault files, API keys, or the command lines and variables of MCP servers. To move all of that, use a [backup](#6-local-backup).
 
 ### Export
 
 ```typescript
-const result = await invoke('companies.exportPackage', {
+const { packagePath, manifest } = await invoke('companies.exportPackage', {
   companyId: 'cmp_123',
-  destination: '/Users/rocky/exports/',
-  includeVaultFiles: true,
-  includeRunHistory: true,
+  mode: 'workspace-export',
 });
 ```
 
-The metadata block carries the source workspace name, the Team-X version that produced the archive, the timestamp, and the SHA-256 of the archive payload for verification.
+The file is written to the app's `portability` folder. The manifest carries the Team-X version, the time of the export, what the package holds, and the path of every value left out because it could be a secret. The command of a runtime is exported as typed, so keep keys out of it.
 
 ### Preview before import
 
-Imports are reviewable. Run a preview against a `.tx-pack` to see what will land before committing:
+Nothing is written until you import. The preview says what would land:
 
 ```typescript
 const preview = await invoke('companies.previewImportPackage', {
-  filePath: '/path/to/acme-corp.tx-pack',
+  packagePath: '/path/to/acme-corp-workspace.teamx-package.json',
 });
 ```
 
-The preview returns the source workspace name, the employee count, the ticket count, the thread count, the source Team-X version, and any warnings. Warnings include version mismatches (importing a v2.x archive into a v3.x install), missing role packs, and unknown providers.
+It returns the plan item by item, warnings, the values that have to be entered again, a free name and slug, and `switchedOff`: everything in the package that could act on its own, with what it would do. Pass `packageRef: 'owner/repo'` instead of a path to read a package from GitHub.
 
 ### Import
 
 ```typescript
-const { companyId, restoredSystemAgents } = await invoke('companies.importPackage', {
-  filePath: '/path/to/acme-corp.tx-pack',
-  newName: 'Acme Corp (restored)',
+const { companyId } = await invoke('companies.importPackage', {
+  packagePath: '/path/to/acme-corp-workspace.teamx-package.json',
+  name: 'Acme Corp (restored)',
 });
 ```
 
-The import is a single transaction. Either the entire workspace lands or none of it does; there is no partial-import failure mode.
+The import is one transaction: the whole workspace lands or none of it does.
+
+A package comes from someone else, so nothing in it acts until a person turns it on. Runtimes, routines and extensions arrive switched off, proactive mode is off, and the workspace starts on the **Safe** permission level. What the package denies stays denied; what it allows is ignored.
 
 ---
 
@@ -337,10 +342,10 @@ For continuous streaming (rather than periodic export), poll `audit.list` with t
 
 ## 6. Local backup
 
-Backup and restore is separate from workspace export. A backup captures the entire Team-X data directory: every workspace, the OS-keychain references (not the secrets themselves), settings, and run history.
+Backup and restore is separate from workspace export. A backup holds the whole database and every workspace's vault files. API keys stay in the system keychain.
 
 ```typescript
-// Create a backup. If destination is omitted, a user picker opens.
+// Create a backup. Without a destination it goes to the app's backups folder.
 const { backupPath } = await invoke('backup.create', {
   destination: '/Volumes/External/team-x-backups/',
 });
@@ -348,11 +353,11 @@ const { backupPath } = await invoke('backup.create', {
 // List previous backups
 const backups = await invoke('backup.list');
 
-// Restore from a backup (replaces current data dir; confirmation required)
+// Replace everything with a backup. The app restarts to put it in place.
 await invoke('backup.restore', { backupPath });
 ```
 
-Backups are NOT a substitute for workspace exports when moving a single workspace between machines. Use `companies.exportPackage` for that; use `backup.create` for full-machine disaster recovery.
+Use `companies.exportPackage` to move or share one workspace, and `backup.create` to keep or move everything.
 
 For operator-facing backup walkthrough, see [Backup and restore](../user-guide/backup-and-restore.md).
 

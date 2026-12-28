@@ -70,7 +70,7 @@ import type { ActorKind, DashboardEvent, EventType } from '@team-x/shared-types'
 
 import type { EventRow } from '../db/repos/events.js';
 
-const MAX_EVENTS_PER_COMPANY = 100;
+export const MAX_EVENTS_PER_COMPANY = 100;
 
 const EXCLUDED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>(['token.delta']);
 
@@ -180,9 +180,3 @@ function parseRow(row: EventRow): DashboardEvent {
     createdAt: row.createdAt,
   };
 }
-
-/** Exposed for tests only — NEVER depend on this from production code. */
-export const __TEST_INTERNALS__ = {
-  MAX_EVENTS_PER_COMPANY,
-  EXCLUDED_EVENT_TYPES,
-} as const;

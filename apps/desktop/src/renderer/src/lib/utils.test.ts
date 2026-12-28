@@ -4,15 +4,13 @@ import { cn } from './utils';
 
 describe('cn() custom fontSize class-groups', () => {
   it('keeps a custom text-size alongside a text color (no false conflict)', () => {
-    expect(cn('text-caption', 'text-led-go')).toBe('text-caption text-led-go');
-    expect(cn('text-eyebrow', 'text-[var(--display-fg-mute)]')).toBe(
-      'text-eyebrow text-[var(--display-fg-mute)]',
-    );
+    expect(cn('text-caption', 'text-go')).toBe('text-caption text-go');
+    expect(cn('text-silk', 'text-muted-foreground')).toBe('text-silk text-muted-foreground');
   });
 
   it('still collapses two sizes to the later one', () => {
-    expect(cn('text-h2', 'text-body')).toBe('text-body');
+    expect(cn('text-heading', 'text-body')).toBe('text-body');
     expect(cn('text-caption', 'text-xs')).toBe('text-xs');
-    expect(cn('text-code-sm', 'text-numeric')).toBe('text-numeric');
+    expect(cn('text-code-sm', 'text-silk')).toBe('text-silk');
   });
 });

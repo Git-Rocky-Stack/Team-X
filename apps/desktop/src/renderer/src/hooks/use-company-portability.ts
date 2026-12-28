@@ -73,8 +73,7 @@ export function useImportCompanyPackage() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ipc.companies.importPackage,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['companies'] });
-    },
+    // Returned, so the list holds the new workspace before the caller opens it.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['companies'] }),
   });
 }

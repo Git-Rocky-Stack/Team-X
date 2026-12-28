@@ -170,6 +170,8 @@ export interface GetTicketRequest {
 /** Full ticket with its associated thread messages for the detail panel. */
 export interface TicketDetail extends Ticket {
   messages: ChatMessage[];
+  /** The message that only repeats the title and the description, for whoever was given the ticket. */
+  openingMessageId: string | null;
   assignee: Employee | null;
   participants: Employee[];
 }

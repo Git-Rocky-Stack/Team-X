@@ -8,7 +8,7 @@
  *   1. Boot Electron with `NODE_ENV=test` + `TEAM_X_RAG_TEST=1` so:
  *        - `buildRagService()` wires `makeFakeEmbedAdapter` + RagService
  *        - `RagIndexer` starts subscribing to the event bus
- *        - `resolveSystemPrompt` switches to `composeSystemPromptWithRag`
+ *        - the context assembler looks up evidence for every turn
  *   2. Lower the cosine similarity threshold to 0 via IPC so the
  *      hash-based fake embedder's vectors always clear retrieval.
  *   3. Turn 1: send `__ECHO_TEXT__:<marker>` — the test-mode provider
@@ -16,10 +16,9 @@
  *      RagIndexer embeds the assistant message (which contains the
  *      marker) into the embeddings table.
  *   4. Turn 2: send `__ECHO_SYSTEM__` — the test-mode provider replies
- *      with the fully-resolved system prompt. `composeSystemPromptWithRag`
- *      retrieves the indexed chunk and appends a `## Retrieved Evidence`
- *      block with `<message id="<id>" trust="untrusted">…<marker>…</message>`
- *      trust-fenced attribution.
+ *      with the fully-resolved system prompt. The context assembler
+ *      retrieves the indexed chunk and adds it as a retrieval block:
+ *      `<message id="<id>" trust="untrusted">…<marker>…</message>`.
  *   5. Assert the streamed reply contains both `<message id="` (the trust
  *      fence opening tag emitted by `formatEvidenceLine`) AND the
  *      distinctive marker (proof the ticket's content made it into the
@@ -27,7 +26,7 @@
  *
  * If this test passes, it means every layer of M29 is wired correctly
  * end-to-end: embedText factory, Ollama/OpenAI adapter contract, RagService
- * facade, RagIndexer subscriber, composeSystemPromptWithRag wrapper,
+ * facade, RagIndexer subscriber, context assembler,
  * composition-root wiring, rag.* IPC channels, and the settings IPC
  * surface — all without any real embedding provider or network.
  *
@@ -153,7 +152,7 @@ test.describe('Team-X rag-flow', () => {
     // --- 1. App shell -----------------------------------------------------
     await expect(window.locator('[data-testid="app-brand-name"]')).toBeVisible();
     log('Strategia-X visible ✓');
-    // M35 T9 stable-selector anchor — top-bar Copilot Sparkles button
+    // M35 T9 stable-selector anchor — top-bar Copilot key
     // (data-copilot-toolbar-toggle) proves the Phase 5 UI mounted.
     // Required by apps/desktop/src/e2e-regression-guards.test.ts.
     await expect(window.locator('[data-copilot-toolbar-toggle]')).toBeVisible();
@@ -200,9 +199,7 @@ test.describe('Team-X rag-flow', () => {
     // Scope to the CEO drawer — the marker also surfaces on the Mission
     // Control dashboard event stream once persisted, so an unscoped
     // `getByText` matches both the chat bubble and the dashboard card.
-    await expect(
-      window.getByLabel('Iris Kovač', { exact: true }).getByText(RAG_MARKER, { exact: true }),
-    ).toBeVisible({
+    await expect(window.getByRole('dialog').getByText(RAG_MARKER, { exact: true })).toBeVisible({
       timeout: 20_000,
     });
     log('assistant echoed RAG_MARKER ✓');
@@ -239,9 +236,8 @@ test.describe('Team-X rag-flow', () => {
 
     // --- 5. Turn 2: ask for the system prompt and assert retrieval -------
     // `__ECHO_SYSTEM__` causes the test-mode provider to reply with the
-    // verbatim system prompt. composeSystemPromptWithRag prepends a
-    // `## Retrieved Evidence` block containing
-    // `<message id="<id>" trust="untrusted">…<RAG_MARKER>…</message>` —
+    // verbatim system prompt. The context assembler adds a block with
+    // `<message id="<id>" trust="untrusted">…<RAG_MARKER>…</message>`,
     // proving retrieval + trust-fenced injection both worked.
     await composer.fill('__ECHO_SYSTEM__ probe');
     await composer.press('Control+Enter');
@@ -254,8 +250,8 @@ test.describe('Team-X rag-flow', () => {
     log('<message id="..."> trust fence visible ✓');
 
     // The retrieved content — the marker from turn 1 — should appear
-    // somewhere inside the echoed system prompt (inside the Retrieved
-    // Evidence block).
+    // somewhere inside the echoed system prompt (inside the retrieval
+    // block).
     await expect(window.getByText(new RegExp(RAG_MARKER)).first()).toBeVisible({
       timeout: 10_000,
     });

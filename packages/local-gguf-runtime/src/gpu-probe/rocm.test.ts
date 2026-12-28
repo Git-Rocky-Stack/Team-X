@@ -80,10 +80,10 @@ describe('parseRocminfo', () => {
   it('parses a single GPU agent, skipping the CPU agent', () => {
     const out = parseRocminfo(SINGLE_GPU_RAW);
     expect(out.devices).toHaveLength(1);
-    expect(out.devices[0].name).toBe('AMD Radeon RX 7900 XTX');
-    expect(out.devices[0].vramMb).toBe(24576); // 25165824 KB / 1024
-    expect(out.devices[0].backend).toBe('rocm');
-    expect(out.devices[0].gfxTarget).toBe('gfx1100');
+    expect(out.devices[0]?.name).toBe('AMD Radeon RX 7900 XTX');
+    expect(out.devices[0]?.vramMb).toBe(24576); // 25165824 KB / 1024
+    expect(out.devices[0]?.backend).toBe('rocm');
+    expect(out.devices[0]?.gfxTarget).toBe('gfx1100');
   });
 
   it('only returns the AMD GPU — CPU agent is filtered out', () => {
@@ -96,9 +96,9 @@ describe('parseRocminfo', () => {
   it('parses two GPU agents', () => {
     const out = parseRocminfo(TWO_GPU_RAW);
     expect(out.devices).toHaveLength(2);
-    expect(out.devices[1].name).toBe('AMD Radeon RX 6800 XT');
-    expect(out.devices[1].vramMb).toBe(16384); // 16777216 KB / 1024
-    expect(out.devices[1].gfxTarget).toBe('gfx1030');
+    expect(out.devices[1]?.name).toBe('AMD Radeon RX 6800 XT');
+    expect(out.devices[1]?.vramMb).toBe(16384); // 16777216 KB / 1024
+    expect(out.devices[1]?.gfxTarget).toBe('gfx1030');
   });
 
   it('returns empty devices on empty input', () => {
@@ -121,7 +121,7 @@ describe('probeRocm', () => {
     const result = await probeRocm(deps);
     expect(result.available).toBe(true);
     expect(result.devices).toHaveLength(1);
-    expect(result.devices[0].vramMb).toBe(24576);
+    expect(result.devices[0]?.vramMb).toBe(24576);
   });
 
   it('returns available=false when rocminfo exits non-zero (missing tool)', async () => {

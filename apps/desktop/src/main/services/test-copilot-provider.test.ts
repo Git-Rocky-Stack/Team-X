@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { CopilotAnalyzerCompleteRequest } from './copilot-analyzer-service.js';
+import type { CopilotAnalyzerCompleteRequest } from './copilot-analyzer-types.js';
 import {
   FIXTURE_COPILOT_EMPTY,
   TEST_COPILOT_MODEL,

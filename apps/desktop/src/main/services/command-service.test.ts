@@ -21,6 +21,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommandHistoryRow } from '../db/repos/command-history.js';
 
+import { createCommandService, isWriteSideRequest } from './command-service.js';
 import {
   COMMAND_HISTORY_CAP,
   type CommandEntityResolver,
@@ -28,9 +29,7 @@ import {
   type CommandHandlers,
   type CommandService,
   type ExecuteRequest,
-  createCommandService,
-  isWriteSideRequest,
-} from './command-service.js';
+} from './command-types.js';
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -83,9 +82,7 @@ function makeHandlers(overrides: Partial<CommandHandlers> = {}): CommandHandlers
     goalsCreate: vi.fn(async () => ({ goalId: 'goal-new' })),
     meetingsCall: vi.fn(async () => ({ meetingId: 'mtg-new', threadId: 'thr-new' })),
     meetingsEnd: vi.fn(async () => undefined),
-    vaultSearch: vi.fn(async () => [
-      { file: { id: 'f1', originalName: 'api-spec.md' }, snippet: 'foo' },
-    ]),
+    vaultSearch: vi.fn(async () => [{ id: 'f1', originalName: 'api-spec.md', rank: -1 }]),
     ...overrides,
   };
 }
@@ -152,27 +149,11 @@ function makeHistoryRepo() {
 function makeBus() {
   const events: DashboardEvent[] = [];
   const bus: CommandEventBus = {
-    emit: vi.fn(
-      <T>(input: {
-        type: 'command.executed';
-        companyId: string;
-        actorId: string;
-        actorKind: 'user' | 'employee' | 'system';
-        payload: T;
-      }): DashboardEvent<T> => {
-        const e: DashboardEvent<T> = {
-          id: `evt_${events.length + 1}`,
-          type: input.type,
-          companyId: input.companyId,
-          actorId: input.actorId,
-          actorKind: input.actorKind,
-          payload: input.payload,
-          createdAt: Date.now(),
-        };
-        events.push(e as DashboardEvent);
-        return e;
-      },
-    ),
+    emit: (input) => {
+      const event = { id: `evt_${events.length + 1}`, ...input, createdAt: Date.now() };
+      events.push(event);
+      return event;
+    },
   };
   return { bus, events };
 }
@@ -250,7 +231,7 @@ describe('CommandService.parse', () => {
         entities: { roleQuery: 'engineer' },
       }),
       resolver: makeResolver({
-        resolveRole: vi.fn(async () => ({
+        resolveRole: vi.fn<CommandEntityResolver['resolveRole']>(async () => ({
           kind: 'ambiguous',
           candidates: [{ id: 'r1' }, { id: 'r2' }],
         })),
@@ -279,7 +260,7 @@ describe('CommandService.parse', () => {
         entities: { employeeQuery: 'Sarah' },
       }),
       resolver: makeResolver({
-        resolveEmployee: vi.fn(async () => ({
+        resolveEmployee: vi.fn<CommandEntityResolver['resolveEmployee']>(async () => ({
           kind: 'unique',
           value: { id: 'emp-1', name: 'Sarah' },
         })),
@@ -307,11 +288,11 @@ describe('CommandService.parse', () => {
         entities: { ticketQuery: '#17', assigneeQuery: 'Sarah' },
       }),
       resolver: makeResolver({
-        resolveTicket: vi.fn(async () => ({
+        resolveTicket: vi.fn<CommandEntityResolver['resolveTicket']>(async () => ({
           kind: 'unique',
           value: { id: '17', title: 'Auth bug' },
         })),
-        resolveEmployee: vi.fn(async () => ({
+        resolveEmployee: vi.fn<CommandEntityResolver['resolveEmployee']>(async () => ({
           kind: 'unique',
           value: { id: 'emp-sarah', name: 'Sarah Chen' },
         })),
@@ -337,13 +318,13 @@ describe('CommandService.parse', () => {
         entities: { roleQuery: 'CMO', managerQuery: 'CEO' },
       }),
       resolver: makeResolver({
-        resolveRole: vi.fn(async () => ({
+        resolveRole: vi.fn<CommandEntityResolver['resolveRole']>(async () => ({
           kind: 'unique',
           value: {
             frontmatter: { id: 'chief-marketing-officer', name: 'Chief Marketing Officer' },
           },
         })),
-        resolveEmployee: vi.fn(async (query: string) => {
+        resolveEmployee: vi.fn<CommandEntityResolver['resolveEmployee']>(async (query: string) => {
           if (query === 'CEO') {
             return { kind: 'unique', value: { id: 'emp-ceo', name: 'Iris CEO' } };
           }
@@ -371,7 +352,7 @@ describe('CommandService.parse', () => {
         entities: {},
       }),
       resolver: makeResolver({
-        resolveActiveMeeting: vi.fn(async () => ({
+        resolveActiveMeeting: vi.fn<CommandEntityResolver['resolveActiveMeeting']>(async () => ({
           kind: 'unique',
           value: { id: 'mtg-1', title: 'Executive Review' },
         })),
@@ -398,7 +379,7 @@ describe('CommandService.parse', () => {
         entities: { title: 'Fix login', assigneeQuery: 'Sarah' },
       }),
       resolver: makeResolver({
-        resolveEmployee: vi.fn(async (query: string) => {
+        resolveEmployee: vi.fn<CommandEntityResolver['resolveEmployee']>(async (query: string) => {
           if (query === 'Sarah') {
             return { kind: 'unique', value: { id: 'emp-sarah', name: 'Sarah Chen' } };
           }
@@ -740,6 +721,181 @@ describe('CommandService.execute', () => {
   });
 });
 
+describe('what the palette says', () => {
+  const EMPLOYEE_ID = 'V1StGXR8Z5jdHi6B';
+  const TICKET_ID = 'Tk7qPz2LmN4wXc9R';
+  const MEETING_ID = 'Mt3hYb8KvF1sDg6J';
+  const handlers = () =>
+    makeHandlers({
+      employeesList: vi.fn(async () => [{ id: EMPLOYEE_ID, name: 'Ada Byron', status: 'idle' }]),
+      employeesFire: vi.fn(async () => undefined),
+      employeesPromote: vi.fn(async () => undefined),
+      ticketTitle: vi.fn(async (ticketId) => (ticketId === TICKET_ID ? 'Fix login' : null)),
+    });
+  const resolver = () =>
+    makeResolver({
+      resolveMeeting: vi.fn<CommandEntityResolver['resolveMeeting']>(async () => ({
+        kind: 'unique',
+        value: { id: MEETING_ID, agenda: 'Weekly review' },
+      })),
+      resolveRole: vi.fn<CommandEntityResolver['resolveRole']>(async () => ({
+        kind: 'unique',
+        value: { frontmatter: { id: 'engineering-lead', name: 'Engineering Lead' } },
+      })),
+    });
+  const run = async (intent: IntentName, entities: Record<string, string>, confirmed: boolean) => {
+    const { svc } = buildService({ handlers: handlers(), resolver: resolver() });
+    const result = await svc.execute({ intent, entities, confirmed, companyId: 'co-1' });
+    return result.kind === 'error' ? result.message : result.summary;
+  };
+
+  it.each<[IntentName, Record<string, string>, string, string]>([
+    ['fire_employee', { employeeId: EMPLOYEE_ID }, 'Fire Ada Byron?', 'Completed: fired Ada Byron'],
+    [
+      'promote_employee',
+      { employeeId: EMPLOYEE_ID, newLevel: 'engineering-lead' },
+      'Promote Ada Byron to Engineering Lead?',
+      'Completed: promoted Ada Byron to Engineering Lead',
+    ],
+    [
+      'close_ticket',
+      { ticketId: TICKET_ID },
+      'Close ticket "Fix login"?',
+      'Completed: closed ticket "Fix login"',
+    ],
+    [
+      'end_meeting',
+      { meetingId: MEETING_ID },
+      'End meeting "Weekly review"?',
+      'Completed: ended meeting "Weekly review"',
+    ],
+  ])('%s asks and reports by name', async (intent, entities, question, report) => {
+    expect(await run(intent, entities, false)).toBe(question);
+    expect(await run(intent, entities, true)).toBe(report);
+  });
+
+  it('names the ticket and the person in an assignment and a reopening', async () => {
+    const assignment = { ticketId: TICKET_ID, employeeId: EMPLOYEE_ID };
+    expect(await run('assign_ticket', assignment, false)).toBe(
+      'Completed: assigned ticket "Fix login" to Ada Byron',
+    );
+    expect(await run('reopen_ticket', { ticketId: TICKET_ID }, false)).toBe(
+      'Completed: reopened ticket "Fix login"',
+    );
+  });
+
+  it('uses plain words, never the id or a near match, when a name is not found', async () => {
+    const gone = { employeeId: 'gone-1', ticketId: 'gone-2', meetingId: 'gone-3' };
+    expect(await run('fire_employee', gone, false)).toBe('Fire this employee?');
+    expect(await run('close_ticket', gone, false)).toBe('Close this ticket?');
+    expect(await run('end_meeting', gone, false)).toBe('End this meeting?');
+    expect(await run('close_ticket', gone, true)).toBe('Completed: closed the ticket');
+  });
+
+  it('names the role, the manager, the ticket and the person before a command runs', async () => {
+    const unique = (value: unknown) => vi.fn(async () => ({ kind: 'unique' as const, value }));
+    const parse = async (
+      intent: IntentName,
+      queries: Record<string, string>,
+      entities: Record<string, string>,
+    ) => {
+      const { svc } = buildService({
+        classifier: makeClassifier({ intent, entities: queries }),
+        resolver: makeResolver({
+          resolveRole: unique({ frontmatter: { id: 'swe', name: 'Software Engineer' } }),
+          resolveEmployee: unique({ id: EMPLOYEE_ID, name: 'Ada Byron' }),
+          resolveTicket: unique({ id: TICKET_ID, title: 'Fix login' }),
+        }),
+        slotFiller: makeSlotFiller({ kind: 'ready', intent, entities }),
+      });
+      const result = await svc.parse('words', CTX);
+      return result.kind === 'ready' ? result.summary : result.kind;
+    };
+
+    expect(
+      await parse('hire_employee', { roleQuery: 'swe', managerQuery: 'Ada' }, { roleId: 'swe' }),
+    ).toBe('Hire a Software Engineer reporting to Ada Byron');
+    expect(
+      await parse(
+        'assign_ticket',
+        { ticketQuery: 'login', employeeQuery: 'Ada' },
+        { ticketId: TICKET_ID, employeeId: EMPLOYEE_ID },
+      ),
+    ).toBe('Assign ticket "Fix login" to Ada Byron');
+    expect(await parse('reopen_ticket', { ticketQuery: 'login' }, { ticketId: TICKET_ID })).toBe(
+      'Reopen ticket "Fix login"',
+    );
+  });
+});
+
+describe('a manager or assignee the palette cannot place', () => {
+  const ask = async (found: ResolvedEntity<unknown>) => {
+    const { svc } = buildService({
+      classifier: makeClassifier({
+        intent: 'hire_employee',
+        entities: { roleQuery: 'swe', managerQuery: 'Zoe' },
+      }),
+      resolver: makeResolver({
+        resolveEmployee: vi.fn<CommandEntityResolver['resolveEmployee']>(async () => found),
+      }),
+      slotFiller: makeSlotFiller({
+        kind: 'ready',
+        intent: 'hire_employee',
+        entities: { roleId: 'swe' },
+      }),
+    });
+    const result = await svc.parse('hire a swe under Zoe', CTX);
+    return result.kind === 'needs_clarification' ? result.prompt : result.kind;
+  };
+
+  it('is asked for as an employee', async () => {
+    expect(await ask({ kind: 'not_found' })).toBe(
+      'I couldn\'t find an employee matching "Zoe". Which manager should they report to?',
+    );
+    expect(await ask({ kind: 'ambiguous', candidates: [{ id: 'a', name: 'Zoe A' }] })).toBe(
+      'Multiple matches for "Zoe". Which one?',
+    );
+  });
+});
+
+it('suggests closing a ticket by its title', async () => {
+  const { svc } = buildService();
+  const suggestions = await svc.suggest('close ticket', CTX);
+  expect(suggestions.map((suggestion) => suggestion.text)).toEqual(['Close ticket "Title"']);
+});
+
+describe('a team that is idle', () => {
+  const idle = () =>
+    makeHandlers({
+      employeesList: vi.fn(async () => [
+        { id: 'e0', name: 'Gone', status: 'fired' },
+        { id: 'e1', name: 'Ada', status: 'idle' },
+        { id: 'e2', name: 'Bo', status: 'thinking' },
+      ]),
+    });
+
+  it('can be called to a meeting', async () => {
+    const { svc, handlers } = buildService({ handlers: idle() });
+    const result = await svc.execute({
+      intent: 'call_meeting',
+      entities: { agenda: 'Plan' },
+      companyId: 'co-1',
+    });
+    expect(result.kind).toBe('ok');
+    expect(handlers.meetingsCall).toHaveBeenCalledWith(expect.objectContaining({ chairId: 'e1' }));
+  });
+
+  it('is counted as active', async () => {
+    const { svc } = buildService({ handlers: idle() });
+    const result = await svc.execute({
+      intent: 'check_status',
+      entities: {},
+      companyId: 'co-1',
+    });
+    expect(result.kind === 'ok' && result.summary).toContain('2 active');
+  });
+});
+
 describe('M32 T5 — write-side confirmation gate', () => {
   it('26. isWriteSideRequest detects decompose keyword', () => {
     expect(isWriteSideRequest('decompose this project into tasks')).toBe(true);
@@ -948,7 +1104,7 @@ describe('CommandService.parse — edge cases', () => {
         entities: { roleQuery: 'engineer' },
       }),
       resolver: makeResolver({
-        resolveRole: vi.fn(async () => {
+        resolveRole: vi.fn<CommandEntityResolver['resolveRole']>(async () => {
           throw new Error('fts5 exploded');
         }),
       }),

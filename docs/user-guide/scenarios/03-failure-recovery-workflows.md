@@ -1,6 +1,6 @@
 # Scenario: Failure Recovery Workflows
 
-**Status:** Draft | **Last Updated:** 2026-05-03 | **Version:** 1.0
+**Status:** Draft | **Last Updated:** 2026-12-23 | **Version:** 1.0
 
 ---
 
@@ -41,7 +41,7 @@ This scenario demonstrates diagnosing and resolving runtime failures in Team-X. 
 **Copilot surfaces multiple critical insights simultaneously:**
 
 ```
-🔴 CRITICAL  •  OPERATIONAL
+Critical, Operational
 
 3 runtime execution failed events in last 10 minutes.
 
@@ -51,33 +51,21 @@ External runtimes disconnected:
 
 Affected employees: Mike, Priya
 
-[View Runtime Status]               [Dismiss]
-
 ---
 
-🔴 CRITICAL  •  OPERATIONAL
+Critical, Operational
 
-7 agentic loops in "running" state > 30 minutes.
+7 agentic loops running for more than 30 minutes.
 
 Possible hang or slow provider response.
 
-Loops affected:
-- Ticket #47 (Code review)
-- Ticket #52 (Data analysis)
-- Ticket #55 (Architecture planning)
-
-[View Stuck Loops]                   [Dismiss]
-
 ---
 
-🔴 CRITICAL  •  OPERATIONAL
+Critical, Operational
 
 Routine "daily-code-review" failed execution.
 
-Error: budget_exhausted
-Routine paused pending resolution.
-
-[View Routine Status]                 [Dismiss]
+Its budget is used up.
 ```
 
 **Operator recognizes:** Cascading failure incident. Multiple systems affected simultaneously.
@@ -86,49 +74,20 @@ Routine paused pending resolution.
 
 ### First Response: Run Doctor
 
-**Operator Action:** Immediately run Autonomy Doctor for system-wide health check.
+**Operator Action:** Immediately open Autonomy Doctor for a system-wide health check.
 
-**Navigate to:** Autonomy → Doctor → Run Doctor
+**Navigate to:** Autonomy → Doctor. The checks run when the tab opens.
 
 **Doctor Report:**
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Doctor Report: Incident Detection                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ ✅ Database integrity           PASS                                │
-│ ✅ Recovery readiness          PASS (backup: 1 hour ago)            │
-│ ⚠️  Runtime posture             WARNING                             │
-│    2 external runtimes unreachable:                               │
-│    • bash-runtime-mike (connection refused)                        │
-│    • bash-runtime-priya (timeout)                                 │
-│                                                                     │
-│ ✅ Secrets                     PASS                                │
-│ ✅ Provider health             PARTIAL                              │
-│    Anthropic: Connected ✅                                         │
-│    OpenAI: Degraded (slow response) ⚠️                          │
-│    Ollama: Connected ✅                                            │
-│                                                                     │
-│ ❌ MCP health                   FAIL                                │
-│    1 of 3 MCP servers timeout:                                     │
-│    • database-query (connection pool exhausted)                    │
-│                                                                     │
-│ ⚠️  Budget blockers             WARNING                             │
-│    Routine "daily-code-review" exhausted budget                    │
-│                                                                     │
-│─────────────────────────────────────────────────────────────────────│
-│                                                                     │
-│ OVERALL: CRITICAL (1 fail, 2 warnings)                              │
-│                                                                     │
-│ IMMEDIATE ACTIONS REQUIRED:                                         │
-│ 1. Fix MCP server (database-query connection pool)                 │
-│ 2. Restart external runtimes (Mike, Priya)                         │
-│ 3. Resolve routine budget exhaustion                                │
-│ 4. Monitor for stuck loops (may auto-recover with provider fix)    │
-│                                                                     │
-│ [Copy Report]               [Re-run Doctor]   [Go to Runtimes]     │
-└─────────────────────────────────────────────────────────────────────┘
+Findings:
+- Runtimes: bash-runtime-mike (connection refused), bash-runtime-priya (timeout)
+- MCP servers: database-query timed out (connection pool exhausted)
+- Budgets: routine "daily-code-review" reached its cap
+
+Passed:
+- Database, recovery, secrets, providers
 ```
 
 **Operator triage:** 
@@ -185,7 +144,7 @@ Stuck Loops (7) ← caused by → OpenAI degraded (slow response)
 
 **Diagnosis (via Copilot):**
 ```
-ℹ️  INFO  •  WORKFLOW
+Info, Workflow
 
 MCP server "database-query" connection pool exhausted.
 
@@ -288,47 +247,22 @@ Priya, your runtime is back online.
 
 **Operator Action:** Check agentic loop status.
 
-**Navigate to:** Mission Control → Agent Runs Panel
+**Navigate to:** Dashboard → Mission Control → Agent runs
 
 **Observation:**
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Agent Runs: Active Runs                                             │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ Active Runs: 3 (down from 7)                                      │
-│                                                                     │
-│ ✅ Ticket #47 - Elena (Tech Lead)                                  │
-│    Status: Completing...                                            │
-│    Duration: 34 min (was stuck)                                     │
-│    Provider: OpenAI (degraded, but responding)                      │
-│                                                                     │
-│ ✅ Ticket #52 - Alex (Product Manager)                              │
-│    Status: Completing...                                            │
-│    Duration: 41 min (was stuck)                                     │
-│    Provider: Anthropic (healthy)                                    │
-│                                                                     │
-│ ⚠️  Ticket #55 - Elena (Tech Lead)                                  │
-│    Status: Still running, 52 min                                   │
-│    Provider: OpenAI (still degraded)                                │
-│                                                                     │
-│ Recent Completions:                                                 │
-│ ✅ Ticket #50 - Completed successfully                              │
-│ ✅ Ticket #53 - Completed successfully                              │
-│                                                                     │
-│ [Ticket #55 Details]             [Cancel Ticket #55]                 │
-└─────────────────────────────────────────────────────────────────────┘
+Running: 1 (down from 7)
+- Code review follow-up: 52 minutes
+
+Done:
+- Two runs that had been slow finished on their own
 ```
 
 **Operator Decision:** 
 - 2 loops auto-recovered (OpenAI responding again)
-- 1 loop still stuck (Ticket #55): cancel and retry
+- 1 loop still stuck: stop and retry
 
-**Action:** Cancel stuck loop, allow Elena to retry manually.
-
-```
-Ctrl+K → "Cancel agentic loop for ticket #55"
-```
+**Action:** Click **Stop** in the palette where the run is open, then ask again. A run also ends by itself at **Seconds per run** (Settings → Agents → Run limits).
 
 **Result:** All stuck loops cleared. System recovered.
 
@@ -342,20 +276,11 @@ Ctrl+K → "Cancel agentic loop for ticket #55"
 
 **Approval Request:**
 ```
-💰 BUDGET OVERRIDE
+Budget request
 
 Routine: daily-code-review
-Scope: Routine budget
-Limit: $10.00/month
-Spent: $12.47 (124% of limit)
-Override request: +$5.00 to complete month
-
-Rationale: Routine executed extra runs during failure 
-(retry storms), exhausting budget.
-
-Requested: Just now
-
-[View Routine Logs]            [Deny]           [Approve]
+Monthly cap: $10.00
+Spent: $12.47 (124% of cap)
 ```
 
 **Operator Analysis:**
@@ -364,9 +289,9 @@ The routine exceeded budget due to retry storms during the MCP failure. This is 
 
 **Decision:** Approve override
 
-**Operator Action:** Click "Approve"
+**Operator Action:** Open the request and click **Approve**
 
-**Result:** Routine budget increased by $5. Routine unpaused.
+**Result:** The waiting work can go ahead.
 
 **Post-Incident Action:** Adjust routine budget to $15/month to account for retry scenarios.
 
@@ -422,7 +347,7 @@ ACTION ITEMS:
 
 3. Operator:
    ✅ Approve routine budget increase (DONE)
-   ⏳ Run Improvement Loop to create preventive tickets
+   Run the improvement loop to create preventive tickets
    ⏳ Document incident in knowledge base
 
 LESSONS LEARNED:
@@ -442,44 +367,18 @@ FOLLOW-UP:
 
 ### Agent Self-Improvement Loop
 
-**Operator Action:** Run Improvement Loop to convert failures into preventive tickets.
+**Operator Action:** Run the improvement loop to convert failures into preventive tickets.
 
-**Navigate to:** Autonomy → Improve → Run Improvement Loop
+**Navigate to:** Autonomy → Improve → **Scan Now**
 
 **Results:**
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Agent Self-Improvement Loop Results                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│ INSPECTION RESULTS:                                                 │
-│ • 3 runtime execution.failed events detected                         │
-│ • 1 runtime session.stale event found                                │
-│ • 1 MCP server failure (database-query)                              │
-│ • 7 agentic loops with duration > 30 min (auto-recovered)          │
-│                                                                     │
-│ ACTIONS TAKEN:                                                       │
-│ • 3 improvement tickets created (new signals)                       │
-│ • 1 existing ticket found (deduped)                                 │
-│                                                                     │
-│ NEW TICKETS CREATED:                                                 │
-│ 1. #61: Add connection backoff logic to routines                    │
-│    (Label: agent-improvement, self-improvement, reliability)       │
-│                                                                     │
-│ 2. #62: Implement memory monitoring for external runtimes           │
-│    (Label: agent-improvement, self-improvement, reliability)       │
-│                                                                     │
-│ 3. #63: Add provider failover for critical agentic loops             │
-│    (Label: agent-improvement, self-improvement, reliability)       │
-│                                                                     │
-│ RECOMMENDATIONS:                                                    │
-│ • Address new tickets to prevent recurrence                          │
-│ • Review routine retry logic (reduce storm risk)                     │
-│ • Monitor MCP connection pool usage (Copilot alert at 80%)         │
-│                                                                     │
-│ [View Tickets]             [Run Again]          [Export Report]  │
-└─────────────────────────────────────────────────────────────────────┘
+This scan:
+- Runtime failures: ticket opened
+- Stale runtime session: ticket opened
+- Failed work: ticket opened
+- Blocked tickets: already open
 ```
 
 ---
@@ -564,7 +463,7 @@ Deliverable:
 **Copilot status (1 week later):**
 
 ```
-ℹ️  INFO  •  OPERATIONAL
+Info, Operational
 
 No critical incidents in past 7 days.
 
@@ -589,7 +488,7 @@ vs. pre-preventive measures.
 
 ### 1. Doctor is Your First Responder
 
-Running Doctor immediately upon detecting critical Copilot insights provides a system-wide health check in seconds. The report prioritizes actions and identifies dependencies.
+Opening Doctor immediately upon detecting critical Copilot insights provides a system-wide health check in seconds. The report prioritizes actions and identifies dependencies.
 
 ### 2. Recovery Order Depends on Dependencies
 

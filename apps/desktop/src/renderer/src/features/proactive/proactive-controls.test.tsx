@@ -1,11 +1,11 @@
 /**
- * ProactiveControls — behaviour specs.
+ * ProactiveControls behaviour.
  *
  * Pins the two contracts the dashboard proactive panel used to break:
  *   1. The company switch is PER-COMPANY. It drives `proactive.setEnabled`
  *      for this company only and reflects this company's state
- *      (`proactive.getState().enabled`) — never the workspace-wide master
- *      flag, which lives in Settings → Extensions.
+ *      (`proactive.getState().enabled`), never the workspace-wide master
+ *      flag, which lives under Settings, Extensions.
  *   2. The proactive autonomy mode is settable here (it used to be a
  *      read-only chip stuck at 'balanced'), through `settings.setProactive`,
  *      with a consequence line drawn from what the trigger service does.
@@ -22,6 +22,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProactiveControls } from './proactive-controls.js';
 
+import { useEventRefresh } from '@/hooks/use-event-refresh.js';
 import { useAppStore } from '@/store/app-store.js';
 
 type Listener = (event: DashboardEvent) => void;
@@ -34,8 +35,35 @@ let setEnabled: ReturnType<typeof vi.fn>;
 let listeners: Listener[];
 let client: QueryClient;
 
+function Listeners({ children }: { children: ReactNode }) {
+  useEventRefresh();
+  return children;
+}
+
 function wrapper({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <Listeners>{children}</Listeners>
+    </QueryClientProvider>
+  );
+}
+
+/** Proactive mode is switched off for a workspace, by another process. */
+function switchedOff(companyId: string) {
+  companyEnabled = false;
+  act(() => {
+    for (const listener of listeners) {
+      listener({
+        id: 'evt-1',
+        type: 'proactive.enabled_changed',
+        companyId,
+        actorId: 'system',
+        actorKind: 'orchestrator',
+        payload: { enabled: false },
+        createdAt: 1,
+      } as DashboardEvent);
+    }
+  });
 }
 
 function renderControls() {
@@ -78,7 +106,7 @@ beforeEach(() => {
   useAppStore.setState({ settingsFocusSection: null });
 });
 
-describe('ProactiveControls — per-company switch', () => {
+describe('ProactiveControls, per-company switch', () => {
   it('toggles only this company and never writes the master flag', async () => {
     renderControls();
     const toggle = await screen.findByRole('switch', { name: /toggle proactive mode/i });
@@ -100,33 +128,26 @@ describe('ProactiveControls — per-company switch', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
   });
 
-  it("ignores another company's enabled_changed event", async () => {
+  it("follows this company's own enabled_changed event, and ignores another's", async () => {
     renderControls();
     const toggle = await screen.findByRole('switch', { name: /toggle proactive mode/i });
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
 
-    act(() => {
-      for (const listener of listeners) {
-        listener({
-          id: 'evt-1',
-          type: 'proactive.enabled_changed',
-          companyId: 'co-b',
-          actorId: 'system',
-          actorKind: 'orchestrator',
-          payload: { enabled: false },
-          createdAt: 1,
-        } as DashboardEvent);
-      }
-    });
-
+    const reads = vi.mocked(window.teamx.proactive.getState);
+    reads.mockClear();
+    switchedOff('co-b');
+    expect(reads).not.toHaveBeenCalled();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    switchedOff('co-a');
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
   });
 
   it('when the master switch is off, points to Settings instead of a dead switch', async () => {
     settings = { enabled: false, autonomyMode: 'balanced' };
     renderControls();
 
-    expect(await screen.findByText(/master switch is off/i)).toBeInTheDocument();
+    expect(await screen.findByText(/off for every workspace/i)).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: /toggle proactive mode/i })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
@@ -134,30 +155,27 @@ describe('ProactiveControls — per-company switch', () => {
   });
 });
 
-describe('ProactiveControls — autonomy mode selector', () => {
+describe('ProactiveControls, autonomy mode', () => {
   it('shows all three modes with the persisted one selected', async () => {
     settings = { enabled: true, autonomyMode: 'conservative' };
     renderControls();
-    const group = await screen.findByRole('group', { name: /proactive autonomy/i });
+    const group = await screen.findByRole('group', { name: /autonomy, for all workspaces/i });
     expect(group).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /conservative/i })).toBeChecked();
     expect(screen.getByRole('radio', { name: /balanced/i })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: /autonomous/i })).not.toBeChecked();
-    expect(screen.getByText(/goal decomposition is blocked/i)).toBeInTheDocument();
+    expect(screen.getByText(/do not break goals into new work/i)).toBeInTheDocument();
   });
 
-  // DESIGN.md chooser recipe: `.cap` + `.cap-select` for the selected face,
-  // outline focus (a ring loses the box-shadow cascade on caps in Night Ops).
-  it('renders the modes as console chooser caps, the selected one armed', async () => {
+  it('draws the modes as latching pads, with the selected one lit', async () => {
     settings = { enabled: true, autonomyMode: 'conservative' };
     renderControls();
     const selected = (await screen.findByRole('radio', { name: /conservative/i })).closest('label');
     const other = screen.getByRole('radio', { name: /balanced/i }).closest('label');
 
-    expect(selected).toHaveClass('cap', 'cap-select');
-    expect(other).toHaveClass('cap');
-    expect(other).not.toHaveClass('cap-select');
-    expect(selected?.className).not.toMatch(/armed-soft|ring-/);
+    expect(selected).toHaveClass('pad', 'pad-on');
+    expect(other).toHaveClass('pad');
+    expect(other).not.toHaveClass('pad-on');
   });
 
   it('persists a new mode through settings.setProactive', async () => {
@@ -173,10 +191,10 @@ describe('ProactiveControls — autonomy mode selector', () => {
 
   it('states what each mode actually changes', async () => {
     renderControls();
-    expect(await screen.findByText(/decomposition and work scans both run/i)).toBeInTheDocument();
+    expect(await screen.findByText(/break goals into projects and tickets/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: /autonomous/i }));
-    await waitFor(() => expect(screen.getByText(/same gates as balanced/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/same as balanced today/i)).toBeInTheDocument());
   });
 
   it('surfaces a save failure instead of silently keeping the old mode', async () => {
@@ -184,7 +202,7 @@ describe('ProactiveControls — autonomy mode selector', () => {
     renderControls();
     fireEvent.click(await screen.findByRole('radio', { name: /autonomous/i }));
 
-    expect(await screen.findByText(/failed to save autonomy mode/i)).toBeInTheDocument();
+    expect(await screen.findByText(/disk full/i)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /balanced/i })).toBeChecked();
   });
 });

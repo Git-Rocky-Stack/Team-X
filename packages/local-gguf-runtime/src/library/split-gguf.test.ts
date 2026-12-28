@@ -174,6 +174,29 @@ describe('groupSplitFiles', () => {
     ]);
   });
 
+  it('keeps a whole model apart from a split model of the same name', () => {
+    const grouped = groupSplitFiles([
+      'Model.gguf',
+      'Model-00002-of-00002.gguf',
+      'Model-00001-of-00002.gguf',
+    ]);
+    expect([...grouped.values()]).toEqual([
+      ['Model.gguf'],
+      ['Model-00001-of-00002.gguf', 'Model-00002-of-00002.gguf'],
+    ]);
+  });
+
+  it('keeps two splits of one model into different part counts apart', () => {
+    const grouped = groupSplitFiles([
+      'Model-00001-of-00002.gguf',
+      'Model-00001-of-00003.gguf',
+      'Model-00002-of-00002.gguf',
+      'Model-00002-of-00003.gguf',
+      'Model-00003-of-00003.gguf',
+    ]);
+    expect([...grouped.values()].map(isComplete)).toEqual([true, true]);
+  });
+
   it('returns an empty map for an empty input', () => {
     expect(groupSplitFiles([])).toEqual(new Map());
   });

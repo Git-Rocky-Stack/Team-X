@@ -63,6 +63,25 @@ describe('main entry test-mode noise suppression', () => {
   });
 });
 
+describe('an installed app', () => {
+  // NODE_ENV=test skips the role pack signatures and answers from canned data,
+  // and development mode loads the page ELECTRON_RENDERER_URL names. Whoever can
+  // set an environment variable must not be able to turn either on.
+  it('forgets NODE_ENV before anything reads it', () => {
+    const forgets = INDEX_SRC.indexOf(
+      "if (app.isPackaged) Reflect.deleteProperty(process.env, 'NODE_ENV');",
+    );
+    expect(forgets).toBeGreaterThan(-1);
+    expect(forgets).toBeLessThan(INDEX_SRC.indexOf('const isDev'));
+    expect(forgets).toBeLessThan(INDEX_SRC.indexOf('if (process.env.NODE_ENV'));
+  });
+
+  it('is never in development mode', () => {
+    expect(INDEX_SRC).toContain('const isDev = !app.isPackaged;');
+    expect(INDEX_SRC).toContain('bootstrapEnvKeys({ isDev })');
+  });
+});
+
 describe('e2e launch GPU-disable switches (getCiLaunchArgs)', () => {
   it('passes --disable-gpu and --disable-software-rasterizer unconditionally', () => {
     const gpuIdx = LAUNCH_HELPERS_SRC.indexOf("'--disable-gpu'");

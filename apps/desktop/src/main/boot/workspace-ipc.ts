@@ -13,10 +13,8 @@ import { userDataDir } from '../db/paths.js';
 import { buildPaperclipHandlers } from '../ipc/paperclip-handlers.js';
 import { buildPrivateOperatorHandlers } from '../ipc/private-operator-handlers.js';
 import { registerSystemDialogHandlers } from '../ipc/system-dialogs.js';
-import {
-  loadPaperclipExportFolder,
-  previewPaperclipImportBridge,
-} from '../services/paperclip-import-bridge.js';
+import { loadPaperclipExportFolder } from '../services/paperclip-export-folder.js';
+import { previewPaperclipImportBridge } from '../services/paperclip-import-bridge.js';
 import { createPrivateOperatorAccessService } from '../services/private-operator-access-service.js';
 
 import type { GovernanceServices } from './governance-services.js';

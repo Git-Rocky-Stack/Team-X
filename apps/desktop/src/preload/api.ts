@@ -94,7 +94,6 @@ import type {
   CopilotExportResponse,
   CopilotInsightListArgs,
   CopilotInsightListResult,
-  CreateAuthorityGrantRequest,
   CreateBudgetPolicyRequest,
   CreateGoalRequest,
   CreateGoalResponse,
@@ -127,7 +126,6 @@ import type {
   ExtensionSummary,
   FireEmployeeRequest,
   GetCloudWorkspaceLinkRequest,
-  GetEffectiveAuthorityRequest,
   GetOperatorSharingReadinessRequest,
   GetThreadDigestRequest,
   Goal,
@@ -151,7 +149,6 @@ import type {
   LinkCloudWorkspaceRequest,
   ListApprovalItemsRequest,
   ListArtifactsRequest,
-  ListAuthorityGrantsRequest,
   ListBudgetLedgerEntriesRequest,
   ListCompanyTemplatesRequest,
   ListCompanyTemplatesResponse,
@@ -175,6 +172,7 @@ import type {
   PaperclipImportBridgePreview,
   PaperclipPreviewRequest,
   PaperclipSavePackageResponse,
+  PendingReplies,
   PreviewCompanyPackageImportRequest,
   PreviewCompanyPackageImportResponse,
   PrivateOperatorAccessPlan,
@@ -213,6 +211,7 @@ import type {
   ScheduleItem,
   SelectDirectoryResponse,
   SelectFileResponse,
+  SelectFilesResponse,
   SendChatRequest,
   SendChatResponse,
   SettingsGetAgenticResponse,
@@ -293,12 +292,6 @@ import type {
  *   - `on` to attach a dashboard-event listener,
  *   - `removeListener` to detach it inside the unsubscribe function
  *     we hand back to the renderer.
- *
- * The real `ipcRenderer` singleton from `'electron'` has a much
- * wider surface (`send`, `sendSync`, `postMessage`, `once`,
- * `removeAllListeners`, …). None of those are used by the Team-X
- * bridge; omitting them here makes the factory's test doubles
- * trivial to write.
  */
 export interface IpcRendererLike {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
@@ -321,6 +314,7 @@ export interface IpcRendererLike {
 const CHANNELS = {
   systemSelectDirectory: 'system.selectDirectory',
   systemSelectGgufFile: 'system.selectGgufFile',
+  systemSelectFiles: 'system.selectFiles',
   companiesList: 'companies.list',
   companiesExportPackage: 'companies.exportPackage',
   companiesPreviewImportPackage: 'companies.previewImportPackage',
@@ -328,10 +322,11 @@ const CHANNELS = {
   companiesListTemplates: 'companies.listTemplates',
   companiesInstallTemplate: 'companies.installTemplate',
   companiesArchive: 'companies.archive',
+  companiesRestore: 'companies.restore',
   companiesCreate: 'companies.create',
-  // Multi-company CRUD write-side (Phase 5.6 M-C step e; audit rows 10.13 + 10.15)
   companiesUpdate: 'companies.update',
   companiesDelete: 'companies.delete',
+  rolesList: 'roles.list',
   employeesList: 'employees.list',
   operatorsList: 'operators.list',
   operatorsReadiness: 'operators.readiness',
@@ -385,14 +380,13 @@ const CHANNELS = {
   employeesCreate: 'employees.create',
   employeesFire: 'employees.fire',
   employeesUpdate: 'employees.update',
-  // Org chart write-side (Phase 2 — M9; restored Phase 5.6 M-C step d)
   employeesPromote: 'employees.promote',
   employeesSetManager: 'employees.setManager',
-  // Org chart (Phase 2 — M9; restored Phase 5.6 M-C step c)
   orgchartGet: 'orgchart.get',
   chatSend: 'chat.send',
   chatList: 'chat.list',
   chatStop: 'chat.stop',
+  chatGetPending: 'chat.getPending',
   chatResolveThread: 'chat.resolveThread',
   chatListThreads: 'chat.listThreads',
   eventsDashboard: 'events.dashboard',
@@ -415,6 +409,7 @@ const CHANNELS = {
   authorityList: 'authority.list',
   authorityListRequests: 'authority.listRequests',
   authorityCreate: 'authority.create',
+  authorityChange: 'authority.change',
   authorityDelete: 'authority.delete',
   authorityReviewRequest: 'authority.reviewRequest',
   authorityGetEffective: 'authority.getEffective',
@@ -481,6 +476,7 @@ const CHANNELS = {
   // Vault management (Phase 4 — M21)
   vaultUpload: 'vault.upload',
   vaultDownload: 'vault.download',
+  vaultReveal: 'vault.reveal',
   vaultList: 'vault.list',
   vaultSearch: 'vault.search',
   vaultDelete: 'vault.delete',
@@ -548,6 +544,7 @@ const CHANNELS = {
   localGgufLibraryScanFolder: 'localGguf.library.scanFolder',
   localGgufLibrarySetSystemPrompt: 'localGguf.library.setSystemPrompt',
   localGgufLibrarySetChatTemplate: 'localGguf.library.setChatTemplate',
+  localGgufLibraryGetAdvancedParams: 'localGguf.library.getAdvancedParams',
   localGgufLibrarySetAdvancedParams: 'localGguf.library.setAdvancedParams',
   localGgufLibraryResetAdvanced: 'localGguf.library.resetAdvanced',
   localGgufLibraryListBySourceType: 'localGguf.library.listBySourceType',
@@ -592,31 +589,26 @@ function telemetryEmployeeStatsRequest(
   return typeof req === 'string' ? { companyId: req } : req;
 }
 
+type LocalGguf = TeamXApi['localGguf'];
+
 /**
  * Build the `TeamXApi` object the preload hands to `contextBridge`.
  * Captures the supplied `ipc` handle in a closure so each returned
  * method routes through the same transport.
  */
 export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
+  // A bare call crosses the bridge with no argument at all, not `undefined`.
+  const openDialog = <Response>(channel: string, options?: { title?: string }) =>
+    (options ? ipc.invoke(channel, options) : ipc.invoke(channel)) as Promise<Response>;
+
   return {
     system: {
-      // Forward `options` only when the caller supplied it, so a bare
-      // `selectDirectory()` still crosses the bridge with an empty argument
-      // list rather than an explicit `undefined`. Behaviourally identical —
-      // the handler defaults either way — but it keeps the wire payload
-      // minimal and the channel's no-arg contract intact for the callers that
-      // predate the option.
       selectDirectory: (options?: { title?: string }) =>
-        (options === undefined
-          ? ipc.invoke(CHANNELS.systemSelectDirectory)
-          : ipc.invoke(
-              CHANNELS.systemSelectDirectory,
-              options,
-            )) as Promise<SelectDirectoryResponse>,
+        openDialog<SelectDirectoryResponse>(CHANNELS.systemSelectDirectory, options),
       selectGgufFile: (options?: { title?: string }) =>
-        (options === undefined
-          ? ipc.invoke(CHANNELS.systemSelectGgufFile)
-          : ipc.invoke(CHANNELS.systemSelectGgufFile, options)) as Promise<SelectFileResponse>,
+        openDialog<SelectFileResponse>(CHANNELS.systemSelectGgufFile, options),
+      selectFiles: (options?: { title?: string }) =>
+        openDialog<SelectFilesResponse>(CHANNELS.systemSelectFiles, options),
     },
     companies: {
       list: () => ipc.invoke(CHANNELS.companiesList) as ReturnType<TeamXApi['companies']['list']>,
@@ -644,6 +636,10 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
       archive: (companyId: string) =>
         ipc.invoke(CHANNELS.companiesArchive, { companyId }) as ReturnType<
           TeamXApi['companies']['archive']
+        >,
+      restore: (companyId: string) =>
+        ipc.invoke(CHANNELS.companiesRestore, { companyId }) as ReturnType<
+          TeamXApi['companies']['restore']
         >,
       update: (req: CompaniesUpdateRequest) =>
         ipc.invoke(CHANNELS.companiesUpdate, req) as Promise<void>,
@@ -804,9 +800,12 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
           scheduleItemId,
         } satisfies DeleteScheduleItemRequest) as Promise<void>,
     },
+    roles: {
+      list: () => ipc.invoke(CHANNELS.rolesList) as ReturnType<TeamXApi['roles']['list']>,
+    },
     employees: {
-      list: (companyId: string) =>
-        ipc.invoke(CHANNELS.employeesList, { companyId }) as ReturnType<
+      list: (companyId: string, options?: { includeFired?: boolean }) =>
+        ipc.invoke(CHANNELS.employeesList, { companyId, ...options }) as ReturnType<
           TeamXApi['employees']['list']
         >,
       create: (req: HireEmployeeRequest) =>
@@ -830,6 +829,8 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.chatList, { threadId }) as ReturnType<TeamXApi['chat']['list']>,
       stop: (req: StopChatRequest) =>
         ipc.invoke(CHANNELS.chatStop, req) as Promise<StopChatResponse>,
+      getPending: (threadId: string) =>
+        ipc.invoke(CHANNELS.chatGetPending, { threadId }) as Promise<PendingReplies>,
       resolveThread: (req: ResolveThreadRequest) =>
         ipc.invoke(CHANNELS.chatResolveThread, req) as Promise<ResolveThreadResponse>,
       listThreads: (companyId: string) =>
@@ -840,8 +841,7 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         // Wrap the caller's listener in an ipc-level listener that
         // strips the first `event` argument (IpcRendererEvent) and
         // forwards only the payload the main process actually sent.
-        // We have to keep a stable reference to the wrapper so the
-        // unsubscribe call can remove THE SAME function — passing a
+        // Unsubscribing has to remove THE SAME function: passing a
         // fresh wrapper to `removeListener` would be a no-op.
         const ipcListener = (_e: unknown, payload: unknown) => {
           listener(payload as DashboardEvent);
@@ -893,17 +893,16 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.extensionsDeleteSkillAssignment, { assignmentId }) as Promise<void>,
     },
     authority: {
-      list: (req: ListAuthorityGrantsRequest) =>
-        ipc.invoke(CHANNELS.authorityList, req) as Promise<AuthorityGrant[]>,
+      list: (req) => ipc.invoke(CHANNELS.authorityList, req) as Promise<AuthorityGrant[]>,
       listRequests: (req) =>
         ipc.invoke(CHANNELS.authorityListRequests, req) as Promise<AuthorityRequest[]>,
-      create: (req: CreateAuthorityGrantRequest) =>
-        ipc.invoke(CHANNELS.authorityCreate, req) as Promise<{ grantId: string }>,
+      create: (req) => ipc.invoke(CHANNELS.authorityCreate, req) as Promise<{ grantId: string }>,
+      change: (req) => ipc.invoke(CHANNELS.authorityChange, req) as Promise<void>,
       delete: (grantId: string) =>
         ipc.invoke(CHANNELS.authorityDelete, { grantId }) as Promise<void>,
       reviewRequest: (req) =>
         ipc.invoke(CHANNELS.authorityReviewRequest, req) as Promise<{ grantId: string | null }>,
-      getEffective: (req: GetEffectiveAuthorityRequest) =>
+      getEffective: (req) =>
         ipc.invoke(CHANNELS.authorityGetEffective, req) as Promise<EffectiveAuthoritySnapshot>,
     },
     goals: {
@@ -1038,6 +1037,7 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
         ipc.invoke(CHANNELS.vaultUpload, req) as Promise<VaultUploadResponse>,
       download: (fileId: string) =>
         ipc.invoke(CHANNELS.vaultDownload, { fileId }) as Promise<VaultDownloadResponse>,
+      reveal: (fileId: string) => ipc.invoke(CHANNELS.vaultReveal, { fileId }) as Promise<void>,
       list: (companyId: string) =>
         ipc.invoke(CHANNELS.vaultList, { companyId }) as Promise<VaultFile[]>,
       search: (companyId: string, query: string) =>
@@ -1149,133 +1149,123 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
     localGguf: {
       library: {
         list: () =>
-          ipc.invoke(CHANNELS.localGgufLibraryList) as ReturnType<
-            TeamXApi['localGguf']['library']['list']
-          >,
+          ipc.invoke(CHANNELS.localGgufLibraryList) as ReturnType<LocalGguf['library']['list']>,
         get: (id: string) =>
-          ipc.invoke(CHANNELS.localGgufLibraryGet, id) as ReturnType<
-            TeamXApi['localGguf']['library']['get']
-          >,
+          ipc.invoke(CHANNELS.localGgufLibraryGet, id) as ReturnType<LocalGguf['library']['get']>,
         addFile: (path: string) =>
           ipc.invoke(CHANNELS.localGgufLibraryAddFile, path) as ReturnType<
-            TeamXApi['localGguf']['library']['addFile']
+            LocalGguf['library']['addFile']
           >,
         addFolder: (path: string, recursive: boolean) =>
           ipc.invoke(CHANNELS.localGgufLibraryAddFolder, path, recursive) as ReturnType<
-            TeamXApi['localGguf']['library']['addFolder']
+            LocalGguf['library']['addFolder']
           >,
         listFolders: () =>
           ipc.invoke(CHANNELS.localGgufLibraryListFolders) as ReturnType<
-            TeamXApi['localGguf']['library']['listFolders']
+            LocalGguf['library']['listFolders']
           >,
         removeModel: (id: string) =>
           ipc.invoke(CHANNELS.localGgufLibraryRemoveModel, id) as ReturnType<
-            TeamXApi['localGguf']['library']['removeModel']
+            LocalGguf['library']['removeModel']
           >,
         removeFolder: (id: string) =>
           ipc.invoke(CHANNELS.localGgufLibraryRemoveFolder, id) as ReturnType<
-            TeamXApi['localGguf']['library']['removeFolder']
+            LocalGguf['library']['removeFolder']
           >,
         scanFolder: (id: string) =>
           ipc.invoke(CHANNELS.localGgufLibraryScanFolder, id) as ReturnType<
-            TeamXApi['localGguf']['library']['scanFolder']
+            LocalGguf['library']['scanFolder']
           >,
         setSystemPrompt: (id: string, prompt: string | null) =>
           ipc.invoke(CHANNELS.localGgufLibrarySetSystemPrompt, id, prompt) as ReturnType<
-            TeamXApi['localGguf']['library']['setSystemPrompt']
+            LocalGguf['library']['setSystemPrompt']
           >,
         setChatTemplate: (id: string, template: string | null) =>
           ipc.invoke(CHANNELS.localGgufLibrarySetChatTemplate, id, template) as ReturnType<
-            TeamXApi['localGguf']['library']['setChatTemplate']
+            LocalGguf['library']['setChatTemplate']
+          >,
+        getAdvancedParams: (id: string) =>
+          ipc.invoke(CHANNELS.localGgufLibraryGetAdvancedParams, id) as ReturnType<
+            LocalGguf['library']['getAdvancedParams']
           >,
         setAdvancedParams: (
           id: string,
-          params: Parameters<TeamXApi['localGguf']['library']['setAdvancedParams']>[1],
+          params: Parameters<LocalGguf['library']['setAdvancedParams']>[1],
         ) =>
           ipc.invoke(CHANNELS.localGgufLibrarySetAdvancedParams, id, params) as ReturnType<
-            TeamXApi['localGguf']['library']['setAdvancedParams']
+            LocalGguf['library']['setAdvancedParams']
           >,
         resetAdvanced: (id: string) =>
           ipc.invoke(CHANNELS.localGgufLibraryResetAdvanced, id) as ReturnType<
-            TeamXApi['localGguf']['library']['resetAdvanced']
+            LocalGguf['library']['resetAdvanced']
           >,
-        listBySourceType: (
-          sourceType: Parameters<TeamXApi['localGguf']['library']['listBySourceType']>[0],
-        ) =>
+        listBySourceType: (sourceType: Parameters<LocalGguf['library']['listBySourceType']>[0]) =>
           ipc.invoke(CHANNELS.localGgufLibraryListBySourceType, sourceType) as ReturnType<
-            TeamXApi['localGguf']['library']['listBySourceType']
+            LocalGguf['library']['listBySourceType']
           >,
       },
       runtime: {
         gpuInventory: () =>
           ipc.invoke(CHANNELS.localGgufRuntimeGpuInventory) as ReturnType<
-            TeamXApi['localGguf']['runtime']['gpuInventory']
+            LocalGguf['runtime']['gpuInventory']
           >,
         reprobeGpu: () =>
           ipc.invoke(CHANNELS.localGgufRuntimeReprobeGpu) as ReturnType<
-            TeamXApi['localGguf']['runtime']['reprobeGpu']
+            LocalGguf['runtime']['reprobeGpu']
           >,
         settings: () =>
           ipc.invoke(CHANNELS.localGgufRuntimeSettings) as ReturnType<
-            TeamXApi['localGguf']['runtime']['settings']
+            LocalGguf['runtime']['settings']
           >,
-        setSettings: (partial: Parameters<TeamXApi['localGguf']['runtime']['setSettings']>[0]) =>
+        setSettings: (partial: Parameters<LocalGguf['runtime']['setSettings']>[0]) =>
           ipc.invoke(CHANNELS.localGgufRuntimeSetSettings, partial) as ReturnType<
-            TeamXApi['localGguf']['runtime']['setSettings']
+            LocalGguf['runtime']['setSettings']
           >,
         binariesVersion: () =>
           ipc.invoke(CHANNELS.localGgufRuntimeBinariesVersion) as ReturnType<
-            TeamXApi['localGguf']['runtime']['binariesVersion']
+            LocalGguf['runtime']['binariesVersion']
           >,
       },
       pool: {
         status: () =>
-          ipc.invoke(CHANNELS.localGgufPoolStatus) as ReturnType<
-            TeamXApi['localGguf']['pool']['status']
-          >,
+          ipc.invoke(CHANNELS.localGgufPoolStatus) as ReturnType<LocalGguf['pool']['status']>,
         load: (id: string) =>
-          ipc.invoke(CHANNELS.localGgufPoolLoad, id) as ReturnType<
-            TeamXApi['localGguf']['pool']['load']
-          >,
+          ipc.invoke(CHANNELS.localGgufPoolLoad, id) as ReturnType<LocalGguf['pool']['load']>,
         unload: (id: string) =>
-          ipc.invoke(CHANNELS.localGgufPoolUnload, id) as ReturnType<
-            TeamXApi['localGguf']['pool']['unload']
-          >,
+          ipc.invoke(CHANNELS.localGgufPoolUnload, id) as ReturnType<LocalGguf['pool']['unload']>,
         setMaxConcurrent: (n: number) =>
           ipc.invoke(CHANNELS.localGgufPoolSetMaxConcurrent, n) as ReturnType<
-            TeamXApi['localGguf']['pool']['setMaxConcurrent']
+            LocalGguf['pool']['setMaxConcurrent']
           >,
       },
       endpoint: {
         list: () =>
-          ipc.invoke(CHANNELS.localGgufEndpointList) as ReturnType<
-            TeamXApi['localGguf']['endpoint']['list']
-          >,
-        add: (config: Parameters<TeamXApi['localGguf']['endpoint']['add']>[0]) =>
+          ipc.invoke(CHANNELS.localGgufEndpointList) as ReturnType<LocalGguf['endpoint']['list']>,
+        add: (config: Parameters<LocalGguf['endpoint']['add']>[0]) =>
           ipc.invoke(CHANNELS.localGgufEndpointAdd, config) as ReturnType<
-            TeamXApi['localGguf']['endpoint']['add']
+            LocalGguf['endpoint']['add']
           >,
         remove: (id: string) =>
           ipc.invoke(CHANNELS.localGgufEndpointRemove, id) as ReturnType<
-            TeamXApi['localGguf']['endpoint']['remove']
+            LocalGguf['endpoint']['remove']
           >,
         test: (id: string) =>
           ipc.invoke(CHANNELS.localGgufEndpointTest, id) as ReturnType<
-            TeamXApi['localGguf']['endpoint']['test']
+            LocalGguf['endpoint']['test']
           >,
-        update: (id: string, partial: Parameters<TeamXApi['localGguf']['endpoint']['update']>[1]) =>
+        update: (id: string, partial: Parameters<LocalGguf['endpoint']['update']>[1]) =>
           ipc.invoke(CHANNELS.localGgufEndpointUpdate, id, partial) as ReturnType<
-            TeamXApi['localGguf']['endpoint']['update']
+            LocalGguf['endpoint']['update']
           >,
       },
       hf: {
         search: (query: string, filters: Record<string, unknown>) =>
           ipc.invoke(CHANNELS.localGgufHfSearch, query, filters) as ReturnType<
-            TeamXApi['localGguf']['hf']['search']
+            LocalGguf['hf']['search']
           >,
         modelCard: (repoId: string) =>
           ipc.invoke(CHANNELS.localGgufHfModelCard, repoId) as ReturnType<
-            TeamXApi['localGguf']['hf']['modelCard']
+            LocalGguf['hf']['modelCard']
           >,
         startDownload: (repoId: string, filename: string, targetFolder: string) =>
           ipc.invoke(
@@ -1283,32 +1273,32 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
             repoId,
             filename,
             targetFolder,
-          ) as ReturnType<TeamXApi['localGguf']['hf']['startDownload']>,
+          ) as ReturnType<LocalGguf['hf']['startDownload']>,
         pauseDownload: (handleId: string) =>
           ipc.invoke(CHANNELS.localGgufHfPauseDownload, handleId) as ReturnType<
-            TeamXApi['localGguf']['hf']['pauseDownload']
+            LocalGguf['hf']['pauseDownload']
           >,
         resumeDownload: (handleId: string) =>
           ipc.invoke(CHANNELS.localGgufHfResumeDownload, handleId) as ReturnType<
-            TeamXApi['localGguf']['hf']['resumeDownload']
+            LocalGguf['hf']['resumeDownload']
           >,
         cancelDownload: (handleId: string) =>
           ipc.invoke(CHANNELS.localGgufHfCancelDownload, handleId) as ReturnType<
-            TeamXApi['localGguf']['hf']['cancelDownload']
+            LocalGguf['hf']['cancelDownload']
           >,
         activeDownloads: () =>
           ipc.invoke(CHANNELS.localGgufHfActiveDownloads) as ReturnType<
-            TeamXApi['localGguf']['hf']['activeDownloads']
+            LocalGguf['hf']['activeDownloads']
           >,
       },
       benchmark: {
         run: (modelId: string) =>
           ipc.invoke(CHANNELS.localGgufBenchmarkRun, modelId) as ReturnType<
-            TeamXApi['localGguf']['benchmark']['run']
+            LocalGguf['benchmark']['run']
           >,
         history: (modelId: string) =>
           ipc.invoke(CHANNELS.localGgufBenchmarkHistory, modelId) as ReturnType<
-            TeamXApi['localGguf']['benchmark']['history']
+            LocalGguf['benchmark']['history']
           >,
       },
     },

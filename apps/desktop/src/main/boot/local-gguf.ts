@@ -105,6 +105,7 @@ export function bootLocalGgufServices(deps: LocalGgufServicesDeps) {
     resourcesRoot: resolveLlamaResourcesRoot(),
     binariesVersion: LLAMA_BINARIES_VERSION,
   });
+  runtime.localGgufRuntimeInstance = runtimeService;
   const poolService: PoolService = createPoolService({
     runtime: runtimeService,
     models: localModelsRepo,

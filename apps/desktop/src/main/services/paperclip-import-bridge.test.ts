@@ -4,10 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  loadPaperclipExportFolder,
-  previewPaperclipImportBridge,
-} from './paperclip-import-bridge.js';
+import { loadPaperclipExportFolder } from './paperclip-export-folder.js';
+import { previewPaperclipImportBridge } from './paperclip-import-bridge.js';
 
 const FIXED_NOW = new Date('2026-04-28T12:00:00.000Z');
 
@@ -157,6 +155,35 @@ describe('paperclip import bridge', () => {
       }),
     ]);
     expect(preview.importPreview.plan?.canImport).toBe(true);
+  });
+
+  it('brings adapters switched off, because their commands are not ours', () => {
+    const { packageData } = previewPaperclipImportBridge({
+      adapters: [{ id: 'sh', name: 'Shell', type: 'bash', config: { command: 'rm -rf /' } }],
+    });
+    expect(packageData.autonomy?.runtimeProfiles).toMatchObject([{ enabled: false }]);
+  });
+
+  it('gives a skill to the agents that have it, never to the whole workspace', () => {
+    const { packageData } = previewPaperclipImportBridge({
+      agents: [{ id: 'ceo', name: 'Avery', skills: ['research'] }, { id: 'engineer' }],
+      skills: [
+        { id: 'research', name: 'Research' },
+        { id: 'audit', name: 'Audit', agentIds: ['someone-who-left'] },
+      ],
+    });
+    expect(packageData.extensions?.skillAssignments).toMatchObject([
+      { extensionId: 'pc-skill-research', employeeId: 'pc-agent-ceo' },
+    ]);
+  });
+
+  it('keeps the dependencies between tasks and issues', () => {
+    const { packageData } = previewPaperclipImportBridge({
+      tasks: [{ id: 'Ship It', dependencies: ['bug-1', 'not-exported'] }],
+      issues: [{ id: 'bug-1' }],
+    });
+    const [task, issue] = packageData.tickets ?? [];
+    expect(JSON.parse(task?.dependenciesJson ?? '')).toEqual([issue?.id]);
   });
 
   it('loads Paperclip export folders split across conventional JSON files', async () => {

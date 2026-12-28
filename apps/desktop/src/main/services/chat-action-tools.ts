@@ -38,12 +38,6 @@ export interface BuildChatActionToolsArgs {
   readonly now?: () => number;
 }
 
-interface ResolveRoleResult {
-  kind: 'unique' | 'ambiguous' | 'not_found';
-  spec?: RoleSpec;
-  candidates?: RoleSpec[];
-}
-
 function normalize(value: string): string {
   return value
     .toLowerCase()
@@ -63,51 +57,45 @@ function roleInitials(spec: RoleSpec): string {
     .toLowerCase();
 }
 
-function resolveRoleSpec(roleLookup: ChatActionRoleLookup, roleQuery: string): ResolveRoleResult {
-  const roles = roleLookup.listRoles();
+/** The one role a query names, or what the tool tells the model when it is none or several. */
+function findRole(
+  roleLookup: ChatActionRoleLookup,
+  query: unknown,
+):
+  | { spec: RoleSpec }
+  | { success: false; state: 'blocked'; error: string; candidates?: unknown[] } {
+  const roleQuery = typeof query === 'string' ? query.trim() : '';
   const needle = normalize(roleQuery);
-  if (!needle) return { kind: 'not_found' };
+  if (!needle) return { success: false, state: 'blocked', error: 'roleQuery is required.' };
 
-  const exactMatches = roles.filter((spec) => {
-    const fm = spec.frontmatter;
-    return (
-      normalize(fm.id) === needle ||
-      normalize(fm.name) === needle ||
-      normalize(fm.level) === needle ||
-      roleAlias(spec) === needle ||
-      roleInitials(spec) === needle
-    );
-  });
-  if (exactMatches.length === 1) {
-    const spec = exactMatches[0];
-    if (!spec) return { kind: 'not_found' };
-    return { kind: 'unique', spec };
-  }
-  if (exactMatches.length > 1) {
-    return { kind: 'ambiguous', candidates: exactMatches.slice(0, 5) };
-  }
+  const names = (spec: RoleSpec): string[] => [
+    normalize(spec.frontmatter.id),
+    normalize(spec.frontmatter.name),
+    normalize(spec.frontmatter.level),
+    roleAlias(spec),
+    roleInitials(spec),
+  ];
+  const roles = roleLookup.listRoles();
+  const exact = roles.filter((spec) => names(spec).includes(needle));
+  const matches =
+    exact.length > 0
+      ? exact
+      : roles.filter((spec) =>
+          names(spec).some((name) => name.includes(needle) || needle.includes(name)),
+        );
 
-  const fuzzyMatches = roles.filter((spec) => {
-    const fm = spec.frontmatter;
-    const haystacks = [
-      normalize(fm.id),
-      normalize(fm.name),
-      normalize(fm.level),
-      roleAlias(spec),
-      roleInitials(spec),
-    ];
-    return haystacks.some((haystack) => haystack.includes(needle) || needle.includes(haystack));
-  });
-  if (fuzzyMatches.length === 1) {
-    const spec = fuzzyMatches[0];
-    if (!spec) return { kind: 'not_found' };
-    return { kind: 'unique', spec };
-  }
-  if (fuzzyMatches.length > 1) {
-    return { kind: 'ambiguous', candidates: fuzzyMatches.slice(0, 5) };
-  }
-
-  return { kind: 'not_found' };
+  const [spec, ...others] = matches;
+  if (!spec) return { success: false, state: 'blocked', error: `No role matched "${roleQuery}".` };
+  if (others.length === 0) return { spec };
+  return {
+    success: false,
+    state: 'blocked',
+    error: `Multiple roles matched "${roleQuery}". Use a more specific title or id.`,
+    candidates: matches.slice(0, 5).map(({ frontmatter }) => ({
+      roleId: frontmatter.id,
+      title: frontmatter.name,
+    })),
+  };
 }
 
 function defaultHireName(): string {
@@ -138,38 +126,16 @@ function buildCheckRoleStaffingTool(args: BuildChatActionToolsArgs): ToolSpec {
     },
     execute: async (rawArgs: unknown): Promise<unknown> => {
       const input = rawArgs as { roleQuery?: unknown };
-      const roleQuery = typeof input.roleQuery === 'string' ? input.roleQuery.trim() : '';
-      if (roleQuery.length === 0) {
-        return { success: false, state: 'blocked', error: 'roleQuery is required.' };
-      }
+      const role = findRole(args.roleLookup, input.roleQuery);
+      if ('error' in role) return role;
 
-      const resolved = resolveRoleSpec(args.roleLookup, roleQuery);
-      if (resolved.kind === 'ambiguous') {
-        return {
-          success: false,
-          state: 'blocked',
-          error: `Multiple roles matched "${roleQuery}". Use a more specific title or id.`,
-          candidates: (resolved.candidates ?? []).map((candidate) => ({
-            roleId: candidate.frontmatter.id,
-            title: candidate.frontmatter.name,
-          })),
-        };
-      }
-      if (resolved.kind === 'not_found' || !resolved.spec) {
-        return {
-          success: false,
-          state: 'blocked',
-          error: `No role matched "${roleQuery}".`,
-        };
-      }
-
-      const staffed = findRoleStaffing(args, resolved.spec.frontmatter.id);
+      const staffed = findRoleStaffing(args, role.spec.frontmatter.id);
       return {
         success: true,
         state: 'completed',
         staffed: staffed !== undefined,
-        roleId: resolved.spec.frontmatter.id,
-        title: resolved.spec.frontmatter.name,
+        roleId: role.spec.frontmatter.id,
+        title: role.spec.frontmatter.name,
         employee: staffed
           ? {
               employeeId: staffed.id,
@@ -180,8 +146,8 @@ function buildCheckRoleStaffingTool(args: BuildChatActionToolsArgs): ToolSpec {
           : null,
         message:
           staffed !== undefined
-            ? `${resolved.spec.frontmatter.name} is currently staffed by ${staffed.name}.`
-            : `${resolved.spec.frontmatter.name} is currently unstaffed.`,
+            ? `${role.spec.frontmatter.name} is currently staffed by ${staffed.name}.`
+            : `${role.spec.frontmatter.name} is currently unstaffed.`,
       };
     },
   };
@@ -216,37 +182,15 @@ function buildHireEmployeeTool(args: BuildChatActionToolsArgs): ToolSpec | null 
     },
     execute: async (rawArgs: unknown): Promise<unknown> => {
       const input = rawArgs as { roleQuery?: unknown; name?: unknown };
-      const roleQuery = typeof input.roleQuery === 'string' ? input.roleQuery.trim() : '';
-      if (roleQuery.length === 0) {
-        return { success: false, state: 'blocked', error: 'roleQuery is required.' };
-      }
+      const role = findRole(args.roleLookup, input.roleQuery);
+      if ('error' in role) return role;
 
-      const resolved = resolveRoleSpec(args.roleLookup, roleQuery);
-      if (resolved.kind === 'ambiguous') {
-        return {
-          success: false,
-          state: 'blocked',
-          error: `Multiple roles matched "${roleQuery}". Use a more specific title or id.`,
-          candidates: (resolved.candidates ?? []).map((candidate) => ({
-            roleId: candidate.frontmatter.id,
-            title: candidate.frontmatter.name,
-          })),
-        };
-      }
-      if (resolved.kind === 'not_found' || !resolved.spec) {
-        return {
-          success: false,
-          state: 'blocked',
-          error: `No hireable role matched "${roleQuery}".`,
-        };
-      }
-
-      const existing = findRoleStaffing(args, resolved.spec.frontmatter.id);
+      const existing = findRoleStaffing(args, role.spec.frontmatter.id);
       if (existing) {
         return {
           success: false,
           state: 'blocked',
-          error: `${resolved.spec.frontmatter.name} is already staffed by ${existing.name}.`,
+          error: `${role.spec.frontmatter.name} is already staffed by ${existing.name}.`,
           employeeId: existing.id,
         };
       }
@@ -259,13 +203,13 @@ function buildHireEmployeeTool(args: BuildChatActionToolsArgs): ToolSpec | null 
       const employeeId = args.employeesRepo.create({
         companyId: args.companyId,
         rolePackId: 'strategia-official',
-        roleId: resolved.spec.frontmatter.id,
-        roleMdSha: resolved.spec.sha256,
-        level: resolved.spec.frontmatter.level,
+        roleId: role.spec.frontmatter.id,
+        roleMdSha: role.spec.sha256,
+        level: role.spec.frontmatter.level,
         name,
-        title: resolved.spec.frontmatter.name,
-        toolsAllowed: resolved.spec.frontmatter.tools_allowed ?? [],
-        toolsDenied: resolved.spec.frontmatter.tools_denied ?? [],
+        title: role.spec.frontmatter.name,
+        toolsAllowed: role.spec.frontmatter.tools_allowed ?? [],
+        toolsDenied: role.spec.frontmatter.tools_denied ?? [],
       });
 
       const created = args.employeesRepo
@@ -275,7 +219,7 @@ function buildHireEmployeeTool(args: BuildChatActionToolsArgs): ToolSpec | null 
         return {
           success: false,
           state: 'blocked',
-          error: `${resolved.spec.frontmatter.name} could not be verified after creation.`,
+          error: `${role.spec.frontmatter.name} could not be verified after creation.`,
           employeeId,
         };
       }
@@ -289,10 +233,10 @@ function buildHireEmployeeTool(args: BuildChatActionToolsArgs): ToolSpec | null 
           payload: {
             employeeId,
             companyId: args.companyId,
-            roleId: resolved.spec.frontmatter.id,
-            level: resolved.spec.frontmatter.level,
+            roleId: role.spec.frontmatter.id,
+            level: role.spec.frontmatter.level,
             name: created.name,
-            title: resolved.spec.frontmatter.name,
+            title: role.spec.frontmatter.name,
             hiredAt: (args.now ?? Date.now)(),
           },
         });
@@ -316,7 +260,7 @@ function buildHireEmployeeTool(args: BuildChatActionToolsArgs): ToolSpec | null 
           instruction:
             'Introduce the active ticket/project context, constraints, success criteria, and immediate first assignment. Do not defer to a future report unless the user or source record supplied that deadline.',
         },
-        message: `${resolved.spec.frontmatter.name} hired and verified in the company roster. Onboard them against the active ticket or project now; do not defer to a future report unless the user supplied that deadline.`,
+        message: `${role.spec.frontmatter.name} hired and verified in the company roster. Onboard them against the active ticket or project now; do not defer to a future report unless the user supplied that deadline.`,
       };
     },
   };

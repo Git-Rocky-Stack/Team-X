@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CompanyRow, UpdateCompanyInput } from '../db/repos/companies.js';
+import { makeHandlerDeps } from '../test-utils/handler-deps.js';
 
 import type { IpcCompaniesRepo, IpcEventBus } from './handlers.js';
 import { createIpcHandlers } from './handlers.js';
@@ -75,6 +76,9 @@ class FakeCompaniesRepo implements IpcCompaniesRepo {
     const row = this.rows.find((r) => r.id === id);
     if (row) row.status = 'archived';
   }
+  restore(_id: string): void {
+    throw new Error('unused here');
+  }
   update(id: string, patch: UpdateCompanyInput): void {
     this.updateCalls.push({ id, patch });
     if (this.nextUpdateError) {
@@ -136,36 +140,18 @@ function buildTestHandlers(opts?: {
   bus?: ReturnType<typeof makeBusMock>;
   omitBus?: boolean;
 }) {
-  const noop = {} as Record<string, unknown>;
   const companiesRepo = opts?.companiesRepo ?? new FakeCompaniesRepo();
   const bus = opts?.bus ?? makeBusMock();
-  const handlers = createIpcHandlers({
-    companiesRepo,
-    employeesRepo: noop as never,
-    threadsRepo: noop as never,
-    messagesRepo: noop as never,
-    ticketsRepo: noop as never,
-    ticketAttachmentsRepo: noop as never,
-    goalsRepo: noop as never,
-    projectsRepo: noop as never,
-    meetingsRepo: noop as never,
-    runsRepo: noop as never,
-    eventsRepo: noop as never,
-    orchestrator: noop as never,
-    meetingService: noop as never,
-    roleLookup: noop as never,
-    mcpHost: noop as never,
-    mcpServersRepo: noop as never,
-    providersService: noop as never,
-    secretsStore: noop as never,
-    settingsRepo: noop as never,
-    vaultService: noop as never,
-    backupService: noop as never,
-    auditRepo: noop as never,
-    updaterService: noop as never,
-    bus: opts?.omitBus ? undefined : bus.bus,
-    getHardwareProfile: () => ({ cpuCores: 4, ramGb: 16, gpuName: null, gpuVramGb: null }),
-  });
+  const handlers = createIpcHandlers(
+    makeHandlerDeps({
+      companiesRepo,
+      vaultService: {
+        moveWorkspaceFolder: async () => undefined,
+        removeWorkspaceFolder: async () => undefined,
+      } as never,
+      bus: opts?.omitBus ? undefined : bus.bus,
+    }),
+  );
   return { handlers, companiesRepo, bus };
 }
 

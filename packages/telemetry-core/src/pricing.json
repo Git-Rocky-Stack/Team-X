@@ -1,14 +1,110 @@
 {
-  "version": "2026-05-07",
+  "version": "2026-12-23",
   "currency": "USD",
   "unit": "per_1k_tokens",
-  "notes": "Cache rates follow Anthropic's published 5-minute ephemeral cache: write = 1.25x base input, read = 0.10x base input. Ollama and any local provider have zero rates across all four columns. Haiku 4.5 dated id pricing corrected from $0.0008/$0.004 to $0.001/$0.005 per 1k (audit 2026-05-07 C3).",
+  "notes": "Standard rates from each provider's own price page, read on 2026-12-23. cacheWrite is the shortest cache on offer: 5 minutes at Anthropic, 30 minutes at OpenAI. A tier's rates apply to the whole request once its prompt is longer than abovePromptTokens. Gemini 3.8 and 3.6 Flash cost half of this until the end of 2026. Ids with a vendor prefix (openai/gpt-oss-20b) are Groq's; OpenRouter uses the same ids but reports what it charged with each reply, which is used instead.",
   "models": {
+    "claude-fable-5-2": {
+      "in": 0.008,
+      "out": 0.04,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.01
+    },
+    "claude-mythos-5-2": {
+      "in": 0.008,
+      "out": 0.04,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.01
+    },
+    "claude-fable-5-1": {
+      "in": 0.01,
+      "out": 0.05,
+      "cachedIn": 0.00025,
+      "cacheWrite": 0.0125
+    },
+    "claude-mythos-5-1": {
+      "in": 0.01,
+      "out": 0.05,
+      "cachedIn": 0.00025,
+      "cacheWrite": 0.0125
+    },
+    "claude-fable-5": {
+      "in": 0.01,
+      "out": 0.05,
+      "cachedIn": 0.001,
+      "cacheWrite": 0.0125
+    },
+    "claude-mythos-5": {
+      "in": 0.01,
+      "out": 0.05,
+      "cachedIn": 0.001,
+      "cacheWrite": 0.0125
+    },
+    "claude-opus-5-6": {
+      "in": 0.004,
+      "out": 0.02,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.005
+    },
+    "claude-opus-5-5": {
+      "in": 0.004,
+      "out": 0.02,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.005
+    },
+    "claude-opus-5": {
+      "in": 0.005,
+      "out": 0.025,
+      "cachedIn": 0.0005,
+      "cacheWrite": 0.00625
+    },
+    "claude-opus-4-8": {
+      "in": 0.005,
+      "out": 0.025,
+      "cachedIn": 0.0005,
+      "cacheWrite": 0.00625
+    },
+    "claude-opus-4-7": {
+      "in": 0.005,
+      "out": 0.025,
+      "cachedIn": 0.0005,
+      "cacheWrite": 0.00625
+    },
     "claude-opus-4-6": {
+      "in": 0.005,
+      "out": 0.025,
+      "cachedIn": 0.0005,
+      "cacheWrite": 0.00625
+    },
+    "claude-opus-4-5": {
+      "in": 0.005,
+      "out": 0.025,
+      "cachedIn": 0.0005,
+      "cacheWrite": 0.00625
+    },
+    "claude-opus-4-1": {
       "in": 0.015,
       "out": 0.075,
       "cachedIn": 0.0015,
       "cacheWrite": 0.01875
+    },
+    "claude-sonnet-5-6": {
+      "in": 0.002,
+      "out": 0.01,
+      "cachedIn": 0.0001,
+      "cacheWrite": 0.0025
+    },
+    "claude-sonnet-5-5": {
+      "in": 0.002,
+      "out": 0.01,
+      "cachedIn": 0.0001,
+      "cacheWrite": 0.0025
+    },
+    "claude-sonnet-5": {
+      "in": 0.002,
+      "out": 0.01,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.0025
     },
     "claude-sonnet-4-6": {
       "in": 0.003,
@@ -16,17 +112,366 @@
       "cachedIn": 0.0003,
       "cacheWrite": 0.00375
     },
-    "claude-haiku-4-5-20251001": {
+    "claude-sonnet-4-5": {
+      "in": 0.003,
+      "out": 0.015,
+      "cachedIn": 0.0003,
+      "cacheWrite": 0.00375
+    },
+    "claude-haiku-5-5": {
+      "in": 0.0001,
+      "out": 0.0005,
+      "cachedIn": 1e-5,
+      "cacheWrite": 0.000125,
+      "tiers": [
+        {
+          "abovePromptTokens": 100000,
+          "in": 0.0005,
+          "out": 0.0025,
+          "cachedIn": 5e-5,
+          "cacheWrite": 0.000625
+        }
+      ]
+    },
+    "claude-haiku-4-5": {
       "in": 0.001,
       "out": 0.005,
       "cachedIn": 0.0001,
       "cacheWrite": 0.00125
     },
+    "gpt-6.3-astra": {
+      "in": 0.008,
+      "out": 0.04,
+      "cachedIn": 0.0004,
+      "cacheWrite": 0.01,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.016,
+          "out": 0.06,
+          "cachedIn": 0.0008,
+          "cacheWrite": 0.02
+        }
+      ]
+    },
+    "gpt-6.2-astra": {
+      "in": 0.008,
+      "out": 0.04,
+      "cachedIn": 0.0004,
+      "cacheWrite": 0.01,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.016,
+          "out": 0.06,
+          "cachedIn": 0.0008,
+          "cacheWrite": 0.02
+        }
+      ]
+    },
+    "gpt-6-astra": {
+      "in": 0.01,
+      "out": 0.05,
+      "cachedIn": 0.001,
+      "cacheWrite": 0.0125,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.02,
+          "out": 0.075,
+          "cachedIn": 0.002,
+          "cacheWrite": 0.025
+        }
+      ]
+    },
+    "gpt-6.2-sol": {
+      "in": 0.002,
+      "out": 0.01,
+      "cachedIn": 0.0001,
+      "cacheWrite": 0.0025,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.004,
+          "out": 0.015,
+          "cachedIn": 0.0002,
+          "cacheWrite": 0.005
+        }
+      ]
+    },
+    "gpt-6.1-sol": {
+      "in": 0.002,
+      "out": 0.01,
+      "cachedIn": 0.0001,
+      "cacheWrite": 0.0025,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.004,
+          "out": 0.015,
+          "cachedIn": 0.0002,
+          "cacheWrite": 0.005
+        }
+      ]
+    },
+    "gpt-6-sol": {
+      "in": 0.002,
+      "out": 0.01,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.0025,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.004,
+          "out": 0.015,
+          "cachedIn": 0.0004,
+          "cacheWrite": 0.005
+        }
+      ]
+    },
+    "gpt-6.1-terra": {
+      "in": 0.001,
+      "out": 0.005,
+      "cachedIn": 5e-5,
+      "cacheWrite": 0.00125,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.002,
+          "out": 0.0075,
+          "cachedIn": 0.0001,
+          "cacheWrite": 0.0025
+        }
+      ]
+    },
+    "gpt-6-luna": {
+      "in": 0.0001,
+      "out": 0.0005,
+      "cachedIn": 1e-5,
+      "cacheWrite": 0.000125,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.0002,
+          "out": 0.00075,
+          "cachedIn": 2e-5,
+          "cacheWrite": 0.00025
+        }
+      ]
+    },
+    "gpt-5.6-sol": {
+      "in": 0.005,
+      "out": 0.03,
+      "cachedIn": 0.0005,
+      "cacheWrite": 0.00625,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.01,
+          "out": 0.045,
+          "cachedIn": 0.001,
+          "cacheWrite": 0.0125
+        }
+      ]
+    },
+    "gpt-5.6-terra": {
+      "in": 0.002,
+      "out": 0.012,
+      "cachedIn": 0.0002,
+      "cacheWrite": 0.0025,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.004,
+          "out": 0.018,
+          "cachedIn": 0.0004,
+          "cacheWrite": 0.005
+        }
+      ]
+    },
+    "gpt-5.6-luna": {
+      "in": 0.0002,
+      "out": 0.0012,
+      "cachedIn": 2e-5,
+      "cacheWrite": 0.00025,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.0004,
+          "out": 0.0018,
+          "cachedIn": 4e-5,
+          "cacheWrite": 0.0005
+        }
+      ]
+    },
+    "gpt-5.5": {
+      "in": 0.005,
+      "out": 0.03,
+      "cachedIn": 0.0005,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.01,
+          "out": 0.045,
+          "cachedIn": 0.001
+        }
+      ]
+    },
+    "gpt-5.4": {
+      "in": 0.0025,
+      "out": 0.015,
+      "cachedIn": 0.00025,
+      "tiers": [
+        {
+          "abovePromptTokens": 272000,
+          "in": 0.005,
+          "out": 0.0225,
+          "cachedIn": 0.0005
+        }
+      ]
+    },
+    "gpt-5.4-mini": {
+      "in": 0.00075,
+      "out": 0.0045,
+      "cachedIn": 7.5e-5
+    },
+    "gpt-5.4-nano": {
+      "in": 0.0002,
+      "out": 0.00125,
+      "cachedIn": 2e-5
+    },
+    "gpt-5.2": {
+      "in": 0.00175,
+      "out": 0.014,
+      "cachedIn": 0.000175
+    },
+    "gpt-5.1": {
+      "in": 0.00125,
+      "out": 0.01,
+      "cachedIn": 0.000125
+    },
+    "gpt-4.1": {
+      "in": 0.002,
+      "out": 0.008,
+      "cachedIn": 0.0005
+    },
+    "gpt-4.1-mini": {
+      "in": 0.0004,
+      "out": 0.0016,
+      "cachedIn": 0.0001
+    },
+    "gpt-4o": {
+      "in": 0.0025,
+      "out": 0.01,
+      "cachedIn": 0.00125
+    },
+    "gpt-4o-mini": {
+      "in": 0.00015,
+      "out": 0.0006,
+      "cachedIn": 7.5e-5
+    },
+    "gemini-4-carbon": {
+      "in": 0.004,
+      "out": 0.02,
+      "cachedIn": 0.0002
+    },
+    "gemini-4-neon": {
+      "in": 0.003,
+      "out": 0.015,
+      "cachedIn": 0.00015
+    },
+    "gemini-4-hydrogen": {
+      "in": 0.0015,
+      "out": 0.0075,
+      "cachedIn": 7.5e-5
+    },
+    "gemini-helium": {
+      "in": 0.0015,
+      "out": 0.0075,
+      "cachedIn": 7.5e-5
+    },
+    "gemini-3.8-flash": {
+      "in": 0.0015,
+      "out": 0.0075,
+      "cachedIn": 0.00015
+    },
+    "gemini-3.6-flash": {
+      "in": 0.0015,
+      "out": 0.0075,
+      "cachedIn": 0.00015
+    },
+    "gemini-3.5-flash-lite": {
+      "in": 0.0003,
+      "out": 0.0025,
+      "cachedIn": 3e-5
+    },
+    "gemini-3.1-flash-lite": {
+      "in": 0.00025,
+      "out": 0.0015,
+      "cachedIn": 2.5e-5
+    },
+    "gemini-3.1-pro-preview": {
+      "in": 0.002,
+      "out": 0.012,
+      "cachedIn": 0.0002,
+      "tiers": [
+        {
+          "abovePromptTokens": 200000,
+          "in": 0.004,
+          "out": 0.018,
+          "cachedIn": 0.0004
+        }
+      ]
+    },
+    "gemini-3-flash-preview": {
+      "in": 0.0005,
+      "out": 0.003,
+      "cachedIn": 5e-5
+    },
+    "gemini-2.5-flash-lite": {
+      "in": 0.0001,
+      "out": 0.0004,
+      "cachedIn": 1e-5
+    },
+    "openai/gpt-oss-20b": {
+      "in": 0.00017,
+      "out": 0.00036
+    },
+    "openai/gpt-oss-120b": {
+      "in": 0.00033,
+      "out": 0.00071
+    },
+    "qwen/qwen3.8-27b": {
+      "in": 0.0008,
+      "out": 0.004
+    },
+    "zai-org/GLM-5.3-Flash": {
+      "in": 0.00015,
+      "out": 0.0005
+    },
+    "Qwen/Qwen3.5-9B": {
+      "in": 0.00017,
+      "out": 0.00025
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash": {
+      "in": 0.0003,
+      "out": 0.0012
+    },
+    "accounts/fireworks/models/glm-5p3-flash": {
+      "in": 0.00015,
+      "out": 0.0005,
+      "cachedIn": 3e-5
+    },
+    "accounts/fireworks/models/deepseek-v4p1-flash": {
+      "in": 0.0003,
+      "out": 0.0012,
+      "cachedIn": 6e-6
+    },
     "ollama/*": {
-      "in": 0,
-      "out": 0,
-      "cachedIn": 0,
-      "cacheWrite": 0
+      "in": 0.0,
+      "out": 0.0,
+      "cachedIn": 0.0,
+      "cacheWrite": 0.0
     }
   }
 }

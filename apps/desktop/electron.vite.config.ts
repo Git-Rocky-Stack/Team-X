@@ -1,9 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
-import type { Plugin } from 'rollup';
+import type { Plugin } from 'vite';
 
+import { version } from './package.json';
 import { applyProductionCsp } from './renderer-csp';
 
 /**
@@ -62,8 +62,6 @@ const workspaceDeps = [
   '@team-x/telemetry-core',
   '@team-x/intelligence',
   '@team-x/local-gguf-runtime',
-  // sql.js must be bundled for autonomy benchmarks (uses in-memory SQLite via sql.js)
-  'sql.js',
 ];
 
 // Both package.json files set "type": "module", so Electron loads
@@ -81,28 +79,11 @@ const esmDirnameShim = [
 
 export default defineConfig({
   main: {
-    plugins: [
-      jsToTsExtension(),
-      externalizeDepsPlugin({ exclude: workspaceDeps }),
-      {
-        name: 'copy-sqljs-wasm',
-        writeBundle() {
-          // Copy sql.js WASM file to the main process output directory
-          // so it can be loaded at runtime in the bundled app.
-          const wasmSrc = join(__dirname, 'node_modules/sql.js/dist/sql-wasm.wasm');
-          const wasmDest = join(__dirname, 'out/main/sql-wasm.wasm');
-          if (existsSync(wasmSrc)) {
-            mkdirSync(join(__dirname, 'out/main'), { recursive: true });
-            copyFileSync(wasmSrc, wasmDest);
-          }
-        },
-      },
-    ],
+    plugins: [jsToTsExtension(), externalizeDepsPlugin({ exclude: workspaceDeps })],
     build: {
       outDir: 'out/main',
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
-        external: ['tiktoken', 'tiktoken/lite'],
         output: {
           banner: esmDirnameShim,
           // Force a single-file bundle for the main process. Without
@@ -137,6 +118,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    define: { __APP_VERSION__: JSON.stringify(version) },
     plugins: [
       react(),
       // Builds ship the strict policy; only `electron-vite dev` keeps the
@@ -155,6 +137,9 @@ export default defineConfig({
       // P2-2). The main process stays unminified so crash stacks in bug
       // reports keep their names; scripts/check-bundle-budget.mjs caps both.
       minify: 'esbuild',
+      // Files load from disk, so a picture gains nothing from being copied into
+      // the stylesheet, which has to be parsed before the first paint.
+      assetsInlineLimit: 0,
       rollupOptions: {
         input: resolve(__dirname, 'src/renderer/index.html'),
       },

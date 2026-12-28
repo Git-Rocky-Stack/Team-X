@@ -1,11 +1,16 @@
 import type {
+  AcceptOperatorInviteResponse,
   CompanySharingReadinessSummary,
   OperatorAccessEntry,
   OperatorInvite,
 } from '@team-x/shared-types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type IpcHandlerDeps, createIpcHandlers } from './handlers.js';
+import {
+  type IpcHandlerDeps,
+  type IpcOperatorAccessService,
+  createIpcHandlers,
+} from './handlers.js';
 
 function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
   const noop = {} as never;
@@ -59,6 +64,25 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}): IpcHandlerDeps {
   } as unknown as IpcHandlerDeps;
 }
 
+function makeOperatorAccessService(
+  overrides: Partial<IpcOperatorAccessService> = {},
+): IpcOperatorAccessService {
+  return {
+    ensureLocalOwnerForCompany: vi.fn(() => ({
+      operatorId: 'rocky',
+      membershipId: 'membership-1',
+    })),
+    resolveOperatorIdForCompany: vi.fn(() => 'rocky'),
+    getSharingReadiness: vi.fn(),
+    listByCompany: vi.fn(() => []),
+    listInvitesByCompany: vi.fn(() => []),
+    createInvite: vi.fn(),
+    revokeInvite: vi.fn(),
+    acceptInvite: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe('operators IPC handlers', () => {
   it('lists workspace operator access entries', async () => {
     const entries: OperatorAccessEntry[] = [
@@ -88,18 +112,9 @@ describe('operators IPC handlers', () => {
         },
       },
     ];
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
-      getSharingReadiness: vi.fn(),
+    const operatorAccessService = makeOperatorAccessService({
       listByCompany: vi.fn(() => entries),
-      listInvitesByCompany: vi.fn(() => []),
-      createInvite: vi.fn(),
-      revokeInvite: vi.fn(),
-      acceptInvite: vi.fn(),
-    };
+    });
     const handlers = createIpcHandlers(
       makeDeps({
         operatorAccessService,
@@ -155,18 +170,9 @@ describe('operators IPC handlers', () => {
         },
       ],
     };
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
+    const operatorAccessService = makeOperatorAccessService({
       getSharingReadiness: vi.fn(() => readiness),
-      listByCompany: vi.fn(() => []),
-      listInvitesByCompany: vi.fn(() => []),
-      createInvite: vi.fn(),
-      revokeInvite: vi.fn(),
-      acceptInvite: vi.fn(),
-    };
+    });
     const handlers = createIpcHandlers(
       makeDeps({
         operatorAccessService,
@@ -180,18 +186,7 @@ describe('operators IPC handlers', () => {
   });
 
   it('bootstraps a local owner membership when a new company is created', async () => {
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
-      getSharingReadiness: vi.fn(),
-      listByCompany: vi.fn(() => []),
-      listInvitesByCompany: vi.fn(() => []),
-      createInvite: vi.fn(),
-      revokeInvite: vi.fn(),
-      acceptInvite: vi.fn(),
-    };
+    const operatorAccessService = makeOperatorAccessService();
     const ensureSystemForCompany = vi.fn(() => ({
       agentEmployeeId: 'system-agent',
       copilotEmployeeId: 'system-copilot',
@@ -243,23 +238,15 @@ describe('operators IPC handlers', () => {
         inviteToken: 'token-1',
         status: 'pending',
         invitedByOperatorId: 'rocky',
+        acceptedOperatorId: null,
         createdAt: 5,
         updatedAt: 5,
         resolvedAt: null,
       },
     ];
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
-      getSharingReadiness: vi.fn(),
-      listByCompany: vi.fn(() => []),
+    const operatorAccessService = makeOperatorAccessService({
       listInvitesByCompany: vi.fn(() => invites),
-      createInvite: vi.fn(),
-      revokeInvite: vi.fn(),
-      acceptInvite: vi.fn(),
-    };
+    });
     const handlers = createIpcHandlers(
       makeDeps({
         operatorAccessService,
@@ -287,22 +274,12 @@ describe('operators IPC handlers', () => {
       inviteToken: 'token-1',
       status: 'pending',
       invitedByOperatorId: 'rocky',
+      acceptedOperatorId: null,
       createdAt: 5,
       updatedAt: 5,
       resolvedAt: null,
     };
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
-      getSharingReadiness: vi.fn(),
-      listByCompany: vi.fn(() => []),
-      listInvitesByCompany: vi.fn(() => []),
-      createInvite: vi.fn(() => invite),
-      revokeInvite: vi.fn(),
-      acceptInvite: vi.fn(),
-    };
+    const operatorAccessService = makeOperatorAccessService({ createInvite: vi.fn(() => invite) });
     const handlers = createIpcHandlers(
       makeDeps({
         companiesRepo: {
@@ -363,22 +340,12 @@ describe('operators IPC handlers', () => {
       inviteToken: 'token-1',
       status: 'revoked',
       invitedByOperatorId: 'rocky',
+      acceptedOperatorId: null,
       createdAt: 5,
       updatedAt: 10,
       resolvedAt: 10,
     };
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
-      getSharingReadiness: vi.fn(),
-      listByCompany: vi.fn(() => []),
-      listInvitesByCompany: vi.fn(() => []),
-      createInvite: vi.fn(),
-      revokeInvite: vi.fn(() => invite),
-      acceptInvite: vi.fn(),
-    };
+    const operatorAccessService = makeOperatorAccessService({ revokeInvite: vi.fn(() => invite) });
     const handlers = createIpcHandlers(
       makeDeps({
         operatorAccessService,
@@ -392,7 +359,7 @@ describe('operators IPC handlers', () => {
   });
 
   it('accepts a pending operator invite into a real membership', async () => {
-    const resultPayload = {
+    const resultPayload: AcceptOperatorInviteResponse = {
       invite: {
         id: 'invite-1',
         companyId: 'company-1',
@@ -416,18 +383,9 @@ describe('operators IPC handlers', () => {
       membershipId: 'membership-2',
       reusedOperator: false,
     };
-    const operatorAccessService = {
-      ensureLocalOwnerForCompany: vi.fn(() => ({
-        operatorId: 'rocky',
-        membershipId: 'membership-1',
-      })),
-      getSharingReadiness: vi.fn(),
-      listByCompany: vi.fn(() => []),
-      listInvitesByCompany: vi.fn(() => []),
-      createInvite: vi.fn(),
-      revokeInvite: vi.fn(),
+    const operatorAccessService = makeOperatorAccessService({
       acceptInvite: vi.fn(() => resultPayload),
-    };
+    });
     const handlers = createIpcHandlers(
       makeDeps({
         operatorAccessService,

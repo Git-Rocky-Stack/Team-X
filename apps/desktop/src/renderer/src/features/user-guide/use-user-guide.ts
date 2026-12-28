@@ -1,18 +1,16 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { CompaniesUpdateRequest, Company } from '@team-x/shared-types';
+import type { Company } from '@team-x/shared-types';
 
 import {
   defaultGuideSectionIdForRole,
   guideActionById,
   guideCompletionSummary,
   guideSectionsForRole,
-  guideTaskById,
   isGuideTaskCompleted,
   sectionMatchesSearch,
   userGuidePreferencesFromCompanySettings,
   withUserGuideInCompanySettings,
 } from './guide-progress.js';
-import type { GuideSection } from './guide-types.js';
+import type { GuideAutoRule, GuideSection, GuideTask } from './guide-types.js';
 
 import {
   useAuthorityGrants,
@@ -20,25 +18,11 @@ import {
   useInstalledExtensions,
 } from '@/hooks/use-extensions.js';
 import { useProviders } from '@/hooks/use-providers.js';
-import { ipc } from '@/lib/ipc.js';
+import { useUpdateCompany } from '@/hooks/use-update-company.js';
 import { useAppStore } from '@/store/app-store.js';
 
-function userGuideErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) return error.message;
-  const fallback = String(error);
-  return fallback.length > 0 ? fallback : 'Failed to save user guide state.';
-}
-
-function patchCompanyUserGuideCache(
-  companies: Company[] | undefined,
-  companyId: string,
-  companySettings: Company['settings'],
-): Company[] | undefined {
-  if (!companies) return companies;
-  return companies.map((company) =>
-    company.id === companyId ? { ...company, settings: companySettings } : company,
-  );
-}
+/** `checking` while the signal behind an automatic line is still loading. */
+export type GuideTaskState = 'done' | 'open' | 'checking';
 
 interface UseUserGuideOptions {
   company: Company | null;
@@ -47,7 +31,6 @@ interface UseUserGuideOptions {
 
 export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
   const companyId = company?.id ?? null;
-  const queryClient = useQueryClient();
   const setActiveView = useAppStore((state) => state.setActiveView);
   const setAutonomySubview = useAppStore((state) => state.setAutonomySubview);
   const setDashboardSubview = useAppStore((state) => state.setDashboardSubview);
@@ -69,39 +52,20 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
       (authorityQuery.data ?? []).length > 0 || (authorityRequestsQuery.data ?? []).length > 0,
   };
 
-  const mutation = useMutation<
-    void,
-    Error,
-    CompaniesUpdateRequest,
-    { previousCompanies?: Company[] }
-  >({
-    mutationFn: (req) => ipc.companies.update(req),
-    onMutate: (req) => {
-      const previousCompanies = queryClient.getQueryData<Company[]>(['companies']);
-      queryClient.setQueryData<Company[]>(['companies'], (current) =>
-        patchCompanyUserGuideCache(current, req.companyId, req.settings as Company['settings']),
-      );
-      return { previousCompanies };
-    },
-    onError: (_error, _req, context) => {
-      if (context?.previousCompanies) {
-        queryClient.setQueryData(['companies'], context.previousCompanies);
-      }
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['companies'] });
-    },
-  });
+  const authorityLoading = authorityQuery.isLoading || authorityRequestsQuery.isLoading;
+  const signalLoading: Record<GuideAutoRule, boolean> = {
+    'provider-enabled': providersQuery.isLoading,
+    'employee-exists': false,
+    'extension-installed': extensionsQuery.isLoading,
+    'authority-reviewed': authorityLoading,
+  };
+
+  const mutation = useUpdateCompany();
 
   function persist(nextPreferences: typeof preferences) {
     if (!company) return;
-    mutation.mutate({
-      companyId: company.id,
-      settings: withUserGuideInCompanySettings(company.settings, nextPreferences) as Record<
-        string,
-        unknown
-      >,
-    });
+    const { userGuide } = withUserGuideInCompanySettings(company.settings, nextPreferences);
+    mutation.mutate({ companyId: company.id, settings: { userGuide } });
   }
 
   function setSelectedRole(role: typeof preferences.selectedRole) {
@@ -172,17 +136,17 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
     );
   }
 
+  function taskState(task: GuideTask): GuideTaskState {
+    if (task.autoRule && signalLoading[task.autoRule]) return 'checking';
+    return isGuideTaskCompleted(task, preferences, signals) ? 'done' : 'open';
+  }
+
   const summary = guideCompletionSummary(preferences.selectedRole, preferences, signals);
 
   return {
     preferences,
-    signals,
     summary,
-    isSaving: mutation.isPending,
-    saveError: mutation.isError ? userGuideErrorMessage(mutation.error) : null,
-    providersLoading: providersQuery.isLoading,
-    extensionsLoading: extensionsQuery.isLoading,
-    authorityLoading: authorityQuery.isLoading || authorityRequestsQuery.isLoading,
+    saveError: mutation.error,
     visibleSections,
     selectedSectionId:
       preferences.lastViewedSectionId ?? defaultGuideSectionIdForRole(preferences.selectedRole),
@@ -191,9 +155,6 @@ export function useUserGuide({ company, employeeCount }: UseUserGuideOptions) {
     dismissWelcome,
     toggleTask,
     runAction,
-    isTaskCompleted: (taskId: string) => {
-      const task = guideTaskById(taskId);
-      return task ? isGuideTaskCompleted(task, preferences, signals) : false;
-    },
+    taskState,
   };
 }

@@ -160,7 +160,7 @@ describe('routine IPC handlers', () => {
       handlers.routinesCreate({
         companyId: 'company-1',
         name: 'Broken',
-        schedule: { triggerKind: 'broken' as never },
+        schedule: { triggerKind: 'broken' } as never,
         workConfig: {
           title: 'Broken',
           description: '',

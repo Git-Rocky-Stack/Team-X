@@ -116,6 +116,7 @@ describe('dashboard-queue-projections', () => {
   it('summarizes dashboard queue totals across every employee row', () => {
     const summary = summarizeDashboardQueues(
       projectDashboardQueueRows(employees, tickets, employeeLive),
+      tickets,
     );
 
     expect(summary).toEqual({
@@ -126,6 +127,33 @@ describe('dashboard-queue-projections', () => {
       employeesWithWork: 2,
       activeEmployees: 1,
       totalPressure: 3,
+      unassigned: 0,
+    });
+  });
+
+  it.each([
+    ['nobody has', null],
+    ['someone who left still has', 'emp-gone'],
+  ])('counts a ticket that %s', (_, assigneeId) => {
+    const all = [...tickets, { ...(tickets[2] as Ticket), id: 't-4', assigneeId }];
+    const rows = projectDashboardQueueRows(employees, all, employeeLive);
+
+    expect(rows.map((row) => row.counts.blocked)).toEqual([0, 1]);
+    expect(summarizeDashboardQueues(rows, all)).toMatchObject({
+      blocked: 2,
+      totalPressure: 4,
+      employeesWithWork: 2,
+      unassigned: 1,
+    });
+  });
+
+  it('does not call finished work unassigned', () => {
+    const done = [{ ...(tickets[0] as Ticket), status: 'done' as const, assigneeId: null }];
+    const rows = projectDashboardQueueRows(employees, done, employeeLive);
+    expect(summarizeDashboardQueues(rows, done)).toMatchObject({
+      done: 1,
+      totalPressure: 0,
+      unassigned: 0,
     });
   });
 });

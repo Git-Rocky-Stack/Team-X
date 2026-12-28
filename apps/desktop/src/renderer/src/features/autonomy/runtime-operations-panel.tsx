@@ -1,225 +1,147 @@
-import type { RuntimeSession, TicketCheckout } from '@team-x/shared-types';
-import { Activity, HardDrive, RefreshCw, ShieldAlert, TicketCheck } from 'lucide-react';
+import type { RuntimeSession, RuntimeSessionStatus, TicketCheckout } from '@team-x/shared-types';
 
-import {
-  LampTile,
-  type LampTone,
-  MetricTile,
-  RecessedWell,
-  SubviewState,
-  Tag,
-  VuMeter,
-} from '@/components/console/index.js';
+import { LoadError } from './load-error.js';
+import { runtimeKindLabel } from './runtime-labels.js';
+
+import { Lamp, type LampTone, Plate, SubviewState } from '@/components/console/index.js';
+import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useRuntimeOperations } from '@/hooks/use-runtime-operations.js';
+import { useTickets } from '@/hooks/use-tickets.js';
+import { errorMessage } from '@/lib/errors.js';
+import { formatRelative, formatTime } from '@/lib/format.js';
 
-function formatTimestamp(value: number | null): string {
-  return value === null ? 'never' : new Date(value).toLocaleTimeString();
-}
+const SESSION_STATUS: Record<RuntimeSessionStatus, { label: string; tone: LampTone }> = {
+  starting: { label: 'Starting', tone: 'live' },
+  idle: { label: 'Idle', tone: 'off' },
+  working: { label: 'Working', tone: 'live' },
+  blocked: { label: 'Blocked', tone: 'hold' },
+  stale: { label: 'Not responding', tone: 'hold' },
+  offline: { label: 'Offline', tone: 'fault' },
+  failed: { label: 'Failed', tone: 'fault' },
+  ended: { label: 'Ended', tone: 'off' },
+};
 
-function sessionLampTone(status: RuntimeSession['status'] | TicketCheckout['status']): LampTone {
-  if (status === 'working' || status === 'active') return 'go';
-  if (status === 'blocked' || status === 'stale') return 'hold';
-  if (status === 'failed' || status === 'offline') return 'nogo';
-  return 'off';
-}
+type NameOf = (id: string) => string;
 
-function RuntimeSessionCard({ session }: { session: RuntimeSession }) {
-  const heartbeatContract =
-    typeof session.capabilities.heartbeatContract === 'string'
-      ? session.capabilities.heartbeatContract
-      : 'runtime-heartbeat/v1';
-
+function SessionRow({
+  session,
+  employeeName,
+  ticketTitle,
+}: { session: RuntimeSession; employeeName: NameOf; ticketTitle: NameOf }) {
+  const status = SESSION_STATUS[session.status];
+  const place = session.workspacePath ?? session.endpointUrl;
   return (
-    <RecessedWell className="space-y-3 p-4" data-runtime-session={session.id}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-body-strong text-foreground">{session.employeeId}</span>
-            <LampTile
-              label={session.status}
-              tone={sessionLampTone(session.status)}
-              small
-              interactive={false}
-            />
-            <Tag>{session.adapterKind}</Tag>
-          </div>
-          <p className="break-all text-caption text-muted-foreground">
-            {session.workspacePath ?? session.endpointUrl ?? 'No external workspace path exposed'}
-          </p>
-        </div>
-        <Tag mono>{heartbeatContract}</Tag>
-      </div>
-
-      <div className="grid gap-2 text-caption text-muted-foreground sm:grid-cols-2">
-        <div>
-          <span className="text-body-strong text-foreground">Last heartbeat:</span>{' '}
-          {formatTimestamp(session.lastHeartbeatAt)}
-        </div>
-        <div>
-          <span className="text-body-strong text-foreground">Lease:</span>{' '}
-          {formatTimestamp(session.leaseExpiresAt)}
-        </div>
-        <div className="break-all">
-          <span className="text-body-strong text-foreground">Run:</span>{' '}
-          {session.currentRunId ?? 'none'}
-        </div>
-        <div className="break-all">
-          <span className="text-body-strong text-foreground">Ticket:</span>{' '}
-          {session.currentTicketId ?? 'none'}
-        </div>
-      </div>
-
-      {session.failureReason ? (
-        <RecessedWell className="px-3 py-2 text-caption text-led-hold">
-          {session.failureReason}
-        </RecessedWell>
-      ) : null}
-    </RecessedWell>
+    <div className="display-row py-3" data-runtime-session={session.id}>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body-strong">
+          {employeeName(session.employeeId)}
+          {session.currentTicketId ? ` on ${ticketTitle(session.currentTicketId)}` : ''}
+        </span>
+        <span className="block text-caption text-muted-foreground">
+          {runtimeKindLabel(session.adapterKind)}, heartbeat{' '}
+          {formatRelative(session.lastHeartbeatAt).toLowerCase()}
+        </span>
+        {place ? (
+          <span className="block break-all text-code-sm text-muted-foreground">{place}</span>
+        ) : null}
+        {/* A stale session's reason only repeats its lamp. */}
+        {session.failureReason && session.status !== 'stale' ? (
+          <span className="block break-words text-caption text-hold">
+            {errorMessage(session.failureReason)}
+          </span>
+        ) : null}
+      </span>
+      <Lamp label={status.label} tone={status.tone} />
+    </div>
   );
 }
 
-function TicketCheckoutRow({ checkout }: { checkout: TicketCheckout }) {
+function CheckoutRow({
+  checkout,
+  employeeName,
+  ticketTitle,
+}: { checkout: TicketCheckout; employeeName: NameOf; ticketTitle: NameOf }) {
   return (
-    <RecessedWell className="p-4" data-runtime-checkout={checkout.id}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="break-all text-body-strong text-foreground">{checkout.ticketId}</span>
-            <LampTile
-              label={checkout.status}
-              tone={sessionLampTone(checkout.status)}
-              small
-              interactive={false}
-            />
-          </div>
-          <p className="break-all text-caption text-muted-foreground">
-            Claimed by {checkout.employeeId}
-            {checkout.runtimeSessionId ? ` through ${checkout.runtimeSessionId}` : ''}
-          </p>
-        </div>
-        <Tag mono>expires {formatTimestamp(checkout.expiresAt)}</Tag>
-      </div>
-    </RecessedWell>
+    <div className="display-row" data-runtime-checkout={checkout.id}>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body-sm">{ticketTitle(checkout.ticketId)}</span>
+        <span className="block text-caption text-muted-foreground">
+          Held by {employeeName(checkout.employeeId)} until {formatTime(checkout.expiresAt)}
+        </span>
+      </span>
+    </div>
   );
 }
 
+/** Live external sessions, and the tickets they hold so nobody else picks them up. */
 export function RuntimeOperationsPanel({ companyId }: { companyId: string }) {
-  const operationsQuery = useRuntimeOperations(companyId);
-  const snapshot = operationsQuery.data;
-  const sessions = snapshot?.sessions ?? [];
-  const activeCheckouts = snapshot?.activeCheckouts ?? [];
-  const workingSessions = sessions.filter((session) => session.status === 'working').length;
-  const blockedSessions = sessions.filter((session) => session.status === 'blocked').length;
+  const operations = useRuntimeOperations(companyId);
+  const { data: employees = [] } = useEveryEmployee(companyId);
+  const { data: tickets = [] } = useTickets(companyId);
+  const employeeName: NameOf = (id) =>
+    employees.find((employee) => employee.id === id)?.name ?? 'Former employee';
+  const ticketTitle: NameOf = (id) =>
+    tickets.find((ticket) => ticket.id === id)?.title ?? 'a deleted ticket';
 
-  if (operationsQuery.isLoading) {
-    return (
-      <SubviewState
-        lampLabel="STBY"
-        lampTone="off"
-        title="Loading runtime operations"
-        description="Team-X is resolving live runtime sessions, heartbeat leases, and active ticket checkouts."
-      />
-    );
-  }
-
-  if (operationsQuery.isError) {
-    return (
-      <SubviewState
-        lampLabel="NO-GO"
-        lampTone="nogo"
-        title="Runtime operations could not load"
-        description="The runtime lifecycle service is wired, but this workspace operations snapshot failed. Inspect the main-process logs before launching more external work."
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-4" data-runtime-operations-panel="">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-h2 text-foreground">Runtime Operations</h2>
-          <p className="text-caption text-muted-foreground">
-            Heartbeats, checkout leases, and budget hard-stops are now visible from the same
-            workspace control plane.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <VuMeter
-            className="w-40"
-            label="Runtime utilization"
-            value={sessions.length > 0 ? workingSessions / sessions.length : 0}
-          />
-          <button
-            type="button"
-            title="Refresh runtime operations"
-            onClick={() => {
-              void operationsQuery.refetch();
-            }}
-            disabled={operationsQuery.isFetching}
-            className="cap flex h-10 w-10 items-center justify-center disabled:opacity-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-4">
-        <MetricTile
-          label="Live Sessions"
-          value={String(sessions.length)}
-          hint="Starting, idle, working, or blocked"
-          icon={Activity}
+  function body() {
+    if (operations.isLoading) return <SubviewState state="loading" title="Loading sessions" />;
+    // It polls: after a good read, one failed refresh keeps the last picture up.
+    if (!operations.data) {
+      return (
+        <LoadError
+          inPlate
+          title="Live sessions could not be loaded"
+          error={operations.error}
+          onRetry={() => void operations.refetch()}
         />
-        <MetricTile
-          label="Working"
-          value={String(workingSessions)}
-          hint="Currently executing external work"
-          icon={HardDrive}
-        />
-        <MetricTile
-          label="Blocked"
-          value={String(blockedSessions)}
-          hint="Budget or checkout gates stopped execution"
-          icon={ShieldAlert}
-          tone={blockedSessions > 0 ? 'amber' : undefined}
-        />
-        <MetricTile
-          label="Checkouts"
-          value={String(activeCheckouts.length)}
-          hint="Active ticket ownership leases"
-          icon={TicketCheck}
-        />
-      </div>
-
-      {sessions.length === 0 && activeCheckouts.length === 0 ? (
+      );
+    }
+    const { sessions, activeCheckouts } = operations.data;
+    if (sessions.length === 0 && activeCheckouts.length === 0) {
+      return (
         <SubviewState
-          lampLabel="STBY"
-          lampTone="off"
-          title="No external runtimes are active"
-          description="Launch an execution-backed runtime profile from a ticket or routine and its heartbeat, workspace, and checkout lease will appear here."
+          state="empty"
+          title="Nothing is running outside Team-X"
+          description="Sessions on command line, HTTP and coding agent runtimes appear here while they work."
         />
-      ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
-          <div className="space-y-3">
-            <div className="text-eyebrow text-muted-foreground">Live Runtime Sessions</div>
+      );
+    }
+    return (
+      <>
+        {sessions.length > 0 ? (
+          <div className="glass divide-y divide-hairline">
             {sessions.map((session) => (
-              <RuntimeSessionCard key={session.id} session={session} />
+              <SessionRow
+                key={session.id}
+                session={session}
+                employeeName={employeeName}
+                ticketTitle={ticketTitle}
+              />
             ))}
           </div>
-          <div className="space-y-3">
-            <div className="text-eyebrow text-muted-foreground">Active Ticket Checkouts</div>
-            {activeCheckouts.length === 0 ? (
-              <RecessedWell className="p-4 text-body text-muted-foreground">
-                No ticket checkout lease is currently active.
-              </RecessedWell>
-            ) : (
-              activeCheckouts.map((checkout) => (
-                <TicketCheckoutRow key={checkout.id} checkout={checkout} />
-              ))
-            )}
+        ) : null}
+        {activeCheckouts.length > 0 ? (
+          <div className="space-y-2">
+            <h3 className="text-silk text-muted-foreground">Tickets held</h3>
+            <div className="glass divide-y divide-hairline">
+              {activeCheckouts.map((checkout) => (
+                <CheckoutRow
+                  key={checkout.id}
+                  checkout={checkout}
+                  employeeName={employeeName}
+                  ticketTitle={ticketTitle}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <Plate title="Running now" bodyClassName="space-y-4" data-runtime-operations-panel="">
+      {body()}
+    </Plate>
   );
 }

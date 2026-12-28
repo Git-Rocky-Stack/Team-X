@@ -30,12 +30,12 @@ import { createEventsRepo } from '../db/repos/events.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 
+import { createAgenticLoopService } from './agentic-loop-service.js';
 import {
   type AgenticLoopBudgets,
   type AgenticLoopService,
   budgetsFromAgenticSettings,
-  createAgenticLoopService,
-} from './agentic-loop-service.js';
+} from './agentic-loop-types.js';
 import { createCopilotEventTrigger } from './copilot-event-trigger.js';
 
 const COMPANY_ID = 'co-budget';
@@ -206,6 +206,7 @@ describe('copilot budget trigger over a real agentic run', () => {
       messagesRepo: { append: () => `msg-${++ids}` },
       runsRepo: { start: () => `run-${++ids}`, finish: () => undefined },
       bus,
+      gate: { isArchived: () => false, assertOpen: () => undefined },
       orchestrator: { isCompanyPaused: () => false },
       buildTools: () => [PROBE_TOOL, THROWING_TOOL],
       resolveComplete: async () => ({

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type EmbedAdapter, createEmbedText } from './embed.js';
+import { type EmbedAdapter, EmbeddingError, createEmbedText } from './embed.js';
 
 describe('createEmbedText', () => {
   it('delegates to the adapter for a single text', async () => {
@@ -45,5 +45,22 @@ describe('createEmbedText', () => {
     };
     const embed = createEmbedText(adapter);
     await expect(embed(['x', 'y'])).rejects.toThrow(/count/i);
+  });
+
+  it('reports every failure as an EmbeddingError that keeps the cause', async () => {
+    const cause = new Error('Could not reach Ollama.');
+    const adapter: EmbedAdapter = {
+      model: 'test-model',
+      dimension: 2,
+      embed: async () => {
+        throw cause;
+      },
+    };
+    const failure = await createEmbedText(adapter)(['x']).catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(EmbeddingError);
+    expect(failure).toMatchObject({ message: 'Could not reach Ollama.', cause });
+
+    const wrongSize = createEmbedText({ ...adapter, embed: async () => [[1]] })(['x']);
+    await expect(wrongSize).rejects.toBeInstanceOf(EmbeddingError);
   });
 });

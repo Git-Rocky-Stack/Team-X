@@ -3,15 +3,7 @@
  * payloads for the embeddings index.
  */
 
-function parseStringArray(json: string | null | undefined): string[] {
-  if (!json) return [];
-  try {
-    const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+import { parseStringArray } from '../db/json-columns.js';
 
 function formatTimestamp(value: number | null | undefined): string | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;

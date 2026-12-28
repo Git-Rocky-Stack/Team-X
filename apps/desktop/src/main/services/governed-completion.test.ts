@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 
-import { BudgetBlockedCompletionError, runGovernedCompletion } from './governed-completion.js';
+import { runGovernedCompletion } from './governed-completion.js';
 
 function stream(reply: string, fail?: Error): ProviderStreamFn {
   return async function* (): AsyncGenerator<ProviderStreamEvent> {
@@ -40,7 +40,11 @@ function harness(overrides: { blocked?: boolean } = {}) {
       calcCost: () => '0.000420',
       recordRunSpend,
     },
-    isBudgetBlocked: () => overrides.blocked ?? false,
+    gate: {
+      assertOpen: vi.fn(() => {
+        if (overrides.blocked) throw new Error('Budget cap reached');
+      }),
+    },
     now: () => 1_000,
   };
   return { deps, started, finished, recordRunSpend };
@@ -92,9 +96,15 @@ describe('runGovernedCompletion', () => {
         system: 'S',
         prompt: 'P',
       }),
-    ).rejects.toBeInstanceOf(BudgetBlockedCompletionError);
+    ).rejects.toThrow('Budget cap reached');
     expect(provider).not.toHaveBeenCalled();
     expect(started).toEqual([]);
+    // The spend lands on this employee, so their budget counts, and nobody else's.
+    expect(deps.gate.assertOpen).toHaveBeenCalledWith({
+      companyId: target.companyId,
+      employeeId: target.employeeId,
+      runtimeProfileId: null,
+    });
   });
 
   it('closes the run as an error and still posts spend when the stream fails', async () => {
@@ -113,8 +123,9 @@ describe('runGovernedCompletion', () => {
   });
 
   it('streams without accounting when none is wired', async () => {
-    await expect(runGovernedCompletion({}, { ...target, system: 'S', prompt: 'P' })).resolves.toBe(
-      'hello',
-    );
+    const { gate } = harness().deps;
+    await expect(
+      runGovernedCompletion({ gate }, { ...target, system: 'S', prompt: 'P' }),
+    ).resolves.toBe('hello');
   });
 });

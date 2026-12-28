@@ -820,6 +820,14 @@ describe('createLibraryService', () => {
       expect(params.nGpuLayers).toBe(10);
       expect(h.advancedParams.getByModelId(m.id)?.nCtx).toBe(4096);
     });
+
+    it('getAdvancedParams reads back what was saved, and null when tuning is automatic', async () => {
+      const h = makeHarness(ctx);
+      const m = await h.service.addFile('/abs/m.gguf');
+      expect(await h.service.getAdvancedParams(m.id)).toBeNull();
+      await h.service.setAdvancedParams(m.id, { nCtx: 4096 });
+      expect(await h.service.getAdvancedParams(m.id)).toMatchObject({ nCtx: 4096, topP: null });
+    });
   });
 
   // -------------------------------------------------------------------------

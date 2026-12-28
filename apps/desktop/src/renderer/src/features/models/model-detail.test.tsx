@@ -62,14 +62,33 @@ const BENCHMARK = {
   ranAt: 1_700_000_000_000,
 };
 
-function makeBridge(over: { history?: unknown[]; model?: unknown } = {}) {
+/** A tuning row as the runtime stores it: every field, null where auto decides. */
+function tuning(over: Record<string, number | null> = {}) {
+  return {
+    modelId: 'm1',
+    nCtx: null,
+    nGpuLayers: null,
+    nBatch: null,
+    nThreads: null,
+    temperature: null,
+    topP: null,
+    topK: null,
+    repeatPenalty: null,
+    ...over,
+  };
+}
+
+function makeBridge(over: { history?: unknown[]; model?: unknown; tuning?: unknown } = {}) {
   return {
     localGguf: {
       library: {
         get: vi.fn().mockResolvedValue(over.model ?? MODEL),
         setSystemPrompt: vi.fn().mockResolvedValue(MODEL),
         setChatTemplate: vi.fn().mockResolvedValue(MODEL),
-        setAdvancedParams: vi.fn().mockResolvedValue({ modelId: 'm1' }),
+        getAdvancedParams: vi.fn().mockResolvedValue(over.tuning ?? null),
+        setAdvancedParams: vi.fn(async (_id: string, params: Record<string, number | null>) =>
+          tuning(params),
+        ),
         resetAdvanced: vi.fn().mockResolvedValue({ modelId: 'm1' }),
         list: vi.fn().mockResolvedValue([MODEL]),
       },
@@ -111,7 +130,7 @@ function mount(modelId: string | null = 'm1') {
 /** Mount and wait for the loaded model, not just the dialog shell. */
 async function open() {
   const view = mount();
-  await screen.findByText('Qwen3 8B Q4_K_M');
+  await screen.findByRole('dialog', { name: 'Qwen3 8B Q4_K_M' });
   return view;
 }
 
@@ -132,7 +151,7 @@ describe('ModelDetail — identity', () => {
   it('names the model and its provenance', async () => {
     await open();
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Qwen3 8B Q4_K_M')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Qwen3 8B Q4_K_M').length).toBeGreaterThan(0);
     expect(within(dialog).getByText(/Qwen\/Qwen3-8B-GGUF/)).toBeInTheDocument();
     expect(within(dialog).getByText(/apache-2\.0/)).toBeInTheDocument();
   });
@@ -178,7 +197,7 @@ describe('ModelDetail — accessible in every state (audit P2-1)', () => {
     } as ReturnType<typeof makeBridge>);
     mount();
     const dialog = await screen.findByRole('dialog', { name: 'Could not load this model' });
-    expect(dialog).toHaveAccessibleDescription(/disk unplugged/);
+    expect(dialog).toHaveAccessibleDescription(/disk unplugged/i);
     expect(await axeViolations()).toEqual([]);
   });
 
@@ -287,13 +306,60 @@ describe('ModelDetail — advanced tuning', () => {
     expect(bridge.localGguf.library.setAdvancedParams).not.toHaveBeenCalled();
   });
 
+  it('shows the tuning that is saved', async () => {
+    setBridge(makeBridge({ tuning: tuning({ nCtx: 8192, temperature: 0.7 }) }));
+    await open();
+
+    await waitFor(() => expect(screen.getByLabelText(/context length/i)).toHaveValue('8192'));
+    expect(screen.getByLabelText(/temperature/i)).toHaveValue('0.7');
+    expect(screen.getByLabelText(/gpu layers/i)).toHaveValue('');
+    expect(screen.getByRole('button', { name: /save tuning/i })).toBeDisabled();
+  });
+
+  it('changes one field and keeps the rest of what is saved', async () => {
+    const user = userEvent.setup();
+    setBridge(makeBridge({ tuning: tuning({ nCtx: 8192, temperature: 0.7 }) }));
+    await open();
+    const context = screen.getByLabelText(/context length/i);
+    await waitFor(() => expect(context).toHaveValue('8192'));
+
+    await user.clear(context);
+    await user.click(screen.getByRole('button', { name: /save tuning/i }));
+
+    await waitFor(() =>
+      expect(bridge.localGguf.library.setAdvancedParams).toHaveBeenCalledWith(
+        'm1',
+        expect.objectContaining({ nCtx: null, temperature: 0.7 }),
+      ),
+    );
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save tuning/i })).toBeDisabled();
+  });
+
+  it('cannot save over tuning it could not read', async () => {
+    const user = userEvent.setup();
+    const broken = makeBridge();
+    broken.localGguf.library.getAdvancedParams.mockRejectedValue(new Error('The database is busy'));
+    setBridge(broken);
+    await open();
+
+    expect(await screen.findByText(/the database is busy/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/context length/i), '4096');
+    expect(screen.getByRole('button', { name: /save tuning/i })).toBeDisabled();
+  });
+
   it('resets tuning back to auto', async () => {
     const user = userEvent.setup();
+    setBridge(makeBridge({ tuning: tuning({ nCtx: 8192 }) }));
     await open();
+    const context = screen.getByLabelText(/context length/i);
+    await waitFor(() => expect(context).toHaveValue('8192'));
 
     await user.click(screen.getByRole('button', { name: /reset to auto/i }));
 
     await waitFor(() => expect(bridge.localGguf.library.resetAdvanced).toHaveBeenCalledWith('m1'));
+    await waitFor(() => expect(context).toHaveValue(''));
+    expect(screen.getByRole('button', { name: /reset to auto/i })).toBeDisabled();
   });
 });
 
@@ -310,7 +376,7 @@ describe('ModelDetail — benchmarks', () => {
     setBridge(makeBridge({ history: [{ ...BENCHMARK, vramPeakMb: null, backend: 'cpu' }] }));
     await open();
 
-    expect(await screen.findByText(/not measured|—/i)).toBeInTheDocument();
+    expect(await screen.findByText('Not measured')).toBeInTheDocument();
     expect(screen.queryByText(/^0\s*MB$/)).not.toBeInTheDocument();
   });
 

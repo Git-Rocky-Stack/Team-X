@@ -9,7 +9,7 @@ import { runtimeHeartbeats, runtimeSessions } from '../schema.js';
 export type RuntimeSessionRow = typeof runtimeSessions.$inferSelect;
 export type RuntimeHeartbeatRow = typeof runtimeHeartbeats.$inferSelect;
 
-export const LIVE_RUNTIME_SESSION_STATUSES = [
+const LIVE_RUNTIME_SESSION_STATUSES = [
   'starting',
   'idle',
   'working',

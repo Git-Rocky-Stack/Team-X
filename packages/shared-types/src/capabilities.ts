@@ -23,8 +23,6 @@
  * - `CAPABILITY_LIST` — flattened readonly array of all 41 capabilities,
  *   in category-declaration order (engineering → product → design →
  *   operations → strategy → support).
- * - `CAPABILITY_CATEGORIES` — readonly array of the 6 category names in
- *   declaration order.
  * - `isCapability(value)` — O(1) runtime type guard backed by an internal
  *   Set. Accepts `unknown` so callers can validate parser output, IPC
  *   payloads, and untyped role-pack frontmatter without a pre-narrow.
@@ -41,15 +39,6 @@ export type CapabilityCategory =
   | 'operations'
   | 'strategy'
   | 'support';
-
-export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
-  'engineering',
-  'product',
-  'design',
-  'operations',
-  'strategy',
-  'support',
-] as const;
 
 // ---------------------------------------------------------------------------
 // Category → Capability map — single source of truth

@@ -37,7 +37,7 @@ Thank you for your interest in contributing to Team-X. This guide covers everyth
 git clone https://github.com/Git-Rocky-Stack/Team-X.git
 cd Team-X
 
-# Install dependencies (triggers electron-rebuild postinstall)
+# Install dependencies
 pnpm install
 
 # Start the dev server with HMR
@@ -87,12 +87,12 @@ Team-X/
     role-schema/              Role.md frontmatter parser + template renderer
     provider-router/          LLM provider registry + streaming adapters
     telemetry-core/           Cost calculation math
-    intelligence/             RAG, NLU, agentic loop, Enhanced AI (memory, knowledge graph, planning)
+    intelligence/             RAG, NLU, agentic loop, Enhanced AI (memory, knowledge graph)
     local-gguf-runtime/       GPU probe, llama.cpp lifecycle, LRU pool, GGUF parser, folder watcher
   role-packs/
     strategia-official/       57 curated roles — 55 user + 2 hidden system (the default pack)
   docs/                       Plans, audits, user guide
-  scripts/                    Build helpers, smoke tests
+  scripts/                    Build, signing and audit helpers
 ```
 
 ### Workspace Packages
@@ -103,7 +103,7 @@ Team-X uses pnpm workspaces. The six shared packages under `packages/` are consu
 - **role-schema** — parses `role.md` frontmatter and renders Handlebars-style template variables
 - **provider-router** — registry of LLM provider adapters, enforces privacy tiers + concurrency caps
 - **telemetry-core** — token-to-cost math for supported models
-- **intelligence** — RAG (chunking, embeddings, in-process cosine ranking with an IVF index for large corpora), NLU classifier + entity resolver, the agentic loop, and the Enhanced AI stack (long-term memory, knowledge graph, planning)
+- **intelligence** — RAG (chunking, embeddings, in-process cosine ranking with an IVF index for large corpora), NLU classifier + entity resolver, the agentic loop, and the Enhanced AI stack (long-term memory, knowledge graph)
 - **local-gguf-runtime** — GPU probing, llama.cpp server lifecycle, LRU model pool, GGUF metadata parser, and folder watching behind the Models tab
 
 ---
@@ -145,7 +145,7 @@ pnpm audit:bundle               # Bundle size budgets (after a build)
 pnpm audit:filesize             # Source file-size budget
 ```
 
-**Bundle budgets.** CI fails a build whose renderer entry, any lazily loaded view, the stylesheet, a font, the main process or the preload outgrows its raw or gzip cap ([`scripts/check-bundle-budget.mjs`](scripts/check-bundle-budget.mjs)). Every top-level view is loaded on first visit through `lazy()` in `App.tsx`; import a new view the same way, not statically. If a change legitimately needs more room, raise the cap in the same commit and say why. The vendored Iosevka font is a subset; regenerate it with `python3 scripts/subset-iosevka.py`.
+**Bundle budgets.** CI fails a build whose renderer entry, any lazily loaded view, the stylesheet, a font, the main process or the preload outgrows its raw or gzip cap ([`scripts/check-bundle-budget.mjs`](scripts/check-bundle-budget.mjs)). Every top-level view is loaded on first visit through `lazy()` in `App.tsx`; import a new view the same way, not statically. If a change legitimately needs more room, raise the cap in the same commit and say why.
 
 **Important:** Always run `pnpm typecheck` at the repo root. The workspace-scoped `pnpm -F @team-x/desktop typecheck` does not traverse project references and silently misses regressions in shared packages.
 
@@ -198,7 +198,7 @@ These are non-negotiable. Violating them requires a design-doc amendment:
 1. **One logical change per PR.** Don't bundle unrelated changes.
 2. **All checks must pass:** `pnpm test`, `pnpm typecheck`, `pnpm lint`.
 3. **Write tests** for new features and bug fixes. Unit tests at minimum; E2E for user-facing workflows.
-4. **Update types.** If you add or modify IPC channels, update `packages/shared-types/src/ipc.ts` and the preload bridge.
+4. **Update types.** If you add or modify IPC channels, follow [IPC Channel Conventions](#ipc-channel-conventions).
 5. **No new `any` types.** Use `unknown` and narrow with type guards if needed.
 6. **Run the full E2E suite** before submitting: `pnpm -F @team-x/desktop test:e2e`.
 
@@ -337,13 +337,15 @@ Community packs will support Ed25519 signature verification (M27). Pack structur
 
 ## IPC Channel Conventions
 
-All IPC channels follow a typed contract defined in `packages/shared-types/src/ipc.ts`. When adding a new channel:
+All IPC channels follow the typed contract in `packages/shared-types/src/ipc/`. When adding a new channel:
 
-1. **Define the type** in the `TeamXApi` interface
-2. **Implement the handler** in `apps/desktop/src/main/ipc/handlers/`
-3. **Register the channel** in `register-channels.ts`
-4. **Expose via preload** in `preload/index.ts`
-5. **Create a React hook** in `src/renderer/src/hooks/`
+1. **Define the types** there: the request and response in `shapes-*.ts`, the channel in `contract-*.ts`, and the `window.teamx` method in `bridge-*.ts`.
+2. **Implement the handler** in `apps/desktop/src/main/ipc/handlers/`, and declare it in `handlers/contract-*.ts`. Its name follows from the channel: `tickets.addComment` is answered by `ticketsAddComment`.
+3. **Register the channel** by adding its name to `HANDLER_CHANNELS` in `apps/desktop/src/main/ipc/register.ts`. A name without a handler does not compile.
+4. **Expose it** in `apps/desktop/src/preload/api.ts`.
+5. **Create a React hook** in `apps/desktop/src/renderer/src/hooks/`.
+
+`channel-parity.test.ts` fails when these places disagree.
 
 Channel naming: `namespace.verb` (e.g., `vault.upload`, `meetings.call`).
 

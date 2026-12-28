@@ -7,10 +7,10 @@
 | Task | Use Palette | Manual Alternative | Time Saved |
 |------|------------|-------------------|------------|
 | **Hire an employee** | `Ctrl+K → "Hire a senior backend engineer"` | Open Hire dialog, browse catalog, select role | 10 seconds → 2 seconds |
-| **Assign a ticket** | `Ctrl+K → "Assign the auth bug to Sarah"` | Open ticket, click assignee, search name | 15 seconds → 3 seconds |
+| **Assign a ticket** | `Ctrl+K → "Assign the auth bug to Sarah"` | Open ticket, choose the assignee | 15 seconds → 3 seconds |
 | **Check status** | `Ctrl+K → "What is everyone working on?"` | Visit Mission Control, read queues | 30 seconds → 5 seconds |
-| **Navigate** | `Ctrl+K → "Take me to telemetry"` | Click top nav, find Telemetry | 5 seconds → 2 seconds |
-| **Create work** | `Ctrl+K → "File a ticket for login crash"` | Open Tickets, click Create, fill form | 20 seconds → 5 seconds |
+| **Navigate** | `Ctrl+K → "Take me to telemetry"` | Click Telemetry in the left rail | 5 seconds → 2 seconds |
+| **Create work** | `Ctrl+K → "File a ticket for login crash"` | Open Tickets, click Create Ticket, fill form | 20 seconds → 5 seconds |
 
 **The rule of thumb:** If you can describe it in one sentence, use the palette. Only click through menus for complex multi-field operations.
 
@@ -33,7 +33,7 @@
 │    Entities: { title: "login crash", priority: null, assignee: null }│
 ├─────────────────────────────────────────────────────────────────────┤
 │ 4. CONFIRMATION & EXECUTION                                         │
-│    Show preview → Confirm → Execute → Result                        │
+│    Show the reading → Enter (or Confirm) → Execute → Result         │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -47,14 +47,14 @@
 
 **Entity Resolution:**
 - Employee names: Fuzzy match against roster (handles typos, partial names)
-- Ticket references: #42 → ticket ID, "the auth bug" → search match
+- Ticket references: "the auth bug" → search match on the title
 - Projects, goals, meetings: Name-based resolution
 - Missing entities: Palette prompts for required values
 
 **Confirmation Gates:**
-- **Amber gate:** Write-side agentic runs (decompose, delegate, review)
-- **Red gate:** Destructive actions (fire, close ticket, end meeting, promote)
-- **No gate:** Read-only operations, non-destructive writes
+- **Write-side gate:** Agentic runs that create or assign work (decompose, delegate, review)
+- **Destructive gate:** Fire, close ticket, end meeting, promote. The **Confirm** button is red
+- **No gate:** Read-only operations, non-destructive writes. `Enter` runs them
 
 ---
 
@@ -81,16 +81,8 @@
 1. Intent classified as `hire_employee`
 2. Role catalog searched for match
 3. If multiple matches, prompt to select
-4. If single match, show preview card:
-   ```
-   Hiring: Senior Fullstack Engineer
-   Role: senior-fullstack-engineer
-   Level: Individual Contributor
-   Preferred model: claude-sonnet
-   Tools allowed: file.read, file.write
-   Manager: [Select or leave blank]
-   ```
-5. Confirm → employee created, appears in org chart
+4. If single match, the palette shows the intent, the details it found, and a **Ready** lamp
+5. `Enter` → employee created, appears in org chart
 
 #### `fire_employee`
 
@@ -101,18 +93,12 @@
 - "Let go of Sarah Chen"
 - "Terminate Mike's employment"
 
-**Confirmation:** **RED GATE**: destructive action, cannot be undone
+**Confirmation:** destructive action, cannot be undone
 
 **Flow:**
 1. Intent classified as `fire_employee`
 2. Employee name resolved (ambiguous = prompt to pick)
-3. Show red confirmation card:
-   ```
-   ⚠️ Confirm destructive action: this cannot be undone
-   Fire: Mike Reyes (Senior Fullstack Engineer)
-   Active tickets: 3
-   Projects: Q2 Launch (lead)
-   ```
+3. The palette shows "Confirm destructive action", a one-line summary, and a red **Confirm** button
 4. Confirm → employee soft-deleted, audit event logged
 5. Open tickets can be reassigned, projects transferred
 
@@ -125,13 +111,13 @@
 - "Move Sarah to tech lead"
 - "Promote Priya from IC to supervisor"
 
-**Confirmation:** **RED GATE**: destructive action (role change is significant)
+**Confirmation:** destructive action (role change is significant)
 
 **Flow:**
 1. Intent classified as `promote_employee`
 2. Employee name resolved
 3. New role extracted or prompted
-4. Show red confirmation card with role diff
+4. The palette asks you to confirm
 5. Confirm → role spec updated, level changed, tools allowed updated
 
 ---
@@ -157,9 +143,9 @@
 **Flow:**
 1. Intent classified as `create_ticket`
 2. Entities extracted from input
-3. Show preview card with extracted fields
-4. Confirm or edit fields before confirming
-5. Ticket created in Open status
+3. The palette shows the fields it found
+4. `Enter` to run it, or reword the command first
+5. Ticket created in Open status. The notice that follows has an **Undo** button
 
 #### `assign_ticket`
 
@@ -167,51 +153,50 @@
 
 **Examples:**
 - "Assign the auth bug to Sarah"
-- "Give ticket #42 to James"
+- "Give the login bug to James"
 - "Reassign the login crash to Mike"
 - "Ticket for frontend redesign goes to Priya"
 
 **Entities extracted:**
-- Ticket (required): #42 or "the auth bug" → resolved to ticket ID
+- Ticket (required): "the auth bug" → matched against ticket titles
 - Assignee (required): "Sarah" → resolved to employee ID
 
 **Flow:**
 1. Intent classified as `assign_ticket`
 2. Ticket and assignee resolved
-3. Show preview: "Assigning #47 (Auth Bug) to Sarah Chen"
-4. Confirm → ticket reassigned, previous assignee notified
+3. The palette shows the ticket and the assignee
+4. `Enter` → ticket reassigned, previous assignee notified
 
 #### `close_ticket`
 
 **Purpose:** Mark a ticket as Done
 
 **Examples:**
-- "Close ticket #17"
+- "Close the login bug"
 - "Mark the auth bug as done"
 - "Complete the login fix"
 
-**Confirmation:** **RED GATE**: destructive action (changes workflow state)
+**Confirmation:** destructive action (changes workflow state)
 
 **Flow:**
 1. Intent classified as `close_ticket`
 2. Ticket resolved
-3. Show red confirmation: "Mark #17 (Auth Bug) as Done?"
-4. Confirm → status changes to Done, card animates to Done column
+3. The palette asks you to confirm
+4. Confirm → status changes to Done, and the card moves to the Done column
 
 #### `reopen_ticket`
 
 **Purpose:** Return a Done ticket to Open status
 
 **Examples:**
-- "Reopen ticket #17"
+- "Reopen the login bug"
 - "The login bug is back - reopen it"
-- "Ticket #42 needs more work"
+- "The auth bug needs more work"
 
 **Flow:**
 1. Intent classified as `reopen_ticket`
 2. Ticket resolved
-3. Prompt for reason: "Why reopening?"
-4. Confirm → status changes to Open, audit trail records reason
+3. `Enter` → status changes to Open, and the audit trail records it
 
 ---
 
@@ -234,8 +219,8 @@
 **Flow:**
 1. Intent classified as `create_project`
 2. Entities extracted
-3. Show preview card
-4. Confirm → project created, appears in Projects Kanban
+3. The palette shows what it found
+4. `Enter` → project created, appears on the Projects board
 
 #### `create_goal`
 
@@ -254,8 +239,8 @@
 **Flow:**
 1. Intent classified as `create_goal`
 2. Entities extracted
-3. Show preview card
-4. Confirm → goal created, linked to project if specified
+3. The palette shows what it found
+4. `Enter` → goal created
 
 ---
 
@@ -278,7 +263,7 @@
 1. Intent classified as `call_meeting`
 2. Participants resolved (ambiguous = prompt to select)
 3. Meeting started, all participants notified
-4. Mission Control shows active meeting
+4. The **Meetings** lamp at the bottom of the window turns blue
 
 #### `end_meeting`
 
@@ -289,12 +274,12 @@
 - "Wrap up the all-hands"
 - "Close the design review meeting"
 
-**Confirmation:** **RED GATE**: destructive action (ends collaboration session)
+**Confirmation:** destructive action (ends collaboration session)
 
 **Flow:**
 1. Intent classified as `end_meeting`
 2. Active meeting identified
-3. Show red confirmation: "End 'Design Review' meeting?"
+3. The palette asks you to confirm
 4. Confirm → meeting archived, minutes saved, attendees return to idle
 
 ---
@@ -378,8 +363,8 @@
    - Tool calls (query_employees, query_tickets, etc.)
    - Tool results (data from database)
    - Answer card (final grounded response)
-4. Each step shows provider, model, token count
-5. Click "Open Thread" to view full transcript in Copilot Conversations
+4. The footer shows steps, tokens and cost so far
+5. Click **Open thread** to view the full transcript in the chat drawer
 
 **What makes it different:**
 - Uses read-only query tools (no writes, no ticket creation)
@@ -393,47 +378,42 @@
 
 ## Confirmation Gates
 
-### Red Gate: Destructive Actions
+### Destructive Actions
 
 **Triggered by:** `fire_employee`, `close_ticket`, `end_meeting`, `promote_employee`
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ ⚠️  CONFIRM DESTRUCTIVE ACTION                                   │
+│ Fire employee                                        Needs you   │
+│ Employee        Mike Reyes                                       │
 │                                                                  │
-│ Fire: Mike Reyes (Senior Fullstack Engineer)                    │
+│ Confirm destructive action                                       │
+│ Fire Mike Reyes (Senior Fullstack Engineer)?                     │
 │                                                                  │
-│ This action cannot be undone.                                    │
-│                                                                  │
-│ Active tickets: 3                                                │
-│ Projects lead: Q2 Launch                                         │
-│                                                                  │
-│ [Cancel]                                      [Confirm Fire]     │
+│ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 **Why it exists:** Prevents accidental employee termination, premature ticket closure, or meeting interruption.
 
-**Best practice:** Read the red card carefully. Check for:
+**Best practice:** Read the summary carefully. The palette does not list the open work behind it, so check for:
 - Active work that will be orphaned
 - Project leadership that needs reassignment
 - Meeting participants who will be disconnected
 
-### Amber Gate: Write-Side Agentic Runs
+### Write-Side Agentic Runs
 
 **Triggered by:** `complex_request` with write-side keywords (decompose, delegate, create tickets, assign owners, review, approve)
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ →  Write-side agentic run detected                               │
+│ Confirm write-side agentic run                       Needs you   │
 │                                                                  │
-│ Confirm: Decompose the frontend redesign into tickets            │
+│ Decompose the frontend redesign into tickets                     │
 │                                                                  │
-│ This will create new tickets and assign work.                    │
-│                                                                  │
-│ [Cancel]                                      [Confirm]          │
+│ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -459,14 +439,14 @@
 │ 1. Sarah Chen (VP Product)                                       │
 │ 2. Sarah Park (UX Researcher)                                    │
 │                                                                  │
-│ Use arrow keys to select, Enter to confirm                       │
+│ Use the arrow keys, then Enter to pick                           │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 **Resolution:**
-1. Palette shows top 3 candidates
-2. Use arrow keys (↑↓) to navigate
-3. Press Enter to select
+1. The palette shows a **Needs detail** lamp and lists the candidates
+2. Use the arrow keys to navigate, or click one
+3. Press Enter to put the choice into the command, then Enter again to run it
 4. Or type more specific name ("Sarah Chen") to narrow
 
 ### Fuzzy Matching
@@ -478,7 +458,7 @@ The palette forgives typos and partial names:
 | "Sar" | Sarah Chen, Sarah Park |
 | "Mik" | Mike Reyes, Mike Kim |
 | "backend eng" | Senior Backend Engineer, Backend Engineer |
-| "auth bug" | #47 (Fix auth crash), #52 (Auth API redesign) |
+| "auth bug" | Fix auth crash, Auth API redesign |
 
 **If the match is too broad:** Palette prompts for clarification. If the match is unique, proceeds automatically.
 
@@ -491,21 +471,20 @@ The palette forgives typos and partial names:
 **In the palette:**
 1. Press `Ctrl+K` / `Cmd+K` to open
 2. Leave input empty (don't type anything)
-3. Press `ArrowUp` (↑) to cycle backward through history
-4. Press `ArrowDown` (↓) to cycle forward
+3. Press `ArrowUp` to cycle backward through history
+4. Press `ArrowDown` to cycle forward
 
 **What you see:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ Command History                                                  │
+│ Recent                                                           │
+│ Why is the frontend team behind?                                 │
+│ Assign "Fix auth crash" to Sarah Chen                            │
+│ Create a ticket for the login crash                              │
+│ Hire a senior backend engineer                                   │
+│ Show me the team's status                                        │
 │                                                                  │
-│ [↑] Why is the frontend team behind?           (2 min ago)       │
-│ [↑] Assign ticket #47 to Sarah Chen           (15 min ago)      │
-│ [↑] Create a ticket for the login crash       (1 hour ago)      │
-│ [↑] Hire a senior backend engineer              (3 hours ago)    │
-│ [↑] Show me the team's status                  (Yesterday)       │
-│                                                                  │
-│ Press Enter to reuse, Esc to cancel                              │
+│ Enter runs. Up and Down recall earlier commands.                 │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -533,17 +512,19 @@ Slash commands bypass NLU classification for direct, predictable navigation.
 ### Available Slash Commands
 
 ```
-/show dashboard     → Switch to Dashboard (Mission Control)
-/show tickets       → Switch to Tickets tab
-/show projects      → Switch to Projects tab
-/show meetings      → Switch to Meetings tab
-/show telemetry     → Switch to Telemetry tab
-/show files         → Switch to Files tab
-/show audit         → Switch to Audit tab
-/show settings      → Switch to Settings tab
-/show autonomy       → Switch to Autonomy tab
-/show chat          → Switch to Chat drawer
-/show org           → Switch to Org chart
+/show dashboard     → Open the Dashboard
+/show autonomy      → Open Autonomy
+/show org           → Open the org chart
+/show projects      → Open Projects
+/show tickets       → Open Tickets
+/show meetings      → Open Meetings
+/show chat          → Open Chat
+/show files         → Open Files
+/show telemetry     → Open Telemetry
+/show audit         → Open Audit
+/show models        → Open Models
+/show settings      → Open Settings
+/show user-guide    → Open the User Guide
 ```
 
 ### When to Use Slash Commands
@@ -604,7 +585,7 @@ Loop Step 5 (tool_result):
 { rows: [{ id: 52, title: "Backend API authentication fix", status: "in_progress", assignee: "Mike Chen" }] }
 
 Loop Step 6 (answer):
-"Ticket #47 (Login crash) is blocked because it's waiting on ticket #52 (Backend API authentication fix), which is currently in progress and assigned to Mike Chen. Once Mike completes the API fix, #47 should unblock. [2 tickets, 1 blocker identified]"
+"The Login crash ticket is blocked because it's waiting on Backend API authentication fix, which is currently in progress and assigned to Mike Chen. Once Mike completes the API fix, Login crash should unblock. [2 tickets, 1 blocker identified]"
 ```
 
 **Example 2: Workload Balancing**
@@ -675,13 +656,13 @@ Complex request queries live data and gives immediate answer. No ticket needed.
 
 ### 4. Check Confirmation Gates Carefully
 
-**Red gate checklist before confirming:**
+**Before confirming a destructive action:**
 - [ ] Correct employee identified?
 - [ ] Active work will be reassigned?
 - [ ] Project leadership needs transfer?
 - [ ] Meeting attendees will be disconnected?
 
-**Amber gate checklist before confirming:**
+**Before confirming a write-side run:**
 - [ ] Right number of tickets to create?
 - [ ] Correct assignee for delegation?
 - [ ] Decomposition makes sense?
@@ -737,7 +718,7 @@ All of these work the same:
 
 **Fix:**
 1. Don't confirm; press `Esc` to cancel
-2. Rephrase with more detail: "Close ticket #47 (Login crash)" not "Close the ticket"
+2. Rephrase with more detail: "Close the login crash ticket" not "Close the ticket"
 
 ### "History is gone / Empty"
 

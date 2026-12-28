@@ -268,6 +268,55 @@ describe('company portability IPC handlers', () => {
     expect(result).toEqual(response);
   });
 
+  it.each([
+    ['companiesImportPackage', 'importAsNewCompany'],
+    ['companiesInstallTemplate', 'installTemplate'],
+  ] as const)('%s leaves the stored provider key alone when it fails', async (channel, method) => {
+    const setApiKey = vi.fn(async () => undefined);
+    const companyPortabilityService = {
+      [method]: vi.fn(async () => {
+        throw new Error('the package cannot be read');
+      }),
+    };
+    const handlers = createIpcHandlers(
+      makeDeps({ companyPortabilityService, secretsStore: { setApiKey } } as never),
+    );
+
+    await expect(
+      handlers[channel]({
+        packagePath: 'C:/broken.teamx-package.json',
+        secretBindings: [{ providerId: 'anthropic', key: 'apiKey', value: 'sk-new' }],
+      }),
+    ).rejects.toThrow('cannot be read');
+    expect(setApiKey).not.toHaveBeenCalled();
+  });
+
+  it('says the workspace is there when only its key could not be saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bus = { emit: vi.fn() };
+    const companyPortabilityService = {
+      importAsNewCompany: vi.fn(async () => ({ companyId: 'imported', manifest: {} })),
+    };
+    const secretsStore = {
+      setApiKey: vi.fn(async () => {
+        throw new Error('keychain locked');
+      }),
+    };
+    const handlers = createIpcHandlers(
+      makeDeps({ bus, companyPortabilityService, secretsStore } as never),
+    );
+
+    await expect(
+      handlers.companiesImportPackage({
+        packagePath: 'C:/alpha.teamx-package.json',
+        secretBindings: [{ providerId: 'anthropic', key: 'apiKey', value: 'sk-new' }],
+      }),
+    ).rejects.toThrow('the workspace was imported, but its provider key could not be saved');
+    expect(bus.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'company.packageImported' }),
+    );
+  });
+
   it('rejects invalid preview/import requests before touching the portability service', async () => {
     const companyPortabilityService = {
       exportCompany: vi.fn(),

@@ -20,7 +20,7 @@
  *
  *   1. Ctrl+K opens the palette.
  *   2. Typing "what is my team doing right now" yields an intent chip
- *      reading "Route to Agent" (the `complex_request` label).
+ *      reading "Route to agent" (the `complex_request` label).
  *   3. Enter dispatches — the palette STAYS OPEN in M31 T6's step-log
  *      mode (it does not close like non-complex intents do).
  *   4. The canned loop produces three steps: plan, tool_call
@@ -34,7 +34,7 @@
  *      appear there. Opening it renders the read-only step transcript
  *      (M31 T5 UX).
  *   7. The Dashboard → Commands subview renders a row for the
- *      executed `complex_request` with the "Route to Agent" label
+ *      executed `complex_request` with the "Route to agent" label
  *      (M30 T7 — proves the audit emission completed).
  *
  * Isolation model matches command-palette.spec.ts: each test gets its
@@ -158,11 +158,11 @@ test.describe('Team-X Phase 5 — M31 agentic loop', () => {
     await input.fill(userPhrase);
     log('typed complex_request input');
 
-    // --- 3. Wait for intent chip → "Route to Agent" -----------------------
+    // --- 3. Wait for intent chip → "Route to agent" -----------------------
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
     await expect(intentChip).toBeVisible({ timeout: 10_000 });
-    await expect(intentChip).toHaveAccessibleName(/Route to Agent/);
-    log('intent chip = Route to Agent');
+    await expect(intentChip).toHaveAccessibleName(/Route to agent/);
+    log('intent chip = Route to agent');
 
     // --- 4. Press Enter — palette enters step-log mode (does NOT close) ---
     // For every other intent, Enter closes the palette after execute.
@@ -285,12 +285,12 @@ test.describe('Team-X Phase 5 — M31 agentic loop', () => {
     await commandsTab.click();
     log('navigated to Dashboard → Commands subview');
 
-    // `complex_request` renders as "Route to Agent"
+    // `complex_request` renders as "Route to agent"
     // (INTENT_LABELS.complex_request). The Recent Commands card is
     // the only surface on this view that renders the intent label,
     // so a top-level text match is unambiguous and doesn't depend
     // on brittle DOM-structure selectors.
-    await expect(window.getByText('Route to Agent').first()).toBeVisible({ timeout: 10_000 });
-    log('audit row visible — Route to Agent chip rendered');
+    await expect(window.getByText('Route to agent').first()).toBeVisible({ timeout: 10_000 });
+    log('audit row visible — Route to agent chip rendered');
   });
 });
