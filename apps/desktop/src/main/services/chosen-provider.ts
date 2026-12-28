@@ -44,7 +44,7 @@ const orAnother = ({ chosenAt }: ChosenPlace) =>
 export const noProviderReady = () =>
   unusable(
     'No provider is ready',
-    `Add one in Settings, Providers, switch it on, and choose it ${AS_WORKSPACE_DEFAULT}.`,
+    `In Settings, Providers, switch one on, or add one and switch it on. Then choose it ${AS_WORKSPACE_DEFAULT}.`,
     {},
   );
 
