@@ -148,8 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the same way. Now the work stops, nothing is sent, and the message says what is
   wrong and where to change it. This holds for chats, tickets, meetings and their
   minutes, the planner, the Copilot, Enhanced AI and the palette. **The search index needs
-  a restart for that.** It reads its provider when Team-X starts, so after you switch that
-  provider off or remove it, restart Team-X. Until then the index still sends texts to it.
+  a restart for that.** It reads its provider when Team-X starts, so restart Team-X after you
+  choose another embedding provider, or switch off or remove the one you have. Until then the
+  index still sends texts to the old one.
   **If employees stop after the update,** the message names what to switch on or
   choose. A provider that you remove and add again has to be chosen again. Where
   nobody chose a provider, Team-X still takes Anthropic when it is set up, and
@@ -166,7 +167,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A skill that waits for review is off.** Under **Balanced** its text was in every prompt
   while its permissions still waited for an answer, and under **Conservative** nothing could
   switch it on. Each installed skill now has a switch, and one that waits says **Needs
-  review** and what it asks for. At the switch of a skill or a server, a screen reader reads that out too.
+  review** and what it asks for. At the switch of a skill or a server, a screen reader reads
+  that out too.
 - **The update switches skills off, in three cases.** First, a skill that waited while it was
   in use, unless every permission it asks for is approved. Second, a skill that asks for a
   folder, or for more than reading files and searching the vault, when you were never asked
@@ -177,8 +179,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it on if you want it. What you were never asked about is now under **Permission requests**
   there. In the third case, install the skill again. **While the mode is Autonomous, a skill
   of the second case stays on**, because that mode switches every new skill on without
-  asking. An MCP server that existed only in such an import is switched off too: it could
-  never start, but its permissions counted.
+  asking. It stays on also when you choose another mode later. Switch it off yourself. An
+  MCP server that existed only in an import is switched off too: it could never start, but
+  its permissions counted.
 - **A skill cannot bring in files from elsewhere.** A link in its folder could lead to any file
   on your computer, and the text of that file went to the model. Such a skill is refused, and
   so is one with invisible characters in its name or its permissions, or one that asks for a

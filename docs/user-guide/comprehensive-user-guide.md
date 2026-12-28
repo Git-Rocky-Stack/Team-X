@@ -3746,7 +3746,7 @@ Under **Autonomous** a new skill or server is on at once, and Team-X writes no p
 After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches a skill off in three cases:
 
 - It waited while it was in use, and not every permission it asks for is approved.
-- It asks for a folder, or for more than reading files and searching the vault, and Team-X never asked you about it. Up to v3.6.0 **Balanced** asked about folders and eight names only, and **Autonomous** never asks. What was never asked is now under **Permission requests**. While the mode is **Autonomous**, such a skill stays on.
+- It asks for a folder, or for more than reading files and searching the vault, and Team-X never asked you about it. Up to v3.6.0 **Balanced** asked about folders and eight names only, and **Autonomous** never asks. What was never asked is now under **Permission requests**. While the mode is **Autonomous**, such a skill stays on. It stays on also when you choose another mode later. Switch it off yourself.
 - It came with a workspace that v3.5.0 or an earlier version imported. Install it again.
 
 A skill that came with an imported workspace has no files. Its row says so: install it again to use it.
@@ -3911,10 +3911,10 @@ Open **Settings → App → Performance**:
 
 **It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not. Your privacy limit applies to the embedding provider too.
 
-**After you switch that provider off or remove it, restart Team-X.** The search index reads its provider when Team-X starts, and still sends texts to it until then.
+**Restart Team-X after you choose another embedding provider, or switch off or remove the one you have.** The search index reads its provider when Team-X starts, and still sends texts to the old one until then.
 
 **Settings → Providers → Retrieval:**
-- **Add context to prompts**: Turns retrieval on or off
+- **Add context to prompts**: Turns retrieval on or off, after a restart
 - **Embedding provider** and **Embedding model**: What makes the index. While one of them is automatic, nothing is looked up
 - **Matches per run**: How many passages to look up
 - **Match strictness**: How close a passage must be to count

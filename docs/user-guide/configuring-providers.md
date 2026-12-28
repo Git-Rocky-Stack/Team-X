@@ -50,7 +50,7 @@ Set it to 16,384 or more, then start Ollama again:
 
 Use the switch beside a provider to enable or disable it. A provider that is off gets no work, and [no other one takes its place](#when-a-provider-you-chose-cannot-be-used).
 
-**If the search index uses it, restart Team-X.** The index reads its provider when Team-X starts, and still sends texts to it until then. The same holds when you remove that provider.
+**If the search index uses it, restart Team-X.** The index reads its provider when Team-X starts, and still sends texts to it until then. The same holds when you remove that provider, or choose another one for the index.
 
 ## Removing a Provider
 

@@ -127,7 +127,7 @@ What leaves your machine is what your employees and the other AI features send t
 
 - **On your device:** workspace data, tickets, configurations, and deliverables are stored locally, metadata in a SQLite database and files as blobs in a filesystem vault.
 - **Backups are local archives:** the built-in backup copies the database and the vault files into a dated folder on this machine. Team-X hosts no remote backup and syncs nothing to any server, because there is no Team-X server to sync to.
-- **LLM providers:** only the conversation context needed for a given turn is sent to whichever provider you have configured. Team-X itself stores nothing off your machine.
+- **LLM providers:** only the conversation context needed for a given turn is sent to whichever provider you have configured. Once **Retrieval** is set up, all messages, meeting minutes, tickets, goals, projects and files, with their names and text, also go to its embedding provider. Team-X itself stores nothing off your machine.
 
 ### Can I use Team-X offline?
 
