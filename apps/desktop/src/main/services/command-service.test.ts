@@ -1127,7 +1127,10 @@ describe('M32 T5 — write-side confirmation gate', () => {
     expect(result.kind).toBe('needs_confirmation');
     if (result.kind === 'needs_confirmation') {
       expect(result.gateKind).toBe('write-side');
-      expect(result.summary).toContain('write-side tools');
+      // It can only ask for tickets and work; before, this said that it creates and delegates.
+      expect(result.summary).toBe(
+        'This request may ask for new tickets and work for the team, which you approve in Autonomy, or reopen a finished ticket. The task: "decompose the onboarding project into tasks"',
+      );
     }
     expect(loopStart).not.toHaveBeenCalled();
     expect(events).toHaveLength(0);

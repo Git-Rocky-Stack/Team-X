@@ -412,15 +412,15 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │ Confirm write-side agentic run                       Needs you   │
 │                                                                  │
-│ This request may create tickets, delegate tasks, or modify       │
-│ project state. The agentic loop will run write-side tools to     │
-│ fulfill: "decompose the frontend redesign into tickets"          │
+│ This request may ask for new tickets and work for the team,      │
+│ which you approve in Autonomy, or reopen a finished ticket.      │
+│ The task: "decompose the frontend redesign into tickets"         │
 │                                                                  │
 │ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-**Why it exists:** Write-side actions modify company state. Explicit confirmation prevents accidental ticket creation or delegation.
+**Why it exists:** Such a run can fill your approval inbox and reopen a finished ticket.
 
 **Phrases that ask first:**
 - decompose / delegate / break down / split into / create ticket / file ticket / assign ticket / plan task / review deliverable

@@ -97,7 +97,7 @@ export function isWriteSideRequest(rawText: string): boolean {
 
 function buildWriteSideSummary(rawText: string): string {
   const truncated = rawText.length > 120 ? `${rawText.slice(0, 120)}...` : rawText;
-  return `This request may create tickets, delegate tasks, or modify project state. The agentic loop will run write-side tools to fulfill: "${truncated}"`;
+  return `This request may ask for new tickets and work for the team, which you approve in Autonomy, or reopen a finished ticket. The task: "${truncated}"`;
 }
 
 /** Texts a command keeps although it can do without them. The slot filler returns only what is required. */

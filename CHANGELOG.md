@@ -123,7 +123,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The question before a run that writes can no longer be skipped.** `command.execute`
   had a switch for that, `skipConfirmation`. Nothing in the app used it, and it is gone:
-  once the question is asked, the run starts only when a person confirms it.
+  once the question is asked, the run starts only when a person confirms it. Which
+  requests are asked about has not changed. The question now says what such a run can
+  do: ask for tickets and work, which you approve, and reopen a finished ticket.
 - **The command palette sends nothing while you type.** v3.5.0 and v3.6.0 sent the text
   to your model provider 200 ms after the last key, also half a sentence you were
   about to delete, and a cloud provider charges for each call. Now **Enter** sends the command to be read,
