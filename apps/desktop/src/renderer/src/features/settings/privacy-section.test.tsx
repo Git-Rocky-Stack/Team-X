@@ -59,6 +59,7 @@ const CLOUD_DEFAULT = {
   providerName: 'Ollama (Local)',
   model: 'gpt-oss:120b-cloud',
   use: 'default',
+  reason: 'cloud',
 } as const;
 
 let getPrivacy: ReturnType<typeof vi.fn>;
@@ -170,6 +171,22 @@ describe('PrivacySection — blocked-provider readout', () => {
     expect(within(well).queryByText(/Employees on these providers/)).toBeNull();
   });
 
+  it('says that it cannot read an address, and nothing of cloud models', async () => {
+    const unreadable = { ...CLOUD_DEFAULT, model: 'llama3.1:8b', reason: 'address' } as const;
+    getPrivacy.mockResolvedValue(
+      makePrivacy({ blockedProviders: [], blockedModels: [unreadable] }),
+    );
+    const { container } = renderSection();
+    const well = await blockedWell(container);
+
+    expect(
+      within(well).getByText(
+        'Team-X cannot read the address of Ollama (Local), so it cannot tell where its models run, and Local Only blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on. For Ollama, any text will do as the API key.',
+      ),
+    ).toBeVisible();
+    expect(within(well).queryByText(/Ollama's servers/)).toBeNull();
+  });
+
   it('says what happens to retrieval when the tier refuses its model', async () => {
     getPrivacy.mockResolvedValue(
       makePrivacy({
@@ -182,7 +199,32 @@ describe('PrivacySection — blocked-provider readout', () => {
     const well = await blockedWell(container);
 
     expect(within(well).getByText(/Retrieval embeds through Ollama \(Local\)/)).toBeVisible();
+    expect(
+      within(well).getByText(
+        /Choose an allowed embedding model under Providers and restart Team-X, or raise the tier\. Then rebuild the index\.$/,
+      ),
+    ).toBeVisible();
     expect(within(well).getByText('Retrieval')).toBeVisible();
+  });
+
+  it('does not advise a higher tier when retrieval has an address that cannot be read', async () => {
+    const unreadable = { model: 'nomic-embed-text', use: 'retrieval', reason: 'address' } as const;
+    getPrivacy.mockResolvedValue(
+      makePrivacy({
+        blockedProviders: [],
+        blockedModels: [{ ...CLOUD_DEFAULT, ...unreadable }],
+        retrievalEmbeddingProviderId: 'ollama-local',
+      }),
+    );
+    const { container } = renderSection();
+    const well = await blockedWell(container);
+
+    expect(
+      within(well).getByText(
+        /Once you have added the provider again and switched it on, choose it as the embedding provider under Providers, restart Team-X, and rebuild the index\.$/,
+      ),
+    ).toBeVisible();
+    expect(within(well).queryByText(/raise the tier/)).toBeNull();
   });
 
   it('is read again after the model of the search index has changed', async () => {
@@ -214,6 +256,15 @@ describe('PrivacySection — blocked-provider readout', () => {
 
     await waitFor(() => expect(settings.setRagConfig).toHaveBeenCalled());
     await waitFor(() => expect(getPrivacy).toHaveBeenCalledTimes(2));
+  });
+
+  it('says what a lower tier cannot stop', async () => {
+    renderSection();
+    expect(
+      await screen.findByText(
+        'A lower tier stops the next request, but cannot call back one already sent or an external runtime already running.',
+      ),
+    ).toBeVisible();
   });
 
   it('does not promise that nothing leaves the machine', async () => {

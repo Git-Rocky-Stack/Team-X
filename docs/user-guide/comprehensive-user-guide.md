@@ -57,7 +57,7 @@ You'll immediately see the Dashboard, with both employees in the **Team** rail o
 1. Click **Settings** in the left rail; it opens on the **Providers** tab
 2. Switch **Ollama** on (if you have Ollama installed locally)
    - Team-X adds **Ollama (Local)** at `http://localhost:11434` on first launch, already switched on. It does not search for Ollama: press **Test connection** to see whether it answers
-   - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider
+   - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider, and switch it on
 3. Click **Configure**, then **Test connection**
 4. Your API key is stored in your OS keychain, never in plain text
 

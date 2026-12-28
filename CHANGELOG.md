@@ -119,6 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file, the search index, or a tool of the palette or the Copilot that imitates the mark
   to get out of the quotation is defused. That now also works when the imitation has more
   words, invisible characters or no closing bracket.
+- **The search index finds Ollama where a chat does**, also when the provider has no
+  address, or one that ends in `/v1`.
 
 ### Security
 
@@ -141,12 +143,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on Ollama's servers, so v3.5.0 and v3.6.0 sent them the work under Local Only.
   They now count as Open-Source Cloud, everywhere a model is used: chats,
   tickets, delegation, meetings, Copilot, Enhanced AI, the command palette, the
-  search index and **Test connection**. Nothing is sent, and the message names
-  the model and says what to do.
+  search index and **Test connection**. Such a request is refused before it
+  leaves Team-X, and the message says what to do.
 - **A cloud model under another name is found too.** Under Local Only, Team-X asks
-  the Ollama server where a model runs before each call, and sends nothing when
-  the answer is missing or unclear. Any model with `cloud` in its name counts as
-  a cloud model, and so does everything at the address `ollama.com`.
+  the Ollama server where a model runs before each request, and sends nothing when
+  the answer is missing or unclear. It also asks an OpenAI-compatible provider in the
+  Local tier whether it is an Ollama. Any model with `cloud` in its name counts
+  as a cloud model, and so does everything at `ollama.com`, however the address
+  is written.
+- **A lower limit stops a turn at its next request.** A chat or a ticket was checked
+  when a turn began, so the later requests of a turn with tools went out under the old
+  one. Now every request is checked, for every provider and all three limits, and
+  an external runtime is checked again right before it starts. What is already
+  sent, or already running, cannot be called back.
+- **A Local provider cannot redirect work elsewhere under Local Only.** Team-X
+  refuses to follow, and says where the redirect leads.
+- **The search index does not take OpenAI for your own server.** Versions before
+  v3.6.0 let you add an OpenAI-compatible provider without an address, and an
+  update keeps it. If the search index used it, then up to v3.6.0 the key of the
+  provider went to `api.openai.com`, with the text to index, such as messages and
+  meeting minutes, and with the text of each search. In v3.5.0 and v3.6.0, Local
+  Only stopped this only if the provider was not added as Local. Before v3.5.0 it
+  did not stop it at all. Now nothing is sent, and **Rebuild** says that the address
+  is missing. Until you add the provider again, searching by meaning stops and new
+  content is not indexed. If this was your case, replace the key first. Then add
+  the provider again in **Settings > Providers** with its address, and with the
+  tier Local if it is your own server. Switch it on: a new provider starts
+  switched off. Choose it under **Retrieval** on the same tab, restart Team-X, and
+  press **Rebuild** under **Search index**.
+- **The guide says what Local Only cannot see**, such as a cloud provider that was
+  added as Local. See
+  [Configuring Providers](docs/user-guide/configuring-providers.md#what-local-only-cannot-see).
 - **Settings shows it before you run into it.** The model list of Ollama marks
   what the limit blocks, and **Settings > Privacy** lists a cloud model that is a
   provider's default or makes the search index.

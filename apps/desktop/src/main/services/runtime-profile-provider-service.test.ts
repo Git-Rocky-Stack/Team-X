@@ -1,9 +1,13 @@
 import type { PrivacyTier, RuntimeProfile } from '@team-x/shared-types';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
-import { PrivacyTierViolationError } from './provider-factory.js';
+import {
+  type ExternalRuntimeAdapters,
+  createExternalRuntimeAdapters,
+} from './external-runtime-adapters.js';
+import { PrivacyTierViolationError } from './privacy-guard.js';
 import { createRuntimeProfileProviderService } from './runtime-profile-provider-service.js';
 
 function makeEmployee(): EmployeeRow {
@@ -212,7 +216,7 @@ describe('runtime profile provider service — privacy tier', () => {
     };
     const stream = vi.fn();
     const externalRuntimeAdapters = {
-      createResolvedProvider: vi.fn(() => ({
+      createResolvedProvider: vi.fn<ExternalRuntimeAdapters['createResolvedProvider']>(() => ({
         providerName: `runtime:${profile.kind}`,
         providerKind: profile.kind,
         model: profile.slug,
@@ -232,7 +236,7 @@ describe('runtime profile provider service — privacy tier', () => {
   // Audit 2026-10-07 P1-3: when Privacy forbids cloud, the runtime that is
   // allowed to run must also be held to the LAN at connect time, not just
   // when its host was classified.
-  it('builds the adapter local-only whenever the tier forbids cloud', async () => {
+  it('holds the runtime to the local network whenever the tier forbids cloud', async () => {
     const lookup = vi.fn(async () => [{ address: '192.168.1.40', family: 4 }]);
     for (const [tier, localOnly] of [
       ['local', true],
@@ -245,9 +249,8 @@ describe('runtime profile provider service — privacy tier', () => {
         lookup,
       );
       await service.resolveForEmployee(makeEmployee());
-      expect(externalRuntimeAdapters.createResolvedProvider).toHaveBeenCalledWith(
-        expect.objectContaining({ localOnly }),
-      );
+      const [[args] = []] = externalRuntimeAdapters.createResolvedProvider.mock.calls;
+      await expect(args?.checkPrivacy?.()).resolves.toEqual({ localOnly });
     }
   });
 
@@ -339,6 +342,19 @@ describe('runtime profile provider service — privacy tier', () => {
     );
   });
 
+  // A higher limit would not help: no request can go to such an address.
+  it.each(['127.0.0.1:8787', 'localhost:8787/run', 'ftp://box/run', undefined])(
+    'refuses an HTTP runtime at %s, and says nothing of the limit',
+    async (baseUrl) => {
+      const { service } = harness(makeProfile('http', { baseUrl }), 'local');
+      const refused = service.resolveForEmployee(makeEmployee());
+      await expect(refused).rejects.toBeInstanceOf(PrivacyTierViolationError);
+      await expect(refused).rejects.toThrow(
+        /^Team-X cannot read the address of Profile http, so this request was not sent\. In Autonomy, Runtimes, give it a Base URL that starts with http:\/\/ or https:\/\/\.$/,
+      );
+    },
+  );
+
   it('refuses a public HTTP runtime under Open-Source Cloud', async () => {
     const { service } = harness(
       makeProfile('http', { baseUrl: 'https://agents.example.com' }),
@@ -373,5 +389,91 @@ describe('runtime profile provider service — privacy tier', () => {
     await expect(service.resolveForEmployee(makeEmployee())).resolves.toMatchObject({
       providerName: 'ollama-local',
     });
+  });
+});
+
+describe('runtime profile provider service: a limit that is lowered before the work goes out', () => {
+  let limit: PrivacyTier;
+  /** Runs while the runtime gets ready, the last thing before the work goes out. */
+  let gettingReady: (() => void) | undefined;
+  const reply = () => new Response(JSON.stringify({ text: 'ok' }));
+  const fetchFn = vi.fn(async () => reply());
+  const localNetworkFetchFn = vi.fn(async () => reply());
+  const spawnFn = vi.fn(() => {
+    throw new Error('started');
+  });
+
+  beforeEach(() => {
+    limit = 'proprietary-cloud';
+    gettingReady = undefined;
+    vi.clearAllMocks();
+  });
+
+  async function start(profile: RuntimeProfile) {
+    const service = createRuntimeProfileProviderService({
+      runtimeProfilesService: { getProfileForEmployee: () => profile } as never,
+      providerFactory: {} as never,
+      externalRuntimeAdapters: createExternalRuntimeAdapters({
+        fetchFn,
+        localNetworkFetchFn,
+        spawnFn: spawnFn as never,
+        userDataDir: 'unused',
+        ensureWorkspaceFn: async () => {
+          gettingReady?.();
+          return { root: 'r', home: 'h', workspace: 'w', logs: 'l', tmp: 't' } as never;
+        },
+      }),
+      getMaxPrivacyTier: () => limit,
+      lookup: async () => [{ address: '192.168.1.40', family: 4 }],
+    });
+    const { stream } = await service.resolveForEmployee(makeEmployee());
+    return async () => {
+      for await (const _ of stream({ system: 's', messages: [{ role: 'user', content: 'hi' }] }));
+    };
+  }
+
+  const FORBIDDEN = [
+    ['codex', { command: 'codex' }],
+    ['claude-code', { endpointUrl: 'http://127.0.0.1:9000' }],
+    ['bash', { command: './run.sh' }],
+    ['http', { baseUrl: 'https://agents.example.com' }],
+  ] as const;
+
+  it.each(
+    FORBIDDEN.flatMap((row) => [
+      [...row, 'local'] as const,
+      [...row, 'open-source-cloud'] as const,
+    ]),
+  )('starts no %s runtime with %j under %s', async (kind, config, lowered) => {
+    const run = await start(makeProfile(kind, config));
+    limit = lowered;
+    await expect(run()).rejects.toBeInstanceOf(PrivacyTierViolationError);
+    expect([fetchFn, localNetworkFetchFn, spawnFn].flatMap(({ mock }) => mock.calls)).toEqual([]);
+  });
+
+  it.each(FORBIDDEN)(
+    'looks when a %s runtime with %j is ready, not before',
+    async (kind, config) => {
+      const run = await start(makeProfile(kind, config));
+      gettingReady = () => {
+        limit = 'local';
+      };
+      await expect(run()).rejects.toThrow('Settings, Privacy allows Local Only');
+      expect([fetchFn, localNetworkFetchFn, spawnFn].flatMap(({ mock }) => mock.calls)).toEqual([]);
+    },
+  );
+
+  it('keeps a runtime on the local network from then on', async () => {
+    const run = await start(makeProfile('http', { baseUrl: 'http://bench-rig:8080' }));
+    limit = 'local';
+    await run();
+    expect(localNetworkFetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('starts one that the limit still allows', async () => {
+    const run = await start(makeProfile('bash', { command: './run.sh' }));
+    await expect(run()).rejects.toThrow('started');
+    expect(spawnFn).toHaveBeenCalledTimes(1);
   });
 });

@@ -7,11 +7,8 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 
 import type { ExternalRuntimeAdapters } from './external-runtime-adapters.js';
 import { nonLocalHostReason } from './local-gguf/local-network.js';
-import {
-  PrivacyTierViolationError,
-  type ProviderFactory,
-  exceedsPrivacyTier,
-} from './provider-factory.js';
+import { PrivacyTierViolationError, exceedsPrivacyTier } from './privacy-guard.js';
+import type { ProviderFactory } from './provider-factory.js';
 import type { RuntimeProfilesService } from './runtime-profiles-service.js';
 
 /** How the refusal message names each external runtime kind. */
@@ -64,23 +61,20 @@ export interface RuntimeProfileProviderServiceDeps {
 async function classifyRuntimeTier(
   profile: RuntimeProfile,
   lookup: RuntimeProfileProviderServiceDeps['lookup'],
-): Promise<{ tier: PrivacyTier; reason: string }> {
+): Promise<{ tier: PrivacyTier; reason: string; message?: string }> {
   switch (profile.kind) {
     case 'http': {
-      const raw = getOptionalString(profile.config, 'baseUrl');
-      let hostname: string | null = null;
-      try {
-        hostname = raw ? new URL(raw).hostname : null;
-      } catch {
-        hostname = null;
-      }
-      if (hostname === null) {
+      const raw = getOptionalString(profile.config, 'baseUrl') ?? '';
+      const url = URL.canParse(raw) ? new URL(raw) : null;
+      if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
+        // No limit lets a request go there, so the message does not speak of one.
         return {
           tier: 'proprietary-cloud',
-          reason: 'Its URL could not be read, so Team-X cannot confirm it stays local.',
+          reason: '',
+          message: `Team-X cannot read the address of ${profile.name}, so this request was not sent. In Autonomy, Runtimes, give it a Base URL that starts with http:// or https://.`,
         };
       }
-      const nonLocal = await nonLocalHostReason(hostname, {
+      const nonLocal = await nonLocalHostReason(url.hostname, {
         ...(lookup ? { lookup } : {}),
         rule: HTTP_LOCAL_RULE,
       });
@@ -123,7 +117,8 @@ export function createRuntimeProfileProviderService(
    * Refuse `profile` when it runs above Settings → Privacy's max tier. Runs
    * after the adapter is built (building starts nothing — the stream is lazy)
    * and before it is handed to the orchestrator, so a refused runtime is
-   * never spawned or called.
+   * never spawned or called. The adapter asks again when the work goes out,
+   * because the limit can be lowered in between.
    */
   async function assertRuntimeAllowed(profile: RuntimeProfile): Promise<void> {
     if (getMaxPrivacyTier === undefined) return;
@@ -131,7 +126,7 @@ export function createRuntimeProfileProviderService(
     // Every classification is at or below proprietary-cloud; skip the DNS
     // lookup when even that is allowed.
     if (!exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, maxTier)) return;
-    const { tier, reason } = await classifyRuntimeTier(profile, deps.lookup);
+    const { tier, reason, message } = await classifyRuntimeTier(profile, deps.lookup);
     if (!exceedsPrivacyTier({ privacyTier: tier }, maxTier)) return;
     throw new PrivacyTierViolationError({
       provider: { id: profile.id, name: profile.name, privacyTier: tier },
@@ -140,6 +135,7 @@ export function createRuntimeProfileProviderService(
       remedyScope: 'employee',
       purpose: 'runtime',
       reason,
+      ...(message ? { message } : {}),
     });
   }
 
@@ -169,13 +165,17 @@ export function createRuntimeProfileProviderService(
 
     // When cloud is not allowed, whatever runs must stay on the LAN at the
     // socket, not just at classification time (see local-network-fetch.ts).
-    const localOnly =
-      getMaxPrivacyTier !== undefined &&
-      exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, getMaxPrivacyTier());
+    const checkPrivacy = async () => {
+      await assertRuntimeAllowed(profile);
+      const localOnly =
+        getMaxPrivacyTier !== undefined &&
+        exceedsPrivacyTier({ privacyTier: 'proprietary-cloud' }, getMaxPrivacyTier());
+      return { localOnly };
+    };
     const adapted = externalRuntimeAdapters.createResolvedProvider({
       employee,
       profile,
-      localOnly,
+      checkPrivacy,
     });
     if (adapted) {
       await assertRuntimeAllowed(profile);

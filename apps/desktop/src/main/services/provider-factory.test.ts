@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { PrivacyTierViolationError } from './privacy-guard.js';
 import {
-  PrivacyTierViolationError,
   type ProviderFactoryCompaniesRepo,
   type SecretsReader,
   buildEmbedAdapter,
@@ -304,6 +304,16 @@ describe('createProviderFactory', () => {
       providers.set({ ...CUSTOM_ROW, ...fields });
       secrets.set('office', 'sk-office');
       await expect(factory.create({ providerId: 'office' })).rejects.toThrow(reason);
+    });
+
+    // What v3.5.0 saved without an address has no default model either.
+    it('asks for the address first when a custom server lacks both', async () => {
+      providers.set({ ...CUSTOM_ROW, baseUrl: undefined });
+      secrets.set('office', 'sk-office');
+      await expect(factory.create({ providerId: 'office' })).rejects.toThrow(/no server address/);
+      await expect(
+        factory.resolveForEmployee(makeEmployee({ providerPref: 'office' })),
+      ).rejects.toThrow(/no server address/);
     });
 
     it('rejects when the provider id does not exist', async () => {
@@ -707,7 +717,7 @@ describe('privacy-tier enforcement', () => {
       const attempt = adapter?.embed(['confidential board memo']);
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Retrieval, or raise the privacy tier.',
+        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Providers, under Retrieval, and restart Team-X, or raise the privacy tier.',
       );
       expect(calls.embedded).toEqual([]);
     });

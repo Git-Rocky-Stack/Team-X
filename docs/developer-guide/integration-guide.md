@@ -56,10 +56,18 @@ An unrecognised tier on either side is refused. Team-X tracks **three** tiers:
 
 A model can rank above its provider. `modelPrivacyTier` in the same file gives a
 model of a `local` provider the tier `open-source-cloud` when its name contains
-`cloud` or is blank, or when the address is `ollama.com`. Under a `local` ceiling
-the provider factory also asks Ollama's `/api/show` where the model runs, before
-each chat and each `embed()` call, and refuses it unless the server says that it
-runs there. This is new after v3.6.0.
+`cloud` or is blank, or when the address is `ollama.com` or cannot be read.
+
+`guardedFetch` in `apps/desktop/src/main/services/privacy-guard.ts` sends every
+request of an adapter, so each step of a turn, each repeat by the AI SDK, and
+each embedding is held against the ceiling of that moment. Under a `local`
+ceiling it also asks Ollama's `/api/show` where the model runs, refuses it unless
+the server says that it runs there, and follows no redirect. A `custom-openai`
+provider is first asked `/api/version`, and then for its list of models, to find
+an Ollama behind it. A server that answers a question with 408, 429, or 5xx except
+501 cannot do so now: that answer is passed on as the answer to the request, and
+nothing is sent. This is new after v3.6.0. A new adapter has to pass its
+`fetch` option on, or its requests are not checked.
 
 Set the ceiling via `settings.setPrivacy`:
 

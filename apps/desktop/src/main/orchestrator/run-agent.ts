@@ -61,6 +61,7 @@ import { generateTraceId } from '@team-x/shared-types';
 import type { AppendMessageInput } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 import { MayStillRunError, withWarning } from '../services/kill-process-tree.js';
+import { PrivacyTierViolationError } from '../services/privacy-guard.js';
 
 import type { EventBus } from './event-bus.js';
 import {
@@ -71,7 +72,12 @@ import {
 } from './transient-errors.js';
 import { AppClosingError } from './turn-abort.js';
 import { type CostCalculator, type TurnBill, createCallMeter } from './turn-bill.js';
-import { type CompletedToolResult, composeInterruptedReply, composeReply } from './turn-replies.js';
+import {
+  type CompletedToolResult,
+  composeInterruptedReply,
+  composeReply,
+  describeToolsUsed,
+} from './turn-replies.js';
 
 /**
  * Minimal structural shape runAgent needs from the messages repo. The
@@ -624,7 +630,11 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       reportFailure('error', PROVIDER_CONNECTION_DROPPED_MESSAGE);
       throw new Error(PROVIDER_CONNECTION_DROPPED_MESSAGE, { cause: lastErr });
     }
-    reportFailure('error', lastErr instanceof Error ? lastErr.message : String(lastErr));
+    const reason = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    // The limit can be lowered in the middle of a turn. What its tools did by then stays done.
+    const done =
+      lastErr instanceof PrivacyTierViolationError ? describeToolsUsed(toolResults) : null;
+    reportFailure('error', done ? `${reason} ${done}` : reason);
     throw lastErr;
   }
 

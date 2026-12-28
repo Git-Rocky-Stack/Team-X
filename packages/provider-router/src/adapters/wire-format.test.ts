@@ -30,7 +30,7 @@ const bearer = { authorization: 'Bearer test-key' };
 const own = 'http://localhost:1234/v1';
 
 interface Case {
-  make: (options: typeof auth) => ProviderStreamFn;
+  make: (options: typeof auth & { fetch?: typeof fetch }) => ProviderStreamFn;
   replies: Replies;
   url: string;
   headers?: Record<string, string>;
@@ -92,7 +92,7 @@ const PROVIDERS: Record<string, Case> = {
     headers: { 'x-goog-api-key': 'test-key' },
   },
   Ollama: {
-    make: ({ model }) => makeOllamaStream({ model }),
+    make: ({ model, fetch }) => makeOllamaStream({ model, fetch }),
     replies: chatReplies(),
     url: 'http://localhost:11434/v1/chat/completions',
   },
@@ -417,3 +417,41 @@ describe('Anthropic', () => {
     expect(text).not.toContain('Let me see.');
   });
 });
+
+describe.each(Object.entries(PROVIDERS))(
+  '%s with a fetch of its own',
+  (_name, { make, replies }) => {
+    const refusal = new Error('Not under this limit.');
+    /** Lets the first request out and stops the second one. */
+    const onceOnly = () =>
+      vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce((input, init) => fetch(input, init))
+        .mockRejectedValue(refusal);
+
+    it('asks it for every request of a turn, and passes its refusal on', async () => {
+      const sent = serve(replies.tool, replies.text);
+      const guard = onceOnly();
+      const seen = await run(make({ ...auth, fetch: guard }), {
+        tools: readFile(async () => 'what the file says'),
+        maxSteps: 5,
+      });
+
+      expect(guard).toHaveBeenCalledTimes(2);
+      expect(sent).toHaveLength(1);
+      expect(seen.results).toEqual([{ toolName: 'read_file', result: 'what the file says' }]);
+      expect(seen.error).toBe(refusal);
+    });
+
+    it('asks it again when the SDK repeats a request', async () => {
+      const busy = new Response('{}', { status: 503, headers: { 'retry-after-ms': '1' } });
+      const sent = serve(busy, replies.text);
+      const guard = onceOnly();
+      const { error } = await run(make({ ...auth, fetch: guard }));
+
+      expect(guard).toHaveBeenCalledTimes(2);
+      expect(sent).toHaveLength(1);
+      expect(error).toMatchObject({ lastError: refusal });
+    });
+  },
+);

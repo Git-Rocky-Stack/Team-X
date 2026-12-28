@@ -10,6 +10,7 @@ import {
   DEFAULT_CONCURRENCY_CAPS,
   PRIVACY_TIER_RANK,
   STRATEGY_SLOTS,
+  addressPlace,
   exceedsPrivacyTier,
   modelPrivacyTier,
 } from '@team-x/shared-types';
@@ -208,7 +209,9 @@ export function createSettingsHandlers(ctx: HandlerContext): SettingsHandlers {
       ) => {
         if (!model || !p.enabled || !isAllowed(p)) return;
         if (!exceedsPrivacyTier(modelPrivacyTier(p, model), maxTier)) return;
-        blockedModels.push({ providerId: p.id, providerName: p.name, model, use });
+        // The address first, as in `assertTierAllows`: no limit helps while nobody can read it.
+        const reason = addressPlace(p.baseUrl) === 'unreadable' ? 'address' : 'cloud';
+        blockedModels.push({ providerId: p.id, providerName: p.name, model, use, reason });
       };
       for (const p of providers) {
         blockModel(p, p.defaultModel || DEFAULT_MODEL_BY_KIND[p.kind], 'default');

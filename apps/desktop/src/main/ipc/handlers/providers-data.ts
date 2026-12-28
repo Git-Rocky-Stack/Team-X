@@ -148,7 +148,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (config.kind === 'ollama') {
         try {
           // Extract host from baseURL (remove /api suffix if present)
-          const baseUrl = config.baseUrl ?? 'http://localhost:11434/api';
+          const baseUrl = config.baseUrl || 'http://localhost:11434/api';
           const healthUrl = `${baseUrl.replace(/\/api$/, '')}/api/tags`;
           const response = await fetch(healthUrl, { method: 'GET' });
           if (!response.ok) {
@@ -207,7 +207,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
         // 'error') so the settings UI can surface a genuine server-side failure
         // (auth/5xx) instead of silently presenting the default as detected.
         // Mirrors testConnection.
-        const baseUrl = config.baseUrl ?? 'http://localhost:11434/api';
+        const baseUrl = config.baseUrl || 'http://localhost:11434/api';
         return await listOllamaModels(baseUrl, config.defaultModel);
       } catch (err) {
         // An unexpected lookup/runtime failure (e.g. a config-store read error)

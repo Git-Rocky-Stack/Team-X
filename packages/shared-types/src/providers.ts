@@ -77,15 +77,34 @@ export function isOllamaCloudModel(model: string | null | undefined): boolean {
   return /cloud/i.test(model ?? '');
 }
 
-/** An address at ollama.com, with or without a scheme, user info, subdomain, or port. */
-const OLLAMA_CLOUD_ADDRESS =
-  /^(?:[a-z][a-z\d+.-]*:\/\/)?(?:[^/\\?#]*@)?(?:[^/\\?#@:]+\.)?ollama\.com\.?(?:[:/\\?#]|$)/i;
+/** The global of Node and the browser. This package is built without the types of either. */
+declare const URL: new (address: string) => { protocol: string; hostname: string };
+
+/**
+ * Where a provider's address leads. It is read by the parser that `fetch` uses, so another
+ * spelling of ollama.com is ollama.com here too. Without an address Ollama is on this computer.
+ */
+export function addressPlace(
+  baseUrl: string | null | undefined,
+): 'own-server' | 'ollama-cloud' | 'unreadable' {
+  if (!baseUrl) return 'own-server';
+  let host: string;
+  try {
+    const { protocol, hostname } = new URL(baseUrl);
+    if (protocol !== 'http:' && protocol !== 'https:') return 'unreadable';
+    host = `.${hostname}`;
+  } catch {
+    return 'unreadable';
+  }
+  while (host.endsWith('.')) host = host.slice(0, -1);
+  return host.endsWith('.ollama.com') ? 'ollama-cloud' : 'own-server';
+}
 
 /**
  * The tier of one model of a provider, for `exceedsPrivacyTier`. A Local provider can offer models
  * that run elsewhere: Ollama passes its cloud models on to ollama.com. Those rank as Open-Source
  * Cloud, like the open models that Groq or Together AI run on their servers. So does a model
- * without a name, because nobody can say where it would run.
+ * without a name, or at an address nobody can read: nothing says where it would run.
  */
 export function modelPrivacyTier(
   provider: Pick<ProviderConfig, 'privacyTier' | 'baseUrl'>,
@@ -93,9 +112,7 @@ export function modelPrivacyTier(
 ): PrivacyTier {
   if (provider.privacyTier !== 'local') return provider.privacyTier;
   const mayRunElsewhere =
-    !model?.trim() ||
-    isOllamaCloudModel(model) ||
-    OLLAMA_CLOUD_ADDRESS.test(provider.baseUrl?.trim() ?? '');
+    !model?.trim() || isOllamaCloudModel(model) || addressPlace(provider.baseUrl) !== 'own-server';
   return mayRunElsewhere ? 'open-source-cloud' : 'local';
 }
 

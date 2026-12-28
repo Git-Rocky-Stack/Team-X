@@ -83,10 +83,26 @@ function findLastingFailure(toolResults: CompletedToolResult[]): CompletedToolRe
   return null;
 }
 
+const readableToolName = (toolName: string) => toolName.replace(/[_-]+/g, ' ');
+
 function describeToolFailure({ toolName, result }: CompletedToolResult): string {
   const error = isRecord(result) && typeof result.error === 'string' ? result.error.trim() : '';
   const reason = error.length > 0 ? capToolResultString(error).text : 'It gave no reason.';
-  return `I couldn't finish this. The tool "${toolName.replace(/[_-]+/g, ' ')}" failed: ${reason}`;
+  return `I couldn't finish this. The tool "${readableToolName(toolName)}" failed: ${reason}`;
+}
+
+/** What a turn did before a limit stopped it, for a person who reads only the reason. */
+export function describeToolsUsed(toolResults: CompletedToolResult[]): string | null {
+  if (toolResults.length === 0) return null;
+  const hasWorked = new Map<string, boolean>();
+  for (const { toolName, result } of toolResults) {
+    const didFail = isRecord(result) && result.success === false;
+    hasWorked.set(toolName, hasWorked.get(toolName) || !didFail);
+  }
+  const names = [...hasWorked].map(
+    ([toolName, worked]) => `${readableToolName(toolName)}${worked ? '' : ' (failed)'}`,
+  );
+  return `Before that, this turn had used these tools, and what they did stays: ${names.join(', ')}.`;
 }
 
 const CUT_SHORT_NOTE =

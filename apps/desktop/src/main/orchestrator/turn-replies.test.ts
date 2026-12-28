@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { type FinishedTurn, composeInterruptedReply, composeReply } from './turn-replies.js';
+import {
+  type FinishedTurn,
+  composeInterruptedReply,
+  composeReply,
+  describeToolsUsed,
+} from './turn-replies.js';
 
 const called = (toolName: string, result: unknown) => ({ toolCallId: toolName, toolName, result });
 const failed = (toolName: string) => called(toolName, { success: false, error: 'No access.' });
@@ -58,6 +63,30 @@ describe('composeReply', () => {
     expect(cutShort.content).toContain('reached its length limit before any text');
     expect(cutShort.error).toMatch(/length limit/);
   });
+});
+
+describe('describeToolsUsed', () => {
+  it('names each tool once, in the order of their first use', () => {
+    const results = ['read_file', 'create_document', 'read_file'].map((name) => called(name, {}));
+    expect(describeToolsUsed(results)).toBe(
+      'Before that, this turn had used these tools, and what they did stays: read file, create document.',
+    );
+  });
+
+  it('marks a tool that never worked, and none that worked once', () => {
+    const results = [
+      failed('run_command'),
+      failed('read_file'),
+      called('read_file', {}),
+      called('create_document', {}),
+      failed('create_document'),
+    ];
+    expect(describeToolsUsed(results)).toBe(
+      'Before that, this turn had used these tools, and what they did stays: run command (failed), read file, create document.',
+    );
+  });
+
+  it('says nothing when no tool has run', () => expect(describeToolsUsed([])).toBeNull());
 });
 
 describe('composeInterruptedReply', () => {

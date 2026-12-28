@@ -9,6 +9,7 @@
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { buildProviderTools } from '@team-x/provider-router';
 import {
   type PrivacyTier,
   SYSTEM_AGENT_ROLE_ID,
@@ -30,6 +31,7 @@ import { createTicketsRepo } from './db/repos/tickets.js';
 import { type TestDbHandle, makeTestDb } from './db/test-helpers.js';
 import type { HandlerContext } from './ipc/handlers/context.js';
 import { createProvidersDataHandlers } from './ipc/handlers/providers-data.js';
+import type { ResolveTools } from './orchestrator/contracts.js';
 import { createEventBus } from './orchestrator/event-bus.js';
 import { type ResolveProvider, buildOrchestrator } from './orchestrator/index.js';
 import { generateMeetingMinutes } from './orchestrator/meeting-minutes.js';
@@ -52,7 +54,8 @@ const SHOWN: Record<string, object> = {
   [RENAMED]: { details: {}, remote_model: 'gpt-oss:120b', remote_host: 'https://ollama.com:443' },
 };
 
-const REPLY = [
+type ReplyPart = { choices: object[]; usage?: object };
+const REPLY: ReplyPart[] = [
   { choices: [{ index: 0, delta: { role: 'assistant', content: '[]' }, finish_reason: null }] },
   { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
   { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } },
@@ -62,6 +65,8 @@ let ollama: Server;
 let address: string;
 /** Every request the stand-in got. */
 let got: Array<{ path: string; body: string }>;
+/** The parts of the next replies of the model. After these it says REPLY. */
+let replies: ReplyPart[][];
 /** Set by a test that wants /api/show to answer in its own way. */
 let show: ((model: string) => { status: number; body: string }) | null;
 
@@ -93,7 +98,7 @@ beforeAll(async () => {
         json(200, { embeddings: input.map(() => [1, 0, 0]) });
       } else if (path === '/v1/chat/completions') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        for (const part of REPLY) {
+        for (const part of replies.shift() ?? REPLY) {
           const chunk = {
             id: '1',
             object: 'chat.completion.chunk',
@@ -146,6 +151,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockReturnValue(undefined);
   vi.spyOn(console, 'error').mockReturnValue(undefined);
   got = [];
+  replies = [];
   show = null;
   profile = null;
   ctx = await makeTestDb();
@@ -204,7 +210,7 @@ const calcCost = () => '0.000000';
 const gate = { assertOpen: vi.fn(), isArchived: () => false, close: vi.fn() };
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-function orchestrator() {
+function orchestrator(resolveTools?: ResolveTools) {
   return buildOrchestrator({
     ...repos,
     bus: createEventBus({ repo: repos.eventsRepo }),
@@ -212,6 +218,7 @@ function orchestrator() {
     calcCost,
     resolveSystemPrompt: async () => 'You are Iris.',
     resolveProvider,
+    resolveTools,
     slots: 1,
   });
 }
@@ -422,6 +429,34 @@ describe.each(Object.keys(PATHS))('Local Only: %s', (path) => {
     expect(told).toContain(`"${model}"`);
     expect(told).toContain('Local Only');
   });
+
+  it('says that Ollama does not have a model, and nothing of the limit', async () => {
+    const told = await run(path, 'qwen3:4b');
+    expect(sent()).toEqual([]);
+    expect(told).toContain('Ollama (Local) has no model named "qwen3:4b", so this request was not');
+    expect(told).not.toMatch(/Local Only|privacy|this employee/i);
+  });
+});
+
+// On a new computer nobody has chosen a model, and Ollama may not have the usual one.
+it.each([
+  'a chat with an employee',
+  'the minutes of a meeting',
+  'the planner and Copilot chat',
+  'the insights of Copilot',
+  'the command palette',
+])('says where to choose another default model: %s', async (path) => {
+  show = () => ({ status: 404, body: '{"error":"model not found"}' });
+  expect(await run(path, '')).toBe(
+    `Ollama (Local) has no model named "${LOCAL}", so this request was not sent. Install it in Ollama, or choose another default model in Settings, Providers.`,
+  );
+  expect(sent()).toEqual([]);
+});
+
+it('names whoever writes the minutes, who is not in sight there', async () => {
+  expect(await run('the minutes of a meeting', 'qwen3:4b')).toMatch(
+    /choose another model for Iris in Org, under Details\.$/,
+  );
 });
 
 describe('Local Only and the server that Ollama runs on', () => {
@@ -438,15 +473,8 @@ describe('Local Only and the server that Ollama runs on', () => {
     expect(got).toEqual([]);
   });
 
-  it('refuses a model the server does not have', async () => {
-    const told = await run('a chat with an employee', 'qwen3:4b');
-    expect(sent()).toEqual([]);
-    expect(told).toContain('"qwen3:4b"');
-    expect(told).toContain('has no model of that name');
-  });
-
   it.each([
-    ['an error', 500, '{"error":"boom"}', 'HTTP 500'],
+    ['an error that is not one of Ollama', 400, 'Bad Request', 'HTTP 400'],
     ['a page of another program', 200, '<html></html>', 'did not say'],
     ['a reply without the details of a model', 200, '{"ok":true}', 'did not say'],
     ['a list', 200, '[]', 'did not say'],
@@ -483,7 +511,9 @@ describe('Local Only and the server that Ollama runs on', () => {
       .map(({ payloadJson }) => JSON.parse(payloadJson).error);
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain(`"${model}" of Ollama (Local)`);
-    expect(shown[0]).toMatch(/so nothing was sent\. For this employee, choose a model that runs/);
+    expect(shown[0]).toMatch(
+      /so this request was not sent\. For this employee, choose a model that runs/,
+    );
   });
 
   it('refuses the address of Ollama Cloud itself', async () => {
@@ -497,8 +527,8 @@ describe('Local Only and the server that Ollama runs on', () => {
   it('refuses a blank name', async () => {
     const told = await run('a chat with an employee', '   ');
     expect(got).toEqual([]);
-    expect(told).toContain('no model');
-    expect(told).toContain('Local Only');
+    expect(told).toContain('The model name for Ollama (Local) is blank');
+    expect(told).not.toContain('Local Only');
   });
 
   it('tells a server that is off from a refusal', async () => {
@@ -508,7 +538,18 @@ describe('Local Only and the server that Ollama runs on', () => {
     await new Promise((resolve) => closed.close(resolve));
     setProvider({ baseUrl: `http://127.0.0.1:${port}/api` });
     const told = await run('a chat with an employee', LOCAL);
-    expect(told).toMatch(/^Provider connection dropped/);
+    expect(told).toBe(
+      `Could not reach Ollama at http://127.0.0.1:${port}. Start it, then try again.`,
+    );
+    expect(told).not.toContain('Local Only');
+  });
+
+  it('shows the error of a server that cannot answer now, and no way around the limit', async () => {
+    show = () => ({ status: 500, body: '{"error":{"message":"The disk is full."}}' });
+    const told = await chat();
+    expect(sent()).toEqual([]);
+    expect(told).toContain('The disk is full.');
+    expect(told).not.toMatch(/Local Only|privacy/i);
   });
 
   it('looks at the limit and the model again when the call goes out', async () => {
@@ -538,6 +579,189 @@ describe('Local Only and the server that Ollama runs on', () => {
     await expect(ask()).rejects.toBe(reason);
     expect(got).toEqual([]);
   });
+});
+
+describe('a turn that is under way when Local Only is chosen', () => {
+  const says = (toolName: string, text = ''): ReplyPart[] => {
+    const call = { id: toolName, type: 'function', function: { name: toolName, arguments: '{}' } };
+    const delta = { role: 'assistant', content: text, tool_calls: [{ index: 0, ...call }] };
+    return [
+      { choices: [{ index: 0, delta, finish_reason: null }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+      { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } },
+    ];
+  };
+
+  it('stops before the next request, and says why and which tools have run', async () => {
+    setLimit('open-source-cloud');
+    useModel(RENAMED);
+    replies = [says('read_file', 'Let me look.'), says('create_document'), says('read_file')];
+    const run = (toolName: string, last = false) => ({
+      name: toolName,
+      description: toolName,
+      inputSchema: { type: 'object', properties: {} },
+      execute: async () => {
+        if (last) setLimit('local');
+        return { success: true };
+      },
+    });
+    const tools = buildProviderTools([run('read_file'), run('create_document', true)]);
+    await expect(
+      orchestrator(async () => ({ tools, maxSteps: 5 })).enqueueChat({
+        threadId,
+        employeeId: iris,
+        userMessageId: messageId,
+      }),
+    ).rejects.toThrow('Local Only');
+
+    expect(sent()).toHaveLength(2);
+    const said = [
+      `"${RENAMED}" of Ollama (Local) is a cloud model under another name: gpt-oss:120b at ollama.com.`,
+      'Settings, Privacy allows Local Only, so this request was not sent.',
+      'For this employee, choose a model that runs on your own server, or raise the privacy tier.',
+      'Before that, this turn had used these tools, and what they did stays: read file, create document.',
+    ].join(' ');
+    expect(failedRun()).toBe(said);
+    const [shown] = repos.eventsRepo
+      .listByCompany(companyId, undefined, 20)
+      .filter(({ eventType }) => eventType === 'work.failed');
+    expect(JSON.parse(shown?.payloadJson ?? '{}').error).toBe(said);
+    const reply = repos.messagesRepo.listByThread(threadId).at(-1);
+    expect(reply?.content).toBe('Let me look.');
+  });
+});
+
+describe('Local Only, and what an employee gets besides the message', () => {
+  const SKILL = 'Always name the buyer, Northwind.';
+  const FILE = 'The price is 40 million.';
+
+  const bootContext = () =>
+    bootRagAndContext({
+      ...repos,
+      ticketsRepo: createTicketsRepo(ctx.db),
+      testMode: false,
+      secretsStore: { getApiKey: async () => null },
+      providersService: providers,
+      threadDigestService: { getLatest: () => null },
+      runCheckpointService: { getLatest: () => null },
+      artifactService: { list: () => [] },
+      vaultService: { retrieve: async () => undefined },
+    } as unknown as RagAndContextDeps);
+
+  /** Iris answers on a ticket with a file, and has a Skill. Both go into the system prompt. */
+  async function workOnTicket(resolveTools?: ResolveTools) {
+    const ticketsRepo = createTicketsRepo(ctx.db);
+    const reporter = { reporterId: HUMAN_USER_ID, reporterKind: 'user' } as const;
+    const ticketId = ticketsRepo.create({
+      companyId,
+      title: 'The deal',
+      description: '',
+      priority: 'medium',
+      ...reporter,
+    });
+    const about = repos.threadsRepo.create({
+      companyId,
+      kind: 'ticket',
+      createdBy: iris,
+      ticketId,
+    });
+    ticketsRepo.setThreadId(ticketId, about);
+    const fileId = repos.vaultRepo.create({
+      companyId,
+      filename: 'deal.md',
+      originalName: 'deal.md',
+      mimeType: 'text/markdown',
+      sizeBytes: FILE.length,
+      sha256: 'sha',
+      vaultPath: 'deal.md',
+      extractedText: FILE,
+      uploadedBy: HUMAN_USER_ID,
+    });
+    repos.ticketAttachmentsRepo.attach(ticketId, fileId, HUMAN_USER_ID);
+    const triggerMessageId = repos.messagesRepo.append({
+      threadId: about,
+      authorId: HUMAN_USER_ID,
+      authorKind: 'user',
+      content: SECRET,
+    });
+    const { contextAssemblerService, contextPackerService } = await bootContext();
+    await buildOrchestrator({
+      ...repos,
+      bus: createEventBus({ repo: repos.eventsRepo }),
+      ticketsRepo,
+      calcCost,
+      // As `boot/orchestrator.ts` puts it together.
+      resolveSystemPrompt: async () => `You are Iris.\n\n## Installed Skills\n\n${SKILL}`,
+      resolveProvider,
+      resolveTools,
+      contextAssemblerService,
+      contextPackerService,
+      slots: 1,
+    }).enqueueAgentReply({ threadId: about, employeeId: iris, triggerMessageId });
+  }
+
+  it('sends the text of a Skill and of an attached file to a model on this server', async () => {
+    useModel(LOCAL);
+    await workOnTicket();
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]?.body).toContain(SKILL);
+    expect(sent()[0]?.body).toContain(FILE);
+  });
+
+  it.each([CLOUD, RENAMED])('sends neither to %s', async (model) => {
+    useModel(model);
+    await expect(workOnTicket()).rejects.toThrow('Local Only');
+    expect(sent()).toEqual([]);
+    expect(got.filter(({ body }) => body.includes(SKILL) || body.includes(FILE))).toEqual([]);
+  });
+
+  it('sends neither a second time when Local Only is chosen in between', async () => {
+    setLimit('open-source-cloud');
+    useModel(RENAMED);
+    const call = { id: '1', type: 'function', function: { name: 'look', arguments: '{}' } };
+    const delta = { role: 'assistant', tool_calls: [{ index: 0, ...call }] };
+    replies = [
+      [
+        { choices: [{ index: 0, delta, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+      ],
+    ];
+    const look = {
+      name: 'look',
+      description: 'look',
+      inputSchema: { type: 'object', properties: {} },
+      execute: async () => {
+        setLimit('local');
+        return { success: true };
+      },
+    };
+    const tools = buildProviderTools([look]);
+    await expect(workOnTicket(async () => ({ tools, maxSteps: 3 }))).rejects.toThrow('Local Only');
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    'clears the index of what is gone and asks nobody for it, with Retrieval %s',
+    async (isOn) => {
+      repos.settingsRepo.set('rag_enabled', isOn);
+      repos.settingsRepo.set('embedding_provider', 'ollama-local');
+      repos.settingsRepo.set('embedding_model', RENAMED);
+      repos.settingsRepo.set('embedding_dimension', 3);
+      repos.embeddingsRepo.upsert({
+        id: 'passage',
+        companyId,
+        sourceType: 'vault_file',
+        sourceId: 'gone',
+        chunkIndex: 0,
+        contentText: FILE,
+        embedding: Buffer.alloc(12),
+        createdAt: 1,
+      });
+      await bootContext();
+      expect(repos.embeddingsRepo.getById('passage')).toBeNull();
+      expect(got).toEqual([]);
+    },
+  );
 });
 
 describe('the other limits', () => {

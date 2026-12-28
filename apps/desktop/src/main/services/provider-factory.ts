@@ -27,21 +27,20 @@ import {
   makeOpenRouterStream,
   makeTogetherStream,
 } from '@team-x/provider-router';
-import {
-  PRIVACY_TIER_PROVIDER_LABEL,
-  PRIVACY_TIER_RANK,
-  type PrivacyTier,
-  type ProviderConfig,
-  type ProviderKind,
-  exceedsPrivacyTier as exceedsTier,
-  isOllamaCloudModel,
-  modelPrivacyTier,
-} from '@team-x/shared-types';
+import type { PrivacyTier, ProviderConfig, ProviderKind } from '@team-x/shared-types';
 
 import { parseCompanySettings } from '../db/json-columns.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 
-import { type OllamaModelLocation, locateOllamaModel } from './ollama-models.js';
+import {
+  type ModelUse,
+  THEN_USE,
+  THEN_USE_FOR_INDEX,
+  assertTierAllows,
+  exceedsPrivacyTier,
+  guardedFetch,
+  toldBy,
+} from './privacy-guard.js';
 import {
   DEFAULT_ANTHROPIC_ID,
   DEFAULT_OLLAMA_LOCAL_ID,
@@ -67,10 +66,20 @@ export const DEFAULT_MODEL_BY_KIND: Partial<Record<ProviderKind, string>> = {
   // because the target endpoint's model catalog is unknown.
 };
 
+const DEFAULT_MODEL_SETTING = 'default model in Settings, Providers';
+
+/** The adapters would take the address of OpenAI for it, and send the work and the key there. */
+const hasNoServer = ({ kind, baseUrl }: ProviderConfig) =>
+  kind === 'custom-openai' && !baseUrl?.trim();
+
+const noServer = ({ name }: ProviderConfig, thenUse = THEN_USE) =>
+  `${name} has no server address. Add the provider again in Settings, Providers, with its address, and with the tier Local if it is your own server.${thenUse}`;
+
 type KeyedStreamMaker = (options: {
   apiKey: string;
   model: string;
   baseURL?: string;
+  fetch?: typeof fetch;
 }) => ProviderStreamFn;
 
 /** Every kind that is reached with an API key. */
@@ -85,148 +94,6 @@ const KEYED_STREAMS: Partial<Record<ProviderKind, KeyedStreamMaker>> = {
   'custom-openai': ({ baseURL = '', ...options }) =>
     makeOpenAICompatStream({ ...options, baseURL }),
 };
-
-// -----------------------------------------------------------------------------
-// Privacy-tier enforcement
-// -----------------------------------------------------------------------------
-
-/** Max-tier names — mirror the Settings → Privacy option labels verbatim. */
-const MAX_TIER_LABEL: Record<PrivacyTier, string> = {
-  local: 'Local Only',
-  'open-source-cloud': 'Open-Source Cloud',
-  'proprietary-cloud': 'All Providers',
-};
-
-/** What the user can switch to instead, per max tier. */
-const ALLOWED_ALTERNATIVE: Record<PrivacyTier, string> = {
-  local: 'a local provider (Ollama)',
-  'open-source-cloud': 'a local or open-source cloud provider',
-  'proprietary-cloud': 'a provider with a recognised privacy tier',
-};
-
-/** The way out when the provider is allowed and the model is not, by where the person fixes it. */
-const OTHER_MODEL = {
-  none: 'Choose a model that runs on your own server',
-  employee: 'For this employee, choose a model that runs on your own server',
-  retrieval: 'In Settings, Retrieval, choose an embedding model that runs on your own server',
-};
-
-function isPrivacyTier(value: string): value is PrivacyTier {
-  return Object.hasOwn(PRIVACY_TIER_RANK, value);
-}
-
-/**
- * Thrown when Settings → Privacy's max tier forbids the provider a run (or an
- * embedding call) resolved to. The message is user-facing — it reaches the
- * dashboard verbatim through the orchestrator's `work.failed` path — so it
- * names the provider, both tiers, and the two ways out. The structured fields
- * let callers branch without parsing the message.
- */
-export class PrivacyTierViolationError extends Error {
-  readonly providerId: string;
-  readonly providerName: string;
-  readonly providerTier: string;
-  readonly maxTier: string;
-
-  constructor(args: {
-    /** The refused provider — or, for an external runtime profile, its stand-in. */
-    provider: Pick<ProviderConfig, 'id' | 'name' | 'privacyTier'>;
-    model: string;
-    maxTier: string;
-    /** Where the user fixes it — the employee (runs) or Settings → Retrieval (embeddings). */
-    remedyScope: 'none' | 'employee' | 'retrieval';
-    purpose: 'run' | 'embedding' | 'runtime';
-    /** Why the provider ranks where it does, when that is not self-evident. */
-    reason?: string;
-    /** Set when the provider is allowed and this model of it is not: why, in whole sentences. */
-    modelReason?: string;
-  }) {
-    const { provider, model, maxTier } = args;
-    const providerTierName = isPrivacyTier(provider.privacyTier)
-      ? PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]
-      : 'Unclassified';
-    const maxLabel = isPrivacyTier(maxTier) ? MAX_TIER_LABEL[maxTier] : MAX_TIER_LABEL.local;
-    const alternative = isPrivacyTier(maxTier)
-      ? ALLOWED_ALTERNATIVE[maxTier]
-      : ALLOWED_ALTERNATIVE.local;
-    const scope =
-      args.remedyScope === 'employee'
-        ? ' for this employee'
-        : args.remedyScope === 'retrieval'
-          ? ' in Settings, Retrieval,'
-          : '';
-    const subject =
-      args.purpose === 'embedding'
-        ? 'Embedding provider'
-        : args.purpose === 'runtime'
-          ? 'Runtime profile'
-          : 'Provider';
-    const reason = args.reason ? ` ${args.reason}` : '';
-    super(
-      args.modelReason
-        ? `${args.modelReason} Settings, Privacy allows ${maxLabel}, so nothing was sent. ${OTHER_MODEL[args.remedyScope]}, or raise the privacy tier.`
-        : `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${maxLabel}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
-    );
-    this.name = 'PrivacyTierViolationError';
-    this.providerId = provider.id;
-    this.providerName = provider.name;
-    this.providerTier = provider.privacyTier;
-    this.maxTier = maxTier;
-  }
-}
-
-/** `true` when `provider` sits above `maxTier` — the shared, fail-closed rule. */
-export function exceedsPrivacyTier(
-  provider: Pick<ProviderConfig, 'privacyTier'>,
-  maxTier: string,
-): boolean {
-  return exceedsTier(provider.privacyTier, maxTier);
-}
-
-/** A model that is about to get work, and what to say when it may not. */
-interface ModelUse {
-  provider: ProviderConfig;
-  model: string;
-  maxTier: string;
-  remedyScope: 'none' | 'employee' | 'retrieval';
-  purpose: 'run' | 'embedding';
-}
-
-/** Refuses a provider above the limit, and a model that its name or address puts above it. */
-function assertTierAllows(use: ModelUse): void {
-  const { provider, model, maxTier } = use;
-  if (exceedsPrivacyTier(provider, maxTier)) throw new PrivacyTierViolationError(use);
-  if (!exceedsTier(modelPrivacyTier(provider, model), maxTier)) return;
-  const modelReason = !model.trim()
-    ? `${provider.name} got no model name, so Team-X cannot tell where it would run.`
-    : isOllamaCloudModel(model)
-      ? `"${model}" of ${provider.name} counts as a cloud model, because its name says "cloud".`
-      : `${provider.name} has the address of Ollama's cloud, so "${model}" does not run on your own server.`;
-  throw new PrivacyTierViolationError({ ...use, modelReason });
-}
-
-/**
- * The last look before work goes out, for every chat and every embedding. Under Local Only it also
- * asks Ollama where the model runs, because a cloud model can have any name. Without a clear answer
- * nothing goes out.
- */
-async function assertMaySend(use: ModelUse, signal?: AbortSignal): Promise<void> {
-  assertTierAllows(use);
-  const { provider, model, maxTier } = use;
-  if (provider.kind !== 'ollama' || !exceedsTier('open-source-cloud', maxTier)) return;
-  const location = await locateOllamaModel(provider.baseUrl, model, signal);
-  if (location.at === 'server') return;
-  throw new PrivacyTierViolationError({
-    ...use,
-    modelReason: whyNotHere(`"${model}" of ${provider.name}`, location),
-  });
-}
-
-function whyNotHere(model: string, location: Exclude<OllamaModelLocation, { at: 'server' }>) {
-  if (location.at === 'unknown') return `Team-X cannot tell where ${model} runs. ${location.why}`;
-  const behind = [location.model, location.host && `at ${location.host}`].filter(Boolean).join(' ');
-  return `${model} is a cloud model under another name: ${behind}.`;
-}
 
 /**
  * Resolved provider binding returned to the orchestrator. The shape
@@ -309,21 +176,29 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
    * The stream of `provider`, unless it or the model sits above Settings → Privacy's
    * max tier. That is checked BEFORE `buildStream`, so a refused provider
    * never has its API key read or an SDK client constructed, and again with
-   * every call, because the limit and what a name stands for can change.
+   * every request, because the limit and what a name stands for can change.
    */
   async function buildAllowedStream(
     provider: ProviderConfig,
     model: string,
-    remedyScope: 'none' | 'employee',
+    remedy: Pick<ModelUse, 'remedyScope' | 'modelSetting'>,
   ): Promise<ProviderStreamFn> {
     if (getMaxPrivacyTier === undefined) return buildStream(provider, model);
-    const use = () =>
-      ({ provider, model, maxTier: getMaxPrivacyTier(), remedyScope, purpose: 'run' }) as const;
+    const use = (): ModelUse => ({
+      provider,
+      model,
+      maxTier: getMaxPrivacyTier(),
+      ...remedy,
+      purpose: 'run',
+    });
     assertTierAllows(use());
-    const stream = await buildStream(provider, model);
+    const stream = await buildStream(provider, model, use);
     return async function* (args) {
-      await assertMaySend(use(), args.signal);
-      yield* stream(args);
+      try {
+        yield* stream(args);
+      } catch (err) {
+        throw toldBy(err) ?? err;
+      }
     };
   }
 
@@ -331,18 +206,24 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
    * The bound stream of a provider. The key is read here, and nowhere earlier, so
    * it never reaches the `ResolvedProvider` that telemetry logs.
    */
-  async function buildStream(provider: ProviderConfig, model: string): Promise<ProviderStreamFn> {
+  async function buildStream(
+    provider: ProviderConfig,
+    model: string,
+    use?: () => ModelUse,
+  ): Promise<ProviderStreamFn> {
     const { baseUrl: baseURL, kind } = provider;
-    if (kind === 'ollama') return makeOllamaStream({ model, ...(baseURL ? { baseURL } : {}) });
+    const optionsWith = (apiKey?: string) => ({
+      model,
+      ...(baseURL ? { baseURL } : {}),
+      ...(use ? { fetch: guardedFetch(use, apiKey) } : {}),
+    });
+    if (kind === 'ollama') return makeOllamaStream(optionsWith());
 
     const makeStream = KEYED_STREAMS[kind];
     if (!makeStream) throw new Error(`[provider-factory] ${provider.name} is not supported.`);
     const apiKey = await secretsStore.getApiKey(provider.id);
     if (!apiKey) throw new Error(`[provider-factory] ${provider.name} has no API key.`);
-    if (kind === 'custom-openai' && !baseURL?.trim()) {
-      throw new Error(`[provider-factory] ${provider.name} has no server address.`);
-    }
-    return makeStream({ apiKey, model, ...(baseURL ? { baseURL } : {}) });
+    return makeStream({ apiKey, ...optionsWith(apiKey) });
   }
 
   /**
@@ -410,7 +291,9 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
    * The model to run: the one asked for, else the provider's own default, else
    * the default of its kind. A custom server has no default of its kind.
    */
-  function defaultModelFor(provider: ProviderConfig, override?: string | null): string {
+  function modelFor(provider: ProviderConfig, override?: string | null): string {
+    // First, since what v3.5.0 saved without an address has no default model either.
+    if (hasNoServer(provider)) throw new Error(noServer(provider));
     if (typeof override === 'string' && override.length > 0) return override;
     if (typeof provider.defaultModel === 'string' && provider.defaultModel.length > 0) {
       return provider.defaultModel;
@@ -437,15 +320,24 @@ export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactor
         `[provider-factory] provider "${args.providerId}" is not configured (no API key in keychain)`,
       );
     }
-    const model = defaultModelFor(provider, args.model);
-    const stream = await buildAllowedStream(provider, model, 'none');
+    const model = modelFor(provider, args.model);
+    const stream = await buildAllowedStream(provider, model, {
+      remedyScope: 'none',
+      modelSetting: args.model ? 'model' : DEFAULT_MODEL_SETTING,
+    });
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
   async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
     const provider = await pickConfigured(employee.providerPref, employee.companyId);
-    const model = defaultModelFor(provider, employee.modelPref);
-    const stream = await buildAllowedStream(provider, model, 'employee');
+    const model = modelFor(provider, employee.modelPref);
+    // Nobody sees or changes an employee of the app itself, such as the one behind Copilot.
+    const stream = await buildAllowedStream(provider, model, {
+      remedyScope: employee.isSystem ? 'none' : 'employee',
+      modelSetting: employee.modelPref
+        ? `model for ${employee.name} in Org, under Details`
+        : DEFAULT_MODEL_SETTING,
+    });
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
@@ -656,50 +548,52 @@ export async function buildEmbedAdapter(args: {
   const config = args.providersService.get(args.provider);
   if (!config || !config.enabled) return null;
 
-  const adapter = await buildRawEmbedAdapter(config, args);
-  const getMaxPrivacyTier = args.getMaxPrivacyTier;
-  if (adapter === null || getMaxPrivacyTier === undefined) return adapter;
+  const { getMaxPrivacyTier } = args;
+  if (getMaxPrivacyTier === undefined) return buildRawEmbedAdapter(config, args);
 
-  return {
-    model: adapter.model,
-    dimension: adapter.dimension,
-    embed: async (texts: string[]): Promise<number[][]> => {
-      await assertMaySend({
-        provider: config,
-        model: args.model,
-        maxTier: getMaxPrivacyTier(),
-        remedyScope: 'retrieval',
-        purpose: 'embedding',
-      });
-      return adapter.embed(texts);
-    },
-  };
+  const use = (): ModelUse => ({
+    provider: config,
+    model: args.model,
+    maxTier: getMaxPrivacyTier(),
+    remedyScope: 'retrieval',
+    purpose: 'embedding',
+    modelSetting: 'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
+  });
+  const adapter = await buildRawEmbedAdapter(config, args, use);
+  return (
+    adapter && {
+      ...adapter,
+      embed: async (texts) => {
+        assertTierAllows(use());
+        return adapter.embed(texts);
+      },
+    }
+  );
 }
 
 /** Kind→embed-adapter dispatch for `buildEmbedAdapter` (no tier guard). */
 async function buildRawEmbedAdapter(
   config: ProviderConfig,
   args: { model: string; dimension: number; secretsStore: EmbedSecretsReader },
+  use?: () => ModelUse,
 ): Promise<EmbedAdapter | null> {
-  if (config.kind === 'ollama') {
-    const opts: { baseURL?: string; model: string; dimension: number } = {
-      model: args.model,
-      dimension: args.dimension,
-    };
-    if (config.baseUrl !== undefined) opts.baseURL = config.baseUrl;
-    return makeOllamaEmbedAdapter(opts);
-  }
+  const optionsWith = (apiKey?: string) => ({
+    model: args.model,
+    dimension: args.dimension,
+    ...(config.baseUrl ? { baseURL: config.baseUrl } : {}),
+    ...(use ? { fetchImpl: guardedFetch(use, apiKey) } : {}),
+  });
+  if (config.kind === 'ollama') return makeOllamaEmbedAdapter(optionsWith());
 
   if (config.kind === 'openai' || config.kind === 'custom-openai') {
     const apiKey = await args.secretsStore.getApiKey(config.id);
     if (apiKey === null || apiKey.length === 0) return null;
-    const opts: { apiKey: string; model: string; dimension: number; baseURL?: string } = {
-      apiKey,
-      model: args.model,
-      dimension: args.dimension,
-    };
-    if (config.baseUrl !== undefined) opts.baseURL = config.baseUrl;
-    return makeOpenAIEmbedAdapter(opts);
+    if (hasNoServer(config)) {
+      const { model, dimension } = args;
+      const problem = new Error(noServer(config, THEN_USE_FOR_INDEX));
+      return { model, dimension, embed: () => Promise.reject(problem) };
+    }
+    return makeOpenAIEmbedAdapter({ apiKey, ...optionsWith(apiKey) });
   }
 
   return null;

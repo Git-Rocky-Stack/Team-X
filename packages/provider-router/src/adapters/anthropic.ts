@@ -5,11 +5,11 @@
 
 import { createAnthropic } from '@ai-sdk/anthropic';
 
-import { requireText } from '../adapter-options.js';
+import { type RequestOptions, requireText } from '../adapter-options.js';
 import { makeSdkStream } from '../sdk-stream.js';
 import type { ProviderStreamFn } from '../stream.js';
 
-export interface AnthropicAdapterOptions {
+export interface AnthropicAdapterOptions extends RequestOptions {
   apiKey: string;
   /** Model id, e.g. `claude-haiku-5-5`. */
   model: string;
@@ -23,11 +23,11 @@ export interface AnthropicAdapterOptions {
 }
 
 export function makeAnthropicStream(options: AnthropicAdapterOptions): ProviderStreamFn {
-  const { apiKey, model, baseURL, enablePromptCache = true } = options;
+  const { apiKey, model, baseURL, fetch, enablePromptCache = true } = options;
   requireText('anthropic', 'apiKey', apiKey);
   requireText('anthropic', 'model', model);
 
-  const provider = createAnthropic({ apiKey, baseURL });
+  const provider = createAnthropic({ apiKey, baseURL, fetch });
   return makeSdkStream({
     model: provider(model),
     ...(enablePromptCache

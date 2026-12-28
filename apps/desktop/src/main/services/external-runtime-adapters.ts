@@ -41,17 +41,22 @@ export interface ExternalRuntimeResolvedProvider {
   stream: ProviderStreamFn;
 }
 
+/**
+ * Throws when Settings → Privacy forbids the runtime at this moment.
+ *
+ * `localOnly` says that it forbids cloud, so an HTTP runtime may only reach the
+ * local network. Its request then goes through the local-network fetch,
+ * which checks the address each socket connects to (no DNS rebinding,
+ * no proxy, no redirects).
+ */
+export type PrivacyCheck = () => Promise<{ localOnly: boolean }>;
+
 export interface ExternalRuntimeAdapters {
   createResolvedProvider(input: {
     employee: EmployeeRow;
     profile: RuntimeProfile;
-    /**
-     * Settings → Privacy forbids cloud, so an HTTP runtime may only reach the
-     * local network. Its requests then go through the local-network fetch,
-     * which checks the address each socket connects to (no DNS rebinding,
-     * no proxy, no redirects).
-     */
-    localOnly?: boolean;
+    /** Asked right before the work goes out. Absent: nothing is forbidden. */
+    checkPrivacy?: PrivacyCheck;
   }): ExternalRuntimeResolvedProvider | null;
 }
 
@@ -114,13 +119,15 @@ function commandTransport(args: {
   config: RuntimeProfile['config'];
   secrets: RuntimeSecretReader | undefined;
   spawnFn: SpawnLike;
+  checkPrivacy: PrivacyCheck;
 }): RuntimeTransport {
-  const { command, config, secrets, spawnFn } = args;
+  const { command, config, secrets, spawnFn, checkPrivacy } = args;
   return {
     kind: 'command',
     progress: 'Launching command runtime.',
     async ask({ payload, workspace, signal }) {
       const env = await resolveRuntimeEnvironment({ config, secrets });
+      await checkPrivacy();
       return runRuntimeCommand({
         command,
         workingDirectory:
@@ -136,12 +143,13 @@ function commandTransport(args: {
 
 const MAX_ERROR_CHARS = 300;
 
-function httpTransport(endpointUrl: string, fetchFn: FetchLike): RuntimeTransport {
+function httpTransport(endpointUrl: string, pickFetch: () => Promise<FetchLike>): RuntimeTransport {
   return {
     kind: 'http',
     endpointUrl,
     progress: 'Posting HTTP runtime request.',
     async ask({ payload, signal }) {
+      const fetchFn = await pickFetch();
       const response = await fetchFn(endpointUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-team-x-runtime': payload.version },
@@ -227,14 +235,20 @@ export function createExternalRuntimeAdapters(
   /** Null when the profile does not say how to reach its runtime. */
   function selectTransport(
     { kind, config }: RuntimeProfile,
-    localOnly: boolean | undefined,
+    checkPrivacy: PrivacyCheck,
   ): RuntimeTransport | null {
     const command = getOptionalString(config, 'command');
     const byCommand = () =>
-      command ? commandTransport({ command, config, secrets: deps.secretsStore, spawnFn }) : null;
+      command
+        ? commandTransport({ command, config, secrets: deps.secretsStore, spawnFn, checkPrivacy })
+        : null;
     const byUrl = (key: 'baseUrl' | 'endpointUrl') => {
       const url = getOptionalString(config, key);
-      return url ? httpTransport(url, localOnly ? localNetworkFetchFn : fetchFn) : null;
+      const pickFetch = async () => {
+        const { localOnly } = await checkPrivacy();
+        return localOnly ? localNetworkFetchFn : fetchFn;
+      };
+      return url ? httpTransport(url, pickFetch) : null;
     };
     switch (kind) {
       case 'bash':
@@ -251,8 +265,12 @@ export function createExternalRuntimeAdapters(
   }
 
   return {
-    createResolvedProvider({ employee, profile, localOnly }) {
-      const transport = profile.enabled ? selectTransport(profile, localOnly) : null;
+    createResolvedProvider({
+      employee,
+      profile,
+      checkPrivacy = async () => ({ localOnly: false }),
+    }) {
+      const transport = profile.enabled ? selectTransport(profile, checkPrivacy) : null;
       if (!transport) return null;
       return {
         providerName: `runtime:${profile.kind}`,
