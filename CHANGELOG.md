@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.6.0] - 2026-12-23
+## [3.6.0] - 2026-12-27
 
 The interface is rebuilt as Solid State, and permissions, budgets, backups and
 stopped runs do what the screen says.

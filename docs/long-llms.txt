@@ -8,7 +8,7 @@
 
 **Name:** Team-X
 **Type:** AI-powered workforce desktop application
-**Version:** 3.6.0 (released 2026-12-23)
+**Version:** 3.6.0 (released 2026-12-27)
 **Status:** Production
 **Repository:** https://github.com/Git-Rocky-Stack/Team-X
 **Documentation Root:** https://github.com/Git-Rocky-Stack/Team-X/tree/main/docs
@@ -728,7 +728,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 
 ## Version History
 
-**v3.6.0** (2026-12-23), current release
+**v3.6.0** (2026-12-27), current release
 - Solid State design system across every renderer surface (`DESIGN.md`): metal plates, dark glass displays, amber inputs, black and silver finishes; words beside lamps, no icons
 - Permissions, folder limits and role limits are checked on every tool call, for MCP servers and for Team-X's own files, shell, git, document and web tools; folder limits follow links
 - "CEO may run shell commands" switch (on by default) in Settings → Extensions → Extension permissions

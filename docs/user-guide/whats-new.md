@@ -2,13 +2,13 @@
 
 Release notes for Team-X, newest first. The full technical record, including every internal fix, is in the [Changelog](../../CHANGELOG.md).
 
-- [v3.6.0 (2026-12-23)](#v360-2026-12-23)
+- [v3.6.0 (2026-12-27)](#v360-2026-12-27)
 - [v3.5.0 (2026-10-08)](#v350-2026-10-08)
 - [v3.4.0 (2026-07-11)](#v340-2026-07-11)
 
 ---
 
-## v3.6.0 (2026-12-23)
+## v3.6.0 (2026-12-27)
 
 > Download the installers from the [v3.6.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.6.0). The work landed in [pull request #49](https://github.com/Git-Rocky-Stack/Team-X/pull/49).
 

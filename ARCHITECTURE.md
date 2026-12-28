@@ -1,6 +1,6 @@
 # Team-X Architecture
 
-**Version:** 3.6.0 (released 2026-12-23)  
+**Version:** 3.6.0 (released 2026-12-27)  
 **Description:** Run an AI company. Not a prompt.
 
 ## Overview
@@ -424,7 +424,7 @@ pnpm dist:linux  # Linux
 - **Paperclip Import** (`paperclip.*`) — preview an export folder and save it as a package that
   Portability's `companies.importPackage` commits
 
-**v3.6.0: Solid State, and permissions that hold** (released 2026-12-23):
+**v3.6.0: Solid State, and permissions that hold** (released 2026-12-27):
 - **Solid State**: the renderer is recomposed from `components/console` and the recipes in
   `globals.css`; `DESIGN.md` is the source of truth and a contract test enforces it
 - **One permission check** (`services/tool-permissions.ts`): MCP tools and Team-X's own tools
