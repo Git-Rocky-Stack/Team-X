@@ -68,9 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out of it, unless you set up **Retrieval** (see below).
 - **The app says what Retrieval does.** Its switch is on in a new install, but nothing
   is looked up or sent until you choose an embedding provider and a model and restart
-  Team-X. Then the text of vault files goes to that provider, and employees can get
-  passages of any file in the workspace, attached to their ticket or not. This is how
-  it was before. The settings, the guides and the README did not say it.
+  Team-X. Then messages, meeting minutes, tickets, goals, projects and files, with their
+  names and text, go to that provider, and employees and the Copilot can get passages of
+  any file in the workspace, attached to a ticket or not. This is how it was before. The
+  settings, the guides and the README did not say it.
 - **What you delete leaves the search index.** A file, goal or project that was deleted
   while Retrieval was off stayed in it, and once Retrieval was on again, employees and the
   Copilot could still be given its text. A deletion now always reaches the index, and
@@ -80,9 +81,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ends. That also applied to what the search index found.
 - **A failed HTTP runtime is quoted in 300 characters at most.** Its whole error page went
   into the run, the chat and the log, also when it repeated what it had been sent.
-- **More end marks inside quoted text are caught.** Text from a file or a web page that
-  imitates the mark to get out of the quotation is defused. That now also works when
-  the imitation has more words, invisible characters or no closing bracket.
+- **More end marks inside quoted text are caught.** Text from an attached
+  file, the search index, or a tool of the palette or the Copilot that imitates the mark
+  to get out of the quotation is defused. That now also works when the imitation has more
+  words, invisible characters or no closing bracket.
 
 ### Security
 
@@ -859,8 +861,8 @@ This release also addresses every finding of the [2026-10-07 engineering audit](
 - **Copilot answers are grounded in Enhanced AI.** A new system-copilot tool,
   `search_company_knowledge` (`apps/desktop/src/main/services/agentic-tools-copilot.ts`),
   gives `copilot.ask` semantic search over the company's indexed messages,
-  tickets, meeting minutes and vault files, plus the facts long-term memory has
-  kept and the knowledge-graph entities a question mentions. It returns
+  meeting minutes, tickets, goals, projects and vault files, plus the facts
+  long-term memory has kept and the knowledge-graph entities a question mentions. It returns
   grounding only — the Copilot's own model writes the answer, and the search
   shows in the step stream. Long-Term Memory and Knowledge Graph in Settings →
   Enhanced AI decide whether facts and entities are included. Completed

@@ -124,7 +124,7 @@ In v3.4.0, **Settings → Privacy** drew an "allowed" badge next to each provide
 
 ### Copilot and Enhanced AI
 
-- **Copilot is grounded in your company's knowledge.** It can search your indexed messages, tickets, meeting minutes and vault files. It also uses the facts that long-term memory has kept and the people and projects your question mentions. Ask "why is the release blocked?" and it answers from what your team actually wrote.
+- **Copilot is grounded in your company's knowledge.** It can search your indexed messages, meeting minutes, tickets, goals, projects and vault files. It also uses the facts that long-term memory has kept and the people and projects your question mentions. Ask "why is the release blocked?" and it answers from what your team actually wrote.
 - **Memory survives a restart.** Long-term memory and the knowledge graph are now saved. Each Copilot exchange adds to what Team-X remembers about your company.
 - **Every Enhanced AI switch works:**
   - **Query Expansion** now changes what retrieval finds.

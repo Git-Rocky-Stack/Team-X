@@ -300,8 +300,8 @@ function excerpt(content: string): string {
 
 /**
  * Build `search_company_knowledge`: semantic search over the company's indexed
- * messages, tickets, meeting minutes and vault files, plus the facts long-term
- * memory has kept and the knowledge-graph entities the question mentions.
+ * messages, meeting minutes, tickets, goals, projects and vault files, plus the
+ * facts long-term memory has kept and the knowledge-graph entities the question mentions.
  *
  * Returns grounding only — the Copilot's own model writes the answer, so no
  * second model call is spent. Whether facts and entities are included follows
@@ -314,8 +314,8 @@ export function buildSearchCompanyKnowledgeTool(deps: {
   return {
     name: 'search_company_knowledge',
     description:
-      'Semantic search over this company’s indexed messages, tickets, meeting minutes and ' +
-      'vault files, plus facts remembered from earlier conversations and related entities ' +
+      'Semantic search over this company’s indexed messages, meeting minutes, tickets, goals, ' +
+      'projects and vault files, plus facts remembered from earlier conversations and related entities ' +
       'from the knowledge graph. Use it to ground answers about what was said, decided or ' +
       'written — cite `sourceType` + `sourceId` for passages. Args: `query` (required), ' +
       '`limit` (1-10, default 6). Returns passages (excerpt, similarity), facts and related.',

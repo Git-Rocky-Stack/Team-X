@@ -108,7 +108,9 @@ All texts together take up about 1,200 tokens. Longer ones are cut, and the empl
 
 **Orders inside a file:** the names and the text are marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. A model can still be fooled. Do not attach a file from a stranger to a ticket of an employee who may open web pages or run commands. Say in the ticket or in a comment what to do with a file.
 
-**Files that are not attached:** Team-X puts them into no prompt, unless you set up Retrieval. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the text of vault files goes to that provider, and employees can get passages of any file in the workspace, attached or not. Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off.
+**Files that are not attached:** Team-X gives their text to no employee, unless you set up Retrieval. The command palette and the Copilot can get the names of files that match a search. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the names and text of all vault files go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached or not.
+
+Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off. What an employee was already given is not taken back: answers that quote the file stay in the conversations and in the search index.
 
 The text is the one from the upload. If you edit the file in the vault folder later, upload it again. Attaching a file wakes nobody: write a comment when you want an answer.
 

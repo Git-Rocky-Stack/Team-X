@@ -3867,9 +3867,9 @@ Open **Settings → App → Performance**:
 
 ### RAG Configuration
 
-**RAG** (Retrieval-Augmented Generation) looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt.
+**RAG** (Retrieval-Augmented Generation) looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too.
 
-**It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, the text of vault files, messages and tickets goes to that provider, and employees can get passages of any file in the workspace, attached to their ticket or not. Your privacy limit applies to the embedding provider too.
+**It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not. Your privacy limit applies to the embedding provider too.
 
 **Settings → Providers → Retrieval:**
 - **Add context to prompts**: Turns retrieval on or off

@@ -381,7 +381,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Retrieval looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, the text of vault files goes to that provider, and employees can get passages of any file, attached to their ticket or not.',
+        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not.',
       },
       {
         kind: 'paragraph',
