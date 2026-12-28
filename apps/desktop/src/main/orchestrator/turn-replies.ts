@@ -146,13 +146,29 @@ export function composeReply(turn: FinishedTurn): { content: string; error: stri
   return { content: NO_TEXT, error: 'provider stream completed without assistant text' };
 }
 
+/** Why a turn ended at the limit for all of it when its tools, and not the provider, took the time. */
+export function describeTimeUp(toolsAtWork: string[]): string {
+  const names = [...new Set(toolsAtWork)].map((name) => `"${readableToolName(name)}"`);
+  const running =
+    names.length === 1
+      ? `the tool ${names[0]} was still running.`
+      : `these tools were still running: ${names.join(', ')}.`;
+  return `The turn took longer than two minutes, and ${running}`;
+}
+
 /** The partial text of a reply that was broken off, and why it ends there. */
 export function composeInterruptedReply(
   text: string,
-  cause: 'stalled' | 'timed out' | 'app closed',
+  cause: 'stalled' | 'timed out' | 'app closed' | { toolsAtWork: string[] },
 ): string {
   if (cause === 'app closed') {
     return withNote(text, 'The app closed before I finished this reply. Please ask again.');
+  }
+  if (typeof cause === 'object') {
+    const why = describeTimeUp(cause.toolsAtWork);
+    return text.trim().length > 0
+      ? withNote(text, `I couldn't finish that reply. ${why}`)
+      : `I couldn't complete that reply. ${why}`;
   }
   const reason = `because the provider ${cause}.`;
   return text.trim().length > 0

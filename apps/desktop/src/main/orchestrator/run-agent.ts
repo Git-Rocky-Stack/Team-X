@@ -47,7 +47,7 @@
  * sub-cent values.
  */
 
-import type { ProviderStreamFn, StreamMessage } from '@team-x/provider-router';
+import type { ProviderStreamFn, StreamChunk, StreamMessage } from '@team-x/provider-router';
 import { streamAgent } from '@team-x/provider-router';
 import type {
   TokenDeltaPayload,
@@ -76,6 +76,7 @@ import {
   type CompletedToolResult,
   composeInterruptedReply,
   composeReply,
+  describeTimeUp,
   describeToolsUsed,
 } from './turn-replies.js';
 
@@ -183,7 +184,8 @@ export interface RunAgentInput {
   timeoutMs?: number;
   /**
    * Abort when the provider goes silent for too long after it has begun
-   * streaming. Defaults to 45s and resets on every stream event. The
+   * streaming. Defaults to 45s and resets on every stream event. It rests
+   * while a tool is at work, as the provider then has nothing to send. The
    * pre-first-token window is guarded by `timeoutMs`, because local model
    * cold starts can be legitimately quiet for longer than the idle window.
    */
@@ -224,6 +226,28 @@ const DEFAULT_RUN_TIMEOUT_MS = 120_000;
 const DEFAULT_RUN_IDLE_TIMEOUT_MS = 45_000;
 const PROVIDER_TIMED_OUT_MESSAGE = 'provider timed out before completing reply';
 const PROVIDER_STALLED_MESSAGE = 'provider stream stalled before completing reply';
+
+type ToolAtWork = Pick<Extract<StreamChunk, { kind: 'tool-call' }>, 'toolCallId' | 'toolName'>;
+
+/**
+ * The tools that are still at work after this chunk. A request is over only once all of its tools
+ * are, so its end also counts for a call that never got a result.
+ */
+function toolsAfter(chunk: StreamChunk, atWork: readonly ToolAtWork[]): readonly ToolAtWork[] {
+  switch (chunk.kind) {
+    case 'tool-call':
+      return [...atWork, chunk];
+    case 'tool-result': {
+      // One call for each result: a model can give two calls the same id.
+      const ended = atWork.findIndex(({ toolCallId }) => toolCallId === chunk.toolCallId);
+      return atWork.filter((_, index) => index !== ended);
+    }
+    case 'request':
+      return [];
+    default:
+      return atWork;
+  }
+}
 
 function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
   if (!Number.isFinite(value) || value === undefined) return fallback;
@@ -316,6 +340,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   let toolCallsCount = 0;
   let lengthAfterLastTool = 0;
   const toolResults: CompletedToolResult[] = [];
+  let toolsAtWork: readonly ToolAtWork[] = [];
 
   // ---------------------------------------------------------------------
   // H11 (audit 2026-05-07) — batched streaming-delta DB writes.
@@ -422,7 +447,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     const resetIdleTimer = () => {
       if (idleTimer !== null) {
         clearTimeout(idleTimer);
+        idleTimer = null;
       }
+      if (toolsAtWork.length > 0) return;
       idleTimer = setTimeout(() => {
         abortWithKind('idle-timeout');
       }, idleTimeoutMs);
@@ -449,6 +476,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         currentTicketId: input.currentTicketId ?? null,
       })) {
         chunkSeen = true;
+        toolsAtWork = toolsAfter(chunk, toolsAtWork);
         resetIdleTimer();
         meter.add(chunk);
         if (chunk.kind === 'delta') {
@@ -607,10 +635,14 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
 
     if (timedOut) {
       const stalled = lastAbortKind === 'idle-timeout';
-      const message = stalled ? PROVIDER_STALLED_MESSAGE : PROVIDER_TIMED_OUT_MESSAGE;
+      const names = toolsAtWork.map(({ toolName }) => toolName);
+      const isToolTime = !stalled && names.length > 0;
+      const providerMessage = stalled ? PROVIDER_STALLED_MESSAGE : PROVIDER_TIMED_OUT_MESSAGE;
+      const message = isToolTime ? describeTimeUp(names) : providerMessage;
+      const providerCause = stalled ? 'stalled' : 'timed out';
       deps.messages.updateContent(
         messageId,
-        composeInterruptedReply(buffer, stalled ? 'stalled' : 'timed out'),
+        composeInterruptedReply(buffer, isToolTime ? { toolsAtWork: names } : providerCause),
       );
       reportFailure('error', message);
       throw new Error(message);

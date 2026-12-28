@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A command that takes longer than 45 seconds no longer ends the turn.** That limit is
+  for a provider that sends nothing. It also ran while a tool was at work, so a build of
+  a minute ended with "provider stream stalled". Now it rests until the tool is done.
+  What ends a command that never ends has not changed: its own limit of 30 seconds,
+  unless the employee sets a longer one, the two minutes for a whole turn, and **Stop**.
+- **A turn that runs out of its two minutes during a tool says so.** It blamed the
+  provider. Now the reply names the tool that was still running.
 - **Choosing between several matches keeps the whole command.** When a name in
   a palette command fitted more than one employee, ticket, role or meeting,
   choosing one kept only the first word: "File a ticket for the login crash and

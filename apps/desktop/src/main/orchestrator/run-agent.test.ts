@@ -15,7 +15,12 @@
  * renderer will see in production.
  */
 
-import type { ProviderStreamFn, StreamMessage, StreamUsage } from '@team-x/provider-router';
+import type {
+  ProviderStreamEvent,
+  ProviderStreamFn,
+  StreamMessage,
+  StreamUsage,
+} from '@team-x/provider-router';
 import type {
   DashboardEvent,
   TokenDeltaPayload,
@@ -996,7 +1001,7 @@ describe('runAgent', () => {
 
     function run(
       provider: ProviderStreamFn,
-      extra: { signal?: AbortSignal; idleTimeoutMs?: number } = {},
+      extra: { signal?: AbortSignal; idleTimeoutMs?: number; timeoutMs?: number } = {},
     ) {
       return runAgent(
         { ...f, budgetGovernance: { recordRunSpend } },
@@ -1140,6 +1145,120 @@ describe('runAgent', () => {
       );
       expect(lastRun()?.status).toBe('success');
       expect(lastText()).toBe('Let me check. Done.');
+    });
+
+    describe('while a tool is at work', () => {
+      const silence = (signal?: AbortSignal) =>
+        new Promise<never>((_resolve, reject) => {
+          const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+          if (signal?.aborted) abort();
+          signal?.addEventListener('abort', abort, { once: true });
+        });
+      /** A tool that takes a while, and ends at once when its turn does. */
+      const working = (signal?: AbortSignal) =>
+        Promise.race([new Promise((resolve) => setTimeout(resolve, 90)), silence(signal)]);
+      const call = (toolCallId: string, toolName = 'shell') => ({
+        toolCall: { toolCallId, toolName, args: {} },
+      });
+      const result = (toolCallId: string, toolName = 'shell') => ({
+        toolResult: { toolCallId, toolName, result: { success: true } },
+      });
+      const usage = { promptTokens: 1, completionTokens: 1 };
+      /** These events, and then nothing more. */
+      const thenSilent = (...events: ProviderStreamEvent[]): ProviderStreamFn =>
+        async function* ({ signal }) {
+          yield* events;
+          await silence(signal);
+        };
+
+      it('does not take the provider for a stalled one', async () => {
+        await run(
+          async function* ({ signal }) {
+            yield call('a');
+            await working(signal);
+            yield result('a');
+            yield { delta: 'The build passed.' };
+            yield { done: true, usage };
+          },
+          { idleTimeoutMs: 30 },
+        );
+        expect(lastRun()?.status).toBe('success');
+        expect(lastText()).toBe('The build passed.');
+      });
+
+      it('waits for the slower of two, also when both have one id', async () => {
+        await run(
+          async function* ({ signal }) {
+            yield call('a');
+            yield call('a', 'git');
+            yield result('a');
+            await working(signal);
+            yield result('a', 'git');
+            yield { delta: 'Both are done.' };
+            yield { done: true, usage };
+          },
+          { idleTimeoutMs: 30 },
+        );
+        expect(lastText()).toBe('Both are done.');
+      });
+
+      it.each<[string, ProviderStreamEvent[]]>([
+        ['once the tool is done', [call('a'), result('a')]],
+        ['once two with one id are done', [call('a'), call('a'), result('a'), result('a')]],
+        ['once the request is over, also without a result', [call('a'), { request: usage }]],
+        ['after a result of a tool nobody called', [result('b')]],
+      ])('counts the silence of the provider again %s', async (_when, events) => {
+        await expect(
+          run(thenSilent(...events), { idleTimeoutMs: 30, timeoutMs: 5_000 }),
+        ).rejects.toThrow('provider stream stalled before completing reply');
+        expect(lastText()).toBe("I couldn't complete that reply because the provider stalled.");
+      });
+
+      it('ends the turn at once when the connection breaks', async () => {
+        await expect(
+          run(async function* () {
+            yield call('a');
+            throw new Error('the connection broke');
+          }),
+        ).rejects.toThrow('the connection broke');
+        expect(lastRun()).toMatchObject({ status: 'error', error: 'the connection broke' });
+      });
+
+      it('still ends a turn that reaches the limit for all of it, and says what is true', async () => {
+        const said =
+          'The turn took longer than two minutes, and the tool "create document" was still running.';
+        await expect(
+          run(thenSilent({ delta: 'I write it down.' }, call('a', 'create_document')), {
+            idleTimeoutMs: 20,
+            timeoutMs: 80,
+          }),
+        ).rejects.toThrow(said);
+        expect(lastRun()).toMatchObject({ status: 'error', error: said });
+        expect(lastText()).toBe(
+          'I write it down.\n\nI couldn\'t finish that reply. The turn took longer than two minutes, and the tool "create document" was still running.',
+        );
+        expect(f.seen.at(-1)).toMatchObject({ type: 'work.failed', payload: { error: said } });
+      });
+
+      it('names each tool that was still running once', async () => {
+        await expect(
+          run(
+            thenSilent(call('a'), call('b', 'git'), call('c'), call('d', 'browse'), result('d')),
+            {
+              timeoutMs: 60,
+            },
+          ),
+        ).rejects.toThrow(
+          'The turn took longer than two minutes, and these tools were still running: "shell", "git".',
+        );
+      });
+
+      it('blames the provider for that limit when no tool was running', async () => {
+        await expect(
+          run(thenSilent(call('a'), result('a')), { idleTimeoutMs: 5_000, timeoutMs: 60 }),
+        ).rejects.toThrow('provider timed out before completing reply');
+        expect(lastText()).toBe("I couldn't complete that reply because the provider timed out.");
+      });
     });
 
     it('takes the price the provider names, even a price of 0', async () => {
