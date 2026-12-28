@@ -8,11 +8,21 @@
  * provenance and an SBOM.
  */
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', '..');
@@ -29,7 +39,8 @@ function step(name: string): string {
 
 describe('electron-builder.yml', () => {
   it('no longer disables macOS signing', () => {
-    expect(builder).not.toMatch(/^\s*identity:\s*null/m);
+    // `-` here could take the place of a certificate; release.yml gives it when there is none.
+    expect(builder).not.toMatch(/^\s*identity:/m);
     expect(builder).toMatch(/hardenedRuntime: true/);
   });
 });
@@ -100,6 +111,71 @@ describe('release.yml — signing', () => {
     expect(step('Pick release notes')).toContain('Unsigned build.');
   });
 });
+
+// These run the steps themselves, with stand-ins for the tools they call. A machine
+// with Windows has no bash to count on; the macOS and Linux checks run them.
+describe.skipIf(process.platform === 'win32')(
+  'release.yml: a Mac app without a certificate',
+  () => {
+    let dir = '';
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    /** Runs a step's script in a folder with a packaged app. Each tool is a shell line. */
+    function runStep(name: string, tools: Record<string, string>, env: Record<string, string>) {
+      const lines = step(name).split('\n');
+      const body = lines.slice(lines.indexOf('        run: |') + 1);
+      const end = body.findIndex((line) => line !== '' && !line.startsWith(' '.repeat(10)));
+      const script = body.slice(0, end === -1 ? undefined : end).join('\n');
+      dir = realpathSync(mkdtempSync(join(tmpdir(), 'teamx-release-')));
+      mkdirSync(join(dir, 'release', '1.0.0', 'mac-arm64', 'Team-X.app'), { recursive: true });
+      mkdirSync(join(dir, 'bin'));
+      for (const [tool, line] of Object.entries(tools)) {
+        writeFileSync(join(dir, 'bin', tool), `#!/bin/sh\n${line}\n`, { mode: 0o755 });
+      }
+      const PATH = `${join(dir, 'bin')}:${process.env.PATH}`;
+      return spawnSync('bash', ['-c', script], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { PATH, ...env },
+      });
+    }
+
+    const gate = (codesign: string, ALLOW_UNSIGNED: string) =>
+      runStep(
+        'Verify code signatures (macOS)',
+        { codesign, spctl: 'exit 3', xcrun: 'exit 65' },
+        { SIGNING_MODE: 'unsigned', ALLOW_UNSIGNED },
+      );
+
+    it('never ships a broken signature, also when unsigned builds are allowed', () => {
+      const result = gate('exit 1', 'true');
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('has no signature or a broken one');
+      expect(existsSync(join(dir, 'release', 'unsigned', 'mac.txt'))).toBe(false);
+    });
+
+    it('ships a whole one without a certificate only when that is allowed', () => {
+      expect(gate('exit 0', 'true').status).toBe(0);
+      expect(existsSync(join(dir, 'release', 'unsigned', 'mac.txt'))).toBe(true);
+      rmSync(dir, { recursive: true, force: true });
+      expect(gate('exit 0', '').status).toBe(1);
+    });
+
+    it('signs without a certificate only when there is none', () => {
+      const packaging = (SIGNING_MODE: string) =>
+        runStep(
+          'Build + Package (${{ matrix.platform }})',
+          { pnpm: 'echo "$@"' },
+          { PLATFORM: 'mac', SIGNING_MODE },
+        ).stdout;
+      expect(packaging('unsigned')).toContain('-c.mac.identity=- -c.mac.hardenedRuntime=false');
+      rmSync(dir, { recursive: true, force: true });
+      const signed = packaging('developer-id');
+      expect(signed).toContain('electron-builder --mac --publish never');
+      expect(signed).not.toContain('-c.mac');
+    });
+  },
+);
 
 describe('release.yml — install smoke', () => {
   it('installs, launches and uninstalls the real Windows and macOS installers', () => {

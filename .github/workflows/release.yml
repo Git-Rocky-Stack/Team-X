@@ -236,9 +236,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PLATFORM: ${{ matrix.platform }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
           args=(--"${PLATFORM}" --publish never)
+          # Without a certificate electron-builder skips signing. The Apple Silicon app
+          # then keeps the linker's signature, which covers one file and not the app,
+          # and macOS calls a downloaded app like that "damaged". The identity `-`
+          # signs the whole app without a certificate. It is given here and not in
+          # electron-builder.yml, where it could take the place of a certificate.
+          # The hardened runtime is for notarization; without a certificate it can
+          # keep the app from loading its own libraries.
+          if [ "${PLATFORM}" = mac ] && [ "${SIGNING_MODE}" = unsigned ]; then
+            args+=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
+          fi
           if [ "${PLATFORM}" = win ] && [ -n "${AZURE_SIGNING_ENDPOINT:-}" ]; then
             args+=(
               "-c.win.azureSignOptions.endpoint=${AZURE_SIGNING_ENDPOINT}"
@@ -312,13 +323,20 @@ jobs:
           set -uo pipefail
           apps="$(find release -maxdepth 3 -type d -name 'Team-X.app')"
           if [ -z "${apps}" ]; then echo "::error::No Team-X.app under release/."; exit 1; fi
+          whole=true
           ok=true
           while IFS= read -r app; do
             echo "== ${app}"
-            codesign --verify --deep --strict --verbose=2 "${app}" || ok=false
+            codesign --verify --deep --strict --verbose=2 "${app}" || whole=false
             spctl --assess --type execute --verbose=4 "${app}" || ok=false
             xcrun stapler validate "${app}" || ok=false
           done <<< "${apps}"
+          # No setting excuses this one: macOS calls such an app "damaged" and offers
+          # only the Trash. v3.6.0 shipped like that for Apple Silicon.
+          if [ "${whole}" != true ]; then
+            echo "::error::A Team-X.app has no signature or a broken one (see codesign above)."
+            exit 1
+          fi
           if [ "${ok}" = true ]; then echo "Every Team-X.app is signed, notarized, stapled and Gatekeeper-accepted."; exit 0; fi
           if [ "${SIGNING_MODE}" != unsigned ]; then
             echo "::error::Signing was configured (${SIGNING_MODE}) but verification failed."
@@ -326,7 +344,7 @@ jobs:
           fi
           if [ "${ALLOW_UNSIGNED}" = true ]; then
             echo "::warning::Shipping UNSIGNED macOS disk images (TEAMX_ALLOW_UNSIGNED_RELEASE=true)."
-            mkdir -p release/unsigned && echo 'macOS disk images are not signed or notarized.' > release/unsigned/mac.txt
+            mkdir -p release/unsigned && echo 'macOS: no Apple certificate, and not notarized.' > release/unsigned/mac.txt
             exit 0
           fi
           echo "::error::macOS artifacts are unsigned. Configure signing (docs/developer-guide/release-signing.md) or set TEAMX_ALLOW_UNSIGNED_RELEASE=true to ship unsigned on purpose."
@@ -387,6 +405,7 @@ jobs:
           cp -R "${mnt}/Team-X.app" "${dest}/"
           hdiutil detach "${mnt}"
           app="${dest}/Team-X.app"
+          codesign --verify --deep --strict "${app}"
           "${app}/Contents/MacOS/Team-X" --user-data-dir="${RUNNER_TEMP}/teamx-smoke-profile" &
           pid=$!
           sleep 25
