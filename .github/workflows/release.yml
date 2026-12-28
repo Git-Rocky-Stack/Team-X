@@ -1,27 +1,60 @@
 name: Release
 
-# Triggered by pushing a version tag (e.g. v1.0.0).
+# Started by hand: Actions → Release → Run workflow.
 # Builds installers for Windows, macOS, and Linux, generates SHA256
 # checksums, and uploads everything to a GitHub Release draft.
+#
+# Nobody needs a signing key. GitHub signs the merge into `main` that is
+# released, and makes the tag on it when the maintainer publishes the draft.
+# There is no tag trigger on purpose: publishing would start a second run,
+# which would turn the published release back into a draft.
 on:
-  push:
-    tags:
-      - 'v*'
-  # Dry run from any branch: build, verify signatures, install-smoke every
-  # platform, and upload the artifacts, without creating a release. Run it
-  # before pushing a tag.
   workflow_dispatch:
+    inputs:
+      # Off is a dry run from any branch: build, verify signatures,
+      # install-smoke every platform, and upload the artifacts, without
+      # creating a release. Do one before each release.
+      publish:
+        description: 'Create the draft release (only from main). Off: dry run.'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+  # A dry run on `main` must not cancel a release that is being made there.
+  group: release-${{ github.ref }}-${{ inputs.publish }}
+  cancel-in-progress: ${{ !inputs.publish }}
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+
+      # A release comes from `main`, from a commit whose signature GitHub
+      # verifies, and under a version that is not out yet.
+      - name: Decide what to release
+        id: plan
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/plan-release.mjs
+
   build:
     name: Build ${{ matrix.os }}
+    needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -32,7 +65,10 @@ jobs:
             platform: win
           - os: macos-latest
             platform: mac
-          - os: ubuntu-latest
+          # Pinned: `ubuntu-latest` became 26.04, where electron-builder's
+          # AppImage tools do not start (its bundled libm shadows the system's).
+          # An older system also keeps the app running on older distributions.
+          - os: ubuntu-24.04
             platform: linux
 
     steps:
@@ -450,9 +486,9 @@ jobs:
 
   publish:
     name: Create GitHub Release
-    needs: build
-    # Only a version tag publishes; a workflow_dispatch dry run stops at build.
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [plan, build]
+    # A dry run stops at build.
+    if: inputs.publish
     runs-on: ubuntu-latest
     # Build-provenance attestations (Sigstore-backed, verifiable with
     # `gh attestation verify`) need an OIDC token and attestation write.
@@ -526,7 +562,7 @@ jobs:
         with:
           path: .
           format: spdx-json
-          output-file: artifacts/Team-X-${{ github.ref_name }}-sbom.spdx.json
+          output-file: artifacts/Team-X-${{ needs.plan.outputs.tag }}-sbom.spdx.json
           upload-artifact: false
           upload-release-assets: false
 
@@ -538,9 +574,11 @@ jobs:
       - name: Pick release notes
         id: notes
         shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          f=".github/release-notes/${GITHUB_REF_NAME}.md"
+          f=".github/release-notes/${TAG}.md"
           body="${RUNNER_TEMP}/release-body.md"
           : > "${body}"
           if compgen -G 'artifacts/unsigned/*.txt' > /dev/null; then
@@ -556,9 +594,13 @@ jobs:
           if [ -f "$f" ]; then cat "$f" >> "${body}"; else echo "No $f — using generated notes only."; fi
           if [ -s "${body}" ]; then echo "path=${body}" >> "$GITHUB_OUTPUT"; fi
 
+      # The tag does not exist yet. GitHub makes it on this commit when the
+      # maintainer publishes the draft.
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ needs.plan.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           draft: true
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: true

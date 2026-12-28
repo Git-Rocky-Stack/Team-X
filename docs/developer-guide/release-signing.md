@@ -1,12 +1,14 @@
 # Release Signing and Verification
 
-Team-X releases are built by `.github/workflows/release.yml`. This page covers the credentials the workflow needs to sign installers, what it verifies before a release can publish, and how to dry-run the whole pipeline before you push a tag.
+Team-X releases are built by `.github/workflows/release.yml`. This page covers the credentials the workflow needs to sign installers, what it verifies before a release can publish, and how to dry-run the whole pipeline before a release.
 
 It answers finding P0-4 of the [2026-10-07 engineering audit](../CODEBASE_AUDIT_2026-10-07.md): installers were unsigned, and macOS signing was switched off in config.
 
 ## What a release run does
 
-For each platform (Windows, macOS, Linux):
+First, `scripts/plan-release.mjs` decides whether a release may be made at all: only from `main`, only from a commit GitHub has signed, and only under a version that is not out yet. [Making a release](governance.md#making-a-release) has the steps.
+
+Then, for each platform (Windows, macOS, Linux):
 
 1. Lint, typecheck and test.
 2. **Configure code signing.** Exports only the credentials that exist. An empty secret is never passed to electron-builder.
@@ -25,7 +27,7 @@ Then, once for the release:
 7. A consolidated `SHA256SUMS.txt`.
 8. **Build provenance.** A Sigstore-backed attestation for every installer. Anyone can verify it with `gh attestation verify <file> --repo Git-Rocky-Stack/Team-X`.
 9. An **SPDX SBOM** (`Team-X-<tag>-sbom.spdx.json`) attached to the release.
-10. A **draft** GitHub Release. A maintainer publishes it by hand.
+10. A **draft** GitHub Release. A maintainer publishes it by hand, and GitHub makes the tag.
 
 ## Credentials
 
@@ -76,9 +78,9 @@ With no credentials, the signature gate fails the release. To ship unsigned anyw
 
 The run then passes with a warning, and the release notes open with a bold **Unsigned build** notice. The notice names each unsigned platform and explains how to verify the download. Delete the variable once signing is set up.
 
-## Dry run before tagging
+## Dry run before a release
 
-Run the workflow from **Actions → Release → Run workflow** on any branch. It does everything except create the release:
+Run the workflow from **Actions → Release → Run workflow** on any branch, with "Create the draft release" off. It does everything except create the release:
 
 - builds every platform
 - checks the CSP
@@ -86,4 +88,4 @@ Run the workflow from **Actions → Release → Run workflow** on any branch. It
 - installs, launches and uninstalls on Windows and macOS
 - boots the AppImage
 
-Run this before you push a `v*` tag. A tag triggers the same build and then publishes a draft release.
+Do this before each release. The release itself is the same run on `main` with "Create the draft release" on.
