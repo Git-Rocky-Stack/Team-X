@@ -174,25 +174,41 @@ export function capabilitiesOf(toolName: string): ToolCapability[] {
   return found;
 }
 
-/** `Episodic Memory` and `episodic-memory` are the same name. In any script, so none is left out. */
+/**
+ * `Episodic Memory` and `episodic-memory` are the same name, in any script, however its letters are
+ * stored. A picture is no part of it.
+ */
 const spoken = (name: string) =>
   name
+    .normalize('NFC')
     .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
     .toLowerCase()
     .split(/[^\p{L}\p{M}\p{N}]+/u)
-    .filter(Boolean)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
     .join(' ');
+
+/** Nothing is left of a name without letters and digits, and nothing is like nothing. */
+function isSameName(rule: string, name: string): boolean {
+  const said = spoken(rule);
+  return said !== '' && said === spoken(name);
+}
+
+/**
+ * The same, or the same in Latin letters and digits. Up to v3.6.0 nothing else counted. A denial that
+ * stops closing something says nothing about it, so a denial stays as wide as it was.
+ */
+const mayBeSameName = (rule: string, name: string) =>
+  isSameName(rule, name) || words(rule).join(' ') === words(name).join(' ');
 
 function matches(
   rule: string,
   { toolName, serverName }: ToolRef,
   capabilities: readonly ToolCapability[],
+  isMeant: (rule: string, name: string) => boolean,
 ): boolean {
   if (rule === '*' || rule === toolName || rule === serverName) return true;
-  const said = spoken(rule);
-  // Nothing is left of a name without letters and digits, and nothing is like nothing.
-  if (!said) return false;
-  return [serverName ?? '', ...capabilities].some((name) => spoken(name) === said);
+  if (serverName !== undefined && isMeant(rule, serverName)) return true;
+  return capabilities.some((capability) => isMeant(rule, capability));
 }
 
 /**
@@ -202,9 +218,11 @@ function matches(
  */
 export function toolRefusal(tool: ToolRef, { allowed, denied }: ToolRules): ToolRefusal | null {
   const capabilities = tool.capability ? [tool.capability] : capabilitiesOf(tool.toolName);
-  if (denied.some((rule) => matches(rule, tool, capabilities))) return 'explicit-deny';
+  if (denied.some((rule) => matches(rule, tool, capabilities, mayBeSameName))) {
+    return 'explicit-deny';
+  }
   const main = capabilities.slice(0, 1);
-  if (allowed.length > 0 && !allowed.some((rule) => matches(rule, tool, main))) {
+  if (allowed.length > 0 && !allowed.some((rule) => matches(rule, tool, main, isSameName))) {
     return 'not-allowlisted';
   }
   return null;
