@@ -107,9 +107,10 @@ anything, and none to call a meeting, because a meeting holds up all other work.
 - **The other actions** run when you press the button, and the insight says what
   was done. A suggested view opens, and the drawer closes.
 
-A suggested ticket is filed without an assignee. A text that is too long (more than
-1,000 characters for a description, 200 for anything else) takes the button away,
-and the suggestion stays as text.
+A suggested ticket is filed without an assignee. The button goes away, and the
+suggestion stays as text, when one of its texts is too long (more than 1,000
+characters for a description, 200 for anything else) or has characters in it that
+the insight cannot show. Some emoji are made with such characters too.
 
 Copilot-dispatched actions are tagged `actorId: 'copilot'` in the audit
 log so you can distinguish them from direct palette commands.

@@ -505,8 +505,11 @@ function formatObservation(toolName: string, result: unknown): string {
   return `<observation tool="${safeName}" trust="tool_output">\n${escaped}\n</observation>`;
 }
 
-/** What a reader does not see: a mark with such characters in it still looks like one. */
-const HIDDEN = '\\p{C}\\p{Default_Ignorable_Code_Point}';
+/**
+ * What a reader does not see, for a character class with the `u` flag. A mark with such characters in
+ * it still looks like one. `\p{C}` also holds the line break and the tab.
+ */
+export const HIDDEN_CHARACTERS = '\\p{C}\\p{Default_Ignorable_Code_Point}';
 const FENCE_NAMES = [
   'observation',
   'context',
@@ -516,8 +519,8 @@ const FENCE_NAMES = [
   'meeting',
   'goal',
   'project',
-].map((name) => [...name].join(`[${HIDDEN}]*`));
-const GAP = `[\\s${HIDDEN}]*`;
+].map((name) => [...name].join(`[${HIDDEN_CHARACTERS}]*`));
+const GAP = `[\\s${HIDDEN_CHARACTERS}]*`;
 const CLOSE_TAG = new RegExp(
   `<${GAP}/${GAP}(${FENCE_NAMES.join('|')})(?![\\w-])(?:${GAP}(?=>))?`,
   'giu',

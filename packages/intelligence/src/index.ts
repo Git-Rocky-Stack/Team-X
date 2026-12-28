@@ -55,7 +55,7 @@ export {
 } from './nlu/slot-filler.js';
 
 // The agentic loop
-export { createAgenticLoop } from './loop/loop.js';
+export { createAgenticLoop, HIDDEN_CHARACTERS } from './loop/loop.js';
 export {
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_MAX_STEPS,

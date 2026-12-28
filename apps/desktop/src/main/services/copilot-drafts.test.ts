@@ -65,6 +65,42 @@ describe('runnableAction', () => {
     );
   });
 
+  it.each([
+    ['a zero-width space', '\u200b'],
+    ['a turn of the reading direction', '\u202e'],
+    ['a byte order mark', '\ufeff'],
+    ['a null', '\u0000'],
+    ['a soft hyphen', '\u00ad'],
+    ['a tag letter', '\u{e0041}'],
+    ['an empty letter', '\u3164'],
+  ])('drops the action when one of its texts hides %s', (_what, hidden) => {
+    const texts = { title: 'Fix login', description: 'It is blank.', priority: 'high' };
+    expect(act('create_ticket', texts)).not.toBeNull();
+    for (const [field, text] of Object.entries(texts)) {
+      for (const bad of [
+        `${hidden}${text}`,
+        `${text.slice(0, 2)}${hidden}${text.slice(2)}`,
+        `${text}${hidden}`,
+        hidden,
+      ]) {
+        expect(act('create_ticket', { ...texts, [field]: bad })).toBeNull();
+      }
+    }
+    // The name of the button, and the task when it goes to the agent.
+    expect(act('create_ticket', texts, `Look${hidden} into it`)).toBeNull();
+    expect(act('complex_request', undefined, `Look into it${hidden}`)).toBeNull();
+    // A text that is dropped anyway hides nothing from anyone.
+    expect(act('create_ticket', { ...texts, assigneeId: hidden })).not.toBeNull();
+  });
+
+  it('takes line breaks and tabs for what they are', () => {
+    const description = 'One.\r\n\tTwo.';
+    expect(act('create_ticket', { title: 'Fix\tlogin', description })?.entities).toEqual({
+      title: 'Fix login',
+      description,
+    });
+  });
+
   it('shows a line as it is read, and keeps the lines of a description', () => {
     expect(
       act('create_ticket', { title: ' Fix\n\n  login ', description: ' One.\nTwo. ' })?.entities,

@@ -72,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   start a project, set a goal, search Files, open a view, check the team's status,
   or hand a task to the agent. The insight shows every text the action
   will use before you press the button. A suggestion that cannot run is a line of
-  text, also in insights that were stored before. **A task for the agent always asks
+  text, also in insights that were stored before, and so is one with characters in
+  it that nobody can see. **A task for the agent always asks
   you first**, because a model wrote it.
 - **Nothing inside Team-X waits for the network any more.** When the network went
   away while Team-X was open, records did not load, a model on this computer got

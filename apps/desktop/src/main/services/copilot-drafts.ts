@@ -3,7 +3,7 @@
  * weights, cap, and keep an action only when it can run.
  */
 
-import type { IntentName } from '@team-x/intelligence';
+import { HIDDEN_CHARACTERS, type IntentName } from '@team-x/intelligence';
 import type {
   CopilotCategory,
   CopilotCategoryWeights,
@@ -76,6 +76,13 @@ export function suggestedActionGuide(): string {
     A description has at most ${MAX_DESCRIPTION_CHARS} characters, every other text at most ${MAX_LINE_CHARS}.`;
 }
 
+const HIDDEN = new RegExp(`[${HIDDEN_CHARACTERS}]`, 'u');
+
+/** A person confirms what the card shows, so a text with more in it than that cannot be confirmed. */
+function hidesSomething(text: string): boolean {
+  return HIDDEN.test(text.replace(/[\r\n\t]/g, ''));
+}
+
 export interface RunnableAction {
   intent: IntentName;
   entities: Record<string, string>;
@@ -84,7 +91,7 @@ export interface RunnableAction {
 /**
  * The action of an insight, or null when it could not run. What the model wrote is outside text: it
  * fills in only the texts listed above, whatever else it names is dropped, and a text that is too
- * long takes the action with it.
+ * long, or holds what the card cannot show, takes the action with it.
  */
 export function runnableAction(draft: {
   actionSuggestion?: string | null;
@@ -92,6 +99,7 @@ export function runnableAction(draft: {
   actionEntities?: unknown;
 }): RunnableAction | null {
   const suggestion = draft.actionSuggestion?.trim() ?? '';
+  if (hidesSomething(draft.actionSuggestion ?? '')) return null;
   const fields = SUGGESTED_ACTIONS.get(draft.actionIntent ?? '');
   if (suggestion.length === 0 || fields === undefined) return null;
   const intent = draft.actionIntent as IntentName;
@@ -101,7 +109,9 @@ export function runnableAction(draft: {
   const entities: Record<string, string> = {};
   for (const field of Object.keys(fields)) {
     const value: unknown = written.get(field);
-    if (typeof value !== 'string' || value.trim().length === 0) continue;
+    if (typeof value !== 'string') continue;
+    if (hidesSomething(value)) return null;
+    if (value.trim().length === 0) continue;
     const isDescription = field === 'description';
     // The card shows a line without its line breaks, so that is how it is used.
     const text = isDescription ? value.trim() : value.trim().replace(/\s+/g, ' ');
