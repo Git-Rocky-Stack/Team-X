@@ -76,7 +76,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, runReading } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -330,7 +330,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     await expect(dialog.getByText('Confirm write-side agentic run')).not.toBeVisible();
     log('write-side gate ABSENT for read-side prompt (Step 2 guard)');
 
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).toBeVisible();
 
     const answerCard = dialog.locator('[data-step-kind="answer"]');
@@ -382,7 +382,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     await expect(intentChip3).toBeVisible({ timeout: 10_000 });
     await expect(intentChip3).toHaveAccessibleName(/Route to agent/);
 
-    await window.keyboard.press('Enter');
+    await runReading(window);
     // Amber write-side confirmation card — the destructive-red variant
     // must be absent.
     await expect(dialog3.getByText('Confirm write-side agentic run')).toBeVisible({

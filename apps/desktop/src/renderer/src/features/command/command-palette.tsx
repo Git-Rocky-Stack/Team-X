@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -52,6 +53,12 @@ const SHOW_VIEW_LITERALS: readonly ActiveView[] = [
   'settings',
   'user-guide',
 ];
+
+/**
+ * How long an answer has to be on the screen before Enter counts again. A fast model answers between
+ * the two presses of a double Enter, and the second one would run a reading nobody has seen.
+ */
+const TIME_TO_SEE_MS = 400;
 
 /** What a command did, told by a `Notice` once the palette has closed. */
 type Outcome = Pick<ComponentProps<typeof Notice>, 'message' | 'failed' | 'onUndo'>;
@@ -142,6 +149,12 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
   const command = text.trim();
   const isSlash = command.startsWith('/');
   const result = parsed?.text === command && parsed.companyId === companyId ? parsed.result : null;
+
+  /** When the reading or the error on the screen appeared. */
+  const answeredAt = useRef(Number.NEGATIVE_INFINITY);
+  useLayoutEffect(() => {
+    if (result || failure) answeredAt.current = performance.now();
+  }, [result, failure]);
 
   /**
    * Sends a command to the model to be read. Only Enter, Retry and a picked option come here:
@@ -329,8 +342,10 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
+      const isUnseen =
+        (result || failure) && performance.now() - answeredAt.current < TIME_TO_SEE_MS;
       // A key held down would read and run in one press.
-      if (!event.repeat) submit();
+      if (!event.repeat && !isUnseen) submit();
       return;
     }
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;

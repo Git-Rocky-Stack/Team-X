@@ -21,7 +21,7 @@ The Command Palette is Team-X's natural-language command surface. Instead of cli
 | Confirm a destructive command | `Enter` to move to **Confirm**, `Enter` again to run it |
 | Cycle history (from empty input) | `ArrowUp` / `ArrowDown` |
 
-Nothing is sent while you type. The first `Enter` sends the text to your model provider, and the palette shows what it understood. An `Enter` that comes before the reading is there does nothing, so no command runs that you have not seen. If you change the text, its reading is dropped, and the next `Enter` reads the new text. `/show` commands need no reading and open at once.
+Nothing is sent while you type. The first `Enter` sends the text to your model provider, and the palette shows what it understood. An `Enter` that comes before the reading is there, or less than 0.4 seconds after it, does nothing, so no command runs that you have not seen. If you change the text, its reading is dropped, and the next `Enter` reads the new text. `/show` commands need no reading and open at once.
 
 The keybinding is platform-aware and resolves at runtime in `App.tsx`. There is no per-view variation; the palette is global.
 

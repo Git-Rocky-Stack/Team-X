@@ -52,7 +52,15 @@ function renderPalette() {
 }
 
 const type = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
-const enter = (input: HTMLElement) => fireEvent.keyDown(input, { key: 'Enter' });
+/** Enter, pressed at this moment. */
+const press = (input: HTMLElement) => fireEvent.keyDown(input, { key: 'Enter' });
+const realNow = performance.now.bind(performance);
+let later = 0;
+/** Enter, pressed by someone who has had the time to see what is there. */
+function enter(input: HTMLElement) {
+  later += 400;
+  return press(input);
+}
 /** Lets a request that should not be there leave, before a test says that none did. */
 const pause = (ms = 20) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 /** Types a command and asks for its reading. */
@@ -63,6 +71,7 @@ function ask(input: HTMLElement, value: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(performance, 'now').mockImplementation(() => realNow() + later);
   command.history.mockResolvedValue([]);
   closeTicket.mockResolvedValue(undefined);
   (window as unknown as { teamx: unknown }).teamx = {
@@ -103,7 +112,7 @@ describe('CommandPalette', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
     expect(input).toHaveFocus();
 
-    fireEvent.keyDown(input, { key: 'Enter' });
+    enter(input);
     expect(confirm).toHaveFocus();
     expect(command.execute).not.toHaveBeenCalled();
 
@@ -121,7 +130,7 @@ describe('CommandPalette', () => {
     const input = renderPalette();
     ask(input, 'show me the org chart');
     await screen.findByText('Press Enter to run');
-    fireEvent.keyDown(input, { key: 'Enter' });
+    enter(input);
 
     await waitFor(() => expect(useAppStore.getState().activeView).toBe('org'));
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -130,7 +139,7 @@ describe('CommandPalette', () => {
   it('opens a view from a slash command without asking the classifier', () => {
     const input = renderPalette();
     type(input, '/show user-guide');
-    fireEvent.keyDown(input, { key: 'Enter' });
+    enter(input);
     expect(useAppStore.getState().activeView).toBe('user-guide');
     expect(command.parse).not.toHaveBeenCalled();
   });
@@ -146,7 +155,7 @@ describe('CommandPalette', () => {
     const input = renderPalette();
     ask(input, 'file a ticket for login');
     await screen.findByText('Press Enter to run');
-    fireEvent.keyDown(input, { key: 'Enter' });
+    enter(input);
 
     // The open dialog hides the notice behind it from the accessibility tree.
     fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
@@ -164,7 +173,7 @@ describe('CommandPalette', () => {
     const input = renderPalette();
     ask(input, 'file a ticket for login');
     await screen.findByText('Press Enter to run');
-    fireEvent.keyDown(input, { key: 'Enter' });
+    enter(input);
     expect(await screen.findByRole('alert')).toHaveTextContent('The database is locked.');
   });
 
@@ -225,6 +234,35 @@ describe('CommandPalette', () => {
       expect(command.execute).not.toHaveBeenCalled();
     });
 
+    it('takes no Enter for a reading that has only just appeared', async () => {
+      command.execute.mockResolvedValue({ kind: 'ok', intent: 'create_ticket', summary: 'Filed' });
+      const arrive = slowReading();
+      const input = renderPalette();
+      ask(input, LOGIN);
+      await arrive(ready('create_ticket', { title: 'login' }));
+      press(input);
+      later += 300;
+      press(input);
+      await pause();
+      expect(screen.getByText('Press Enter to run')).toBeInTheDocument();
+      expect(command.execute).not.toHaveBeenCalled();
+
+      later += 100;
+      press(input);
+      await waitFor(() => expect(command.execute).toHaveBeenCalledTimes(1));
+    });
+
+    it('takes no Enter for an error that has only just appeared', async () => {
+      command.parse.mockRejectedValue(new Error('The connection was lost.'));
+      const input = renderPalette();
+      ask(input, LOGIN);
+      await screen.findByRole('alert');
+      press(input);
+      await pause();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(command.parse).toHaveBeenCalledTimes(1);
+    });
+
     it('drops an answer that comes after the text has changed, also when it was changed back', async () => {
       const arrive = slowReading();
       command.parse.mockResolvedValue(ready('create_ticket', { title: 'second reading' }));
@@ -282,6 +320,29 @@ describe('CommandPalette', () => {
       expect(input).toHaveFocus();
       expect(command.parse).toHaveBeenCalledTimes(1);
       expect(command.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('needs one more Enter to run again after a failed run', async () => {
+      command.parse.mockResolvedValue(ready('create_ticket', { title: 'login' }));
+      command.execute.mockResolvedValue({
+        kind: 'error',
+        code: 'handler_error',
+        message: 'The database is locked.',
+      });
+      const input = renderPalette();
+      ask(input, LOGIN);
+      await screen.findByText('Press Enter to run');
+      enter(input);
+      await screen.findByRole('alert');
+
+      enter(input);
+      press(input);
+      await pause();
+      expect(screen.getByText('Press Enter to run')).toBeInTheDocument();
+      expect(command.execute).toHaveBeenCalledTimes(1);
+
+      enter(input);
+      await waitFor(() => expect(command.execute).toHaveBeenCalledTimes(2));
     });
 
     it('takes a key that is held down as one press', async () => {
@@ -415,7 +476,7 @@ describe('CommandPalette', () => {
       ask(input, TICKET);
       await screen.findByRole('button', { name: 'Mike Ross' });
       fireEvent.keyDown(input, { key: 'ArrowDown' });
-      fireEvent.keyDown(input, { key: 'Enter' });
+      enter(input);
 
       expect(input).toHaveValue(`${TICKET} Ross`);
       await screen.findByText('Press Enter to run');
@@ -554,7 +615,7 @@ describe('CommandPalette', () => {
       type(input, TICKET);
       // Until the text has been read again, Enter must not run the earlier choice.
       expect(screen.queryByText('Press Enter to run')).not.toBeInTheDocument();
-      fireEvent.keyDown(input, { key: 'Enter' });
+      enter(input);
       expect(command.execute).not.toHaveBeenCalled();
 
       expect(await screen.findByRole('button', { name: 'Mike' })).toBeEnabled();

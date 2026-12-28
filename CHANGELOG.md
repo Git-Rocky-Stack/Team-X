@@ -113,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to your model provider 200 ms after the last key, also half a sentence you were
   about to delete, and a cloud provider charges for each call. Now **Enter** sends the command to be read,
   and **Enter** again runs it, so every command takes one more key press. An
-  **Enter** that is faster than the reading does nothing, and a key held down counts
+  **Enter** that is faster than the reading, or comes less than 0.4 seconds after it,
+  does nothing, and a key held down counts
   once. Changing the text drops its reading, also one that is still on its way. An
   earlier command that you recall is not sent until you press **Enter**. Choosing
   between several matches still reads the command at once.

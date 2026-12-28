@@ -56,7 +56,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, runReading } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -176,7 +176,7 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     log('ready state hint visible');
 
     // --- 4. Enter fires execute, palette closes ---------------------------
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
     log('palette closed after Enter');
 
@@ -296,7 +296,7 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     await input.press('Enter');
     // Wait for the reading: an Enter that comes before it counts for nothing.
     await expect(dialog.locator('[aria-label^="Intent:"]')).toBeVisible({ timeout: 10_000 });
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
     log('first hire command executed');
 

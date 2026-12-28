@@ -60,7 +60,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, runReading } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -171,7 +171,7 @@ test.describe('Team-X Phase 5 — M31 agentic loop', () => {
     // its body for <StepLogView>. The sticky header reads "Run"
     // followed by the runId; the footer shows "Stop" while running,
     // "Close + Open Thread" when terminal.
-    await window.keyboard.press('Enter');
+    await runReading(window);
     // The dialog must remain visible — regression guard against the
     // pre-T6 behaviour where every Enter closed the palette.
     await expect(dialog).toBeVisible();

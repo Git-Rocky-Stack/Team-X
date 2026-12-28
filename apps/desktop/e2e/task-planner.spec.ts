@@ -78,7 +78,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, runReading } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -191,7 +191,7 @@ test.describe('Team-X Phase 5 — M32 task planner (write-side)', () => {
     // "Confirm write-side agentic run" with a plain-language summary.
     // NO agentic run has started yet; the step-log mode only activates
     // after Confirm.
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).toBeVisible();
     log('palette stayed open after Enter (awaiting write-side confirmation)');
 
