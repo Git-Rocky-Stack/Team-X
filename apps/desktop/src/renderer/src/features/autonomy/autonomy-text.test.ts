@@ -48,12 +48,21 @@ describe('approval text', () => {
   });
 
   it('names the extension that asks for authority', () => {
-    const { title, reason } = approval({
+    const { title, reason, facts } = approval({
       kind: 'authority-request',
       payload: { extensionId: 'ext1', resourceKind: 'path', resourceId: 'C:/x', reason: 'Builds.' },
     });
     expect(title).toBe('Repository tools asks to use a folder or file');
     expect(reason).toBe('Builds.');
+    expect(facts).toContainEqual({ label: 'Counts for', value: 'Everyone who uses this skill' });
+  });
+
+  it('says so when an extension asks for everything', () => {
+    const { title } = approval({
+      kind: 'authority-request',
+      payload: { extensionId: 'ext1', resourceKind: 'capability', resourceId: '*' },
+    });
+    expect(title).toBe('Repository tools asks for every capability');
   });
 });
 

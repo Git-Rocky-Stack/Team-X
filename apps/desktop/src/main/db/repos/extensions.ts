@@ -123,6 +123,33 @@ function listEmployeeIdsForCompany<TRunResult>(
   );
 }
 
+/**
+ * Whether an employee uses a skill: their own assignment decides, then the one of the
+ * workspace. Whether the skill is on at all is `enabled` and `trustState` of the extension.
+ */
+export function skillsAssignedTo(
+  employeeId: string,
+  assignments: readonly SkillAssignmentRow[],
+): (extensionId: string) => boolean {
+  const enabledFor = (id: string | null) =>
+    new Map(
+      assignments
+        .filter((assignment) => assignment.employeeId === id)
+        .map(({ extensionId, enabled }) => [extensionId, enabled]),
+    );
+  const own = enabledFor(employeeId);
+  const workspace = enabledFor(null);
+  return (extensionId) => own.get(extensionId) ?? workspace.get(extensionId) ?? false;
+}
+
+/** Whether an extension is on, and a person or the chosen mode has let it start. */
+export function isInUse({
+  enabled,
+  trustState,
+}: Pick<ExtensionRow, 'enabled' | 'trustState'>): boolean {
+  return enabled && trustState === 'trusted';
+}
+
 export function createExtensionsRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
   return {
     create(input: CreateExtensionInput): string {
@@ -408,8 +435,24 @@ export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
         });
     },
 
+    /**
+     * The grants that count for one employee. What an extension was allowed counts only while
+     * they use it. What it must not do always counts.
+     */
     listForEmployee(companyId: string, employeeId: string): AuthorityGrantRow[] {
       const extensionIds = listExtensionIdsForCompany(db, companyId);
+      const isAssigned = skillsAssignedTo(
+        employeeId,
+        db.select().from(skillAssignments).where(eq(skillAssignments.companyId, companyId)).all(),
+      );
+      const inUse = new Set(
+        db
+          .select()
+          .from(extensions)
+          .all()
+          .filter((row) => isInUse(row) && (row.kind !== 'skill' || isAssigned(row.id)))
+          .map((row) => row.id),
+      );
       return db
         .select()
         .from(authorityGrants)
@@ -418,7 +461,12 @@ export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
         .filter((row) => {
           if (row.scopeKind === 'company') return row.scopeId === companyId;
           if (row.scopeKind === 'employee') return row.scopeId === employeeId;
-          if (row.scopeKind === 'extension') return extensionIds.has(row.scopeId);
+          if (row.scopeKind === 'extension') {
+            return (
+              extensionIds.has(row.scopeId) &&
+              (row.permission !== 'allow' || inUse.has(row.scopeId))
+            );
+          }
           return false;
         });
     },
@@ -476,6 +524,27 @@ export function createAuthorityRepo<TRunResult>(db: ExtensionsDb<TRunResult>) {
 
     listPendingByCompany(companyId: string): AuthorityRequestRow[] {
       return impl.listRequestsByCompany(companyId, 'pending');
+    },
+
+    /**
+     * Records the approval and gives the permission in one step, so there is never one
+     * without the other. Returns the id of the grant.
+     */
+    approveRequest(
+      review: Omit<ReviewAuthorityRequestInput, 'status'>,
+      grant: CreateAuthorityGrantInput,
+    ): string {
+      return db.transaction((tx) => {
+        tx.update(authorityRequests)
+          .set({
+            status: 'approved',
+            reason: review.reason ?? null,
+            reviewedAt: review.reviewedAt ?? Date.now(),
+          })
+          .where(eq(authorityRequests.id, review.requestId))
+          .run();
+        return insertGrant(tx, grant).id;
+      });
     },
 
     reviewRequest(input: ReviewAuthorityRequestInput): void {

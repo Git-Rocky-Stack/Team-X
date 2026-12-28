@@ -49,9 +49,17 @@ export function AuthorityReviewsPlate({ companyId }: { companyId: string }) {
                   }
                   hint={
                     <>
-                      Wants {request.resourceKind === 'path' ? 'the folder' : 'the capability'}{' '}
-                      <span className="text-code-sm text-foreground">{request.resourceId}</span>
-                      {request.reason ? `. ${request.reason}` : null}
+                      Wants{' '}
+                      {request.resourceKind !== 'path' && request.resourceId === '*' ? (
+                        'every capability'
+                      ) : (
+                        <>
+                          {request.resourceKind === 'path' ? 'the folder' : 'the capability'}{' '}
+                          <span className="text-code-sm text-foreground">{request.resourceId}</span>
+                        </>
+                      )}
+                      . Counts for everyone who uses this skill.
+                      {request.reason ? ` ${request.reason}` : null}
                     </>
                   }
                 >

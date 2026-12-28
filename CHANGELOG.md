@@ -124,6 +124,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Some workspaces open up again: if you relied on an approved permission of an extension
+  to keep employees away from all other tools and folders, choose Safe or Standard, or
+  allow folders by name, in Settings → Extensions.** Approving one tool for one skill
+  closed every other tool to every employee, and approving one folder closed every other
+  folder. Now such a permission comes on top of what levels, roles and people allow, and
+  only those set a limit. It never lifts what a role or a person denies, and it opens
+  nothing inside a folder that somebody closed. The request says that it counts for
+  everyone who uses the skill.
+- **The permission of an extension ends with its use.** It counts only while the extension
+  is on, and for a skill only for the employees who use it. Before, it stayed in force for
+  everybody after the extension was switched off. What an extension must not do still
+  counts always.
+- **An approval is saved whole or not at all.** If the disk failed in between, an extension
+  could keep a permission while its request still waited.
 - **Work goes only to the provider you chose.** When the provider of an employee, or
   the default provider of a workspace, was missing, switched off or without a key,
   Team-X took Anthropic or Ollama instead and said nothing. So work meant for this

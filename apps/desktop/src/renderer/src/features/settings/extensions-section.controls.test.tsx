@@ -359,7 +359,7 @@ describe('ExtensionsSection: using a skill', () => {
       trustState: 'pending-review',
       requestedCapabilities: ['*'],
     });
-    expect(within(row).getByText('Asks for every tool.')).toBeVisible();
+    expect(within(row).getByText('Asks for every capability.')).toBeVisible();
   });
 
   it('is switched on for the workspace by a person', async () => {
@@ -491,6 +491,29 @@ describe('ExtensionsSection — permission requests', () => {
       ),
     );
     expect(await screen.findByText('No extension is waiting for permission')).toBeVisible();
+  });
+
+  it('says who a permission counts for', async () => {
+    renderSection();
+    expect(await screen.findByText(/^Wants the folder/)).toHaveTextContent(
+      'Wants the folder C:\\Reports. Counts for everyone who uses this skill. Writes the weekly report.',
+    );
+  });
+
+  it('does not hide a request for everything', async () => {
+    requests = requests.map((request) => ({
+      ...request,
+      resourceKind: 'capability',
+      resourceId: '*',
+    }));
+    renderSection();
+    expect(await screen.findByText(/^Wants every capability\. Counts for everyone/)).toBeVisible();
+  });
+
+  it('does not call a folder everything', async () => {
+    requests = requests.map((request) => ({ ...request, resourceId: '*' }));
+    renderSection();
+    expect(await screen.findByText(/^Wants the folder/)).toHaveTextContent('Wants the folder *.');
   });
 
   it('says why a decision was not recorded', async () => {

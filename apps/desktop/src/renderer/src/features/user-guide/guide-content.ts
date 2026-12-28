@@ -758,7 +758,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace.',
+        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace, and what you approve comes on top.',
       },
       {
         kind: 'terms',

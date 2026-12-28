@@ -421,8 +421,13 @@ export function createApprovalInboxService({
       }
 
       let grantId: string | null = null;
+      const review = {
+        requestId: input.itemId,
+        reason: input.rationale ?? null,
+        reviewedAt: Date.now(),
+      };
       if (input.decision === 'approved') {
-        grantId = authorityRepo.createGrant({
+        grantId = authorityRepo.approveRequest(review, {
           scopeKind: 'extension',
           scopeId: request.extensionId,
           resourceKind: request.resourceKind as 'capability' | 'path',
@@ -433,14 +438,9 @@ export function createApprovalInboxService({
             requestId: input.itemId,
           }),
         });
+      } else {
+        authorityRepo.reviewRequest({ ...review, status: input.decision });
       }
-
-      authorityRepo.reviewRequest({
-        requestId: input.itemId,
-        status: input.decision,
-        reason: input.rationale ?? null,
-        reviewedAt: Date.now(),
-      });
       const createdAt = Date.now();
       const decisionId = budgetsRepo.createApprovalDecision({
         companyId: input.companyId,

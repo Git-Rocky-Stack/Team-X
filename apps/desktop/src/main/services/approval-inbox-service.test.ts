@@ -186,6 +186,69 @@ describe('approval inbox service', () => {
     expect(result.item.latestDecision?.rationale).toBe('Approved for this workspace.');
     expect(result.item.latestDecision?.decidedByOperatorId).toBe('operator-7');
   });
+
+  describe('one request for a permission', () => {
+    function ask() {
+      const extensionsRepo = createExtensionsRepo(ctx.db);
+      const authorityRepo = createAuthorityRepo(ctx.db);
+      const service = createApprovalInboxService({
+        budgetsRepo: createBudgetsRepo(ctx.db),
+        authorityRepo,
+      });
+      const extensionId = extensionsRepo.create({
+        companyId: 'company-1',
+        kind: 'skill',
+        name: 'Workspace Skill',
+        slug: 'workspace-skill',
+        sourceKind: 'local',
+        sourceRef: 'C:/Skills/workspace-skill',
+      });
+      const requestId = authorityRepo.createRequest({
+        extensionId,
+        resourceKind: 'capability',
+        resourceId: 'shell',
+        requestedPermission: 'allow',
+      });
+      return {
+        status: () => authorityRepo.getRequestById(requestId)?.status,
+        permissions: () => authorityRepo.listByCompany('company-1').length,
+        decide: (decision: 'approved' | 'denied') =>
+          service.reviewItem({
+            companyId: 'company-1',
+            itemId: requestId,
+            kind: 'authority-request',
+            decision,
+            operatorId: 'operator-7',
+          }),
+      };
+    }
+
+    it('is approved once, however often it is pressed', async () => {
+      const { decide, permissions } = ask();
+      const both = await Promise.allSettled([decide('approved'), decide('approved')]);
+      expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(permissions()).toBe(1);
+    });
+
+    it('keeps the first of two different answers', async () => {
+      const { decide, permissions, status } = ask();
+      await Promise.allSettled([decide('denied'), decide('approved')]);
+      expect(status()).toBe('denied');
+      expect(permissions()).toBe(0);
+    });
+
+    it.each([
+      ['the answer', 'BEFORE UPDATE ON authority_requests'],
+      ['the permission', 'BEFORE INSERT ON authority_grants'],
+    ])('still waits, and gives nothing, when %s cannot be saved', async (_name, moment) => {
+      const { decide, permissions, status } = ask();
+      ctx.raw.run(`CREATE TRIGGER full ${moment} BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+      await expect(decide('approved')).rejects.toThrow('disk full');
+      ctx.raw.run('DROP TRIGGER full');
+      expect(status()).toBe('pending');
+      expect(permissions()).toBe(0);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

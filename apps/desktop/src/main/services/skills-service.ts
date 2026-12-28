@@ -8,12 +8,14 @@ import {
 } from '@team-x/shared-types';
 
 import { parseRecord } from '../db/json-columns.js';
-import type {
-  AuthorityRepo,
-  ExtensionRow,
-  ExtensionsRepo,
-  SkillAssignmentRow,
-  SkillAssignmentsRepo,
+import {
+  type AuthorityRepo,
+  type ExtensionRow,
+  type ExtensionsRepo,
+  type SkillAssignmentRow,
+  type SkillAssignmentsRepo,
+  isInUse,
+  skillsAssignedTo,
 } from '../db/repos/extensions.js';
 
 import { createPublicFetch } from './public-fetch.js';
@@ -330,29 +332,14 @@ export function createSkillsService(deps: SkillsServiceDeps): SkillsService {
     },
 
     async materializePromptBundle({ companyId, employeeId }) {
-      const skillExtensions = deps.extensionsRepo
-        .listSkillsByCompany(companyId)
-        .filter((extension) => extension.enabled && extension.trustState === 'trusted');
+      const skillExtensions = deps.extensionsRepo.listSkillsByCompany(companyId).filter(isInUse);
       if (skillExtensions.length === 0) return '';
 
-      const assignments = deps.skillAssignmentsRepo.listByCompany(companyId);
-      const workspaceAssignments = new Map(
-        assignments
-          .filter((assignment) => assignment.employeeId === null)
-          .map((assignment) => [assignment.extensionId, assignment]),
+      const isAssigned = skillsAssignedTo(
+        employeeId,
+        deps.skillAssignmentsRepo.listByCompany(companyId),
       );
-      const employeeAssignments = new Map(
-        assignments
-          .filter((assignment) => assignment.employeeId === employeeId)
-          .map((assignment) => [assignment.extensionId, assignment]),
-      );
-
-      const activeSkills = skillExtensions.filter((extension) => {
-        const employeeOverride = employeeAssignments.get(extension.id);
-        if (employeeOverride) return employeeOverride.enabled;
-        const workspaceDefault = workspaceAssignments.get(extension.id);
-        return workspaceDefault?.enabled ?? false;
-      });
+      const activeSkills = skillExtensions.filter(({ id }) => isAssigned(id));
 
       const chunks: string[] = [];
       for (const extension of activeSkills) {

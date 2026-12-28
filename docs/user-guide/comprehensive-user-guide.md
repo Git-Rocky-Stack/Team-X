@@ -3818,6 +3818,15 @@ Safe and Standard keep web pages closed. **Open web pages** allows them. With no
 
 Off wins over everything else, including a permission given to the CEO by name, and it affects nobody but the CEO. Turn it off when the CEO should only plan, decide and delegate. A change counts from the CEO's next turn, and is written to the audit log. The CEO still cannot write files with the file tools: their role hands that work to the team. Commands can change files, so leave the switch off if the CEO must not change anything.
 
+**What you approve for an extension** comes on top of the level, and closes nothing else:
+
+- It counts for every employee who uses the extension, with all tools: a skill that may use the shell gives the shell to everyone who uses the skill
+- It counts only while the extension is on
+- It never lifts what a role denies or what you denied, and opens nothing inside a folder you closed
+- It opens the folder the request names. If that folder is a link, it does not open what the link leads to
+
+Only a level, a role, or a permission you set by hand is a limit. After v3.6.0 this is new: before, one approved tool or folder closed all others to every employee. If you relied on that, choose **Safe** or **Standard**, or allow folders by name.
+
 **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
 
 **Folder limits** count for every path in a call, also through a link or another spelling of the same folder. In a call to an MCP server, a relative path is refused, because it could lead anywhere. A network share such as `\\server\team` is refused until a limit allows it by name. Folder limits do not reach inside shell commands: an employee who has the shell can name any path in one, so keep the shell from anyone who must not see a folder.
@@ -3929,13 +3938,13 @@ Open **Settings → App → Performance**:
 
 ### Permissions
 
-**Permissions** control what extensions may do in this workspace.
+**Permissions** control what employees may do in this workspace, with the tools of extensions and with Team-X's own.
 
 **Set Permissions:**
 1. Open **Settings → Extensions → Extension permissions**
 2. Choose **Safe**, **Standard** or **Advanced**
 3. Decide whether the **CEO may run shell commands**. This is on until you turn it off
-4. Use **Allow another folder** to let extensions use a folder
+4. Use **Allow another folder** to let employees use a folder. The first folder you allow closes all others
 
 What each level allows is in [Authority Grants](#authority-grants).
 

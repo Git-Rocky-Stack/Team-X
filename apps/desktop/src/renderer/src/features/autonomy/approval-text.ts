@@ -52,16 +52,19 @@ function describeAuthority(item: ApprovalItem, names: ApprovalNames): ApprovalTe
   const extension = names.extensions.get(extensionId) ?? 'An extension';
   const resource = text(payload.resourceId);
   const isPath = payload.resourceKind === 'path';
+  const named = resource ? humanize(resource).toLowerCase() : 'a capability';
+  const capability = resource === '*' ? 'every capability' : named;
   return {
     title: isPath
       ? `${extension} asks to use a folder or file`
-      : `${extension} asks for ${resource ? humanize(resource).toLowerCase() : 'a capability'}`,
+      : `${extension} asks for ${capability}`,
     reason: text(payload.reason),
     facts: [
       { label: isPath ? 'Path' : 'Capability', value: resource || 'Not given' },
       ...(text(payload.requestedPermission)
         ? [{ label: 'Permission', value: humanize(text(payload.requestedPermission)) }]
         : []),
+      { label: 'Counts for', value: 'Everyone who uses this skill' },
     ],
   };
 }

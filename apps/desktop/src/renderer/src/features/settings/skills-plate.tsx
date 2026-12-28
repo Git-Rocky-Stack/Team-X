@@ -77,7 +77,7 @@ export function SkillsPlate({ companyId }: { companyId: string }) {
 const LIST = new Intl.ListFormat('en', { type: 'conjunction' });
 
 function whatItAsksFor({ requestedCapabilities, requestedPaths }: ExtensionSummary): string {
-  const tools = requestedCapabilities.map((name) => (name === '*' ? 'every tool' : name));
+  const tools = requestedCapabilities.map((name) => (name === '*' ? 'every capability' : name));
   const all = [...tools, ...requestedPaths];
   return all.length > 0 ? `Asks for ${LIST.format(all)}.` : 'Asks for no permissions.';
 }

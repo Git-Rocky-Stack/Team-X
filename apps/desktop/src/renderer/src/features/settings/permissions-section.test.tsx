@@ -269,6 +269,35 @@ describe('PermissionsSection list', () => {
     expect(await row(container, 'g2')).toHaveTextContent('for a removed extension');
   });
 
+  it('says that what an extension was allowed counts while it is on', async () => {
+    grants = [
+      grant('g1', { scopeKind: 'extension', scopeId: 'ext-1', resourceId: 'shell' }),
+      grant('g2', {
+        scopeKind: 'extension',
+        scopeId: 'ext-1',
+        resourceId: 'network',
+        permission: 'deny',
+      }),
+    ];
+    const { container } = renderSection();
+    await waitFor(async () =>
+      expect(await row(container, 'g1')).toHaveTextContent('for Release Notes, while it is on'),
+    );
+    expect(await row(container, 'g2')).not.toHaveTextContent('while it is on');
+  });
+
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'shows a permission that a skill named %s as it is',
+    async (resourceId) => {
+      grants = [grant('g1', { scopeKind: 'extension', scopeId: 'ext-1', resourceId })];
+      const { container } = renderSection();
+      expect(await row(container, 'g1')).toHaveTextContent(resourceId);
+      expect(
+        within(await row(container, 'g1')).getByRole('button', { name: 'Remove' }),
+      ).toBeVisible();
+    },
+  );
+
   it('removes a permission only on the second press', async () => {
     grants = [grant('g1', { resourceId: 'shell' })];
     const { container } = renderSection();
@@ -341,6 +370,13 @@ describe('PermissionsSection after a change of workspace', () => {
 });
 
 describe('PermissionsSection without permissions to show', () => {
+  it('says that the first folder closes the others', async () => {
+    renderSection();
+    expect(await screen.findByLabelText('Allow another folder')).toHaveAccessibleDescription(
+      /^The first folder you allow closes all others\./,
+    );
+  });
+
   it('says that employees always have a work folder of their own', async () => {
     renderSection();
     expect(await screen.findByLabelText('Allow another folder')).toHaveAccessibleDescription(

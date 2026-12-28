@@ -48,18 +48,18 @@ const PERMISSION: Record<AuthorityPermission, { label: string; tone: LampTone }>
   deny: { label: 'Denied', tone: 'fault' },
 };
 
-const RESOURCE_NAMES: Record<string, string> = {
-  '*': 'Every capability',
-  'filesystem.read': 'Read files',
-  'filesystem.write': 'Write files',
-  shell: 'Run shell commands',
-  [CEO_SHELL_CAPABILITY]: 'Run shell commands as CEO',
-  network: 'Open web pages',
-  'vault.search': 'Search the vault',
-  '{{documents}}': 'Documents',
-  '{{desktop}}': 'Desktop',
-  '{{downloads}}': 'Downloads',
-};
+const RESOURCE_NAMES: ReadonlyMap<string, string> = new Map([
+  ['*', 'Every capability'],
+  ['filesystem.read', 'Read files'],
+  ['filesystem.write', 'Write files'],
+  ['shell', 'Run shell commands'],
+  [CEO_SHELL_CAPABILITY, 'Run shell commands as CEO'],
+  ['network', 'Open web pages'],
+  ['vault.search', 'Search the vault'],
+  ['{{documents}}', 'Documents'],
+  ['{{desktop}}', 'Desktop'],
+  ['{{downloads}}', 'Downloads'],
+]);
 
 export function PermissionsSection() {
   const companyId = useAppStore((state) => state.companyId);
@@ -157,10 +157,10 @@ function GrantsPlate({ companyId }: { companyId: string }) {
     if (grant.scopeKind === 'company') return 'the whole workspace';
     const isEmployee = grant.scopeKind === 'employee';
     const named = isEmployee ? employees : extensions;
-    return (
-      named.find((entry) => entry.id === grant.scopeId)?.name ??
-      (isEmployee ? 'a former employee' : 'a removed extension')
-    );
+    const name = named.find((entry) => entry.id === grant.scopeId)?.name;
+    if (!name) return isEmployee ? 'a former employee' : 'a removed extension';
+    // What it was denied counts always.
+    return isEmployee || grant.permission !== 'allow' ? name : `${name}, while it is on`;
   }
 
   return (
@@ -179,7 +179,7 @@ function GrantsPlate({ companyId }: { companyId: string }) {
               {grants.map((grant) => (
                 <SettingRow
                   key={grant.id}
-                  label={RESOURCE_NAMES[grant.resourceId] ?? grant.resourceId}
+                  label={RESOURCE_NAMES.get(grant.resourceId) ?? grant.resourceId}
                   hint={`${grant.resourceKind === 'path' ? 'Folder' : 'Capability'} for ${scopeName(grant)}`}
                   data-authority-grant={grant.id}
                 >
@@ -233,7 +233,7 @@ function AddFolderForm({ companyId }: { companyId: string }) {
       <Field
         label="Allow another folder"
         htmlFor="permission-folder"
-        hint="Every employee also has a private work folder of their own, which is always open to them."
+        hint="The first folder you allow closes all others. Every employee also has a private work folder of their own, which is always open to them."
       >
         <div className="flex items-center gap-2">
           <Input

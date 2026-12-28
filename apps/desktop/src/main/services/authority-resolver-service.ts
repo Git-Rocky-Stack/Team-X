@@ -58,8 +58,9 @@ export interface AuthorityResolverService {
   evaluatePath(companyId: string, employeeId: string, candidatePath: string): PathAuthorityDecision;
   /**
    * Whether an employee's tools may touch a path. Without folder permissions any
-   * path is open. Allowing one folder closes the rest. A limit also holds for the
-   * folder it leads to through a link, and for a path that reaches it through one.
+   * path is open. Allowing one folder closes the rest, unless only extensions were
+   * allowed theirs. A limit also holds for the folder it leads to through a link, and
+   * for a path that reaches it through one.
    */
   isPathAllowed(companyId: string, employeeId: string, candidatePath: string): Promise<boolean>;
 }
@@ -89,6 +90,18 @@ const PRECEDENCE: Record<ResolverSourceKind, number> = {
   employee: 3,
   'hard-deny': 4,
 };
+const BELOW_ALL = -1;
+
+/**
+ * What an extension was allowed comes on top of what people and roles decided. It
+ * closes nothing else, and every other rule about the same thing goes before it.
+ */
+function isExtra({
+  sourceKind,
+  permission,
+}: Pick<EffectiveAuthorityEntry, 'sourceKind' | 'permission'>): boolean {
+  return sourceKind === 'extension' && permission === 'allow';
+}
 
 const PERMISSION_WEIGHT: Record<AuthorityGrant['permission'], number> = {
   allow: 0,
@@ -189,6 +202,7 @@ function pathGrantMatches(grantPath: string, candidatePath: string): boolean {
 }
 
 function compareMatchedPathEntries(a: MatchedPathEntry, b: MatchedPathEntry): number {
+  if (isExtra(a.entry) !== isExtra(b.entry)) return isExtra(a.entry) ? 1 : -1;
   if (a.normalizedGrantPath.length !== b.normalizedGrantPath.length) {
     return b.normalizedGrantPath.length - a.normalizedGrantPath.length;
   }
@@ -203,7 +217,7 @@ export function createAuthorityResolverService(
   const hardDeniedCapabilities = Array.from(new Set(deps.hardDeniedCapabilities ?? []));
   const hardDeniedPaths = Array.from(new Set(deps.hardDeniedPaths ?? []));
 
-  /** The rules in force, and the kinds of thing some rule allows by name. */
+  /** The rules in force, and the kinds of thing a person or a role allows by name. */
   function resolveRules(
     companyId: string,
     employeeId: string,
@@ -225,8 +239,11 @@ export function createAuthorityResolverService(
 
     function apply(entry: EffectiveAuthorityEntry) {
       const key = `${entry.resourceKind}:${entry.resourceId}`;
-      const layered: LayeredEntry = { ...entry, precedence: PRECEDENCE[entry.sourceKind] };
-      if (entry.permission === 'allow') allowedByName.add(entry.resourceKind);
+      const layered: LayeredEntry = {
+        ...entry,
+        precedence: isExtra(entry) ? BELOW_ALL : PRECEDENCE[entry.sourceKind],
+      };
+      if (entry.permission === 'allow' && !isExtra(entry)) allowedByName.add(entry.resourceKind);
       const existing = effective.get(key);
       if (!existing || overrides(layered, existing)) effective.set(key, layered);
     }
@@ -317,7 +334,8 @@ export function createAuthorityResolverService(
       companyId,
       employeeId,
       entries,
-      toolsAllowed: Array.from(allowlist).sort(),
+      // Only extensions were allowed something, so nobody set a limit.
+      toolsAllowed: allowedByName.has('capability') ? Array.from(allowlist).sort() : [],
       toolsDenied: Array.from(denylist).sort(),
     };
     return { snapshot, allowedByName };
@@ -338,13 +356,15 @@ export function createAuthorityResolverService(
   function matchPath(
     entries: readonly EffectiveAuthorityEntry[],
     candidatePath: string,
-    namesOf: (folder: string) => readonly string[] = (folder) => [folder],
+    namesOf: (folder: string, entry: EffectiveAuthorityEntry) => readonly string[] = (folder) => [
+      folder,
+    ],
   ): PathAuthorityDecision {
     const normalizedPath = normalizeAuthorityPath(candidatePath);
     const matches = entries
       .filter((entry) => entry.resourceKind === 'path')
       .flatMap((entry) =>
-        namesOf(expandKnownFolder(entry.resourceId)).map(
+        namesOf(expandKnownFolder(entry.resourceId), entry).map(
           (name): MatchedPathEntry => ({
             entry,
             normalizedGrantPath: normalizeAuthorityPath(name),
@@ -385,7 +405,7 @@ export function createAuthorityResolverService(
   ): Promise<boolean> {
     const { snapshot, allowedByName } = resolveRules(companyId, employeeId);
     const limits = snapshot.entries.filter((entry) => entry.resourceKind === 'path');
-    if (limits.length === 0) return true;
+    if (limits.every(isExtra)) return true;
     const candidate = withoutDevicePrefix(candidatePath.trim());
     // A relative path could be anywhere, a denied folder included.
     if (!posix.isAbsolute(candidate) && !pathWin32.isAbsolute(candidate)) return false;
@@ -397,7 +417,10 @@ export function createAuthorityResolverService(
       await Promise.all(folders.map(async (f) => [f, await namesOfPath(f)] as const)),
     );
     return (await namesOfPath(candidate)).every((path) => {
-      const { permission } = matchPath(limits, path, (folder) => names.get(folder) ?? [folder]);
+      // Somebody approved the folder an extension named, not another one behind a link.
+      const { permission } = matchPath(limits, path, (folder, entry) =>
+        isExtra(entry) ? [folder] : (names.get(folder) ?? [folder]),
+      );
       if (permission !== 'inherit') return permission === 'allow';
       // A share can lead to any folder, on this computer too, so only a rule that names it opens it.
       return !allowedByName.has('path') && !isShare(path);
