@@ -2,8 +2,10 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 
+import { CEO_ROLE_ID, SAFE_LEVEL_GRANTS } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAuthorityResolverService } from '../services/authority-resolver-service.js';
 import type { ToolAccess } from '../services/tool-permissions.js';
 
 import { type ExecutionToolDeps, buildExecutionTools } from './execution-tools.js';
@@ -355,6 +357,52 @@ describe('the rules an employee works under', () => {
       });
     }
     expect(await readFile(join(tempDir, 'plan.md'), 'utf-8')).toBe('v1');
+  });
+
+  describe('on the Safe level', () => {
+    function onSafe(roleId: string, toolsAllowed: string[]): Partial<ToolAccess> {
+      const { toolsAllowed: allowed, toolsDenied: denied } = createAuthorityResolverService({
+        employeesRepo: {
+          getById: (id) => ({
+            id,
+            companyId: 'co-1',
+            roleId,
+            toolsAllowedJson: JSON.stringify(toolsAllowed),
+            toolsDeniedJson: '[]',
+          }),
+        },
+        authorityRepo: {
+          listForEmployee: () =>
+            SAFE_LEVEL_GRANTS.map((grant) => ({
+              ...grant,
+              id: grant.resourceId,
+              scopeKind: 'company' as const,
+              scopeId: 'co-1',
+              permission: 'allow' as const,
+              metadataJson: null,
+              createdAt: 1,
+              updatedAt: 1,
+            })),
+        },
+      }).resolveEmployee('co-1', 'emp-iris');
+      return { allowed, denied };
+    }
+
+    // The words of the level: "May read Documents. No shell, no writing."
+    it('offers only the file tool, and that does not write', async () => {
+      const rules = onSafe('frontend-engineer', []);
+      expect(names(rules)).toEqual(['filesystem']);
+      await expect(
+        use(buildTools(rules), 'filesystem', { operation: 'write', path: 'a.md', content: 'x' }),
+      ).resolves.toMatchObject({
+        success: false,
+        error: expect.stringContaining('not allowed'),
+      });
+    });
+
+    it('leaves web pages to the CEO, whose role allows them', () => {
+      expect(names(onSafe(CEO_ROLE_ID, ['browse', 'context7']))).toEqual(['filesystem', 'browse']);
+    });
   });
 
   it('neither offers nor runs browse under Local Only', async () => {

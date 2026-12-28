@@ -763,7 +763,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'terms',
         items: [
-          { term: 'Safe', text: 'Reads Documents and searches the vault. No shell, no writing.' },
+          { term: 'Safe', text: 'May read Documents. No shell, no writing.' },
           {
             term: 'Standard',
             text: 'Reads and writes in Documents, Desktop and Downloads, and runs shell commands.',

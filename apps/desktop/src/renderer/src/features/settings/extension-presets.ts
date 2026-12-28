@@ -19,7 +19,7 @@ export const EXTENSION_PRESETS: Record<
 > = {
   safe: {
     label: 'Safe',
-    hint: 'Reads Documents and searches the vault. No shell, no writing.',
+    hint: 'May read Documents. No shell, no writing.',
     grants: SAFE_LEVEL_GRANTS,
   },
   standard: {

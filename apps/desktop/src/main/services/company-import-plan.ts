@@ -181,7 +181,7 @@ export function buildImportPlan(input: {
     action: 'create',
     label: 'Start on the Safe level',
     detail:
-      'Employees may read Documents and search the vault, whatever the package allows. Change this in Settings, under Extensions, in Extension permissions.',
+      'Employees may read Documents, whatever the package allows. Change this in Settings, under Extensions, in Extension permissions.',
   });
 
   items.push({

@@ -116,7 +116,7 @@ function PermissionPlates({ companyId }: { companyId: string }) {
                 <SwitchSetting
                   id="permission-web-pages"
                   label="Open web pages"
-                  hint={`${EXTENSION_PRESETS[preset].label} does not include this. Pages on this computer and your network stay closed.`}
+                  hint={`${EXTENSION_PRESETS[preset].label} gives web pages only to the CEO, whose role allows them. Pages on this computer and your network stay closed.`}
                   value={
                     allowWebPages.isPending
                       ? allowWebPages.variables

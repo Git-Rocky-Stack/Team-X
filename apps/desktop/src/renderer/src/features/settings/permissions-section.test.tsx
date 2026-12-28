@@ -156,6 +156,16 @@ describe('PermissionsSection web pages', () => {
     expect(screen.getByRole('radio', { name: 'Safe' })).toBeChecked();
   });
 
+  it.each(['safe', 'standard'] as const)('says who has them on %s all the same', async (level) => {
+    grants = preset(level);
+    renderSection();
+    expect(
+      await screen.findByText(
+        `${EXTENSION_PRESETS[level].label} gives web pages only to the CEO, whose role allows them. Pages on this computer and your network stay closed.`,
+      ),
+    ).toBeVisible();
+  });
+
   it('takes every copy of that permission away again, and no one else’s', async () => {
     grants = [
       ...preset('standard'),

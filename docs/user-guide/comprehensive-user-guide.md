@@ -3803,11 +3803,11 @@ Add a `sha256` to an entry to accept only that exact file. The server is then re
 
 | Level | Allows |
 |-------|--------|
-| **Safe** | Read Documents, search the vault |
-| **Standard** | Read and write in Documents, Desktop and Downloads, run shell commands, search the vault |
+| **Safe** | Read Documents |
+| **Standard** | Read and write in Documents, Desktop and Downloads, run shell commands |
 | **Advanced** | Everything, in any folder until you allow one |
 
-Safe and Standard keep web pages closed. **Open web pages** allows them. With no level chosen, employees have what their role gives them.
+Safe and Standard keep web pages closed, except for the CEO, whose role allows them. **Open web pages** opens them to everyone. With no level chosen, employees have what their role gives them.
 
 **CEO may run shell commands** is on in every workspace. It decides whether the CEO has the shell and git, so they can check a build or read a log for themselves:
 
