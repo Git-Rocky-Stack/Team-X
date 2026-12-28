@@ -68,7 +68,7 @@ let got: Array<{ path: string; body: string }>;
 /** The parts of the next replies of the model. After these it says REPLY. */
 let replies: ReplyPart[][];
 /** Set by a test that wants /api/show to answer in its own way. */
-let show: ((model: string) => { status: number; body: string }) | null;
+let show: ((model: string) => { status: number; body: string; hangsUp?: true }) | null;
 
 /** The requests that carry work: all but the questions about the models themselves. */
 const sent = () => got.filter(({ path }) => path !== '/api/show' && path !== '/api/tags');
@@ -90,6 +90,11 @@ beforeAll(async () => {
         const { model } = JSON.parse(body) as { model: string };
         if (show) {
           const answer = show(model);
+          if (answer.hangsUp) {
+            res.writeHead(answer.status, { 'content-length': '500' });
+            res.write(answer.body, () => res.destroy());
+            return;
+          }
           res.writeHead(answer.status, { 'content-type': 'application/json' }).end(answer.body);
         } else if (SHOWN[model]) json(200, SHOWN[model]);
         else json(404, { error: `model '${model}' not found` });
@@ -584,6 +589,16 @@ describe('Local Only and the server that Ollama runs on', () => {
       'Could not reach Ollama at http://box.lan:11434: getaddrinfo ENOTFOUND box.lan. Check the address, and that the server is running, then try again.',
     );
     expect(tries).toHaveBeenCalledTimes(3);
+  }, 20_000);
+
+  it('names the server that hangs up in the middle of its answer', async () => {
+    show = () => ({ status: 200, body: '{"details":', hangsUp: true });
+    const told = await chat();
+    expect(told).toBe(
+      `Could not reach Ollama at ${new URL(address).origin}: other side closed. Check the address, and that the server is running, then try again.`,
+    );
+    expect(sent()).toEqual([]);
+    expect(got).toHaveLength(3);
   }, 20_000);
 
   it('shows the error of a server that cannot answer now, and no way around the limit', async () => {
