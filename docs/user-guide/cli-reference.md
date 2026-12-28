@@ -31,7 +31,7 @@ One command does one thing. "Create a ticket and assign it to Alex" is not two c
 
 ## Everything else
 
-Anything that is not one of the fourteen goes to an agent. It can look up employees, tickets, projects, meetings, files and events, and it can break a project into tickets, hand work to an employee and review a deliverable. A request that looks like it will change something asks for confirmation first.
+Anything that is not one of the fourteen goes to an agent. It can look up employees, tickets, projects, meetings, files and events, and it can propose how to split a project, ask to hand work to an employee and review a deliverable, which can reopen a finished ticket. Work it wants to hand out waits in **Autonomy > Approvals**. Some requests ask for confirmation first: the phrases are listed in [Task Planner](task-planner.md#write-side-gate).
 
 It cannot change settings, budgets, runtimes, routines or approvals. Use **Autonomy** and **Settings** for those.
 

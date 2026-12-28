@@ -1171,14 +1171,16 @@ When troubleshooting, use multiple subviews together:
 
 ### Write-Side Agentic Runs
 
-**Triggered by:** `complex_request` with write-side keywords (decompose, delegate, create tickets, assign owners, review, approve)
+**Triggered by:** `complex_request` with one of the phrases below, or any task that the Copilot suggested
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │ Confirm write-side agentic run                       Needs you   │
 │                                                                  │
-│ Decompose the frontend redesign into tickets                     │
+│ This request may create tickets, delegate tasks, or modify       │
+│ project state. The agentic loop will run write-side tools to     │
+│ fulfill: "decompose the frontend redesign into tickets"          │
 │                                                                  │
 │ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
@@ -1186,8 +1188,9 @@ When troubleshooting, use multiple subviews together:
 
 **Why it exists:** Write-side actions modify company state. Explicit confirmation prevents accidental ticket creation or delegation.
 
-**Write-side keywords detected:**
-- decompose / delegate / create tickets / assign owners / review / approve
+**Phrases that ask first:**
+- decompose / delegate / break down / split into / create ticket / file ticket / assign ticket / plan task / review deliverable
+- The words must stand next to each other: "create a ticket" does not ask. A subtask the run delegates waits in **Autonomy > Approvals** in every case
 
 **See also:** [Task Planner documentation](task-planner.md) for write-side tool details.
 

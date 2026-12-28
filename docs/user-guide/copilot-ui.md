@@ -101,8 +101,9 @@ agent. There is no button to hire, fire, promote, assign, close, reopen or end
 anything, and none to call a meeting, because a meeting holds up all other work.
 
 - **A task for the agent** always asks first, in the insight itself, with
-  **Cancel** and **Confirm**. A model wrote the task, and the agent can create
-  tickets and hand out work. Nothing happens until you confirm.
+  **Cancel** and **Confirm**. A model wrote the task, and the agent that gets it
+  can reopen a finished ticket. New tickets and work for the team it can only ask
+  for, in **Autonomy > Approvals**. Nothing happens until you confirm.
 - **The other actions** run when you press the button, and the insight says what
   was done. A suggested view opens, and the drawer closes.
 

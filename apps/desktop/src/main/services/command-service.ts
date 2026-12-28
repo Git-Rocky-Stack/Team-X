@@ -360,13 +360,12 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
       // Gate 2.5 — write-side agentic runs require confirmation (M32 T5).
       // complex_request with write-side keywords (decompose, delegate,
       // create tickets, review) gets a confirmation gate before the loop
-      // dispatches. skipConfirmation is an M33 Copilot escape hatch.
+      // dispatches.
       // A task the Copilot suggested always asks: a model wrote it, and
       // the keywords miss "create a ticket".
       if (
         req.intent === 'complex_request' &&
         req.confirmed !== true &&
-        req.skipConfirmation !== true &&
         (actorId === 'copilot' || isWriteSideRequest(rawText))
       ) {
         return {

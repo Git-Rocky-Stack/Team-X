@@ -1,8 +1,8 @@
 # Task Planner
 
-The Task Planner is Team-X's write-side agentic surface. M31 gave the agentic loop six read-only query tools; it could observe your company state and ground answers in real data. M32 swaps that read-only registry for a **write-side set**: three tools that decompose a project into a tree of subtasks, delegate each subtask to the best-fit employee using a deterministic workload-scoring function, and review deliverables once tickets are closed. Same loop scheduler. Same `system-agent` seat. Same step-log palette UI. Different tools, real writes, an extra confirmation gate.
+The Task Planner is Team-X's write-side agentic surface. M31 gave the agentic loop six read-only query tools; it could observe your company state and ground answers in real data. M32 adds a **write-side set** to them: three tools that decompose a project into a tree of subtasks, delegate each subtask to the best-fit employee using a deterministic workload-scoring function, and review deliverables once tickets are closed. Same loop scheduler. Same `system-agent` seat. Same step-log palette UI. More tools, and an extra confirmation gate.
 
-You don't trigger the planner directly. You ask the palette a write-shaped question (*"decompose the Q2 launch into tickets and assign owners"*, *"delegate the auth-rewrite subtask to whoever has bandwidth"*, *"review the design system audit and mark it approved"*) and the classifier routes to the agentic loop. The palette detects the write-side keywords and asks you to confirm before any ticket is created or any work is delegated.
+You don't trigger the planner directly. You ask the palette a write-shaped question (*"decompose the Q2 launch into tickets and assign owners"*, *"delegate the auth-rewrite subtask to whoever has bandwidth"*, *"review the design system audit and mark it approved"*) and the classifier routes to the agentic loop. When your request has one of the phrases listed under [Write-side gate](#write-side-gate), you are asked to confirm before the run starts; the first two of these three have one. Whatever the words were, a delegated subtask waits in **Autonomy > Approvals** until you approve it.
 
 ## Overview
 
@@ -10,17 +10,17 @@ You don't trigger the planner directly. You ask the palette a write-shaped quest
 - **You decide who may plan**: every employee has the three tools, but `decompose_project` refuses anyone below the level in **Who may plan** (Management by default). The system-agent, which runs `complex_request` for you, may always plan. The check is code, not a line in the prompt
 - **Nothing is delegated behind your back**: `delegate_subtask` puts a request in **Autonomy > Approvals**. The ticket is created, and the employee starts, when you approve it
 - **Deterministic workload scoring**: `delegate_subtask` picks an assignee with a four-term scoring function (role-fit, load, availability, past performance) with locked weights. No LLM call, no non-determinism, fully auditable
-- **Confirmation gates**: the palette asks you to confirm write-side runs, under an amber **Needs you** lamp. Destructive structured commands like `fire_employee` ask too, with a red **Confirm** button. You see the rephrased intent and can Cancel before any write fires
+- **Confirmation gates**: the palette asks you to confirm a run when your request has one of a few phrases, under an amber **Needs you** lamp. Destructive structured commands like `fire_employee` ask too, with a red **Confirm** button. You see your request and can Cancel before any write fires
 - **Six new event types** on the append-only `events` bus (`plan.proposed`, `task.delegation_pending`, `task.delegated`, `task.escalated`, `review.requested`, `review.completed`) plus three new step-card kinds in the palette (`ticket_created`, `delegation_made`, `review_pending`)
 - **File deliverables fit the same review loop**: employees can create `txt`, `md`, `csv`, `json`, `html`, `docx`, `xlsx`, and `pptx` files from assigned work; vault-backed outputs appear in Files and Artifacts before review
 - **Honors every existing invariant**: provider router is the only LLM touch-point, orchestrator is the only scheduler, append-only event stream, zero phone-home, OS keychain for secrets
 
 ## When the Planner Triggers
 
-The classifier routes to the agentic loop on the same `complex_request` path M31 documented. The Task Planner is what runs *inside* that loop when:
+The classifier routes to the agentic loop on the same `complex_request` path M31 documented. Every run on that path has the planner tools beside the reading ones, and the model decides which it calls. The words of your request do not change that. Two things are checked in code:
 
-1. The actor may plan: their level is at or above **Who may plan**. The hidden `system-agent` always may
-2. The user's prompt contains **write-side keywords**: *decompose*, *delegate*, *create tickets*, *assign owners*, *review*, *approve*. The palette detects these client-side and asks you to confirm before dispatching
+1. **May the actor plan?** `decompose_project` refuses anyone below **Who may plan**. The hidden `system-agent` always may
+2. **Are you asked first?** The main process looks for the phrases listed under [Write-side gate](#write-side-gate) and asks you to confirm before it starts the run
 
 The loop itself is the same `createAgenticLoop` factory M31 ships. The only difference is the tool set the composition root injects when it builds the registry per run.
 
@@ -28,12 +28,12 @@ The loop itself is the same `createAgenticLoop` factory M31 ships. The only diff
 |----------------|-------|------|
 | "Decompose the Q2 launch project into tickets" | Agentic loop with planner tools | Write-side confirmation |
 | "Delegate the login bug to whoever has the lowest open-ticket count" | Agentic loop with planner tools | Write-side confirmation |
-| "Review the design system audit and approve it" | Agentic loop with planner tools | Write-side confirmation |
-| "Why is the frontend team behind?" | Agentic loop with read-only tools (M31) | None (read-only) |
+| "Review the design system audit and approve it" | Agentic loop with planner tools | None: no phrase from the list |
+| "Why is the frontend team behind?" | Agentic loop with planner tools | None: no phrase from the list |
 | "Fire Sarah Chen" | Structured (`fire_employee`) | Destructive confirmation, with a red **Confirm** |
 | "Hire a senior backend engineer" | Structured (`hire_employee`) | None |
 
-The two gates are intentionally different. The write-side gate says that the run will write to your org. The destructive gate says that the action destroys or ends something, and its **Confirm** button is red. Neither bypasses the other.
+The two gates are intentionally different. The write-side gate says that the run may write to your org. The destructive gate says that the action destroys or ends something, and its **Confirm** button is red. Neither bypasses the other.
 
 ## Reading the Step Log
 
@@ -116,13 +116,20 @@ The palette has two confirmation gates. Both render before any write fires.
 
 ### Write-side gate
 
-Triggered when the classifier returns `complex_request` and the prompt contains write-side keywords (case-insensitive regex over the verbs *decompose*, *delegate*, *create tickets*, *assign owners*, *review*). The palette shows:
+Triggered when the classifier returns `complex_request` and your request has one of these phrases, in capitals or not:
 
-- The rephrased intent (e.g. *"Confirm write-side agentic run: decompose the frontend redesign into tickets"*)
+- *decompose* or *delegate*, in any form
+- *break down* or *split into*
+- *create ticket*, *file ticket*, or *assign ticket*, also as *assign the ticket* and in the plural
+- *plan task* or *review deliverable*, also in the plural
+
+The words must stand next to each other: *create a ticket* is not on the list. A task that the Copilot suggested always asks, whatever its words are. The palette shows:
+
+- *Confirm write-side agentic run*, and your request in quotes, cut after 120 characters
 - A Cancel button (clears the command, no write fires)
 - A Confirm button (dispatches the loop with `confirmed: true`)
 
-The gate is bypass-able only via the `skipConfirmation: true` flag on `command.execute`, currently used only by M33 Copilot's pre-approved actions. Manual palette use never sets this flag.
+There is no way around this question: once it is asked, the run starts only when you press **Confirm**.
 
 ### Destructive gate
 
@@ -158,7 +165,7 @@ Open **Autonomy > Approvals** to decide. Each approval creates the ticket and st
 
 ## Troubleshooting
 
-**"The confirmation never appeared; my prompt went straight through."** The keyword heuristic in `command-service.ts` only catches phrases containing one of the locked write-side verbs (*decompose*, *delegate*, *create tickets*, *assign owners*, *review*). A free-form complex request that *implies* writes ("clear all the open auth tickets") will not trigger the write-side gate; it routes to the M31 read-side loop. If you want a hard gate on every complex_request, file an issue and we'll widen the heuristic. The destructive structured intents (`fire`, `close`, `end-meeting`, `promote`) still get the red gate.
+**"The confirmation never appeared; my prompt went straight through."** The question comes only for the phrases listed under [Write-side gate](#write-side-gate). A request that *implies* writes ("clear all the open auth tickets") has none of them, so the run starts at once, with the same tools. It still cannot create a ticket or start an employee by itself: a delegated subtask waits in **Autonomy > Approvals**. It can reopen a finished ticket when it rejects the work. If you want a question before every run, file an issue. The destructive structured intents (`fire`, `close`, `end-meeting`, `promote`) still get the red gate.
 
 **"`decompose_project` proposed only 3 subtasks even though I asked for 10."** The `planner_max_tickets` setting is a *cap*, not a target. The LLM proposes whatever subtask count it judges appropriate; the cap only kicks in if it tries to exceed the limit. If you want larger decompositions, give the prompt more concrete scope ("decompose into 8-10 leaf subtasks" or "produce a depth-3 plan with subtasks of subtasks").
 

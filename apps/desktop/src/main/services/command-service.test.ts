@@ -1149,7 +1149,8 @@ describe('M32 T5 — write-side confirmation gate', () => {
     expect(loopStart).toHaveBeenCalled();
   });
 
-  it('32. complex_request with write-side keyword + skipConfirmation:true bypasses gate', async () => {
+  // This asserted that the flag skipped the question. Only a person's `confirmed` may do that.
+  it('32. no field of the request but confirmed:true gets past the gate', async () => {
     const loopStart = vi.fn(async () => ({ runId: 'r-1', threadId: 'th-1' }));
     const { svc } = buildService({
       handlers: makeHandlers({ agenticLoopStart: loopStart } as Partial<CommandHandlers>),
@@ -1158,11 +1159,12 @@ describe('M32 T5 — write-side confirmation gate', () => {
       baseReq({
         intent: 'complex_request',
         rawText: 'delegate tasks to the engineering team',
-        skipConfirmation: true,
+        // Typed away, but a caller in another process can still send it.
+        ...{ skipConfirmation: true },
       }),
     );
-    expect(result.kind).toBe('ok');
-    expect(loopStart).toHaveBeenCalled();
+    expect(result).toMatchObject({ kind: 'needs_confirmation', gateKind: 'write-side' });
+    expect(loopStart).not.toHaveBeenCalled();
   });
 
   it('33. complex_request without write-side keyword dispatches without gate', async () => {

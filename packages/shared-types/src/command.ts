@@ -130,13 +130,6 @@ export interface IpcExecuteRequest {
   entities: Record<string, string>;
   /** Required-true for destructive intents. Ignored for non-destructive intents. */
   confirmed?: boolean;
-  /**
-   * Bypass confirmation gate entirely (M32 T5 — M33 Copilot prep).
-   * Trusted callers (e.g. Copilot Conversations thread continuation)
-   * set this to skip the write-side gate without surfacing a confirm
-   * dialog. Not exposed in the palette UI — M33 wires it.
-   */
-  skipConfirmation?: boolean;
   companyId: string;
   /** Defaults to 'user' in the service. */
   actorId?: string;

@@ -55,12 +55,6 @@ export interface ExecuteRequest {
   entities: Record<string, string>;
   /** Required-true for destructive intents (fire, close, reopen, end, promote). */
   confirmed?: boolean;
-  /**
-   * Bypass confirmation gate entirely (M32 T5 — M33 Copilot prep).
-   * Trusted callers (Copilot Conversations thread continuation) set
-   * this to skip the write-side gate without a confirm dialog.
-   */
-  skipConfirmation?: boolean;
   companyId: string;
   /** Defaults to 'user' (Rocky). Flows into `command.executed.actorId`. */
   actorId?: string;
