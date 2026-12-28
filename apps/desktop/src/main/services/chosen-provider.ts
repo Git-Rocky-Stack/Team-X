@@ -37,11 +37,14 @@ function unusable(problem: string, remedy: string, place: ChosenPlace) {
 const orAnother = ({ chosenAt }: ChosenPlace) =>
   chosenAt ? `, or choose another provider ${chosenAt}.` : '.';
 
-/** Nobody chose one, and neither of the two that Team-X takes by itself can be used. */
+/**
+ * Nobody chose one, and neither of the two that Team-X takes by itself can be used. One of them
+ * that was removed and added again has another id, so it has to be chosen like any other.
+ */
 export const noProviderReady = () =>
   unusable(
     'No provider is ready',
-    `Choose one ${AS_WORKSPACE_DEFAULT}, or set up Ollama or Anthropic in Settings, Providers.`,
+    `Add one in Settings, Providers, switch it on, and choose it ${AS_WORKSPACE_DEFAULT}.`,
     {},
   );
 

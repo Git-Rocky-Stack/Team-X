@@ -466,7 +466,7 @@ describe('createProviderFactory', () => {
       // No ollama row at all
 
       await expect(factory.resolveForEmployee(makeEmployee())).rejects.toThrow(
-        'No provider is ready, so this request was not sent. Choose one as Default provider in Workspace settings, or set up Ollama or Anthropic in Settings, Providers.',
+        'No provider is ready, so this request was not sent. Add one in Settings, Providers, switch it on, and choose it as Default provider in Workspace settings.',
       );
     });
   });

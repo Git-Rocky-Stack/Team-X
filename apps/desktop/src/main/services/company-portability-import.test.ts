@@ -410,7 +410,7 @@ describe('the providers of a package', () => {
     employee('ben', { providerPref: 'anthropic', modelPref: 'claude-haiku-5-5' }),
     employee('cleo', { modelPref: 'some-model' }),
   ];
-  const company = (defaultProviderId: string) => ({
+  const company = (defaultProviderId?: string) => ({
     name: 'Acme',
     slug: 'acme',
     icon: null,
@@ -442,7 +442,7 @@ describe('the providers of a package', () => {
     [
       staff,
       'at-the-source',
-      '1 employee had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace. The one of the package is not there either, so choose one in Workspace settings.',
+      '1 employee had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace. The one of the package is not there either, so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.',
     ],
     [
       staff,
@@ -452,8 +452,14 @@ describe('the providers of a package', () => {
     [
       [],
       'at-the-source',
-      'The Default provider of the package is not in Settings, Providers here, so choose one in Workspace settings.',
+      'The Default provider of the package is not in Settings, Providers here, so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.',
     ],
+    [
+      staff,
+      undefined,
+      '1 employee had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace. The package names none, so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.',
+    ],
+    [[], undefined, undefined],
     [[], 'anthropic', undefined],
   ])('are named in the preview when they are left out', async (employees, id, detail) => {
     const packagePath = await save({ employees, company: company(id) });

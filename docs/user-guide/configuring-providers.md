@@ -74,7 +74,7 @@ A provider that is missing, switched off, without a key, without an address, or 
 
 In the lists, a provider that is switched off is marked **(off)**, and one that was removed is marked **(removed)**. One that you had added yourself shows as **Removed provider**, because its name went with it.
 
-**If you have chosen none**, Team-X takes Anthropic when it is switched on and has a key, and otherwise Ollama, within your privacy limit.
+**If you have chosen none**, Team-X takes Anthropic when it is switched on and has a key, and otherwise Ollama, within your privacy limit. If you removed one of the two and added it again, it works only where you choose it.
 
 A runtime outside Team-X (a command line, HTTP, Codex, Claude Code or Cursor) stops the work in the same way when it is switched off or has no command or address. A **Built-in** runtime that is switched off leaves the employee their own provider.
 

@@ -159,8 +159,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a typing error sent the work elsewhere. The lists mark a provider or a runtime that
   is **(off)** or **(removed)**, also in the settings of the workspace.
 - **An imported workspace keeps a choice of provider only when that provider is set up
-  here.** The preview says how many employees lose theirs, and how many cannot work
-  until an imported runtime is on.
+  here.** The preview says how many employees lose theirs, which provider works for them
+  until you choose one, and how many cannot work until an imported runtime is on.
 - **Settings says why nothing is looked up.** When the provider of **Retrieval**
   cannot be used, **Search index** shows the reason, also when that provider is above the
   privacy limit, and **Rebuild** says it too.

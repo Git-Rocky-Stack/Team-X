@@ -25,16 +25,18 @@ function describeMissingProviders(
 ): string | null {
   const isMissing = (providerId: string | undefined) => !!providerId && !exists(providerId);
   const lost = employees.filter(({ providerPref }) => isMissing(providerPref)).length;
-  const defaultIsMissing = isMissing(company.settings.defaultProviderId);
+  const { defaultProviderId } = company.settings;
+  const defaultIsMissing = isMissing(defaultProviderId);
+  const choose =
+    'so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.';
   if (lost === 0) {
     return defaultIsMissing
-      ? 'The Default provider of the package is not in Settings, Providers here, so choose one in Workspace settings.'
+      ? `The Default provider of the package is not in Settings, Providers here, ${choose}`
       : null;
   }
   const people = `${formatCount(lost, 'employee')} had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace.`;
-  return defaultIsMissing
-    ? `${people} The one of the package is not there either, so choose one in Workspace settings.`
-    : people;
+  if (defaultIsMissing) return `${people} The one of the package is not there either, ${choose}`;
+  return defaultProviderId ? people : `${people} The package names none, ${choose}`;
 }
 
 function formatCount(count: number, singular: string): string {
