@@ -11,6 +11,7 @@ import type {
 
 import type { AuthorityGrantRow } from '../../db/repos/extensions.js';
 import { createMcpSwitch, mcpTarget } from '../../services/mcp-switch.js';
+import { hasHidden, withHiddenShown } from '../../services/readable-text.js';
 
 import {
   optionalChoice,
@@ -114,7 +115,7 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
         return {
           id: server.id,
           companyId: server.companyId,
-          name: server.name,
+          name: withHiddenShown(server.name),
           transport: server.transport as 'stdio' | 'sse',
           enabled: server.enabled,
           trustState: (trustStates.get(server.id) ??
@@ -184,6 +185,11 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
       const channel = 'mcp.addServer';
       const companyId = optionalId(req.companyId, channel, 'companyId') ?? null;
       const name = required(optionalTitle(req.name, channel, 'name'), channel, 'name');
+      if (hasHidden(name)) {
+        throw new Error(
+          `[ipc] ${channel}: the name of this server has characters that nobody sees. Type it yourself.`,
+        );
+      }
       const transport = required(
         optionalChoice(req.transport, MCP_TRANSPORTS, channel, 'transport'),
         channel,

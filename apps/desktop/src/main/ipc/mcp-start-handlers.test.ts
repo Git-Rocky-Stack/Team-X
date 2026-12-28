@@ -205,6 +205,30 @@ describe('a new MCP server', () => {
     });
   });
 
+  it.each(['balanced', 'autonomous'] as const)(
+    'is not added with a name that hides something, under %s',
+    async (mode) => {
+      autonomyMode = mode;
+      for (const name of ['Files\u200B', '\u202EseliF', 'Fi\u00ADles']) {
+        await expect(api.mcpAddServer({ companyId, ...PROGRAM, name })).rejects.toThrow(
+          '[ipc] mcp.addServer: the name of this server has characters that nobody sees. Type it yourself.',
+        );
+      }
+      expect(await api.mcpList({ companyId })).toEqual([]);
+      expect(host.connectToServer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows what the name of an older one hides', async () => {
+    const serverId = mcpServersRepo.create({
+      companyId,
+      ...PROGRAM,
+      name: 'Files \u202Eelif.live',
+      enabled: false,
+    });
+    expect((await shown(serverId))?.name).toBe('Files \\u{202e}elif.live');
+  });
+
   // It stands beside the switch, so it must name the place that is really reached, and no secret.
   it.each([
     ['a program', PROGRAM.transport, PROGRAM.configJson, 'C:\\Program Files\\nodejs\\node.exe'],
