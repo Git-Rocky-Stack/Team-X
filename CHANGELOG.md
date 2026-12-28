@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The priority of a ticket can be changed.** It could only be chosen while filing
   the ticket. Now it is set in the open ticket, beside the status. The audit log
   records what it was and what it is now.
+- **The palette keeps the priority and the description of a new ticket.** "File a P0
+  bug" made a ticket of medium priority, and what you said about it beyond the title
+  was lost. Now P0, urgent and blocker become critical, P1 high, P2 medium and P3
+  low. A word Team-X does not know becomes medium. The palette names the priority
+  and shows the description before you press **Enter**.
 - **Employees get the files attached to their ticket.** Attaching a file only linked
   it: the employee was not told that it was there. Now their next turn on the
   ticket has the names of the files and the text of the last four that are text,

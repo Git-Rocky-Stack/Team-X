@@ -26,6 +26,7 @@ import { CommandPalette } from './command-palette.js';
 const SENTENCES: [RegExp, IntentName][] = [
   [/^file a ticket for (?<title>.+) and assign it to (?<assigneeQuery>.+)$/i, 'create_ticket'],
   [/^file a ticket for (?<title>.+)$/i, 'create_ticket'],
+  [/^file a (?<priority>\S+) bug for (?<assigneeQuery>[^:]+): (?<title>.+)$/i, 'create_ticket'],
   [/^hire an? (?<roleQuery>.+) reporting to (?<managerQuery>.+)$/i, 'hire_employee'],
   [/^assign the (?<ticketQuery>.+) to (?<employeeQuery>.+)$/i, 'assign_ticket'],
   [/^close the (?<ticketQuery>.+?)( ticket)?$/i, 'close_ticket'],
@@ -117,6 +118,12 @@ it.each<{ typed: string; picks: string[]; shown: string; summary: string }>([
     picks: ['Mike Ross'],
     shown: 'File a ticket for the crash our new hire saw',
     summary: 'File ticket: the crash our new hire saw, assigned to Mike Ross',
+  },
+  {
+    typed: 'File a P0 bug for Mike: login page blank',
+    picks: ['Mike Ross'],
+    shown: 'File a P0 bug for Mike Ross: login page blank',
+    summary: 'File ticket: login page blank, critical priority, assigned to Mike Ross',
   },
   {
     typed: 'Hire a designer reporting to Mike',

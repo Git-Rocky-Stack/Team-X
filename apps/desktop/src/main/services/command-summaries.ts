@@ -150,7 +150,8 @@ export function readySummary(
     case 'assign_ticket':
       return `Assign ${ticketIn(names, 'this')} to ${names.employee ?? 'this employee'}`;
     case 'create_ticket': {
-      const ticket = `File ticket: ${entities.title}`;
+      const priority = entities.priority ? `, ${entities.priority} priority` : '';
+      const ticket = `File ticket: ${entities.title}${priority}`;
       return names.assignee ? `${ticket}, assigned to ${names.assignee}` : ticket;
     }
     case 'reopen_ticket':

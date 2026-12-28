@@ -903,9 +903,9 @@ When troubleshooting, use multiple subviews together:
 
 **Entities extracted:**
 - Title (required): "login crash" → becomes ticket title
-- Priority (optional): "high priority" → sets priority field
+- Priority (optional): "high priority" → sets priority field. "P0", "urgent" and "blocker" count as Critical, "P1" as High, "P2" as Medium, "P3" as Low, and any other word as Medium
 - Assignee (optional): "for Sarah" → sets assignee
-- Project (optional): "for Q2 Launch" → links ticket
+- Description (optional): details beyond the title → sets description
 
 **Flow:**
 1. Intent classified as `create_ticket`
@@ -1594,12 +1594,12 @@ Press Ctrl+K / Cmd+K → "File a ticket to implement user authentication"
 The classifier extracts:
 - Intent: `create_ticket`
 - Title: Auto-generated from your description
-- Details: Prompts for assignee, priority, due date if needed
+- Details: Priority, assignee and description, when you name them. It does not ask for them and takes no due date. Priority and assignee can be changed in the open ticket
 
 **Examples:**
 - "Create a critical ticket: database migration is blocking deployment"
 - "File a ticket for Sarah: redesign the onboarding flow"
-- "New ticket high priority: fix the login crash by Friday"
+- "New ticket high priority: fix the login crash"
 
 ### Method 2: Tickets Tab (Full Control)
 
@@ -1839,8 +1839,8 @@ Configure default memory behavior in **Settings → Memory**:
 
 ```
 1. CREATE
-   - You: Press Ctrl+K → "File a critical ticket: login crashes on Safari"
-   - System: Classifies intent, prompts for priority (you select Critical)
+   - You: Press Ctrl+K → "File a critical ticket for Mike: login crashes on Safari"
+   - System: Shows what it read, with critical priority and Mike. You press Enter to file it
    - Result: the ticket is created in Open, assigned to Mike (SWE)
 
 2. ASSIGN & START

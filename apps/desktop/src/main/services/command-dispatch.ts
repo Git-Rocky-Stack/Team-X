@@ -1,6 +1,7 @@
 /** Runs one confirmed command by calling the same IPC handler the screens call. */
 
 import { type IntentName, REQUIRED_SLOTS } from '@team-x/intelligence';
+import type { TicketPriority } from '@team-x/shared-types';
 import { nanoid } from 'nanoid';
 
 import { type CommandNames, doneSummary } from './command-summaries.js';
@@ -18,6 +19,29 @@ export function missingRequiredEntity(
     }
   }
   return null;
+}
+
+/** How people name a priority, and the word a ticket has for it. */
+const PRIORITY_WORDS: ReadonlyMap<string, TicketPriority> = new Map([
+  ['critical', 'critical'],
+  ['p0', 'critical'],
+  ['urgent', 'critical'],
+  ['blocker', 'critical'],
+  ['high', 'high'],
+  ['p1', 'high'],
+  ['medium', 'medium'],
+  ['p2', 'medium'],
+  ['low', 'low'],
+  ['p3', 'low'],
+]);
+
+/** The priority a ticket gets for a word. An unknown word is medium; the summary names it before Enter. */
+export function ticketPriority(word: string): TicketPriority {
+  const plain = word
+    .toLowerCase()
+    .replace('priority', '')
+    .replace(/[^a-z0-9]/g, '');
+  return PRIORITY_WORDS.get(plain) ?? 'medium';
 }
 
 interface DispatchOutcome {

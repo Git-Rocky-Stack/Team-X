@@ -16,6 +16,7 @@ import type {
   ResolvedEntity,
   SlotFiller,
 } from '@team-x/intelligence';
+import { createSlotFiller } from '@team-x/intelligence';
 import type { CommandExecutedPayload, DashboardEvent } from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -846,6 +847,84 @@ describe('what the palette says', () => {
       'Reopen ticket "Fix login"',
     );
   });
+});
+
+describe('a ticket filed from the palette', () => {
+  /** Reads the command with the real slot filler and runs what it was read as. */
+  const file = async (heard: Record<string, string>) => {
+    const { svc, handlers } = buildService({
+      classifier: makeClassifier({ intent: 'create_ticket', entities: heard }),
+      resolver: makeResolver({
+        resolveEmployee: async () => ({
+          kind: 'unique',
+          value: { id: 'emp-mike', name: 'Mike Reyes' },
+        }),
+      }),
+      slotFiller: createSlotFiller(),
+    });
+    const read = await svc.parse('words', CTX);
+    if (read.kind !== 'ready') throw new Error(`read as ${read.kind}`);
+    const done = await svc.execute({ ...read, companyId: 'co-1' });
+    expect(done.kind).toBe('ok');
+    return { read, filed: vi.mocked(handlers.ticketsCreate).mock.calls[0]?.[0] };
+  };
+
+  it('keeps the priority and the description, and says the priority before it runs', async () => {
+    const { read, filed } = await file({
+      title: 'login page blank',
+      priority: 'p0',
+      description: 'Since this morning, in Safari.',
+      assigneeQuery: 'Mike',
+    });
+    expect(read.summary).toBe(
+      'File ticket: login page blank, critical priority, assigned to Mike Reyes',
+    );
+    // The palette lists these, so the person sees the description too.
+    expect(read.entities).toEqual({
+      title: 'login page blank',
+      priority: 'critical',
+      description: 'Since this morning, in Safari.',
+      assigneeId: 'emp-mike',
+    });
+    expect(filed).toEqual({
+      companyId: 'co-1',
+      title: 'login page blank',
+      priority: 'critical',
+      description: 'Since this morning, in Safari.',
+      assigneeId: 'emp-mike',
+    });
+  });
+
+  it.each([
+    ['P0', 'critical'],
+    ['urgent', 'critical'],
+    ['Blocker', 'critical'],
+    ['critical', 'critical'],
+    ['p1', 'high'],
+    ['High priority', 'high'],
+    ['P2', 'medium'],
+    ['medium', 'medium'],
+    ['p-3', 'low'],
+    ['LOW', 'low'],
+    // Words Team-X does not know, one of them a name every object has.
+    ['spicy', 'medium'],
+    ['constructor', 'medium'],
+  ])('takes "%s" as %s', async (word, priority) => {
+    const { read, filed } = await file({ title: 'x', priority: word });
+    expect(read.summary).toBe(`File ticket: x, ${priority} priority`);
+    expect(filed?.priority).toBe(priority);
+  });
+
+  it.each<Record<string, string>>([{}, { priority: ' ', description: ' ' }])(
+    'sends no priority when none was named: %o',
+    async (blank) => {
+      const { read, filed } = await file({ title: 'x', ...blank });
+      expect(read.summary).toBe('File ticket: x');
+      expect(read.entities).toEqual({ title: 'x' });
+      expect(filed?.priority).toBeUndefined();
+      expect(filed?.description).toBeUndefined();
+    },
+  );
 });
 
 describe('a manager or assignee the palette cannot place', () => {

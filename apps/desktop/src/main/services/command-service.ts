@@ -43,7 +43,7 @@ import {
 } from '@team-x/intelligence';
 import { nanoid } from 'nanoid';
 
-import { dispatch, missingRequiredEntity } from './command-dispatch.js';
+import { dispatch, missingRequiredEntity, ticketPriority } from './command-dispatch.js';
 import { rowToEntry, writeHistoryAndEvent } from './command-history.js';
 import {
   confirmationSummary,
@@ -94,6 +94,9 @@ function buildWriteSideSummary(rawText: string): string {
   const truncated = rawText.length > 120 ? `${rawText.slice(0, 120)}...` : rawText;
   return `This request may create tickets, delegate tasks, or modify project state. The agentic loop will run write-side tools to fulfill: "${truncated}"`;
 }
+
+/** Texts a new ticket keeps although it can do without them. The slot filler returns only what is required. */
+const OPTIONAL_TICKET_TEXTS = ['description', 'priority'] as const;
 
 const EMPLOYEE_QUERY_KEYS = ['employeeQuery', 'managerQuery', 'assigneeQuery'] as const;
 
@@ -478,6 +481,9 @@ function normalizeIntentEntities(
   if (intent === 'assign_ticket' && !normalized.employeeQuery && normalized.assigneeQuery) {
     normalized.employeeQuery = normalized.assigneeQuery;
   }
+  if (intent === 'create_ticket' && normalized.priority) {
+    normalized.priority = ticketPriority(normalized.priority);
+  }
   return normalized;
 }
 
@@ -517,6 +523,13 @@ function applyOptionalEntityResolutions(args: {
   const specs = OPTIONAL_ENTITY_RESOLUTIONS[args.intent] ?? [];
   const entities = { ...args.baseEntities };
 
+  if (args.intent === 'create_ticket') {
+    for (const key of OPTIONAL_TICKET_TEXTS) {
+      const text = args.entities[key];
+      if (text) entities[key] = text;
+    }
+  }
+
   for (const spec of specs) {
     const raw = args.entities[spec.queryKey];
     if (typeof raw !== 'string' || raw.trim().length === 0) continue;
@@ -554,7 +567,7 @@ function applyOptionalEntityResolutions(args: {
 function flattenPartial(entities: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(entities)) {
-    if (typeof v === 'string' && v.length > 0) out[k] = v;
+    if (typeof v === 'string' && v.trim().length > 0) out[k] = v;
   }
   return out;
 }

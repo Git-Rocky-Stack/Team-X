@@ -49,6 +49,8 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 
 `complex_request` is the catch-all: anything ambiguous, multi-step, or below the confidence threshold gets routed to the conversational agent (M31's agentic loop). You will never get a hard "I don't understand" response; you will get a thoughtful one.
 
+`create_ticket` also takes a priority, an assignee and a description when you name them. "P0", "urgent" and "blocker" count as Critical, "P1" as High, "P2" as Medium and "P3" as Low. A word it does not know becomes Medium. The palette shows all of it before you press `Enter`.
+
 `call_meeting` reads only what the meeting is about. The meeting starts with the first active employee, who also chairs it. To choose who attends, call it from **Meetings**.
 
 File creation is handled by employee execution tools, not by a dedicated palette intent. Ask an employee in chat or on a ticket for deliverables such as Markdown briefs, XLSX trackers, DOCX reports, or PPTX updates. Created files appear in the employee workspace and, when vault storage is available, in **Files** and **Autonomy > Artifacts**.

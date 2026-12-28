@@ -137,9 +137,9 @@
 
 **Entities extracted:**
 - Title (required): "login crash" → becomes ticket title
-- Priority (optional): "high priority" → sets priority field
+- Priority (optional): "high priority" → sets priority field. "P0", "urgent" and "blocker" count as Critical, "P1" as High, "P2" as Medium, "P3" as Low, and any other word as Medium
 - Assignee (optional): "for Sarah" → sets assignee
-- Project (optional): "for Q2 Launch" → links ticket
+- Description (optional): details beyond the title → sets description
 
 **Flow:**
 1. Intent classified as `create_ticket`
