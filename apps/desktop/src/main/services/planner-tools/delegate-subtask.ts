@@ -192,6 +192,9 @@ export function buildDelegateSubtaskTool(
         },
       );
 
+      // The run can have been stopped while the providers were looked up.
+      checkAborted(ctx);
+
       // Only a request. The approval inbox creates the ticket, and starts the
       // work, once a person approves it.
       const pendingDelegationId = deps.pendingDelegationsRepo.create({
