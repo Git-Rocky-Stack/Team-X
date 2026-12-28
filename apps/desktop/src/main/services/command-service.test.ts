@@ -1231,7 +1231,7 @@ describe('CommandService.history', () => {
     const { svc, events } = buildService();
     await svc.execute(baseReq({ rawText: 'typed' }));
     for (let i = 0; i < COMMAND_HISTORY_CAP; i++) {
-      await svc.execute(baseReq({ actorId: 'copilot', rawText: i % 2 ? ' ' : undefined }));
+      await svc.execute(baseReq({ rawText: i % 2 ? ' ' : undefined }));
     }
     expect((await svc.history(10, 'co-1')).map((entry) => entry.text)).toEqual(['typed']);
     expect(events.filter((e) => e.type === 'command.executed')).toHaveLength(
@@ -1239,13 +1239,29 @@ describe('CommandService.history', () => {
     );
   });
 
-  it('leaves out entries without text that were stored before', async () => {
+  it('leaves out a task that the Copilot wrote, also a confirmed one', async () => {
+    const start = vi.fn(async () => ({ runId: 'r-1', threadId: 'th-1' }));
+    const { svc, events, historyRows } = buildService({
+      handlers: makeHandlers({ agenticLoopStart: start }),
+    });
+    const task = { intent: 'complex_request', rawText: 'Find out why Atlas is late' } as const;
+    await svc.execute(baseReq({ rawText: 'typed' }));
+    await svc.execute(baseReq({ ...task, actorId: 'copilot', confirmed: true }));
+    expect(start).toHaveBeenCalledOnce();
+    expect(historyRows.map((row) => row.text)).toEqual(['typed']);
+    expect(events.filter((e) => e.type === 'command.executed').map((e) => e.actorId)).toEqual([
+      'user',
+      'copilot',
+    ]);
+  });
+
+  it('leaves out entries that were stored before and that nobody typed', async () => {
     const { svc, historyRepo } = buildService();
-    for (const text of ['typed first', 'typed', '', ' ']) {
+    for (const text of ['typed first', 'typed', '', ' ', 'suggested']) {
       historyRepo.append({
         id: `h-${text}`,
         companyId: 'co-1',
-        actorId: 'user',
+        actorId: text === 'suggested' ? 'copilot' : 'user',
         text,
         intent: 'check_status',
         entitiesJson: '{}',

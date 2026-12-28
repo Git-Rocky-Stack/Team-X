@@ -81,7 +81,7 @@ export function CommandsView({ companyId }: CommandsViewProps) {
     <div className="rack" data-testid="commands-view">
       <ViewHeader
         title="Commands"
-        description={`The last ${MAX_ROWS} commands run in this workspace. Select one to copy it.`}
+        description={`The last ${MAX_ROWS} commands typed in this workspace. Select one to copy it.`}
       />
       {!companyId ? (
         <ViewState

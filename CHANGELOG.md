@@ -64,8 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attends, call it in **Meetings**.
 - **The palette recalls only what was typed.** An action of an insight went into the
   command history as an empty line, and twenty of them pushed out every command
-  you had typed. **Recent commands** and the **Commands** tab no longer list them.
-  Audit does.
+  you had typed. A task that the Copilot wrote is not in the history either.
+  **Recent commands** and the **Commands** tab no longer list them. Audit does.
 - **A suggestion of the Copilot is a button only when it can run.** Most of these
   buttons ended in "missing required entity", because the Copilot was never told
   which actions exist or what they need. Now it can suggest seven: file a ticket,

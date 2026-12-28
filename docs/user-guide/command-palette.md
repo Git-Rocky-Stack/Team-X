@@ -87,7 +87,7 @@ Every typed command that runs is written to history (last 20 per workspace, FIFO
 - `ArrowDown` to cycle forward
 - `Enter` to have it read, and `Enter` again to run it, or edit the recalled text first. Recalling a command sends nothing
 
-History also appears in the **Recent commands** panel on Mission Control and in the Dashboard's **Commands** tab. An action you start with a button of the Copilot has no text to recall, so only **Audit** has it.
+History also appears in the **Recent commands** panel on Mission Control and in the Dashboard's **Commands** tab. An action you start with a button of the Copilot was not typed, so only **Audit** has it.
 
 ## Slash Commands
 
