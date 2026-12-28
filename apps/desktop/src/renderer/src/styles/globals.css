@@ -635,6 +635,7 @@
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.7), inset 0 5px 7px rgb(0 0 0 / 0.72), 0 1px 0
       var(--edge-hi);
     translate: 0 1px;
+    transition: none;
   }
   .pad:disabled,
   .pad[aria-disabled="true"] {
@@ -653,12 +654,11 @@
     --face-mid: #116a93;
     --face-rim: #0a3a4f;
     --foreground: 255 255 255;
-    box-shadow:
-      inset 0 0 0 1px rgb(0 0 0 / 0.7),
-      inset 0 2px 0 rgb(255 255 255 / 0.34),
-      inset 0 -4px 5px rgb(0 0 0 / 0.4),
-      0 1px 0 var(--edge-hi),
-      0 0 14px rgb(73 200 255 / 0.45);
+    --halo: 0 0 14px rgb(73 200 255 / 0.45);
+  }
+  .pad-lit:hover {
+    --halo: 0 0 20px 2px rgb(73 200 255 / 0.8);
+    filter: none;
   }
 
   /* A destructive command, armed. */
@@ -667,12 +667,25 @@
     --face-mid: #9c1f1f;
     --face-rim: #4d0c0c;
     --foreground: 255 255 255;
+    --halo: 0 0 14px rgb(255 66 66 / 0.4);
+  }
+  .pad-fault:hover {
+    --halo: 0 0 20px 2px rgb(255 66 66 / 0.75);
+    filter: none;
+  }
+
+  /* Both glow wider under the pointer. A brighter face would make the white text on
+   * it hard to read. The glow is a variable, so that a pressed key, a disabled one
+   * and one on a display have none.
+   */
+  :is(.pad-lit, .pad-fault) {
     box-shadow:
       inset 0 0 0 1px rgb(0 0 0 / 0.7),
-      inset 0 2px 0 rgb(255 255 255 / 0.3),
+      inset 0 2px 0 rgb(255 255 255 / 0.34),
       inset 0 -4px 5px rgb(0 0 0 / 0.4),
       0 1px 0 var(--edge-hi),
-      0 0 14px rgb(255 66 66 / 0.4);
+      var(--halo);
+    transition: box-shadow 120ms ease-out;
   }
   :is(.pad-lit, .pad-fault):disabled {
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.7), 0 1px 0 var(--edge-hi);
@@ -728,7 +741,7 @@
     background: #8ae8ff;
     color: #04141a;
   }
-  .glass .pad-fault {
+  .glass .pad.pad-fault {
     border-color: #ff928a;
     background: #ff928a;
     color: #240404;

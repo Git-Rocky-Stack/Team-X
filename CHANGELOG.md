@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The palette no longer offers to end a meeting that has ended.**
 - **The palette says who a new ticket is assigned to** before you file it, and
   offers meetings by what they are about instead of by an internal id.
+- **The blue and the red key stay readable under the pointer.** They got brighter,
+  which left too little contrast for their white text. Now the glow around them
+  widens. On a display, a red key that waits for the second press stays red while
+  the pointer is on it.
 
 ### Security
 
