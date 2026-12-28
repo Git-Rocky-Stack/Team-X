@@ -54,7 +54,10 @@ describe('approval text', () => {
     });
     expect(title).toBe('Repository tools asks to use a folder or file');
     expect(reason).toBe('Builds.');
-    expect(facts).toContainEqual({ label: 'Counts for', value: 'Everyone who uses this skill' });
+    expect(facts).toContainEqual({
+      label: 'Counts for',
+      value: 'Every employee in this workspace, with all their tools, while the skill is on',
+    });
   });
 
   it('says so when an extension asks for everything', () => {

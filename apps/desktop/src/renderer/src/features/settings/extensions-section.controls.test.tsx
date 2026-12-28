@@ -496,7 +496,7 @@ describe('ExtensionsSection — permission requests', () => {
   it('says who a permission counts for', async () => {
     renderSection();
     expect(await screen.findByText(/^Wants the folder/)).toHaveTextContent(
-      'Wants the folder C:\\Reports. Counts for everyone who uses this skill. Writes the weekly report.',
+      'Wants the folder C:\\Reports. Counts for every employee in this workspace, with all their tools, while the skill is on. Writes the weekly report.',
     );
   });
 
@@ -507,7 +507,9 @@ describe('ExtensionsSection — permission requests', () => {
       resourceId: '*',
     }));
     renderSection();
-    expect(await screen.findByText(/^Wants every capability\. Counts for everyone/)).toBeVisible();
+    expect(
+      await screen.findByText(/^Wants every capability\. Counts for every employee/),
+    ).toBeVisible();
   });
 
   it('does not call a folder everything', async () => {

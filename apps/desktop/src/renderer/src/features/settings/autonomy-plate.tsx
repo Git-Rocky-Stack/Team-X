@@ -27,7 +27,7 @@ const MODES: { value: ExtensionsAutonomyMode; label: string; hint: string }[] = 
   {
     value: 'autonomous',
     label: 'Autonomous',
-    hint: 'Extensions switch on and get what they ask for, unless it is always forbidden.',
+    hint: 'Extensions switch on at once. What they may do is still limited by the level and by roles.',
   },
 ];
 

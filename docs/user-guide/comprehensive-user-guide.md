@@ -3741,6 +3741,8 @@ Installing from a web address is not held against the privacy limit: Team-X asks
 | **Balanced** | Every skill that asks for a folder, or for more than reading files and searching the vault |
 | **Autonomous** | None |
 
+Under **Autonomous** a new skill or server is on at once, and Team-X writes no permission request for it. What it may do is still limited by the level and by roles.
+
 After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches a skill off in three cases:
 
 - It waited while it was in use, and not every permission it asks for is approved.
@@ -3826,8 +3828,7 @@ Off wins over everything else, including a permission given to the CEO by name, 
 
 **What you approve for an extension** comes on top of the level, and closes nothing else:
 
-- It counts for every employee who uses the extension, with all tools: a skill that may use the shell gives the shell to everyone who uses the skill
-- It counts only while the extension is on
+- It counts for every employee in this workspace, with all their tools, while the extension is on: a skill that may use the shell gives the shell to everybody
 - It never lifts what a role denies or what you denied, and opens nothing inside a folder you closed
 - It opens the folder the request names. If that folder is a link, it does not open what the link leads to
 

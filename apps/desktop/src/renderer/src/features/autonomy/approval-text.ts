@@ -64,7 +64,10 @@ function describeAuthority(item: ApprovalItem, names: ApprovalNames): ApprovalTe
       ...(text(payload.requestedPermission)
         ? [{ label: 'Permission', value: humanize(text(payload.requestedPermission)) }]
         : []),
-      { label: 'Counts for', value: 'Everyone who uses this skill' },
+      {
+        label: 'Counts for',
+        value: 'Every employee in this workspace, with all their tools, while the skill is on',
+      },
     ],
   };
 }

@@ -58,7 +58,8 @@ export function AuthorityReviewsPlate({ companyId }: { companyId: string }) {
                           <span className="text-code-sm text-foreground">{request.resourceId}</span>
                         </>
                       )}
-                      . Counts for everyone who uses this skill.
+                      . Counts for every employee in this workspace, with all their tools, while the
+                      skill is on.
                       {request.reason ? ` ${request.reason}` : null}
                     </>
                   }
