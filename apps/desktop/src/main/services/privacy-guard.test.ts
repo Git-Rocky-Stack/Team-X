@@ -63,7 +63,8 @@ beforeAll(async () => {
       const request = { path: req.url ?? '', body, headers: req.headers };
       got.push(request);
       await hold;
-      const reply = answers[request.path]?.(request) ?? { status: 404, body: { detail: 'No' } };
+      const answer = Object.entries(answers).find(([path]) => path === request.path)?.[1];
+      const reply = answer?.(request) ?? { status: 404, body: { detail: 'No' } };
       if (reply.hangUp) return req.socket.destroy();
       res.writeHead(reply.status ?? 200, reply.headers);
       res.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body ?? {}));
