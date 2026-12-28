@@ -2206,7 +2206,7 @@ The **Schedule** tab in Projects shows one week at a time, with overdue entries 
    - **Title** and **Type**
    - **Start date** and time
    - **End date** and time (optional)
-   - **Reminder date** and time (optional)
+   - **Reminder date** and time (optional; the entry shows in your Queue at that time)
    - **Priority**
    - **Assignee** (optional; the employee is woken at the start time)
    - **Linked to** a ticket, project or goal (optional)
@@ -2220,6 +2220,7 @@ The **Schedule** tab in Projects shows one week at a time, with overdue entries 
 - Marking an entry done, deleting it, moving it or giving it to someone else calls off work that has not started
 - Entries you scheduled can be deleted, after a confirmation
 - Assigned employee wakes automatically at scheduled time
+- A reminder shows in your **Queue** at its time and lights the Queue lamp. It goes when you open it, mark all read, or mark the entry done. If Team-X is closed at that time, it shows at the next start
 
 ### Using Projects, Goals, and Schedule Together
 

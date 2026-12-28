@@ -8,6 +8,7 @@ import type {
   Company,
   DashboardEvent,
   Employee,
+  ScheduleItem,
   TeamXApi,
   Thread,
   Ticket,
@@ -163,6 +164,35 @@ export function thread(over: Partial<Thread> = {}): Thread {
       { memberId: 'user', memberKind: 'user' },
       { memberId: 'emp-ada', memberKind: 'employee' },
     ],
+    ...over,
+  };
+}
+
+/** An entry the user scheduled, without a reminder. */
+export function scheduleEntry(over: Partial<ScheduleItem> = {}): ScheduleItem {
+  return {
+    id: 'item-1',
+    companyId: 'co-1',
+    title: 'Review the launch',
+    description: '',
+    kind: 'task',
+    status: 'scheduled',
+    priority: 'medium',
+    startsAt: 1_700_000_000_000,
+    endsAt: null,
+    reminderAt: null,
+    ticketId: null,
+    projectId: null,
+    goalId: null,
+    assigneeId: null,
+    wakeupRequestId: null,
+    sourceKind: 'manual',
+    sourceId: null,
+    createdById: 'user',
+    createdByKind: 'user',
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    completedAt: null,
     ...over,
   };
 }

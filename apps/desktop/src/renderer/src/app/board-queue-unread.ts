@@ -1,4 +1,4 @@
-import type { Thread, Ticket } from '@team-x/shared-types';
+import type { ScheduleItem, Thread, Ticket } from '@team-x/shared-types';
 
 import { notifyBoardQueueReadStateChanged } from './board-queue-read-state-events.js';
 
@@ -27,18 +27,26 @@ export interface BoardQueueReadState {
   checkedAllBefore: number;
   threads: Record<string, number>;
   tickets: Record<string, number>;
+  reminders: Record<string, number>;
 }
 
 /** Minimal count-bearing shape — the rich `BoardQueueItem` (with titles and
  * descriptions) in `board-message-queue.tsx` is structurally assignable. */
 export interface BoardQueueUnreadItem {
-  kind: 'message' | 'ticket';
+  kind: 'message' | 'ticket' | 'reminder';
   id: string;
   timestamp: number;
 }
 
 function emptyQueueState(): BoardQueueReadState {
-  return { checkedAllBefore: 0, threads: {}, tickets: {} };
+  return { checkedAllBefore: 0, threads: {}, tickets: {}, reminders: {} };
+}
+
+/** Read marks as stored. An older build knew fewer kinds, so any of them can be missing. */
+function readMarks(stored: unknown): Record<string, number> {
+  return stored && typeof stored === 'object' && !Array.isArray(stored)
+    ? (stored as Record<string, number>)
+    : {};
 }
 
 function queueStorageKey(companyId: string): string {
@@ -54,14 +62,9 @@ export function readQueueState(companyId: string | null): BoardQueueReadState {
     const parsed = JSON.parse(raw) as Partial<BoardQueueReadState>;
     return {
       checkedAllBefore: typeof parsed.checkedAllBefore === 'number' ? parsed.checkedAllBefore : 0,
-      threads:
-        parsed.threads && typeof parsed.threads === 'object' && !Array.isArray(parsed.threads)
-          ? parsed.threads
-          : {},
-      tickets:
-        parsed.tickets && typeof parsed.tickets === 'object' && !Array.isArray(parsed.tickets)
-          ? parsed.tickets
-          : {},
+      threads: readMarks(parsed.threads),
+      tickets: readMarks(parsed.tickets),
+      reminders: readMarks(parsed.reminders),
     };
   } catch {
     return emptyQueueState();
@@ -108,12 +111,55 @@ export function threadHasBoardAudience(thread: Thread): boolean {
 }
 
 export function isItemUnread(item: BoardQueueUnreadItem, state: BoardQueueReadState): boolean {
+  // Reading everything reads the reminders on screen, not one that came due unseen.
+  if (item.kind === 'reminder') return item.timestamp > (state.reminders[item.id] ?? 0);
+
   const byKind = item.kind === 'message' ? state.threads[item.id] : state.tickets[item.id];
   const checkedAt = Math.max(state.checkedAllBefore, byKind ?? 0);
   return item.timestamp > checkedAt;
 }
 
-export function makeBoardUnreadItems(threads: Thread[], tickets: Ticket[]): BoardQueueUnreadItem[] {
+export type Reminder = ScheduleItem & { reminderAt: number };
+
+function hasReminder(entry: ScheduleItem): entry is Reminder {
+  return entry.status === 'scheduled' && entry.reminderAt !== null;
+}
+
+/** Open entries whose reminder has come and was not read. Moved to a later time, it comes again. */
+export function dueReminders(
+  entries: ScheduleItem[],
+  state: BoardQueueReadState,
+  now: number,
+): Reminder[] {
+  return entries
+    .filter(hasReminder)
+    .filter(
+      ({ id, reminderAt }) =>
+        reminderAt <= now && isItemUnread({ kind: 'reminder', id, timestamp: reminderAt }, state),
+    );
+}
+
+/** The time of the first reminder after `now`, or null. */
+export function nextReminderAt(entries: ScheduleItem[], now: number): number | null {
+  const later = entries.filter(hasReminder).filter(({ reminderAt }) => reminderAt > now);
+  return later.length > 0 ? Math.min(...later.map(({ reminderAt }) => reminderAt)) : null;
+}
+
+/**
+ * Newest first. An old message or ticket makes room for newer ones. A reminder
+ * does not: it goes when it is read or its entry is done.
+ */
+export function orderQueue<T extends { timestamp: number }>(waiting: T[], reminders: T[]): T[] {
+  const newestFirst = (a: T, b: T) => b.timestamp - a.timestamp;
+  const latest = [...waiting].sort(newestFirst).slice(0, MAX_VISIBLE_ITEMS);
+  return [...latest, ...reminders].sort(newestFirst);
+}
+
+export function makeBoardUnreadItems(
+  threads: Thread[],
+  tickets: Ticket[],
+  reminders: Reminder[] = [],
+): BoardQueueUnreadItem[] {
   const messageItems: BoardQueueUnreadItem[] = threads
     .filter(threadHasBoardAudience)
     .map((thread) => ({
@@ -130,7 +176,11 @@ export function makeBoardUnreadItems(threads: Thread[], tickets: Ticket[]): Boar
       timestamp: ticket.updatedAt,
     }));
 
-  return [...messageItems, ...ticketItems]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, MAX_VISIBLE_ITEMS);
+  const reminderItems: BoardQueueUnreadItem[] = reminders.map(({ id, reminderAt }) => ({
+    kind: 'reminder',
+    id,
+    timestamp: reminderAt,
+  }));
+
+  return orderQueue([...messageItems, ...ticketItems], reminderItems);
 }

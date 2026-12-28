@@ -3,21 +3,23 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type BoardQueueReadState,
-  MAX_VISIBLE_ITEMS,
+  type Reminder,
   isItemUnread,
+  orderQueue,
   parseLabels,
   readQueueState,
   threadHasBoardAudience,
   ticketNeedsBoardAttention,
   writeQueueState,
 } from './board-queue-unread.js';
+import { useDueReminders } from './use-due-reminders.js';
 
 import { Glass, LatchPad, PlateTitle, Screws, SubviewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { useThreadList } from '@/hooks/use-chat.js';
 import { useEveryEmployee } from '@/hooks/use-employees.js';
 import { useTickets } from '@/hooks/use-tickets.js';
-import { formatRelative, humanize } from '@/lib/format.js';
+import { formatDateTime, formatRelative, humanize } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
 
@@ -38,7 +40,16 @@ type BoardQueueItem =
       description: string;
       timestamp: number;
       ticket: Ticket;
+    }
+  | {
+      kind: 'reminder';
+      id: string;
+      title: string;
+      description: string;
+      timestamp: number;
     };
+
+const KIND_WORDS = { message: 'Message', ticket: 'Ticket', reminder: 'Reminder' } as const;
 
 function employeeNameMap(employees: Employee[]): Map<string, string> {
   return new Map(employees.map((employee) => [employee.id, employee.name]));
@@ -71,6 +82,7 @@ function ticketDescription(ticket: Ticket): string {
 function makeBoardItems(
   threads: Thread[],
   tickets: Ticket[],
+  reminders: Reminder[],
   employees: Employee[],
 ): BoardQueueItem[] {
   const names = employeeNameMap(employees);
@@ -94,9 +106,15 @@ function makeBoardItems(
     ticket,
   }));
 
-  return [...messageItems, ...ticketItems]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, MAX_VISIBLE_ITEMS);
+  const reminderItems: BoardQueueItem[] = reminders.map((entry) => ({
+    kind: 'reminder',
+    id: entry.id,
+    title: entry.title,
+    description: `Planned for ${formatDateTime(entry.startsAt)}`,
+    timestamp: entry.reminderAt,
+  }));
+
+  return orderQueue([...messageItems, ...ticketItems], reminderItems);
 }
 
 export function BoardMessageQueue() {
@@ -104,11 +122,14 @@ export function BoardMessageQueue() {
   const setActiveView = useAppStore((state) => state.setActiveView);
   const openThread = useAppStore((state) => state.openThread);
   const setActiveTicketId = useAppStore((state) => state.setActiveTicketId);
+  const setProjectsSubview = useAppStore((state) => state.setProjectsSubview);
+  const setActiveScheduleItemId = useAppStore((state) => state.setActiveScheduleItemId);
   const { data: threads = [], refetch: refetchThreads } = useThreadList(companyId);
   const { data: tickets = [], refetch: refetchTickets } = useTickets(companyId);
   const { data: employees = [] } = useEveryEmployee(companyId);
   const [open, setOpen] = useState(false);
   const [readState, setReadState] = useState<BoardQueueReadState>(() => readQueueState(companyId));
+  const { reminders, refetch: refetchSchedule } = useDueReminders(companyId, readState);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -136,8 +157,8 @@ export function BoardMessageQueue() {
   }, [open]);
 
   const items = useMemo(
-    () => makeBoardItems(threads, tickets, employees),
-    [threads, tickets, employees],
+    () => makeBoardItems(threads, tickets, reminders, employees),
+    [threads, tickets, reminders, employees],
   );
   const unreadCount = items.filter((item) => isItemUnread(item, readState)).length;
   const hasUnread = unreadCount > 0;
@@ -147,32 +168,17 @@ export function BoardMessageQueue() {
     writeQueueState(companyId, next);
   }
 
-  function markItemChecked(item: BoardQueueItem): void {
+  function markRead(read: BoardQueueItem[], checkedAllBefore = readState.checkedAllBefore): void {
     const next: BoardQueueReadState = {
-      ...readState,
+      checkedAllBefore,
       threads: { ...readState.threads },
       tickets: { ...readState.tickets },
+      reminders: { ...readState.reminders },
     };
+    const marks = { message: next.threads, ticket: next.tickets, reminder: next.reminders };
 
-    if (item.kind === 'message') {
-      next.threads[item.id] = Math.max(next.threads[item.id] ?? 0, item.timestamp);
-    } else {
-      next.tickets[item.id] = Math.max(next.tickets[item.id] ?? 0, item.timestamp);
-    }
-
-    commitReadState(next);
-  }
-
-  function markAllChecked(): void {
-    const next: BoardQueueReadState = {
-      checkedAllBefore: Date.now(),
-      threads: { ...readState.threads },
-      tickets: { ...readState.tickets },
-    };
-
-    for (const item of items) {
-      if (item.kind === 'message') next.threads[item.id] = item.timestamp;
-      else next.tickets[item.id] = item.timestamp;
+    for (const { kind, id, timestamp } of read) {
+      marks[kind][id] = Math.max(marks[kind][id] ?? 0, timestamp);
     }
 
     commitReadState(next);
@@ -181,10 +187,11 @@ export function BoardMessageQueue() {
   function handleRefresh(): void {
     void refetchThreads();
     void refetchTickets();
+    void refetchSchedule();
   }
 
   function handleOpenItem(item: BoardQueueItem): void {
-    markItemChecked(item);
+    markRead([item]);
     setOpen(false);
 
     if (item.kind === 'message') {
@@ -195,6 +202,13 @@ export function BoardMessageQueue() {
         isCopilotThread: item.thread.isSystemAgent === true,
         employeeId: item.employeeId,
       });
+      return;
+    }
+
+    if (item.kind === 'reminder') {
+      setActiveView('projects');
+      setProjectsSubview('schedule');
+      setActiveScheduleItemId(item.id);
       return;
     }
 
@@ -243,7 +257,7 @@ export function BoardMessageQueue() {
             <SubviewState
               state="empty"
               title="Nothing is waiting"
-              description="Employee messages, blocked tickets and review requests show up here."
+              description="Employee messages, blocked tickets, review requests and reminders show up here."
             />
           ) : (
             <Glass className="max-h-[26rem] divide-y divide-hairline overflow-y-auto">
@@ -266,7 +280,7 @@ export function BoardMessageQueue() {
                         {item.title}
                       </span>
                       <span className="block truncate text-caption text-muted-foreground">
-                        {item.kind === 'message' ? 'Message' : 'Ticket'}. {item.description}
+                        {KIND_WORDS[item.kind]}. {item.description}
                       </span>
                     </span>
                     <span className="shrink-0 text-right text-caption text-muted-foreground">
@@ -283,7 +297,12 @@ export function BoardMessageQueue() {
             <Button variant="outline" size="xs" onClick={handleRefresh}>
               Refresh
             </Button>
-            <Button variant="outline" size="xs" onClick={markAllChecked} disabled={!hasUnread}>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => markRead(items, Date.now())}
+              disabled={!hasUnread}
+            >
               Mark all read
             </Button>
           </div>

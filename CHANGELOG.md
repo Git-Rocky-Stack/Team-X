@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which left too little contrast for their white text. Now the glow around them
   widens. On a display, a red key that waits for the second press stays red while
   the pointer is on it.
+- **Reminders appear.** A schedule entry could carry a reminder, and nothing ever
+  came of it. At its time it now shows in your Queue and lights the Queue lamp.
+  Click it to open the entry. It goes when you open it, mark all read, or mark the
+  entry done. One whose time passes while Team-X is closed shows at the next
+  start, and so do older reminders of entries that are still open. Team-X sends no
+  system notification.
 
 ### Security
 

@@ -85,7 +85,7 @@ From left to right:
 - **Today**: today's spend; click it to open Telemetry (hidden in narrow windows)
 - **Command**: opens the command palette
 - **Copilot**: opens the Copilot drawer
-- **Queue**: messages and tickets waiting for you, with a count of what is new
+- **Queue**: messages, tickets and reminders waiting for you, with a count of what is new
 - **Light**: switches the finish
 
 ### Left Rail

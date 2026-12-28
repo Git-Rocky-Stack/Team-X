@@ -2,11 +2,12 @@
 import '@/components/console/test-setup';
 
 import type { ScheduleItem, Ticket } from '@team-x/shared-types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScheduleView } from './schedule-view.js';
 
+import { useAppStore } from '@/store/app-store.js';
 import { employee, installBridge, renderView } from '@/test/harness';
 
 const today = new Date();
@@ -117,6 +118,37 @@ describe('editing a schedule entry', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     }
   });
+});
+
+it('opens the entry a reminder leads to, and lets go of it when it is closed', async () => {
+  open([entry]);
+  act(() => useAppStore.getState().setActiveScheduleItemId('item-1'));
+  const panel = await screen.findByRole('dialog', { name: 'Schedule entry' });
+  expect(within(panel).getByRole('heading', { name: 'Review the launch' })).toBeInTheDocument();
+  fireEvent.click(within(panel).getByRole('button', { name: 'Close detail' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useAppStore.getState().activeScheduleItemId).toBeNull();
+});
+
+it.each([
+  ['another view', () => useAppStore.getState().setActiveView('tickets')],
+  ['the board of projects', () => useAppStore.getState().setProjectsSubview('kanban')],
+  ['another workspace', () => useAppStore.getState().setCompanyId('co-2')],
+  ['Settings', () => useAppStore.getState().openSettingsSection('providers')],
+])('does not come back to an open entry from %s', (_place, leave) => {
+  installBridge();
+  useAppStore.setState({ companyId: 'co-1', activeScheduleItemId: 'item-1' });
+  leave();
+  expect(useAppStore.getState().activeScheduleItemId).toBeNull();
+});
+
+it('says where a reminder appears', async () => {
+  open([]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Schedule Work' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Schedule work' }));
+  expect(dialog.getByLabelText('Reminder date')).toHaveAccessibleDescription(
+    'It shows in your Queue at this time.',
+  );
 });
 
 it('schedules new work', async () => {

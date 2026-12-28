@@ -107,6 +107,8 @@ export interface AppState {
   activeProjectId: string | null;
   /** Currently selected goal id for detail panel. */
   activeGoalId: string | null;
+  /** The schedule entry whose detail is open. A reminder in the Queue leads to it. */
+  activeScheduleItemId: string | null;
   /** Which projects subview is showing (Kanban / Goals). */
   projectsSubview: ProjectsSubview;
   /** Currently selected meeting id for detail panel. */
@@ -154,6 +156,7 @@ export interface AppState {
   openAutonomyMemory: (threadId: string | null) => void;
   setActiveProjectId: (projectId: string | null) => void;
   setActiveGoalId: (goalId: string | null) => void;
+  setActiveScheduleItemId: (itemId: string | null) => void;
   setSelectedEmployee: (id: string | null) => void;
   setChatOpen: (open: boolean) => void;
   setActiveThreadId: (threadId: string | null) => void;
@@ -193,6 +196,7 @@ const NO_SELECTION = {
   activeTicketId: null,
   activeProjectId: null,
   activeGoalId: null,
+  activeScheduleItemId: null,
   activeMeetingId: null,
   autonomyMemoryThreadId: null,
 };
@@ -213,6 +217,7 @@ export const useAppStore = create<AppState>((set) => ({
   activeTicketId: null,
   activeProjectId: null,
   activeGoalId: null,
+  activeScheduleItemId: null,
   projectsSubview: 'kanban',
   activeMeetingId: null,
   telemetrySubview: 'company',
@@ -233,6 +238,7 @@ export const useAppStore = create<AppState>((set) => ({
       activeTicketId: null,
       activeProjectId: null,
       activeGoalId: null,
+      activeScheduleItemId: null,
       activeMeetingId: null,
     }),
 
@@ -309,6 +315,7 @@ export const useAppStore = create<AppState>((set) => ({
       activeTicketId: null,
       activeProjectId: null,
       activeGoalId: null,
+      activeScheduleItemId: null,
       activeMeetingId: null,
     }),
   requestHireDialog: () =>
@@ -329,9 +336,10 @@ export const useAppStore = create<AppState>((set) => ({
 
   clearEmployeeFailure: (employeeId) => set((state) => clearFailure(state, employeeId)),
 
-  setProjectsSubview: (subview) => set({ projectsSubview: subview }),
+  setProjectsSubview: (subview) => set({ projectsSubview: subview, activeScheduleItemId: null }),
   setActiveProjectId: (projectId) => set({ activeProjectId: projectId }),
   setActiveGoalId: (goalId) => set({ activeGoalId: goalId }),
+  setActiveScheduleItemId: (itemId) => set({ activeScheduleItemId: itemId }),
 
   handleDashboardEvent: (event) =>
     set((state) => {
