@@ -14,6 +14,7 @@ Release notes for Team-X, newest first. The full technical record, including eve
 These changes are in the source code. No release has them yet.
 
 - **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now nothing is sent to them, also when one has another name, and the message says which model it was and what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models).
+- **The command palette sends nothing while you type.** v3.5.0 and v3.6.0 sent the text to your model provider whenever you paused. Now `Enter` sends it to be read, and `Enter` again runs it. That is one more key press per command. See [Opening the Palette](./command-palette.md#opening-the-palette).
 - **Choosing between several matches in the command palette keeps the whole command**, and matches with the same name can be told apart.
 - **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 - **Reminders appear.** At its time, a reminder of a schedule entry shows in your Queue. The Queue shows reminders of the workspace that is open.

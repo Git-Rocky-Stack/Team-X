@@ -42,7 +42,7 @@ The classifier routes to the agentic loop on two paths:
 | "Find blockers across all projects" | Agentic loop |
 | "Which role should I hire next, given current tickets and team composition?" | Agentic loop |
 
-The palette shows the classified intent and its details before dispatching. If the agentic loop isn't what you wanted, press `Esc` and rephrase with a structured verb (`hire`, `fire`, `assign`, `create`, `close`, `call`, `end`, `show`, `find`).
+When you press `Enter`, the palette shows the classified intent and its details. `Enter` again starts the run. If the agentic loop isn't what you wanted, press `Esc` and rephrase with a structured verb (`hire`, `fire`, `assign`, `create`, `close`, `call`, `end`, `show`, `find`).
 
 ## Reading the Step Log
 

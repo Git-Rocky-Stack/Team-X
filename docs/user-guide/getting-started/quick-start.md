@@ -216,7 +216,7 @@ Try multi-step tasks:
 
 ### 3. Use the Command Palette
 
-Press `Ctrl+K` / `Cmd+K` and type natural language commands:
+Press `Ctrl+K` / `Cmd+K` and type a command in plain words. `Enter` has it read, and `Enter` again runs it:
 
 ```
 "Create a ticket for fixing the login bug"

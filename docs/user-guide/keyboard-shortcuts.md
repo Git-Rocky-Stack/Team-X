@@ -18,8 +18,9 @@ shortcut isn't listed here, it doesn't exist.
 
 | Shortcut | Action |
 |----------|--------|
-| `Enter` | Run the command the palette shows |
-| `Enter`, then `Enter` again | For a command that needs confirming: move to **Confirm**, then run it |
+| `Enter` | Send the typed command to be read. Nothing is sent before |
+| `Enter` again | Run the command as the palette read it |
+| `Enter`, then `Enter` again | For a command that needs confirming, once it is read: move to **Confirm**, then run it |
 | `Arrow Up` (empty input) | Browse recent command history (last 20) |
 | `Arrow Up / Down` (clarification list) | Choose between candidate entities |
 | `Tab` | Move to the next control |

@@ -316,6 +316,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     const input = dialog.getByRole('textbox', { name: 'Command input' });
     await expect(input).toBeVisible();
     await input.fill('what is my team doing right now');
+    await input.press('Enter');
     log('typed canned complex_request phrase (M31 T8 fixture)');
 
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
@@ -374,6 +375,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
 
     const input3 = dialog3.getByRole('textbox', { name: 'Command input' });
     await input3.fill('decompose the frontend redesign into tickets');
+    await input3.press('Enter');
     log('typed canned write-side complex_request phrase (M32 T8 fixture)');
 
     const intentChip3 = dialog3.locator('[aria-label^="Intent:"]');

@@ -600,7 +600,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Press Ctrl K and type what you need, such as “hire a senior backend engineer” or “assign the login bug to Priya”. The palette shows how it read the command before anything happens. Enter runs it, and Escape closes the palette.',
+        text: 'Press Ctrl K and type what you need, such as “hire a senior backend engineer” or “assign the login bug to Priya”, then Enter. The palette shows how it read the command, and Enter again runs it. The text goes to your model provider when you press Enter, never while you type. Escape closes the palette.',
       },
       {
         kind: 'terms',

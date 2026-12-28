@@ -1,6 +1,6 @@
 # Command Reference
 
-Team-X has one command surface: the **Command Palette**, opened with `Ctrl+K` (Windows, Linux) or `Cmd+K` (macOS). You type what you want in plain words. There is no separate command-line tool.
+Team-X has one command surface: the **Command Palette**, opened with `Ctrl+K` (Windows, Linux) or `Cmd+K` (macOS). You type what you want in plain words and press `Enter` to have it read. `Enter` again runs it. There is no separate command-line tool.
 
 The [Command Palette guide](./command-palette.md) explains how commands are understood, confirmed and undone. This page is the short list.
 

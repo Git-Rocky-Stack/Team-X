@@ -170,7 +170,7 @@ Check out the User Guide at the bottom of the left rail, and Documentation in th
 **Audio:**
 "Let's start with basic commands. Open the Command Palette with Ctrl+K or Cmd+K.
 
-Type 'create a ticket for the login bug.' The palette shows what it understood. Press Enter to run it.
+Type 'create a ticket for the login bug.' Press Enter, and the palette shows what it understood. Press Enter again to run it.
 
 Type 'slash show telemetry' to jump to your spend.
 
@@ -189,7 +189,7 @@ The Command Palette understands natural language. You don't need to memorize exa
 
 You can also filter: 'Show me all high priority tickets assigned to Alex.'
 
-Some commands ask first. If you say 'Fire Alex,' the palette shows a red Confirm button. Press Enter to move to it, and Enter again to go ahead.
+Some commands ask first. If you say 'Fire Alex' and press Enter, the palette shows a red Confirm button. Press Enter to move to it, and Enter again to go ahead.
 
 The key is to be specific. The more context you provide, the better the Command Palette can help."
 

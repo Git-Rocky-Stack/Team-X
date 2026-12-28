@@ -1,4 +1,5 @@
 import type { IpcCommandHistoryEntry, IpcParseResult } from '@team-x/shared-types';
+import type { ReactNode } from 'react';
 
 import { parsedEntities, parsedIntent } from './command-logic.js';
 import { INTENT_LABELS, intentLabel } from './intent-labels.js';
@@ -12,6 +13,7 @@ import type { ActiveView } from '@/store/app-store.js';
 /** Everything the palette can show under its input. One at a time, always on the same display. */
 export type ReadoutState =
   | { kind: 'no-workspace' }
+  | { kind: 'typed' }
   | { kind: 'reading' }
   | { kind: 'failed'; title: string; message: string; onRetry?: () => void }
   | { kind: 'history'; entries: readonly IpcCommandHistoryEntry[] }
@@ -41,6 +43,14 @@ function Message({ children }: { children: string }) {
   return <p className="px-4 py-3 text-body-sm text-muted-foreground">{children}</p>;
 }
 
+/**
+ * From the typed command to its reading, one place on the page: a screen reader hears what the
+ * command was read as before the next Enter runs it.
+ */
+function Heard({ children }: { children: ReactNode }) {
+  return <div aria-live="polite">{children}</div>;
+}
+
 export function PaletteReadout({
   state,
   onPickText,
@@ -51,11 +61,20 @@ export function PaletteReadout({
     case 'no-workspace':
       return <Message>Create a workspace first. Commands act on the open workspace.</Message>;
 
+    case 'typed':
+      return (
+        <Heard>
+          <Message>Press Enter to have it read. The text goes to your model provider.</Message>
+        </Heard>
+      );
+
     case 'reading':
       return (
-        <div className="px-4 py-3">
-          <Lamp label="Reading" tone="live" />
-        </div>
+        <Heard>
+          <div className="px-4 py-3">
+            <Lamp label="Reading" tone="live" />
+          </div>
+        </Heard>
       );
 
     case 'failed':
@@ -135,11 +154,13 @@ export function PaletteReadout({
 
     case 'parsed':
       return (
-        <ParsedCommand
-          result={state.result}
-          selectedOption={state.selectedOption}
-          onPickOption={onPickOption}
-        />
+        <Heard>
+          <ParsedCommand
+            result={state.result}
+            selectedOption={state.selectedOption}
+            onPickOption={onPickOption}
+          />
+        </Heard>
       );
   }
 }

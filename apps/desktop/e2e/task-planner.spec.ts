@@ -33,9 +33,9 @@
  * Flow under test:
  *
  *   1. Ctrl+K opens the palette.
- *   2. Typing "decompose the frontend redesign into tickets" yields
+ *   2. Reading "decompose the frontend redesign into tickets" yields
  *      an intent chip reading "Route to agent".
- *   3. Enter triggers `command.execute`. Because the phrase contains
+ *   3. Enter again triggers `command.execute`. Because the phrase contains
  *      the write-side verbs `decompose` + `tickets`, command-service
  *      short-circuits with `needs_confirmation` + `gateKind:
  *      'write-side'`. The palette renders the amber confirmation
@@ -175,7 +175,8 @@ test.describe('Team-X Phase 5 — M32 task planner (write-side)', () => {
     const input = dialog.getByRole('textbox', { name: 'Command input' });
     await expect(input).toBeVisible();
     await input.fill(userPhrase);
-    log('typed write-side complex_request input');
+    await input.press('Enter');
+    log('typed write-side complex_request input and asked for its reading');
 
     // --- 3. Intent chip → "Route to agent" --------------------------------
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
@@ -183,7 +184,7 @@ test.describe('Team-X Phase 5 — M32 task planner (write-side)', () => {
     await expect(intentChip).toHaveAccessibleName(/Route to agent/);
     log('intent chip = Route to agent');
 
-    // --- 4. Press Enter — write-side confirmation gate appears ------------
+    // --- 4. Press Enter again: write-side confirmation gate appears -------
     // M32 T5: command-service returns `needs_confirmation` with
     // `gateKind: 'write-side'` before dispatching the agentic loop.
     // The palette renders an amber (not red) card titled

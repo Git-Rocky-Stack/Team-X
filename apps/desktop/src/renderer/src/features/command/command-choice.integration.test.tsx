@@ -155,6 +155,7 @@ it.each<{ typed: string; picks: string[]; shown: string; summary: string }>([
   );
   const input = screen.getByRole('textbox', { name: 'Command input' });
   fireEvent.change(input, { target: { value: typed } });
+  fireEvent.keyDown(input, { key: 'Enter' });
   for (const name of picks) {
     fireEvent.click(await screen.findByRole('button', { name }));
   }

@@ -1,6 +1,6 @@
 # Command Palette
 
-The Command Palette is Team-X's natural-language command surface. Instead of clicking through menus to hire an employee, assign a ticket, or call a meeting, type what you want and Team-X classifies the intent, resolves the entities, and executes, with a confirmation gate for destructive actions.
+The Command Palette is Team-X's natural-language command surface. Instead of clicking through menus to hire an employee, assign a ticket, or call a meeting, type what you want and press `Enter`: Team-X classifies the intent, resolves the entities, and shows you how it read the command. `Enter` again runs it, with a confirmation gate for destructive actions.
 
 ## Overview
 
@@ -16,9 +16,12 @@ The Command Palette is Team-X's natural-language command surface. Instead of cli
 |--------|----------|
 | Open the palette | `Ctrl+K` (Win/Linux) or `Cmd+K` (macOS) |
 | Close the palette | `Esc` |
-| Run the command | `Enter` |
+| Have the command read | `Enter` |
+| Run what the palette read | `Enter` again |
 | Confirm a destructive command | `Enter` to move to **Confirm**, `Enter` again to run it |
 | Cycle history (from empty input) | `ArrowUp` / `ArrowDown` |
+
+Nothing is sent while you type. The first `Enter` sends the text to your model provider, and the palette shows what it understood. An `Enter` that comes before the reading is there does nothing, so no command runs that you have not seen. If you change the text, its reading is dropped, and the next `Enter` reads the new text. `/show` commands need no reading and open at once.
 
 The keybinding is platform-aware and resolves at runtime in `App.tsx`. There is no per-view variation; the palette is global.
 
@@ -59,7 +62,7 @@ Four intents are gated by an explicit confirmation step:
 - `end_meeting`
 - `promote_employee`
 
-When the palette classifies one of these, you will see "Confirm destructive action" and a summary line ("Fire Sarah Chen (Senior Frontend Engineer)?") with a red **Confirm** button and a **Cancel** button. `Enter` moves to Confirm, and `Enter` again runs it; `Esc` closes the palette and Cancel clears the command. Non-destructive actions (`hire_employee`, `assign_ticket`, `create_*`) run on the first `Enter`. A small plate says what happened and closes by itself, with an **Undo** button after a ticket is created. A failure stays until you press **Close**.
+When the palette classifies one of these, you will see "Confirm destructive action" and a summary line ("Fire Sarah Chen (Senior Frontend Engineer)?") with a red **Confirm** button and a **Cancel** button. `Enter` moves to Confirm, and `Enter` again runs it; `Esc` closes the palette and Cancel clears the command. Non-destructive actions (`hire_employee`, `assign_ticket`, `create_*`) run on the `Enter` after the reading. A small plate says what happened and closes by itself, with an **Undo** button after a ticket is created. A failure stays until you press **Close**.
 
 The gate is enforced in main-process code (`CommandService.execute` rejects without `confirmed: true` on destructive intents). The renderer cannot bypass it.
 
@@ -71,7 +74,7 @@ If the entity resolver finds more than one match for a name or reference, the pa
 - "the auth bug" matching three tickets → palette shows all three (it never shows more than five)
 - "frontend engineer" matching multiple roles in the catalog → palette lists the role names
 
-Use `ArrowDown` / `ArrowUp` to navigate the candidate list, `Enter` to select. Your choice takes the place of the unclear words, and the rest of the command stays as you typed it. When the palette cannot tell which words those are, it leaves the text alone, still uses your choice, and says which one you chose. Editing the command ends the choice, and the palette asks again. Nothing runs until you go on from there. If no match is found, the palette returns `not_found` and you can refine the input or use a more specific reference (e.g., words exactly as they stand in a ticket's title, full names for employees).
+Use `ArrowDown` / `ArrowUp` to navigate the candidate list, `Enter` to select. Your choice takes the place of the unclear words, and the rest of the command stays as you typed it. The palette reads the command again at once, with your choice. When the palette cannot tell which words those are, it leaves the text alone, still uses your choice, and says which one you chose. Editing the command ends the choice, and the palette asks again. Nothing runs until you go on from there. If no match is found, the palette returns `not_found` and you can refine the input or use a more specific reference (e.g., words exactly as they stand in a ticket's title, full names for employees).
 
 ## History
 
@@ -80,7 +83,7 @@ Every command that runs is written to history (last 20 per workspace, FIFO), whe
 - Open the palette with empty input
 - Press `ArrowUp` to cycle through your last 20 commands, newest first
 - `ArrowDown` to cycle forward
-- `Enter` to re-execute, or edit the recalled text first
+- `Enter` to have it read, and `Enter` again to run it, or edit the recalled text first. Recalling a command sends nothing
 
 History also appears in the **Recent commands** panel on Mission Control and in the Dashboard's **Commands** tab.
 
@@ -117,6 +120,8 @@ Slash commands bypass NLU entirely: no LLM call, instant navigation. Use them wh
 **"I get malformed JSON errors."** Smaller local models (Ollama 8B parameter range) occasionally produce invalid JSON. The classifier retries once with a "your previous output was not valid JSON" nudge, then falls back to `complex_request`. Switch to a larger model or a cloud provider for higher reliability.
 
 ## Privacy
+
+The text of a command goes to the model when you press `Enter`, or choose between several matches. While you type, recall an earlier command or use `/show`, nothing is sent. v3.5.0 and v3.6.0 also sent it whenever you paused typing.
 
 The classifier runs through your company's system-agent provider, the same resolution path as every other model call, so Settings → Privacy applies: if that provider is above your max tier it is refused and the command goes to the agentic loop unclassified (which is held to the same tier). Under **Local Only**, your text goes only to a provider in the Local tier, and not to a model that runs on Ollama's servers ([new after v3.6.0](./configuring-providers.md#ollamas-cloud-models)). Classification gives up after 15 seconds, and is skipped for a company over a budget hard cap; either way the command still runs through the agentic loop.
 

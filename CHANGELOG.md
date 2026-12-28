@@ -88,6 +88,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The command palette sends nothing while you type.** v3.5.0 and v3.6.0 sent the text
+  to your model provider 200 ms after the last key, also half a sentence you were
+  about to delete, and a cloud provider charges for each call. Now **Enter** sends the command to be read,
+  and **Enter** again runs it, so every command takes one more key press. An
+  **Enter** that is faster than the reading does nothing, and a key held down counts
+  once. Changing the text drops its reading, also one that is still on its way. An
+  earlier command that you recall is not sent until you press **Enter**. Choosing
+  between several matches still reads the command at once.
 - **Local Only refuses Ollama's cloud models.** Ollama is a Local provider, and
   the limit looked only at the provider. Models such as `gpt-oss:120b-cloud` run
   on Ollama's servers, so v3.5.0 and v3.6.0 sent them the work under Local Only.

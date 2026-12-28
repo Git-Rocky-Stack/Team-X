@@ -27,20 +27,21 @@
 ├─────────────────────────────────────────────────────────────────────┤
 │ 2. TYPE YOUR REQUEST                                                 │
 │    Plain English: "File a ticket for the login crash"               │
+│    Nothing is sent while you type. Enter sends it to your model     │
 ├─────────────────────────────────────────────────────────────────────┤
 │ 3. CLASSIFICATION & ENTITY RESOLUTION                                │
 │    Intent: create_ticket                                            │
 │    Entities: { title: "login crash", priority: null, assignee: null }│
 ├─────────────────────────────────────────────────────────────────────┤
 │ 4. CONFIRMATION & EXECUTION                                         │
-│    Show the reading → Enter (or Confirm) → Execute → Result         │
+│    Show the reading → Enter again (or Confirm) → Execute → Result   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Under the Hood
 
 **Intent Classification:**
-- Your input is analyzed by a natural language classifier
+- When you press `Enter`, your input is analyzed by a natural language classifier
 - 15 structured intents + `complex_request` fallback
 - Confidence score determines routing
 - Low confidence (< 0.5) routes to `complex_request` instead of failing
@@ -54,7 +55,7 @@
 **Confirmation Gates:**
 - **Write-side gate:** Agentic runs that create or assign work (decompose, delegate, review)
 - **Destructive gate:** Fire, close ticket, end meeting, promote. The **Confirm** button is red
-- **No gate:** Read-only operations, non-destructive writes. `Enter` runs them
+- **No gate:** Read-only operations, non-destructive writes. The second `Enter` runs them
 
 ---
 
@@ -446,7 +447,7 @@
 **Resolution:**
 1. The palette shows a **Needs detail** lamp and lists the candidates
 2. Use the arrow keys to navigate, or click one
-3. Press Enter to put the choice into the command, then Enter again to run it
+3. Press Enter to put the choice into the command. The palette reads it again at once, and the next Enter runs it
 4. Or type more specific name ("Sarah Chen") to narrow
 
 ### Fuzzy Matching
@@ -484,14 +485,15 @@ The palette forgives typos and partial names:
 │ Hire a senior backend engineer                                   │
 │ Show me the team's status                                        │
 │                                                                  │
-│ Enter runs. Up and Down recall earlier commands.                 │
+│ Enter reads it, Enter again runs it. Up and Down recall earlier  │
+│ commands. /show opens a view.                                    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Re-running Commands
 
 1. Select a previous command from history
-2. Press `Enter` to execute again
+2. Press `Enter` to have it read, and `Enter` again to run it
 3. Entities re-resolved (employee still exists? ticket still open?)
 
 **Use cases:**
@@ -675,7 +677,7 @@ Instead of typing "Assign #X to Sarah" each time:
 1. Run it once
 2. Next time, press `Ctrl+K` → `ArrowUp`
 3. Edit ticket number, keep Sarah
-4. Press Enter
+4. Press Enter to have it read, and Enter again to run it
 
 ### 6. Natural Language is Forgiving
 

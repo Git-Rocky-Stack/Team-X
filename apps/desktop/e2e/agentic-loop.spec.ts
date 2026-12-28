@@ -19,9 +19,9 @@
  * Flow under test:
  *
  *   1. Ctrl+K opens the palette.
- *   2. Typing "what is my team doing right now" yields an intent chip
- *      reading "Route to agent" (the `complex_request` label).
- *   3. Enter dispatches — the palette STAYS OPEN in M31 T6's step-log
+ *   2. Typing "what is my team doing right now" and pressing Enter yields
+ *      an intent chip reading "Route to agent" (the `complex_request` label).
+ *   3. Enter again dispatches: the palette STAYS OPEN in M31 T6's step-log
  *      mode (it does not close like non-complex intents do).
  *   4. The canned loop produces three steps: plan, tool_call
  *      (`query_employees`), final answer. Each renders as a
@@ -156,7 +156,8 @@ test.describe('Team-X Phase 5 — M31 agentic loop', () => {
     const input = dialog.getByRole('textbox', { name: 'Command input' });
     await expect(input).toBeVisible();
     await input.fill(userPhrase);
-    log('typed complex_request input');
+    await input.press('Enter');
+    log('typed complex_request input and asked for its reading');
 
     // --- 3. Wait for intent chip → "Route to agent" -----------------------
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
@@ -164,7 +165,7 @@ test.describe('Team-X Phase 5 — M31 agentic loop', () => {
     await expect(intentChip).toHaveAccessibleName(/Route to agent/);
     log('intent chip = Route to agent');
 
-    // --- 4. Press Enter — palette enters step-log mode (does NOT close) ---
+    // --- 4. Press Enter again: palette enters step-log mode (stays open) ---
     // For every other intent, Enter closes the palette after execute.
     // For `complex_request` (M31 T6), the palette stays open and swaps
     // its body for <StepLogView>. The sticky header reads "Run"

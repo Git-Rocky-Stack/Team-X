@@ -184,9 +184,9 @@ test.describe('Team-X Phase 6 — M41 integration', () => {
     await window.keyboard.press('Control+k');
     const dialog = window.getByRole('dialog', { name: /Command Palette/i });
     await expect(dialog).toBeVisible({ timeout: 5_000 });
-    await dialog
-      .getByRole('textbox', { name: 'Command input' })
-      .fill('decompose the frontend redesign into tickets');
+    const commandInput = dialog.getByRole('textbox', { name: 'Command input' });
+    await commandInput.fill('decompose the frontend redesign into tickets');
+    await commandInput.press('Enter');
     await expect(dialog.locator('[aria-label^="Intent:"]')).toHaveAccessibleName(/Route to agent/);
     await window.keyboard.press('Enter');
     await expect(dialog.getByText('Confirm write-side agentic run')).toBeVisible({

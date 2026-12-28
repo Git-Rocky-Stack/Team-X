@@ -43,7 +43,8 @@ viewer sees Team-X as a guided operator with auditable guardrails.
    - Text: *"decompose the Q1 roadmap into tickets"*.
    - Narrator: *"The keyword `decompose` tells the system
      this is a write-side request."*
-3. **Watch the amber gate fire.**
+3. **Press Enter twice and watch the amber gate fire.**
+   - The first Enter has the request read, the second starts it.
    - Under the input, an **amber** confirmation card appears.
      It names the intent (`complex_request`, write-side) and
      summarises what the loop intends to do.
