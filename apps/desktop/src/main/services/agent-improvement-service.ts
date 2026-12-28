@@ -1,17 +1,18 @@
-import type {
-  ActorKind,
-  AgentImprovementRecommendation,
-  AgentImprovementRunResult,
-  AgentImprovementRunSummary,
-  AgentImprovementSignalKind,
-  AgentImprovementSnapshot,
-  AuthorKind,
-  EventType,
-  ListAgentImprovementRequest,
-  RunAgentImprovementRequest,
-  Ticket,
-  TicketPriority,
-  TicketStatus,
+import {
+  type ActorKind,
+  type AgentImprovementRecommendation,
+  type AgentImprovementRunResult,
+  type AgentImprovementRunSummary,
+  type AgentImprovementSignalKind,
+  type AgentImprovementSnapshot,
+  type AuthorKind,
+  type EventType,
+  type ListAgentImprovementRequest,
+  type RunAgentImprovementRequest,
+  type Ticket,
+  type TicketPriority,
+  type TicketStatus,
+  wasWorkStopped,
 } from '@team-x/shared-types';
 
 import { parseRecord, parseStringArray } from '../db/json-columns.js';
@@ -347,6 +348,22 @@ function isSelfCausedEvent(event: EventRowLike, scope: ImprovementScope): boolea
   return false;
 }
 
+/**
+ * Leaves out work that someone stopped, and the end of the program that did it:
+ * neither is a failure. A turn that ran out of time ends its program too, and
+ * that still counts, so the program's own event does not decide it.
+ */
+function withoutStoppedWork(events: EventRowLike[]): EventRowLike[] {
+  const isStop = (event: EventRowLike) =>
+    event.eventType === 'work.failed' && wasWorkStopped(payloadOf(event));
+  const stoppedThreads = new Set(events.filter(isStop).map((event) => payloadOf(event).threadId));
+  return events.filter((event) => {
+    if (event.eventType !== 'runtime.execution.failed') return !isStop(event);
+    const { status, threadId } = payloadOf(event);
+    return status !== 'ended' || !stoppedThreads.has(threadId);
+  });
+}
+
 function priorityFor(signalKind: AgentImprovementSignalKind, sourceCount: number): TicketPriority {
   if (signalKind === 'work_failures') return sourceCount >= 5 ? 'critical' : 'high';
   if (signalKind === 'runtime_failures') return 'high';
@@ -454,7 +471,7 @@ function buildCandidateSignals(args: {
   // H12 audit (2026-05-07): exclude failure events caused by improvement
   // work itself. Without this filter, a failing improvement ticket spawns
   // another improvement ticket about its own failure — recursion-via-DB.
-  const operationalEvents = args.events.filter(
+  const operationalEvents = withoutStoppedWork(args.events).filter(
     (event) => !isSelfCausedEvent(event, args.improvementScope),
   );
   const workFailures = operationalEvents.filter((event) => event.eventType === 'work.failed');

@@ -188,12 +188,9 @@ export interface IpcCompaniesRepo {
 }
 
 export interface IpcEmployeesRepo {
-  listByCompany(companyId: string): EmployeeRow[];
-  /**
-   * Non-system employees only — filtered by `is_system = 0`. Used by
-   * `employees.list` to hide the framework-internal `system-agent`
-   * pseudo-employee from the renderer.
-   */
+  /** The two entries that the Copilot works as are included. */
+  listByCompany(companyId: string, options?: ListEmployeesOptions): EmployeeRow[];
+  /** Non-system employees only: `employees.list` leaves the Copilot out with it. */
   listVisibleByCompany(companyId: string, options?: ListEmployeesOptions): EmployeeRow[];
   getById(id: string): EmployeeRow | null;
   /**

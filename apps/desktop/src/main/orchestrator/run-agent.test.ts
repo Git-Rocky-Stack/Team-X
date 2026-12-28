@@ -1029,6 +1029,8 @@ describe('runAgent', () => {
           throw new Error('server fell over');
         }),
       ).rejects.toThrow('server fell over');
+      expect(f.seen.at(-1)?.type).toBe('work.failed');
+      expect(f.seen.at(-1)?.payload).not.toHaveProperty('stopped');
 
       expect(lastRun()).toMatchObject({
         status: 'error',
@@ -1314,6 +1316,7 @@ describe('runAgent', () => {
       );
       await expect(turn).rejects.toThrow(AppClosingError);
       expect(lastRun()?.status).toBe('cancelled');
+      expect(f.seen.at(-1)).toMatchObject({ type: 'work.failed', payload: { stopped: true } });
       expect(lastText()).toBe(
         'Half\n\nThe app closed before I finished this reply. Please ask again.',
       );
@@ -1351,6 +1354,7 @@ describe('runAgent', () => {
       );
       await expect(turn).rejects.toThrow();
       expect(lastRun()).toMatchObject({ status: 'cancelled', error: 'Run canceled by user' });
+      expect(f.seen.at(-1)).toMatchObject({ type: 'work.failed', payload: { stopped: true } });
     }, 2_000);
 
     it('tries again when the provider hangs up before it answers', async () => {

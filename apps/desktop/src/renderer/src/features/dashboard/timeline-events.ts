@@ -1,4 +1,4 @@
-import type { DashboardEvent, Employee } from '@team-x/shared-types';
+import { type DashboardEvent, type Employee, wasWorkStopped } from '@team-x/shared-types';
 
 import { describeEvent as describeRecordedEvent } from '../audit/event-catalog.js';
 
@@ -6,6 +6,7 @@ import type { LampTone } from '@/components/console/index.js';
 import { actorLabel } from '@/lib/actor-label.js';
 import { errorMessage } from '@/lib/errors.js';
 import { formatDuration, plural } from '@/lib/format.js';
+import { stopReason } from '@/lib/run-end-reason.js';
 
 type EventPayload = Partial<{
   model: string;
@@ -56,6 +57,13 @@ export function describeEvent(
       };
     }
     case 'work.failed':
+      if (wasWorkStopped(payload)) {
+        return {
+          actor: nameOf(payload.employeeId) ?? actor,
+          action: stopReason(payload.error),
+          lamp: { label: 'Stopped', tone: 'off' },
+        };
+      }
       return {
         // The orchestrator reports it; the payload says whose work it was.
         actor: nameOf(payload.employeeId) ?? actor,

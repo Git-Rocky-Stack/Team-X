@@ -102,7 +102,7 @@ Shows recent agentic loop executions with live status updates.
 | Field | Meaning | Why It Matters |
 |-------|---------|----------------|
 | **Label** | Short description of what the run is doing | Quick identification without opening threads |
-| **Status** | A lamp reading Running, Done or Failed | Know at a glance if intervention is needed |
+| **Status** | A lamp reading Running, Done, Failed or Stopped | Know at a glance if intervention is needed |
 | **Step Count** | Number of ReAct loops executed (plan → tool → observe) | Progress indicator; high counts may need budget tuning |
 | **Tokens** | Cumulative prompt + completion tokens used | Cost attribution; sudden spikes indicate problems |
 | **Cost** | Estimated spend for this run (based on provider pricing) | Budget monitoring; catch expensive queries early |
@@ -122,9 +122,11 @@ Shows recent agentic loop executions with live status updates.
 - Common reasons:
   - **Reached the limit of steps per run**, or of tokens: raise it in Settings → Agents → Run limits
   - **Reached the time limit per run**: check how fast the provider answers, or raise the limit
-  - **Stopped before it finished**: somebody pressed Stop, or Team-X was closed
   - `provider_error`: API failure → test connection in Settings → Providers
   - `tool_error`: Repo or tool implementation issue → check console, file bug
+
+**Stopped (unlit lamp)**
+- Somebody pressed **Stop**, or Team-X was closed. Nothing went wrong
 
 #### Click Behavior
 

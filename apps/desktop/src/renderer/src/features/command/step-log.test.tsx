@@ -41,6 +41,22 @@ it('stops its run once, and the run itself says when it is over', async () => {
   });
   expect(screen.queryByRole('button', { name: 'Stop agentic run' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+
+  // Someone did this on purpose, so nothing is red and nothing sounds an alarm.
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(/failed/i)).toBeNull();
+  expect(screen.getByText('Stopped')).toHaveAttribute('data-lamp', 'off');
+  expect(screen.getByText('Stopped before it finished.')).toBeVisible();
+});
+
+it('says that a run failed when it did', () => {
+  bridge.emit({
+    type: 'agentic.failed',
+    companyId: 'co-1',
+    payload: { runId: 'r-1', threadId: 'th-1', reason: 'budget_timeout', message: 'Time is up.' },
+  });
+  expect(screen.getByText('Failed')).toHaveAttribute('data-lamp', 'fault');
+  expect(screen.getByRole('alert')).toHaveTextContent('Reached the time limit per run.');
 });
 
 it('says why a stop failed', async () => {

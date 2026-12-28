@@ -205,6 +205,8 @@ export interface ListEmployeesRequest {
   companyId: string;
   /** Also return people who were fired, with status `fired`. Default false. */
   includeFired?: boolean;
+  /** Also return the two entries that the Copilot works as, both named Copilot. Default false. */
+  includeCopilot?: boolean;
 }
 
 export interface ListOperatorsRequest {

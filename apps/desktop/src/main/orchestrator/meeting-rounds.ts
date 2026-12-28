@@ -4,7 +4,7 @@
  * its own, so what a meeting costs follows from what the person does.
  */
 
-import type { MeetingTurnPayload } from '@team-x/shared-types';
+import { type MeetingTurnPayload, STOPPED_BY_PERSON_ERROR } from '@team-x/shared-types';
 
 import { parseStringArray } from '../db/json-columns.js';
 import type { MeetingRow } from '../db/repos/meetings.js';
@@ -171,7 +171,7 @@ export function createMeetingRounds(deps: MeetingRoundsDeps): MeetingRounds {
 /** A running turn ends with the abort itself, a queued one with this message. */
 function isStoppedByPerson(err: unknown): boolean {
   return (
-    err instanceof Error && (err.name === 'AbortError' || err.message === 'Run canceled by user')
+    err instanceof Error && (err.name === 'AbortError' || err.message === STOPPED_BY_PERSON_ERROR)
   );
 }
 

@@ -10,10 +10,10 @@ import type {
 } from '@team-x/shared-types';
 
 import { errorMessage } from '@/lib/errors.js';
-import { runEndReason } from '@/lib/run-end-reason.js';
+import { runEndReason, stopReason } from '@/lib/run-end-reason.js';
 
-export type DashboardAgentRunPhase = AgentStepKind | 'running' | 'completed' | 'failed';
-export type DashboardAgentRunStatus = 'running' | 'completed' | 'failed';
+export type DashboardAgentRunStatus = 'running' | 'completed' | 'failed' | 'stopped';
+export type DashboardAgentRunPhase = AgentStepKind | DashboardAgentRunStatus;
 
 export interface DashboardAgentRun {
   runId: string;
@@ -57,6 +57,7 @@ function sortRuns(runs: readonly DashboardAgentRun[]): DashboardAgentRun[] {
 
 function mapPersistedStatus(
   status: TelemetryRecentRunRow['status'],
+  error: string | null,
 ): Pick<DashboardAgentRun, 'latestPhase' | 'status' | 'failureReason'> {
   switch (status) {
     case 'success':
@@ -69,13 +70,13 @@ function mapPersistedStatus(
       return {
         latestPhase: 'failed',
         status: 'failed',
-        failureReason: null,
+        failureReason: error ? errorMessage(error) : null,
       };
     case 'cancelled':
       return {
-        latestPhase: 'failed',
-        status: 'failed',
-        failureReason: runEndReason('canceled'),
+        latestPhase: 'stopped',
+        status: 'stopped',
+        failureReason: stopReason(error),
       };
     default:
       return {
@@ -91,7 +92,7 @@ export function projectTelemetryRecentRuns(
 ): DashboardAgentRun[] {
   return sortRuns(
     rows.map((row) => {
-      const status = mapPersistedStatus(row.status);
+      const status = mapPersistedStatus(row.status, row.error);
       return {
         runId: row.runId,
         threadId: row.threadId,
@@ -104,7 +105,7 @@ export function projectTelemetryRecentRuns(
         costUsd: Number.parseFloat(row.costUsd) || 0,
         costStatus: row.costStatus,
         durationMs: row.endedAt !== null ? Math.max(0, row.endedAt - row.startedAt) : null,
-        failureReason: row.error ? errorMessage(row.error) : status.failureReason,
+        failureReason: status.failureReason,
         provider: row.provider,
         model: row.model,
         startedAt: row.startedAt,
@@ -172,6 +173,8 @@ export function formatAgentRunPhase(phase: DashboardAgentRunPhase): string {
       return 'Review';
     case 'completed':
       return 'Answer';
+    case 'stopped':
+      return 'Stopped';
     case 'failed':
       return 'Failed';
     default:
@@ -254,12 +257,13 @@ export function reduceDashboardAgentRuns(
 
     case 'agentic.failed': {
       const payload = event.payload as AgenticFailedPayload;
+      const ending = payload.reason === 'canceled' ? 'stopped' : 'failed';
       return upsertRun(runs, payload.runId, (existing) => ({
         runId: payload.runId,
         threadId: payload.threadId,
         label: existing?.label ?? UNNAMED_RUN,
-        latestPhase: 'failed',
-        status: 'failed',
+        latestPhase: ending,
+        status: ending,
         stepCount: payload.totalSteps,
         tokensIn: payload.tokensIn,
         tokensOut: payload.tokensOut,

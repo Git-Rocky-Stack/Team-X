@@ -1,10 +1,11 @@
 /** How a loop step and a finished run look as events and thread messages. */
 
 import type { LoopStatus, LoopStep } from '@team-x/intelligence';
-import type {
-  AgentStepKind,
-  AgenticCompletedPayload,
-  AgenticFailedPayload,
+import {
+  type AgentStepKind,
+  type AgenticCompletedPayload,
+  type AgenticFailedPayload,
+  STOPPED_BY_PERSON_ERROR,
 } from '@team-x/shared-types';
 
 import { AppClosingError } from '../orchestrator/turn-abort.js';
@@ -131,4 +132,4 @@ export const failedPayload = (state: AgenticLoopRunState): AgenticFailedPayload 
 });
 
 export const cancelMessage = (signal: AbortSignal): string =>
-  signal.reason instanceof AppClosingError ? signal.reason.message : 'Run canceled by user';
+  signal.reason instanceof AppClosingError ? signal.reason.message : STOPPED_BY_PERSON_ERROR;

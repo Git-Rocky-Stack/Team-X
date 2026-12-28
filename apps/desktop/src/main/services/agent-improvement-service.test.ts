@@ -215,6 +215,35 @@ describe('agent improvement service', () => {
     );
   });
 
+  it('does not count work that someone stopped as a failure', () => {
+    const stoppedWork = (id: string, payload: Record<string, unknown>) =>
+      makeEvent({ id, payloadJson: JSON.stringify({ threadId: 'thread-1', ...payload }) });
+    const endedProgram = (id: string, threadId: string) =>
+      makeEvent({
+        id,
+        eventType: 'runtime.execution.failed',
+        payloadJson: JSON.stringify({ threadId, status: 'ended', message: 'Aborted' }),
+      });
+    const { service, createdTickets } = createFixture({
+      events: [
+        // As v3.6.0 wrote it, and as it is written now.
+        stoppedWork('event-1', { error: 'Run canceled by user' }),
+        stoppedWork('event-2', { error: 'The app closed before this reply was finished.' }),
+        stoppedWork('event-3', { error: 'Run canceled by user', stopped: true }),
+        // The program of a stopped turn ends too, and has an event of its own.
+        endedProgram('event-4', 'thread-1'),
+      ],
+    });
+    expect(service.run({ companyId: COMPANY_ID }).recommendations).toEqual([]);
+    expect(createdTickets).toEqual([]);
+
+    // Nobody stopped this one. The app ended it, because it ran out of time.
+    const late = createFixture({ events: [endedProgram('event-6', 'thread-2')] });
+    expect(late.service.run({ companyId: COMPANY_ID }).recommendations).toMatchObject([
+      { signalKind: 'runtime_failures', sourceCount: 1 },
+    ]);
+  });
+
   it('does not duplicate an open improvement ticket for the same signal', () => {
     const existing = makeTicket({
       id: 'existing-improvement',

@@ -46,6 +46,28 @@ describe('describeEvent', () => {
     expect(describePayload('project.deleted', {}).tone).toBe('off');
   });
 
+  it('tells work that was stopped from work that failed', () => {
+    const stopped = 'Stopped before it finished';
+    expect(describePayload('work.failed', { error: 'Run canceled by user' })).toEqual({
+      label: 'Work stopped',
+      tone: 'off',
+      detail: stopped,
+    });
+    expect(
+      describePayload('agentic.failed', { reason: 'canceled', message: 'Run canceled by user' }),
+    ).toEqual({ label: 'Agent run stopped', tone: 'off', detail: stopped });
+    expect(
+      describePayload('agentic.failed', { reason: 'budget_timeout', message: 'Time is up' }),
+    ).toMatchObject({ label: 'Agent run failed', tone: 'fault' });
+    expect(
+      describePayload('runtime.execution.failed', { status: 'ended', message: stopped }),
+    ).toMatchObject({ label: 'Runtime stopped', tone: 'off' });
+    expect(describePayload('runtime.execution.failed', { status: 'failed' })).toMatchObject({
+      label: 'Runtime failed',
+      tone: 'fault',
+    });
+  });
+
   it('falls back to the title or name of the subject', () => {
     expect(describePayload('ticket.created', { title: 'Fix the login page' }).detail).toBe(
       'Fix the login page',

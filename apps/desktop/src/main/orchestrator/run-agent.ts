@@ -56,7 +56,7 @@ import type {
   WorkFailedPayload,
   WorkStartedPayload,
 } from '@team-x/shared-types';
-import { generateTraceId } from '@team-x/shared-types';
+import { STOPPED_BY_PERSON_ERROR, generateTraceId } from '@team-x/shared-types';
 
 import type { AppendMessageInput } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
@@ -622,6 +622,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         employeeId: input.employeeId,
         messageId,
         error: message,
+        ...(status === 'cancelled' ? { stopped: true } : {}),
       },
       traceId,
     });
@@ -652,7 +653,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       if (closing) {
         deps.messages.updateContent(messageId, composeInterruptedReply(buffer, 'app closed'));
       }
-      reportFailure('cancelled', closing?.message ?? 'Run canceled by user');
+      reportFailure('cancelled', closing?.message ?? STOPPED_BY_PERSON_ERROR);
       if (!closing && buffer.trim().length === 0 && toolCallsCount === 0) {
         input.onStoppedUnanswered?.();
       }

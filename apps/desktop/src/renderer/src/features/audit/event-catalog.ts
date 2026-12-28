@@ -1,11 +1,16 @@
-import type { Employee, EventType, PauseReason } from '@team-x/shared-types';
+import {
+  type Employee,
+  type EventType,
+  type PauseReason,
+  wasWorkStopped,
+} from '@team-x/shared-types';
 
 import { intentLabel } from '../command/intent-labels.js';
 
 import type { LampTone } from '@/components/console/index.js';
 import { errorMessage } from '@/lib/errors.js';
 import { formatDuration, formatUsd, humanize, plural } from '@/lib/format.js';
-import { runEndReason } from '@/lib/run-end-reason.js';
+import { runEndReason, stopReason } from '@/lib/run-end-reason.js';
 
 type Payload = Record<string, unknown>;
 type NameOf = (employeeId: unknown) => string | undefined;
@@ -16,6 +21,8 @@ interface EventEntry {
   label?: string;
   /** Green finished well, amber waits for a person, red failed. Unlit for everything else. */
   tone?: LampTone;
+  /** What the event says instead when the work was stopped on purpose and did not fail. */
+  stopped?: (payload: Payload) => { label: string; detail?: string } | false;
   /** What the row says beyond its label. Defaults to the subject's title or name. */
   detail?: (payload: Payload, nameOf: NameOf) => Part[];
 }
@@ -150,7 +157,11 @@ const run = (payload: Payload): Part[] => {
 const EVENTS: Partial<Record<EventType, EventEntry>> = {
   'work.started': { detail: (p) => [text(p.model)] },
   'work.completed': { tone: 'go', detail: run },
-  'work.failed': { tone: 'fault', detail: failure },
+  'work.failed': {
+    tone: 'fault',
+    detail: failure,
+    stopped: (p) => wasWorkStopped(p) && { label: 'Work stopped', detail: stopReason(p.error) },
+  },
   'thread.created': { label: 'Conversation opened' },
   'message.agent_to_agent': {
     label: 'Message between employees',
@@ -188,6 +199,8 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
     label: 'Agent run failed',
     tone: 'fault',
     detail: (p) => [typeof p.reason === 'string' && runEndReason(p.reason), text(p.message)],
+    stopped: (p) =>
+      p.reason === 'canceled' && { label: 'Agent run stopped', detail: stopReason(p.message) },
   },
   'agent.improvementRun': { label: 'Improvement run' },
   'agent.wakeup': { label: 'Agent woken' },
@@ -375,7 +388,13 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
   },
   'runtime.execution.started': { label: 'Runtime working', detail: runtime },
   'runtime.execution.output': { label: 'Runtime output', detail: runtime },
-  'runtime.execution.failed': { label: 'Runtime failed', tone: 'fault', detail: runtime },
+  'runtime.execution.failed': {
+    label: 'Runtime failed',
+    tone: 'fault',
+    detail: runtime,
+    // Its program was told to end.
+    stopped: (p) => p.status === 'ended' && { label: 'Runtime stopped' },
+  },
   'runtime.artifact.created': { label: 'Runtime artifact', detail: runtime },
   'runtime.session.stale': { label: 'Runtime not answering', tone: 'hold', detail: runtime },
   'runtime.session.recovered': { label: 'Runtime recovered', tone: 'go', detail: runtime },
@@ -407,8 +426,13 @@ export function describeEvent(
   payload: Payload | null,
   employees: readonly Pick<Employee, 'id' | 'name'>[],
 ): EventDescription {
-  const { tone = 'off', detail = subject } = entryFor(eventType);
+  const { tone = 'off', detail = subject, stopped } = entryFor(eventType);
   const nameOf: NameOf = (id) => employees.find((employee) => employee.id === id)?.name;
+  const stop = payload && stopped?.(payload);
+  if (stop) {
+    const what = stop.detail ?? detail(payload, nameOf).filter(Boolean).join(', ');
+    return { label: stop.label, tone: 'off', detail: what };
+  }
   return {
     label: eventLabel(eventType),
     tone,

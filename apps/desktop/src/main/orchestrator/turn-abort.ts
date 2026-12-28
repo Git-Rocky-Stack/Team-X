@@ -1,6 +1,8 @@
+import { APP_CLOSED_ERROR, STOPPED_BY_PERSON_ERROR } from '@team-x/shared-types';
+
 /** Why a turn ends, or never starts, because the app closes and not because someone stopped it. */
 export class AppClosingError extends Error {
-  constructor(message = 'The app closed before this reply was finished.') {
+  constructor(message = APP_CLOSED_ERROR) {
     super(message);
     this.name = 'AbortError';
   }
@@ -9,7 +11,7 @@ export class AppClosingError extends Error {
 /** Why a turn ends that a person stopped before its run began. */
 export class TurnStoppedError extends Error {
   constructor() {
-    super('Run canceled by user');
+    super(STOPPED_BY_PERSON_ERROR);
     this.name = 'AbortError';
   }
 }
@@ -20,5 +22,5 @@ export function isUserCancelledTurnError(err: unknown): boolean {
     return err.name === 'AbortError';
   }
   if (!(err instanceof Error)) return false;
-  return err.message === 'Run canceled by user';
+  return err.message === STOPPED_BY_PERSON_ERROR;
 }

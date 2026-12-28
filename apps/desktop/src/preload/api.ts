@@ -804,7 +804,7 @@ export function buildTeamXApi(ipc: IpcRendererLike): TeamXApi {
       list: () => ipc.invoke(CHANNELS.rolesList) as ReturnType<TeamXApi['roles']['list']>,
     },
     employees: {
-      list: (companyId: string, options?: { includeFired?: boolean }) =>
+      list: (companyId: string, options?: { includeFired?: boolean; includeCopilot?: boolean }) =>
         ipc.invoke(CHANNELS.employeesList, { companyId, ...options }) as ReturnType<
           TeamXApi['employees']['list']
         >,

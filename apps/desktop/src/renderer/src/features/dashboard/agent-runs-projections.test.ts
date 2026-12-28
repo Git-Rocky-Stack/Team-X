@@ -130,6 +130,34 @@ describe('agent-runs-projections', () => {
     expect(failed[0]?.latestPhase).toBe('failed');
   });
 
+  it.each([
+    ['Run canceled by user', 'Stopped before it finished'],
+    [
+      'The app closed before this reply was finished.',
+      'The app closed before this reply was finished.',
+    ],
+    [null, 'Stopped before it finished'],
+  ])('does not call a stored run that was stopped a failure: %s', (error, reason) => {
+    expect(
+      projectTelemetryRecentRuns([{ ...PERSISTED_RUN, status: 'cancelled', error }]),
+    ).toMatchObject([{ status: 'stopped', latestPhase: 'stopped', failureReason: reason }]);
+  });
+
+  it('does not call a live run that was stopped a failure', () => {
+    const [run] = reduceDashboardAgentRuns(
+      [],
+      makeEvent({
+        type: 'agentic.failed',
+        payload: { runId: 'run-1', threadId: 'thr-1', reason: 'canceled', message: 'x' },
+      }),
+    );
+    expect(run).toMatchObject({
+      status: 'stopped',
+      latestPhase: 'stopped',
+      failureReason: 'Stopped before it finished',
+    });
+  });
+
   it('learns from the run history whether a live run had a price', () => {
     const live = reduceDashboardAgentRuns(
       [],
@@ -265,5 +293,6 @@ describe('agent-runs-projections', () => {
     expect(formatAgentRunPhase('tool_call')).toBe('Tool call');
     expect(formatAgentRunPhase('delegation_made')).toBe('Delegation');
     expect(formatAgentRunPhase('completed')).toBe('Answer');
+    expect(formatAgentRunPhase('stopped')).toBe('Stopped');
   });
 });

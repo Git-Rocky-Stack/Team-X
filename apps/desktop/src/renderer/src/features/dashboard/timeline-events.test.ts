@@ -39,6 +39,24 @@ describe('describeEvent', () => {
     expect(entry.action).toBe('Could not finish');
   });
 
+  it.each([
+    ['Run canceled by user', 'Stopped before it finished'],
+    [
+      'Run canceled by user. The command was told to end, but it may still be running.',
+      'Stopped before it finished. The command was told to end, but it may still be running.',
+    ],
+    [
+      'The app closed before this reply was finished.',
+      'The app closed before this reply was finished.',
+    ],
+  ])('does not call stopped work a failure: %s', (error, action) => {
+    const entry = describeEvent(
+      event({ type: 'work.failed', payload: { employeeId: 'emp-iris', error } }),
+      employees,
+    );
+    expect(entry).toEqual({ actor: 'Iris', action, lamp: { label: 'Stopped', tone: 'off' } });
+  });
+
   it('calls the person using the app You, whatever their stored id is', () => {
     const entry = describeEvent(
       event({ type: 'meeting.started', actorId: 'rocky', actorKind: 'user' }),

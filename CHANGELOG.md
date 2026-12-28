@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unless the employee sets a longer one, the two minutes for a whole turn, and **Stop**.
 - **A turn that runs out of its two minutes during a tool says so.** It blamed the
   provider. Now the reply names the tool that was still running.
+- **Stopped work is no longer called Failed.** Mission Control, the timeline, the
+  audit log and the window of a command showed work that somebody stopped, or that
+  ended because Team-X was closed, as failed with a red lamp. They say **Stopped**
+  now, unlit, also for work from before this update. The search for improvements no
+  longer counts it: two stopped turns could open a ticket about repeated failures.
+- **The Copilot is no longer called "Former employee".** Its messages, its
+  conversations, the timeline and Telemetry named it like somebody who was fired,
+  and the audit log showed an internal id. They all say **Copilot** now. It stays
+  out of every list where you choose an employee.
 - **Choosing between several matches keeps the whole command.** When a name in
   a palette command fitted more than one employee, ticket, role or meeting,
   choosing one kept only the first word: "File a ticket for the login crash and
