@@ -287,6 +287,11 @@ export function guardedFetchForSdk(readUse: () => ModelUse, apiKey?: string): ty
 export function toldBy(err: unknown): Error | null {
   const last = (err as { lastError?: unknown } | null | undefined)?.lastError ?? err;
   if (last instanceof PrivacyTierViolationError) return last;
-  const { cause } = (last ?? {}) as { cause?: unknown };
-  return cause instanceof NoAnswerError ? new Error(cause.message, { cause: err }) : null;
+  let { cause } = (last ?? {}) as { cause?: unknown };
+  // The SDK puts one more error around a connection that broke in the middle of an answer.
+  for (let depth = 0; depth < 5 && cause instanceof Error; depth++) {
+    if (cause instanceof NoAnswerError) return new Error(cause.message, { cause: err });
+    cause = cause.cause;
+  }
+  return null;
 }
