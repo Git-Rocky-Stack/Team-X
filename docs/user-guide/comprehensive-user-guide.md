@@ -3741,7 +3741,11 @@ Installing from a web address is not held against the privacy limit: Team-X asks
 | **Balanced** | Every skill that asks for a folder, or for more than reading files and searching the vault |
 | **Autonomous** | None |
 
-After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches such skills off, except those whose permissions you had all approved.
+After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches a skill off in three cases:
+
+- It waited while it was in use, and not every permission it asks for is approved.
+- It asks for a folder, or for more than reading files and searching the vault, and Team-X never asked you about it. Up to v3.6.0 **Balanced** let unknown names pass. What was never asked is now under **Permission requests**. While the mode is **Autonomous**, such a skill stays on.
+- It came with a workspace that v3.5.0 or an earlier version imported. Install it again.
 
 A skill that came with an imported workspace has no files. Its row says so: install it again to use it.
 
