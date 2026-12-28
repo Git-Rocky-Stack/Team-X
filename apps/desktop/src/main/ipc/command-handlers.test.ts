@@ -225,6 +225,35 @@ describe('buildCommandHandlers', () => {
     expect('recentIntents' in contextArg).toBe(false);
   });
 
+  it('command.parse forwards the ids of the options already chosen', async () => {
+    const service = makeServiceMock();
+    await build(service)['command.parse']({
+      text: 'fire Mike',
+      companyId: 'company_2',
+      chosenIds: ['employee_7'],
+    });
+    expect(service.parse).toHaveBeenCalledWith('fire Mike', {
+      companyId: 'company_2',
+      chosenIds: ['employee_7'],
+    });
+  });
+
+  it.each([
+    ['a text, which would match part of an id', 'employee_71'],
+    ['null', null],
+    ['an object', { 0: 'employee_7' }],
+    ['a number in the list', ['employee_7', 7]],
+    ['an empty id', ['']],
+    ['more ids than a command has names', Array.from({ length: 11 }, (_, n) => `employee_${n}`)],
+  ])('command.parse refuses chosenIds that are %s', async (_what, chosenIds) => {
+    const service = makeServiceMock();
+    const request = { text: 'fire Mike', companyId: 'company_2', chosenIds } as never;
+    await expect(build(service)['command.parse'](request)).rejects.toThrow(
+      '[ipc] command.parse: chosenIds must be a list of at most 10 ids',
+    );
+    expect(service.parse).not.toHaveBeenCalled();
+  });
+
   it('command.execute forwards the request verbatim to CommandService.execute and echoes the result', async () => {
     const canned: IpcExecuteResult = {
       kind: 'ok',

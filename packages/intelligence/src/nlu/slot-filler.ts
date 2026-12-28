@@ -77,7 +77,16 @@ export type ResolvedEntities = Record<string, ResolvedEntity<unknown>>;
 
 export type FillResult =
   | { kind: 'ready'; intent: IntentName; entities: Record<string, string> }
-  | { kind: 'needs_clarification'; missing: string; prompt: string; options?: string[] }
+  | {
+      kind: 'needs_clarification';
+      missing: string;
+      prompt: string;
+      options?: string[];
+      /** The id behind each option, in the same order. */
+      optionIds?: string[];
+      /** The words that matched every option. */
+      ambiguousWords?: string;
+    }
   | {
       kind: 'needs_confirmation';
       intent: IntentName;
@@ -167,7 +176,7 @@ const NOT_FOUND_PROMPTS: Record<string, { thing: string; question: string }> = {
   roleId: { thing: 'a role', question: 'Which role did you mean?' },
   newLevel: { thing: 'a role', question: 'Which role did you mean?' },
   ticketId: { thing: 'a ticket', question: 'What is its title?' },
-  meetingId: { thing: 'a meeting', question: 'Which meeting did you mean?' },
+  meetingId: { thing: 'a running meeting', question: 'Which meeting did you mean?' },
 };
 
 // `DESTRUCTIVE_INTENTS` is the canonical destructive set imported from
@@ -249,17 +258,17 @@ function fillImpl(
     }
 
     if (resolvedEntry.kind === 'ambiguous') {
-      const options = resolvedEntry.candidates.slice(0, 5).map((c) => stringify(c));
       return {
         kind: 'needs_clarification',
         missing: canonicalKey,
         prompt: ambiguousPrompt(canonicalKey, classifierValue),
-        options,
+        ...optionsFor(resolvedEntry.candidates, stringify),
+        ambiguousWords: classifierValue?.trim(),
       };
     }
 
     // Unique. Extract the id we'll hand to the dispatcher.
-    flattened[canonicalKey] = extractEntityId(canonicalKey, resolvedEntry.value);
+    flattened[canonicalKey] = extractEntityId(resolvedEntry.value);
   }
 
   // All required slots satisfied. Destructive intents need explicit confirm.
@@ -331,7 +340,7 @@ function ambiguousPrompt(canonicalKey: string, classifierValue: string | undefin
  * `RoleSpec`, and any shape that exposes `id` or (for `RoleSpec`)
  * `frontmatter.id`.
  */
-export function extractEntityId(_canonicalKey: string, value: unknown): string {
+export function extractEntityId(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
 
@@ -339,8 +348,7 @@ export function extractEntityId(_canonicalKey: string, value: unknown): string {
     // RoleSpec-shaped values carry their id on `frontmatter.id`. We check
     // this branch for ANY key (not just `roleId`) because `newLevel` also
     // receives a RoleSpec from the resolver — the slot name changes but
-    // the payload shape doesn't. `canonicalKey` is kept on the signature
-    // for future resolver kinds that may need per-key extraction rules.
+    // the payload shape doesn't.
     const fm = value.frontmatter;
     if (isRecord(fm) && typeof fm.id === 'string') return fm.id;
 
@@ -382,6 +390,81 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 // ---------------------------------------------------------------------------
+// Options for a question
+// ---------------------------------------------------------------------------
+
+/** How many matches one question offers. */
+const MAX_OPTIONS = 5;
+
+/** The first matches as options, with what tells those of the same name apart. */
+export function optionsFor(
+  candidates: readonly unknown[],
+  label: (value: unknown) => string = defaultStringify,
+): { options: string[]; optionIds: string[]; optionDetails: string[] } {
+  const offered = candidates.slice(0, MAX_OPTIONS);
+  return {
+    options: offered.map(label),
+    optionIds: offered.map(extractEntityId),
+    optionDetails: tellApart(candidates, label).slice(0, MAX_OPTIONS),
+  };
+}
+
+/**
+ * A detail for each candidate that shares its name with another, and an empty text for the rest.
+ * The first detail is always given. More follow while two still read the same, and only details
+ * that differ. The id is the last one, so no two ever read the same.
+ */
+export function tellApart(
+  candidates: readonly unknown[],
+  label: (value: unknown) => string = defaultStringify,
+): string[] {
+  const names = candidates.map((candidate) => label(candidate).trim().toLowerCase());
+  const known = candidates.map(knownDetails);
+  const given = candidates.map(() => '');
+  for (let step = 0; step < Math.max(0, ...known.map((details) => details.length)); step += 1) {
+    const alike = new Map<string, number[]>();
+    for (const [index, name] of names.entries()) {
+      const reads = `${name}\n${given[index]}`;
+      alike.set(reads, [...(alike.get(reads) ?? []), index]);
+    }
+    for (const group of alike.values()) {
+      const next = new Set(group.map((index) => known[index]?.[step]));
+      if (group.length < 2 || (step > 0 && next.size < 2)) continue;
+      for (const index of group) given[index] = listed(given[index], known[index]?.[step]);
+    }
+  }
+  return given;
+}
+
+/** What a person knows about a record besides its name, the most telling first. */
+function knownDetails(value: unknown): (string | undefined)[] {
+  const id = `id ${extractEntityId(value)}`;
+  if (!isRecord(value)) return [id];
+  if (isRecord(value.frontmatter)) return [readString(value.frontmatter, 'level'), id];
+
+  const status = readString(value, 'status')?.replace('-', ' ');
+  if (value.startedAt !== undefined) {
+    return [
+      listed(since('started', value.startedAt), status === 'active' ? 'running' : status),
+      id,
+    ];
+  }
+  if (value.name !== undefined) {
+    return [readString(value, 'title'), since('hired', value.createdAt), id];
+  }
+  const priority = readString(value, 'priority');
+  return [listed(status, since('filed', value.createdAt)), priority && `${priority} priority`, id];
+}
+
+const listed = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(', ');
+
+function since(what: string, time: unknown): string | undefined {
+  if (typeof time !== 'number') return undefined;
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return `${what} ${when.format(time)}`;
+}
+
+// ---------------------------------------------------------------------------
 // Summary builders for destructive-action confirmations
 // ---------------------------------------------------------------------------
 
@@ -392,23 +475,40 @@ function nameOf(resolved: ResolvedEntities, canonicalKey: string): string | unde
   return role ?? readString(value, 'name') ?? readString(value, 'title');
 }
 
+/** What tells a chosen record from others of the same name, or undefined. */
+function detailOf(resolved: ResolvedEntities, canonicalKey: string): string | undefined {
+  const entry = resolved[SLOT_KEY_ALIASES[canonicalKey] ?? canonicalKey];
+  return entry?.kind === 'unique' ? entry.detail : undefined;
+}
+
+/** `Sarah Chen (Designer)`, or the name alone. */
+export function withDetail(name: string, detail: string | undefined): string {
+  return detail ? `${name} (${detail})` : name;
+}
+
 function buildSummary(intent: IntentName, resolved: ResolvedEntities): string {
   const employee = nameOf(resolved, 'employeeId') ?? 'this employee';
   switch (intent) {
     case 'fire_employee': {
       const jobTitle = readString(uniqueValue(resolved.employeeQuery), 'title');
-      return jobTitle ? `Fire ${employee} (${jobTitle})?` : `Fire ${employee}?`;
+      return `Fire ${withDetail(employee, detailOf(resolved, 'employeeId') ?? jobTitle)}?`;
     }
     case 'close_ticket': {
       const title = nameOf(resolved, 'ticketId');
-      return title ? `Close ticket "${title}"?` : 'Close this ticket?';
+      return title
+        ? `Close ticket ${withDetail(`"${title}"`, detailOf(resolved, 'ticketId'))}?`
+        : 'Close this ticket?';
     }
     case 'end_meeting': {
       const title = nameOf(resolved, 'meetingId');
-      return title ? `End meeting "${title}"?` : 'End this meeting?';
+      return title
+        ? `End meeting ${withDetail(`"${title}"`, detailOf(resolved, 'meetingId'))}?`
+        : 'End this meeting?';
     }
-    case 'promote_employee':
-      return `Promote ${employee} to ${nameOf(resolved, 'newLevel') ?? 'this role'}?`;
+    case 'promote_employee': {
+      const role = nameOf(resolved, 'newLevel') ?? 'this role';
+      return `Promote ${withDetail(employee, detailOf(resolved, 'employeeId'))} to ${withDetail(role, detailOf(resolved, 'newLevel'))}?`;
+    }
     default:
       // Should not reach here — DESTRUCTIVE_INTENTS is exhaustive — but
       // keep the fallback to satisfy the exhaustiveness checker.

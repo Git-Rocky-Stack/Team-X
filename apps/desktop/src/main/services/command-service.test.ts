@@ -774,6 +774,26 @@ describe('what the palette says', () => {
     expect(await run(intent, entities, true)).toBe(report);
   });
 
+  it('says which of two people with the same name it was', async () => {
+    const employeesList = async () => [
+      { id: 'other', name: 'Ada Byron', title: 'Designer' },
+      { id: EMPLOYEE_ID, name: 'Ada Byron', title: 'Engineer' },
+    ];
+    const { svc } = buildService({
+      handlers: { ...handlers(), employeesList },
+      resolver: resolver(),
+    });
+    const command = {
+      intent: 'fire_employee',
+      entities: { employeeId: EMPLOYEE_ID },
+      companyId: 'co-1',
+    } as const;
+    expect(await svc.execute(command)).toMatchObject({ summary: 'Fire Ada Byron (Engineer)?' });
+    expect(await svc.execute({ ...command, confirmed: true })).toMatchObject({
+      summary: 'Completed: fired Ada Byron (Engineer)',
+    });
+  });
+
   it('names the ticket and the person in an assignment and a reopening', async () => {
     const assignment = { ticketId: TICKET_ID, employeeId: EMPLOYEE_ID };
     expect(await run('assign_ticket', assignment, false)).toBe(

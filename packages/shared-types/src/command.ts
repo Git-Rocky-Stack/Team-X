@@ -79,8 +79,9 @@ export interface IpcPendingParse {
  *     to `command.execute` with no further prompting.
  *   - `'needs_clarification'` — surface the prompt + optional pick list
  *     to the user, gather their choice, then call `command.parse`
- *     again with the augmented text (or `command.execute` directly if
- *     the UI has assembled the full entity map).
+ *     again with the choice in the text and its id in `chosenIds` (or
+ *     `command.execute` directly if the UI has assembled the full
+ *     entity map).
  *   - `'needs_confirmation'` — destructive intent detected; show the
  *     `summary` in a confirm dialog, then call `command.execute` with
  *     `confirmed: true`.
@@ -97,6 +98,12 @@ export type IpcParseResult =
       missing: string;
       prompt: string;
       options?: string[];
+      /** The id behind each option, in the same order. A choice goes back as `chosenIds`. */
+      optionIds?: string[];
+      /** What tells an option from others of the same name, in the same order; empty if its name is the only one. */
+      optionDetails?: string[];
+      /** The words of the command that matched every option, as the classifier read them. */
+      ambiguousWords?: string;
       pending: IpcPendingParse;
     }
   | {
@@ -227,6 +234,8 @@ export interface CommandParseRequest {
   companyId: string;
   currentView?: string;
   recentIntents?: IpcIntentName[];
+  /** Ids of the options already chosen for this text, so it is not asked about them again. At most ten. */
+  chosenIds?: string[];
 }
 
 /**

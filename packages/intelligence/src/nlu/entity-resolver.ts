@@ -6,8 +6,9 @@
  * Given a classifier slot like `employeeQuery: "Sarah"`, this resolver
  * returns one of three outcomes:
  *   - `{ kind: 'unique', value }`      — exactly one confident match
- *   - `{ kind: 'ambiguous', candidates }` — 2-5 plausible matches; the
- *     command palette shows these as selectable rows so Rocky can pick.
+ *   - `{ kind: 'ambiguous', candidates }`: every plausible match, best
+ *     first. The command palette offers the first few; an earlier choice is
+ *     looked up among all of them, so none is left out here.
  *   - `{ kind: 'not_found' }`          — nothing plausible matched.
  *
  * Architectural invariants honored:
@@ -28,12 +29,12 @@
  *     is how "Sarah" → "Sarah Chen" works) short-circuit to `unique`.
  *     Otherwise we accept candidates whose normalized distance ≤ 0.34.
  *     If exactly one candidate is inside the threshold AND the runner-up
- *     is at least 0.15 worse, that's `unique`; 2-5 close candidates are
+ *     is at least 0.15 worse, that's `unique`; other close candidates are
  *     `ambiguous`; else `not_found`.
  *   - Tickets: `#N` / `N` short-circuits to `getTicketById`. Text queries
  *     go through FTS5 (`searchTickets` deps callback). Clear rank margin
  *     (top hit's score is at least 1.5x the runner-up) → `unique`, else
- *     up to 5 ambiguous candidates.
+ *     every match is an ambiguous candidate.
  *   - Vault files: pure FTS5. `VaultSearchResult.rank` is BM25 (lower is
  *     better in SQLite FTS5), so the margin test is inverted. If the
  *     caller's `searchVault` returns results in relevance order, we trust
@@ -58,7 +59,12 @@ import type {
 // ---------------------------------------------------------------------------
 
 export type ResolvedEntity<T> =
-  | { kind: 'unique'; value: T }
+  | {
+      kind: 'unique';
+      value: T;
+      /** What tells it from others of the same name, once a person has chosen between them. */
+      detail?: string;
+    }
   | { kind: 'ambiguous'; candidates: T[] }
   | { kind: 'not_found' };
 
@@ -119,8 +125,6 @@ const FUZZY_THRESHOLD = 0.4;
 const FUZZY_UNIQUE_MARGIN = 0.15;
 /** Vault + ticket FTS5 margin: top hit's rank must be this ratio clearer. */
 const FTS_UNIQUE_RANK_RATIO = 1.5;
-/** Max candidates surfaced in the ambiguous state. */
-const MAX_CANDIDATES = 5;
 
 // ---------------------------------------------------------------------------
 // Factory
@@ -181,10 +185,7 @@ async function resolveEmployee(
     }
   }
   if (exactMatches.length > 1) {
-    return {
-      kind: 'ambiguous',
-      candidates: exactMatches.slice(0, MAX_CANDIDATES),
-    };
+    return { kind: 'ambiguous', candidates: exactMatches };
   }
 
   // 2) Fuzzy pass over name + title (role-name proxy at the Employee level
@@ -234,10 +235,7 @@ async function resolveTicket(
       return { kind: 'unique', value: match };
     }
   }
-  return {
-    kind: 'ambiguous',
-    candidates: matches.slice(0, MAX_CANDIDATES),
-  };
+  return { kind: 'ambiguous', candidates: matches };
 }
 
 // ---------------------------------------------------------------------------
@@ -270,7 +268,7 @@ async function resolveVaultFile(
 
   return {
     kind: 'ambiguous',
-    candidates: matches.slice(0, MAX_CANDIDATES).map((m) => m.file),
+    candidates: matches.map((m) => m.file),
   };
 }
 
@@ -332,7 +330,7 @@ async function resolveRole(
     }
   }
   if (exact.length > 1) {
-    return { kind: 'ambiguous', candidates: exact.slice(0, MAX_CANDIDATES) };
+    return { kind: 'ambiguous', candidates: exact };
   }
 
   // 2) Fuzzy pass across id + name + level.
@@ -367,7 +365,8 @@ async function resolveMeeting(
     return resolveActiveMeeting(deps, companyId);
   }
 
-  const meetings = await deps.listMeetings(companyId);
+  // The only command that names a meeting ends it, and only a running one can be ended.
+  const meetings = (await deps.listMeetings(companyId)).filter(({ status }) => status === 'active');
   if (meetings.length === 0) return { kind: 'not_found' };
 
   const exactMatches = meetings.filter((meeting) => {
@@ -381,7 +380,7 @@ async function resolveMeeting(
     }
   }
   if (exactMatches.length > 1) {
-    return { kind: 'ambiguous', candidates: exactMatches.slice(0, MAX_CANDIDATES) };
+    return { kind: 'ambiguous', candidates: exactMatches };
   }
 
   const scored = meetings
@@ -419,7 +418,7 @@ interface ScoredItem {
  *   - 0 candidates → `not_found`
  *   - 1 candidate → `unique`
  *   - 2+ candidates with a clear margin between #1 and #2 → `unique`
- *   - otherwise → `ambiguous` (capped at MAX_CANDIDATES).
+ *   - otherwise → `ambiguous`.
  */
 function classifyFuzzy<S extends ScoredItem, T>(
   scored: S[],
@@ -435,7 +434,7 @@ function classifyFuzzy<S extends ScoredItem, T>(
   }
   return {
     kind: 'ambiguous',
-    candidates: scored.slice(0, MAX_CANDIDATES).map(unwrap),
+    candidates: scored.map(unwrap),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   slashView,
   stepHistory,
   undoableTicketId,
+  withChoice,
 } from './command-logic.js';
 
 const pending = {
@@ -94,6 +95,137 @@ describe('undoableTicketId', () => {
     expect(undoableTicketId(ok({}))).toBeNull();
     expect(undoableTicketId(ok({ intent: 'create_project', resultId: 'p-1' }))).toBeNull();
     expect(undoableTicketId(ok({ intent: 'assign_ticket' }))).toBeNull();
+  });
+});
+
+describe('withChoice', () => {
+  const choose = (
+    rawText: string,
+    entities: Record<string, string>,
+    ambiguousWords: string | undefined,
+    options: string[],
+    option: string,
+  ) =>
+    withChoice(
+      {
+        kind: 'needs_clarification',
+        missing: 'assigneeId',
+        prompt: 'Which one?',
+        options,
+        ambiguousWords,
+        pending: { intent: 'create_ticket', entities, rawText, classifiedAt: '' },
+      },
+      option,
+    );
+  const mikes = ['Mike Ross', 'Mike Chen'];
+
+  it.each([
+    [
+      'File a ticket for the login crash and assign it to Mike',
+      { title: 'login crash', assigneeQuery: 'Mike' },
+      'File a ticket for the login crash and assign it to Mike Ross',
+    ],
+    [
+      'Hire a designer reporting to Mike',
+      { roleQuery: 'designer', managerQuery: 'Mike' },
+      'Hire a designer reporting to Mike Ross',
+    ],
+    [
+      'Assign the login bug to Mike',
+      { ticketQuery: 'login bug', employeeQuery: 'Mike' },
+      'Assign the login bug to Mike Ross',
+    ],
+    ['Let Mike go', { employeeQuery: 'Mike' }, 'Let Mike Ross go'],
+  ])('replaces only the ambiguous words: %s', (command, entities, expected) => {
+    expect(choose(command, entities, 'Mike', mikes, 'Mike Ross')).toBe(expected);
+  });
+
+  it('finds the words in upper or lower case, and with other spacing', () => {
+    expect(choose('ASSIGN IT TO MIKE NOW', {}, 'Mike', mikes, 'Mike Ross')).toBe(
+      'ASSIGN IT TO Mike Ross NOW',
+    );
+    expect(
+      choose(
+        'Close the login   bug today',
+        {},
+        'login bug',
+        ['Login bug on iOS'],
+        'Login bug on iOS',
+      ),
+    ).toBe('Close the Login bug on iOS today');
+  });
+
+  it('takes special characters in names literally', () => {
+    const options = ['C++ (Senior) $& Dev', 'C++ Lead'];
+    expect(choose('Hire a C++ dev?', {}, 'C++', options, 'C++ (Senior) $& Dev')).toBe(
+      'Hire a C++ (Senior) $& Dev dev?',
+    );
+    const irish = ["Sean O'Brien [Ops]", "Ann O'Brien"];
+    expect(choose("Fire O'Brien.", {}, "O'Brien", irish, "Sean O'Brien [Ops]")).toBe(
+      "Fire Sean O'Brien [Ops].",
+    );
+    expect(choose('Promote José to lead', {}, 'José', ['José Díaz'], 'José Díaz')).toBe(
+      'Promote José Díaz to lead',
+    );
+  });
+
+  it('never cuts into a longer word', () => {
+    expect(choose('Tell Mikey that Mike-Ann left', {}, 'Mike', mikes, 'Mike Ross')).toBe(
+      'Tell Mikey that Mike-Ann left',
+    );
+    expect(choose('File mike@acme.com bounces for Mike', {}, 'Mike', mikes, 'Mike Ross')).toBe(
+      'File mike@acme.com bounces for Mike Ross',
+    );
+  });
+
+  it.each([
+    'mike.ross@acme.com',
+    'j.mike@acme.com',
+    'ops+mike@acme.com',
+    'sam@mike.com',
+    'a@b.mike',
+  ])('never cuts into the address %s', (address) => {
+    const command = `File a ticket for ${address} about the login`;
+    expect(choose(command, {}, 'mike', mikes, 'Mike Ross')).toBe(command);
+    expect(choose(`${command}, for Mike`, {}, 'mike', mikes, 'Mike Ross')).toBe(
+      `${command}, for Mike Ross`,
+    );
+  });
+
+  it('replaces an address that is itself the unclear part', () => {
+    expect(choose('Assign it to mike@acme.com.', {}, 'mike@acme.com', mikes, 'Mike Ross')).toBe(
+      'Assign it to Mike Ross.',
+    );
+  });
+
+  it('never doubles a name that is already written out', () => {
+    const names = ['Mike', 'Mike Ross'];
+    expect(choose('Assign the bug to Mike Ross', {}, 'Mike', names, 'Mike Ross')).toBe(
+      'Assign the bug to Mike Ross',
+    );
+    expect(choose('Assign the bug to mike', {}, 'Mike', names, 'Mike')).toBe(
+      'Assign the bug to Mike',
+    );
+    expect(choose('Tell Mike Ross that Mike left', {}, 'Mike', names, 'Mike Ross')).toBe(
+      'Tell Mike Ross that Mike Ross left',
+    );
+  });
+
+  it('leaves a name that is part of the title', () => {
+    const command = "File a ticket for Mike's laptop and assign it to Mike";
+    const entities = { title: "Mike's laptop", assigneeQuery: 'Mike' };
+    expect(choose(command, entities, 'Mike', mikes, 'Mike Chen')).toBe(
+      "File a ticket for Mike's laptop and assign it to Mike Chen",
+    );
+  });
+
+  it('keeps the command as typed when it is not clear which words are meant', () => {
+    const twice = 'Tell Mike that Mike is late';
+    expect(choose(twice, {}, 'Mike', mikes, 'Mike Ross')).toBe(twice);
+    const absent = 'File a crash ticket for our new hire';
+    expect(choose(absent, {}, 'Mike', mikes, 'Mike Ross')).toBe(absent);
+    expect(choose(absent, {}, undefined, mikes, 'Mike Ross')).toBe(absent);
+    expect(choose(absent, {}, ' ', mikes, 'Mike Ross')).toBe(absent);
   });
 });
 

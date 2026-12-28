@@ -37,6 +37,9 @@ import {
   type IntentName,
   type IntentResult,
   type ResolvedEntity,
+  extractEntityId,
+  optionsFor,
+  tellApart,
 } from '@team-x/intelligence';
 import { nanoid } from 'nanoid';
 
@@ -159,7 +162,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
   let stopped = false;
 
   return {
-    async parse(text, context): Promise<ParseResult> {
+    async parse(text, { chosenIds = [], ...context }): Promise<ParseResult> {
       const trimmed = text.trim();
       const pendingBase = (intent: IntentName, entities: Record<string, string>): PendingParse => ({
         intent,
@@ -251,6 +254,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
         );
       }
 
+      settleChoices(resolved, chosenIds);
       const fillResult = deps.slotFiller.fill(normalizedIntentResult, resolved);
       const pending = pendingBase(
         normalizedIntentResult.intent,
@@ -266,13 +270,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
             resolved,
           });
           if (optionalResolution.kind === 'needs_clarification') {
-            return {
-              kind: 'needs_clarification',
-              missing: optionalResolution.missing,
-              prompt: optionalResolution.prompt,
-              options: optionalResolution.options,
-              pending,
-            };
+            return { ...optionalResolution, pending };
           }
           return {
             kind: 'ready',
@@ -286,13 +284,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
           };
         }
         case 'needs_clarification':
-          return {
-            kind: 'needs_clarification',
-            missing: fillResult.missing,
-            prompt: fillResult.prompt,
-            options: fillResult.options,
-            pending,
-          };
+          return { ...fillResult, pending };
         case 'needs_confirmation': {
           const optionalResolution = applyOptionalEntityResolutions({
             intent: fillResult.intent,
@@ -301,13 +293,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
             resolved,
           });
           if (optionalResolution.kind === 'needs_clarification') {
-            return {
-              kind: 'needs_clarification',
-              missing: optionalResolution.missing,
-              prompt: optionalResolution.prompt,
-              options: optionalResolution.options,
-              pending,
-            };
+            return { ...optionalResolution, pending };
           }
           return {
             kind: 'needs_confirmation',
@@ -495,14 +481,39 @@ function normalizeIntentEntities(
   return normalized;
 }
 
+type OptionalEntityQuestion = Omit<
+  Extract<ParseResult, { kind: 'needs_clarification' }>,
+  'pending'
+>;
+
+/**
+ * Takes the option already chosen for an ambiguous name. The id has to be one of the candidates the
+ * name matches now, so a choice made for other words changes nothing.
+ */
+function settleChoices(
+  resolved: Record<string, ResolvedEntity<unknown>>,
+  chosenIds: readonly string[],
+): void {
+  for (const [key, entity] of Object.entries(resolved)) {
+    if (entity.kind !== 'ambiguous') continue;
+    const chosen = entity.candidates.findIndex((candidate) =>
+      chosenIds.includes(extractEntityId(candidate)),
+    );
+    if (chosen === -1) continue;
+    resolved[key] = {
+      kind: 'unique',
+      value: entity.candidates[chosen],
+      detail: tellApart(entity.candidates)[chosen],
+    };
+  }
+}
+
 function applyOptionalEntityResolutions(args: {
   intent: IntentName;
   entities: Record<string, string>;
   baseEntities: Record<string, string>;
   resolved: Record<string, ResolvedEntity<unknown>>;
-}):
-  | { kind: 'ok'; entities: Record<string, string> }
-  | { kind: 'needs_clarification'; missing: string; prompt: string; options?: string[] } {
+}): { kind: 'ok'; entities: Record<string, string> } | OptionalEntityQuestion {
   const specs = OPTIONAL_ENTITY_RESOLUTIONS[args.intent] ?? [];
   const entities = { ...args.baseEntities };
 
@@ -523,40 +534,15 @@ function applyOptionalEntityResolutions(args: {
         kind: 'needs_clarification',
         missing: spec.entityKey,
         prompt: `Multiple matches for "${raw.trim()}". Which one?`,
-        options: resolution.candidates
-          .slice(0, 5)
-          .map((candidate) => stringifyEntityOption(candidate)),
+        ...optionsFor(resolution.candidates),
+        ambiguousWords: raw.trim(),
       };
     }
 
-    entities[spec.entityKey] = entityIdFromValue(resolution.value);
+    entities[spec.entityKey] = extractEntityId(resolution.value);
   }
 
   return { kind: 'ok', entities };
-}
-
-function stringifyEntityOption(value: unknown): string {
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (typeof record.name === 'string') return record.name;
-    if (typeof record.title === 'string') return record.title;
-    if (typeof record.id === 'string') return record.id;
-  }
-  return String(value);
-}
-
-function entityIdFromValue(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (typeof record.id === 'string') return record.id;
-    const frontmatter = record.frontmatter;
-    if (frontmatter && typeof frontmatter === 'object') {
-      const fm = frontmatter as Record<string, unknown>;
-      if (typeof fm.id === 'string') return fm.id;
-    }
-  }
-  return String(value);
 }
 
 /**

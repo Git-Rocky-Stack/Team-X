@@ -366,19 +366,36 @@ describe('resolveVaultFile', () => {
     const result = await resolver.resolveVaultFile('no such file', 'company_test');
     expect(result.kind).toBe('not_found');
   });
+});
 
-  it('caps ambiguous candidates at 5', async () => {
-    const files: VaultFileRankedLike[] = Array.from({ length: 8 }, (_, i) => ({
-      file: makeVaultFile({ id: `f${i}`, originalName: `doc${i}.md` }),
-      // All ranks within 10% of each other → no clear margin.
-      rank: -5 - i * 0.1,
-    }));
-    const resolver = createEntityResolver(stubDeps({ searchVault: async () => files }));
-    const result = await resolver.resolveVaultFile('doc', 'company_test');
-    expect(result.kind).toBe('ambiguous');
-    if (result.kind === 'ambiguous') {
-      expect(result.candidates.length).toBe(5);
-    }
+// The caller looks for an earlier choice among the candidates, so none may be missing.
+describe('ambiguous candidates', () => {
+  const eight = <T>(make: (n: number) => T): T[] => Array.from({ length: 8 }, (_, n) => make(n));
+  const resolver = createEntityResolver(
+    stubDeps({
+      listEmployees: async () => eight((n) => makeEmployee({ id: `e${n}`, name: `Sam Lee${n}` })),
+      searchTickets: async () => eight((n) => makeTicket({ id: `t${n}`, title: `Login ${n}` })),
+      searchVault: async () =>
+        eight((n) => ({
+          file: makeVaultFile({ id: `f${n}`, originalName: `doc${n}.md` }),
+          // All ranks within 10% of each other → no clear margin.
+          rank: -5 - n * 0.1,
+        })),
+      listRoles: async () => eight((n) => makeRole({ id: `r${n}`, name: 'Designer' })),
+      listMeetings: async () => eight((n) => makeMeeting({ id: `m${n}`, agenda: 'Standup' })),
+    }),
+  );
+
+  it.each([
+    ['employees with the same first name', () => resolver.resolveEmployee('Sam', 'c')],
+    ['employees with a similar name', () => resolver.resolveEmployee('Leee', 'c')],
+    ['tickets', () => resolver.resolveTicket('login', 'c')],
+    ['vault files', () => resolver.resolveVaultFile('doc', 'c')],
+    ['roles', () => resolver.resolveRole('designer')],
+    ['meetings', () => resolver.resolveMeeting('standup', 'c')],
+  ])('holds every one of eight %s', async (_what, resolve) => {
+    const result = await resolve();
+    expect(result.kind === 'ambiguous' ? result.candidates : result.kind).toHaveLength(8);
   });
 });
 
@@ -464,6 +481,18 @@ describe('resolveMeeting', () => {
     if (result.kind === 'ambiguous') {
       expect(result.candidates.map((meeting) => meeting.id)).toEqual(['mtg-q2', 'mtg-q3']);
     }
+  });
+
+  it('finds only meetings that are still running', async () => {
+    const ended = makeMeeting({ id: 'mtg-old', agenda: 'All Hands', status: 'ended', endedAt: 2 });
+    const live = makeMeeting({ id: 'mtg-now', agenda: 'All Hands' });
+    const find = async (meetings: (typeof live)[]) =>
+      createEntityResolver(stubDeps({ listMeetings: async () => meetings })).resolveMeeting(
+        'all hands',
+        'company_test',
+      );
+    expect(await find([ended, live])).toEqual({ kind: 'unique', value: live });
+    expect(await find([ended])).toEqual({ kind: 'not_found' });
   });
 
   it('accepts active-meeting aliases via resolveMeeting', async () => {

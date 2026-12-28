@@ -50,6 +50,47 @@ export function undoableTicketId(result: Extract<IpcExecuteResult, { kind: 'ok' 
     : null;
 }
 
+/** What continues a word: "Mike" is not in "Mikey" or "Mike-Ann". */
+const WORD = '-_\\p{L}\\p{M}\\p{N}';
+/** Only whole words, and none that are part of an email address. */
+const NOT_AFTER = `(?<![${WORD}]|\\S@\\S*)`;
+const NOT_BEFORE = `(?![${WORD}]|\\S*@)`;
+
+/** A phrase as a pattern: taken literally, with any space between its words. */
+const literal = (phrase: string): string =>
+  phrase
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+');
+
+/**
+ * The command with its ambiguous words replaced by the option chosen for them, and every other word
+ * as typed. Words inside another option's name, or inside another part of the command such as a
+ * title, are not the ambiguous ones. When it is not clear which words are, the text stays as it is:
+ * the id of the option settles the question either way.
+ */
+export function withChoice(
+  question: Extract<IpcParseResult, { kind: 'needs_clarification' }>,
+  option: string,
+): string {
+  const { pending, options = [], ambiguousWords = '' } = question;
+  const command = pending.rawText.trim();
+  // Longest first, so that a whole name or title is found before the words inside it.
+  const phrases = [ambiguousWords, ...options, ...Object.values(pending.entities)]
+    .filter((phrase) => phrase.trim().length > 0)
+    .sort((a, b) => b.length - a.length)
+    .map(literal)
+    .join('|');
+  const known = new RegExp(`${NOT_AFTER}(?:${phrases})${NOT_BEFORE}`, 'giu');
+  const ambiguous = new RegExp(`^${literal(ambiguousWords)}$`, 'iu');
+  const [match, ...others] = [...command.matchAll(known)].filter(([words]) =>
+    ambiguous.test(words),
+  );
+  if (match === undefined || others.length > 0) return command;
+  return `${command.slice(0, match.index)}${option}${command.slice(match.index + match[0].length)}`;
+}
+
 /** Walks the history, newest first. Null is the empty line below the newest entry. */
 export function stepHistory(
   current: number | null,

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Choosing between several matches keeps the whole command.** When a name in
+  a palette command fitted more than one employee, ticket, role or meeting,
+  choosing one kept only the first word: "File a ticket for the login crash and
+  assign it to Mike" became "File Mike Ross". Now only the unclear words are
+  replaced, and the rest stays as typed. The choice itself is sent along by id,
+  so it also counts when the chosen name still fits several people or tickets,
+  however many there are. It ends as soon as you edit the command. Choosing runs
+  nothing.
+- **Matches with the same name can be told apart.** The palette adds the job
+  title of a person, the status and date of a ticket, and, if those are the same
+  too, one more detail. It says the same in the summary before the command runs.
+- **The palette no longer offers to end a meeting that has ended.**
+- **The palette says who a new ticket is assigned to** before you file it, and
+  offers meetings by what they are about instead of by an internal id.
+
 ## [3.6.0] - 2026-12-27
 
 The interface is rebuilt as Solid State, and permissions, budgets, backups and

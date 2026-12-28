@@ -1,11 +1,21 @@
 /** The sentences the command palette shows, and the names they use for the ids a command carries. */
 
-import type { IntentName, ResolvedEntity } from '@team-x/intelligence';
+import {
+  type IntentName,
+  type ResolvedEntity,
+  extractEntityId,
+  tellApart,
+  withDetail,
+} from '@team-x/intelligence';
 
-/** Names found for the ids of one command. A name that was not found is left out. */
+/**
+ * Names found for the ids of one command, as a sentence shows them: titles in quotes, and with what
+ * tells a record from others of the same name. A name that was not found is left out.
+ */
 export interface CommandNames {
   employee?: string;
   manager?: string;
+  assignee?: string;
   ticket?: string;
   meeting?: string;
   role?: string;
@@ -30,34 +40,47 @@ const fieldsOf = (value: unknown): Fields =>
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 
-/** Roles keep their id and name on `frontmatter`, meetings are named by their agenda. */
-function identityOf(entity: ResolvedEntity<unknown> | undefined): { id?: string; name?: string } {
-  if (entity?.kind !== 'unique') return {};
-  const fields = fieldsOf(entity.value);
+/** Roles keep their name on `frontmatter`, meetings are named by their agenda. */
+function nameOf(value: unknown): string | undefined {
+  const fields = fieldsOf(value);
   const role = fieldsOf(fields.frontmatter);
-  return {
-    id: text(role.id) ?? text(fields.id),
-    name: text(role.name) ?? text(fields.name) ?? text(fields.title) ?? text(fields.agenda),
-  };
+  return text(role.name) ?? text(fields.name) ?? text(fields.title) ?? text(fields.agenda);
 }
 
-/** Gives a meeting the `title` the slot filler reads for its confirmation. */
+/** `mark` goes around the name, for titles. */
+function named(entity: ResolvedEntity<unknown> | undefined, mark = ''): string | undefined {
+  if (entity?.kind !== 'unique') return undefined;
+  const name = nameOf(entity.value);
+  return name && withDetail(`${mark}${name}${mark}`, entity.detail);
+}
+
+/** Gives meetings the `title` the slot filler reads for its options and its confirmation. */
 export function withTitle(entity: ResolvedEntity<unknown>): ResolvedEntity<unknown> {
-  const title = identityOf(entity).name;
-  if (entity.kind !== 'unique' || title === undefined) return entity;
-  return { kind: 'unique', value: { ...fieldsOf(entity.value), title } };
+  const titled = (value: unknown) => {
+    const title = nameOf(value);
+    return title === undefined ? value : { ...fieldsOf(value), title };
+  };
+  switch (entity.kind) {
+    case 'unique':
+      return { kind: 'unique', value: titled(entity.value) };
+    case 'ambiguous':
+      return { kind: 'ambiguous', candidates: entity.candidates.map(titled) };
+    case 'not_found':
+      return entity;
+  }
 }
 
 export function namesFromResolved(
   resolved: Record<string, ResolvedEntity<unknown> | undefined>,
 ): CommandNames {
   return {
-    employee: identityOf(resolved.employeeQuery).name,
-    manager: identityOf(resolved.managerQuery).name,
-    ticket: identityOf(resolved.ticketQuery).name,
-    meeting: identityOf(resolved.meetingQuery).name,
-    role: identityOf(resolved.roleQuery).name,
-    newRole: identityOf(resolved.newRoleQuery).name,
+    employee: named(resolved.employeeQuery),
+    manager: named(resolved.managerQuery),
+    assignee: named(resolved.assigneeQuery),
+    ticket: named(resolved.ticketQuery, '"'),
+    meeting: named(resolved.meetingQuery, '"'),
+    role: named(resolved.roleQuery),
+    newRole: named(resolved.newRoleQuery),
   };
 }
 
@@ -69,9 +92,9 @@ export async function lookUpNames(
   resolver: RoleAndMeetingLookup,
 ): Promise<CommandNames> {
   const { employeeId, ticketId, meetingId, newLevel } = entities;
-  const exactName = async (id: string, lookup: Promise<ResolvedEntity<unknown>>) => {
-    const found = identityOf(await lookup);
-    return found.id === id ? found.name : undefined;
+  const exact = async (id: string, lookup: Promise<ResolvedEntity<unknown>>) => {
+    const found = await lookup;
+    return found.kind === 'unique' && extractEntityId(found.value) === id ? found : undefined;
   };
   const quietly = async (find: () => Promise<string | null | undefined>) => {
     try {
@@ -85,26 +108,33 @@ export async function lookUpNames(
     employee: employeeId
       ? await quietly(async () => {
           const employees = await sources.employeesList({ companyId });
-          return employees.find((employee) => employee.id === employeeId)?.name;
+          const index = employees.findIndex((employee) => employee.id === employeeId);
+          const name = text(employees[index]?.name);
+          return name && withDetail(name, tellApart(employees)[index]);
         })
       : undefined,
     ticket: ticketId
-      ? await quietly(async () => sources.ticketTitle?.(ticketId, companyId))
+      ? await quietly(async () => {
+          const title = text(await sources.ticketTitle?.(ticketId, companyId));
+          return title && `"${title}"`;
+        })
       : undefined,
     meeting: meetingId
-      ? await quietly(() => exactName(meetingId, resolver.resolveMeeting(meetingId, companyId)))
+      ? await quietly(async () =>
+          named(await exact(meetingId, resolver.resolveMeeting(meetingId, companyId)), '"'),
+        )
       : undefined,
     newRole: newLevel
-      ? await quietly(() => exactName(newLevel, resolver.resolveRole(newLevel)))
+      ? await quietly(async () => named(await exact(newLevel, resolver.resolveRole(newLevel))))
       : undefined,
   };
 }
 
 const ticketIn = (names: CommandNames, unnamed: 'this' | 'the') =>
-  names.ticket ? `ticket "${names.ticket}"` : `${unnamed} ticket`;
+  names.ticket ? `ticket ${names.ticket}` : `${unnamed} ticket`;
 
 const meetingIn = (names: CommandNames, unnamed: 'this' | 'the') =>
-  names.meeting ? `meeting "${names.meeting}"` : `${unnamed} meeting`;
+  names.meeting ? `meeting ${names.meeting}` : `${unnamed} meeting`;
 
 /** What a command that is ready to run will do. */
 export function readySummary(
@@ -119,8 +149,10 @@ export function readySummary(
     }
     case 'assign_ticket':
       return `Assign ${ticketIn(names, 'this')} to ${names.employee ?? 'this employee'}`;
-    case 'create_ticket':
-      return `File ticket: ${entities.title}`;
+    case 'create_ticket': {
+      const ticket = `File ticket: ${entities.title}`;
+      return names.assignee ? `${ticket}, assigned to ${names.assignee}` : ticket;
+    }
     case 'reopen_ticket':
       return `Reopen ${ticketIn(names, 'this')}`;
     case 'create_project':

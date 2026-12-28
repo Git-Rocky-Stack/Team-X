@@ -15,6 +15,7 @@ import {
   slashView,
   stepHistory,
   undoableTicketId,
+  withChoice,
 } from './command-logic.js';
 import { PaletteReadout, type ReadoutState } from './palette-readout.js';
 import { StepLog } from './step-log.js';
@@ -112,6 +113,8 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
   const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedOption, setSelectedOption] = useState(0);
+  /** The options picked for this text, until it changes. `unseen` are those the text does not show. */
+  const [choice, setChoice] = useState<{ ids: string[]; unseen: string[] } | null>(null);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [run, setRun] = useState<{ runId: string; threadId: string } | null>(null);
 
@@ -137,6 +140,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
   const command = text.trim();
   const isSlash = command.startsWith('/');
   const result = parsed?.text === command ? parsed.result : null;
+  const chosenIds = choice?.ids;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is how Retry asks again
   useEffect(() => {
@@ -145,7 +149,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
     let stale = false;
     const timer = window.setTimeout(() => {
       parse(
-        { text: command, companyId, currentView: activeView },
+        { text: command, companyId, currentView: activeView, chosenIds },
         {
           onSuccess: (next) => {
             if (stale) return;
@@ -166,11 +170,19 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [command, isSlash, companyId, activeView, parse, attempt]);
+  }, [command, isSlash, companyId, activeView, chosenIds, parse, attempt]);
+
+  /** Every change of the text goes through here. A choice ends with it, and so does its reading. */
+  function edit(next: string, recalled: number | null = null) {
+    setText(next);
+    setHistoryIndex(recalled);
+    if (choice === null) return;
+    setChoice(null);
+    setParsed(null);
+  }
 
   function replaceText(next: string) {
-    setText(next);
-    setHistoryIndex(null);
+    edit(next);
     inputRef.current?.focus();
   }
 
@@ -256,11 +268,23 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
     );
   }
 
-  /** Puts the choice back into the sentence, so `command.parse` stays the only reader of commands. */
-  function pickOption(option: string) {
+  /** Puts the choice into the command and has it read again. Nothing runs until Enter. */
+  function pickOption(index: number) {
     if (result?.kind !== 'needs_clarification') return;
-    const verb = result.pending.rawText.split(/\s+/)[0] ?? '';
-    replaceText(`${verb} ${option}`.trim());
+    const option = result.options?.[index];
+    if (option === undefined) return;
+    const id = result.optionIds?.[index];
+    const detail = result.optionDetails?.[index];
+    const next = withChoice(result, option);
+    replaceText(next);
+    setChoice({
+      ids: [...(choice?.ids ?? []), ...(id === undefined ? [] : [id])],
+      unseen: [
+        ...(choice?.unseen ?? []),
+        ...(next === command || detail ? [detail ? `${option}, ${detail}` : option] : []),
+      ],
+    });
+    setParsed(null);
   }
 
   function submit() {
@@ -274,11 +298,9 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       case 'ready':
         runCommand(result.intent, result.entities, false);
         break;
-      case 'needs_clarification': {
-        const option = result.options?.[selectedOption];
-        if (option) pickOption(option);
+      case 'needs_clarification':
+        pickOption(selectedOption);
         break;
-      }
       case 'needs_confirmation':
         // Focus never moves here by itself: someone still typing would press Confirm by accident.
         confirmRef.current?.focus();
@@ -311,8 +333,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       event.key === 'ArrowUp' ? 'older' : 'newer',
       history.length,
     );
-    setHistoryIndex(next);
-    setText(next === null ? '' : (history[next]?.text ?? ''));
+    edit(next === null ? '' : (history[next]?.text ?? ''), next);
   }
 
   function readoutState(): ReadoutState {
@@ -364,10 +385,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       <Input
         ref={inputRef}
         value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setHistoryIndex(null);
-        }}
+        onChange={(event) => edit(event.target.value)}
         onKeyDown={handleKeyDown}
         placeholder="Type a command, such as hire a senior backend engineer"
         aria-label="Command input"
@@ -377,6 +395,10 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       />
 
       <Glass className="h-72 overflow-y-auto">
+        {/* Always here, so that a screen reader hears it when a choice leaves the text as it was. */}
+        <output className="block break-words px-4 text-body-sm [&:not(:empty)]:pt-3">
+          {choice && choice.unseen.length > 0 ? `Chosen: ${choice.unseen.join('; ')}` : null}
+        </output>
         <PaletteReadout
           state={readoutState()}
           onPickText={replaceText}

@@ -34,6 +34,19 @@ export function optionalId(
   return refuse(channel, field, 'must be an id or null');
 }
 
+/** A list of ids, no longer than `max`. */
+export function optionalIdList(
+  value: unknown,
+  channel: string,
+  field: string,
+  max: number,
+): string[] | undefined {
+  if (value === undefined) return undefined;
+  const isId = (entry: unknown) => typeof entry === 'string' && entry.length > 0;
+  if (Array.isArray(value) && value.length <= max && value.every(isId)) return value;
+  return refuse(channel, field, `must be a list of at most ${max} ids`);
+}
+
 export function optionalTime(
   value: unknown,
   channel: string,

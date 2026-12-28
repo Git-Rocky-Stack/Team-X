@@ -47,6 +47,8 @@ import type {
 import type { AgenticLoopService } from '../services/agentic-loop-types.js';
 import type { CommandService } from '../services/command-types.js';
 
+import { optionalIdList } from './handlers/arguments.js';
+
 // ---------------------------------------------------------------------------
 // IntentName ≡ IpcIntentName — compile-time equality guard.
 //
@@ -122,6 +124,9 @@ export interface CommandHandlers {
   'command.getRunSnapshot'(req: { runId: string }): Promise<AgenticRunSnapshot | null>;
 }
 
+/** No command names more than a few records, and each is chosen once. */
+const MAX_CHOSEN_IDS = 10;
+
 export function buildCommandHandlers(deps: CommandHandlersDeps): CommandHandlers {
   const { commandService, agenticLoopService, logger = console } = deps;
 
@@ -129,16 +134,18 @@ export function buildCommandHandlers(deps: CommandHandlersDeps): CommandHandlers
     /**
      * `command.parse` — classify + resolve + slot-fill.
      *
-     * Forwards `currentView` and `recentIntents` only when defined so
-     * the `NluContext` handed to the classifier stays minimal for the
-     * common case. Defaults are the classifier's responsibility, not
-     * the handler's.
+     * Forwards `currentView`, `recentIntents` and `chosenIds` only when
+     * defined, so the common case stays minimal. The first two reach the
+     * classifier, whose defaults apply. `chosenIds` does not: it decides
+     * which record a command acts on, so it is checked here.
      */
     async 'command.parse'(req: CommandParseRequest): Promise<IpcParseResult> {
+      const chosenIds = optionalIdList(req.chosenIds, 'command.parse', 'chosenIds', MAX_CHOSEN_IDS);
       const context = {
         companyId: req.companyId,
         ...(req.currentView !== undefined ? { currentView: req.currentView } : {}),
         ...(req.recentIntents !== undefined ? { recentIntents: req.recentIntents } : {}),
+        ...(chosenIds !== undefined ? { chosenIds } : {}),
       };
       return commandService.parse(req.text, context);
     },

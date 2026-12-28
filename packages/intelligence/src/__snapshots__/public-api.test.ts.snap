@@ -52,5 +52,9 @@ exports[`@team-x/intelligence public API > exports exactly these names 1`] = `
   "createRagService",
   "createRerankerService",
   "createSlotFiller",
+  "extractEntityId",
+  "optionsFor",
+  "tellApart",
+  "withDetail",
 ]
 `;

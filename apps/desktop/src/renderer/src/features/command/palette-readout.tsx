@@ -22,7 +22,7 @@ interface PaletteReadoutProps {
   state: ReadoutState;
   onPickText: (text: string) => void;
   onPickView: (view: ActiveView) => void;
-  onPickOption: (option: string) => void;
+  onPickOption: (index: number) => void;
 }
 
 /** Offered until there is a history to show instead. */
@@ -163,7 +163,7 @@ function ParsedCommand({
 }: {
   result: IpcParseResult;
   selectedOption: number;
-  onPickOption: (option: string) => void;
+  onPickOption: (index: number) => void;
 }) {
   const label = INTENT_LABELS[parsedIntent(result)];
   const entities = Object.entries(parsedEntities(result));
@@ -208,16 +208,21 @@ function ParsedCommand({
           <p className="px-4 py-3 text-body-sm">{result.prompt}</p>
           {result.options?.map((option, index) => (
             <button
-              key={option}
+              key={result.optionIds?.[index] ?? option}
               type="button"
               aria-pressed={index === selectedOption}
-              onClick={() => onPickOption(option)}
+              onClick={() => onPickOption(index)}
               className={cn(
                 'display-row text-body-sm',
                 index === selectedOption && 'display-row-active',
               )}
             >
-              {option}
+              {option}{' '}
+              {result.optionDetails?.[index] ? (
+                <span className="text-caption text-muted-foreground">
+                  {result.optionDetails[index]}
+                </span>
+              ) : null}
             </button>
           ))}
         </>

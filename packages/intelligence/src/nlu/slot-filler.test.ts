@@ -9,6 +9,7 @@ import {
   createSlotFiller,
   defaultStringify,
   extractEntityId,
+  optionsFor,
 } from './slot-filler.js';
 
 /**
@@ -322,7 +323,7 @@ describe('createSlotFiller — bonus coverage', () => {
     [
       'end_meeting',
       'meetingQuery',
-      'I couldn\'t find a meeting matching "Zebra". Which meeting did you mean?',
+      'I couldn\'t find a running meeting matching "Zebra". Which meeting did you mean?',
     ],
     [
       'hire_employee',
@@ -525,22 +526,122 @@ describe('defaultStringify', () => {
 
 describe('extractEntityId', () => {
   it('pulls RoleSpec id from frontmatter', () => {
-    expect(
-      extractEntityId('roleId', { sha256: 's', frontmatter: { id: 'role_cto', name: 'CTO' } }),
-    ).toBe('role_cto');
+    expect(extractEntityId({ sha256: 's', frontmatter: { id: 'role_cto', name: 'CTO' } })).toBe(
+      'role_cto',
+    );
   });
 
   it('pulls Employee / Ticket id from top-level id', () => {
-    expect(extractEntityId('employeeId', { id: 'emp_1', name: 'Sarah' })).toBe('emp_1');
-    expect(extractEntityId('ticketId', { id: 't1', title: 'bug' })).toBe('t1');
+    expect(extractEntityId({ id: 'emp_1', name: 'Sarah' })).toBe('emp_1');
+    expect(extractEntityId({ id: 't1', title: 'bug' })).toBe('t1');
   });
 
   it('returns empty string for null/undefined', () => {
-    expect(extractEntityId('employeeId', null)).toBe('');
-    expect(extractEntityId('employeeId', undefined)).toBe('');
+    expect(extractEntityId(null)).toBe('');
+    expect(extractEntityId(undefined)).toBe('');
   });
 
   it('passes strings through unchanged', () => {
-    expect(extractEntityId('title', 'Hello')).toBe('Hello');
+    expect(extractEntityId('Hello')).toBe('Hello');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// optionsFor
+// ---------------------------------------------------------------------------
+
+describe('optionsFor', () => {
+  const at = (hour: number, minute = 0) => new Date(2026, 11, 3, hour, minute).getTime();
+  const show = (options: Intl.DateTimeFormatOptions, time: number) =>
+    new Intl.DateTimeFormat(undefined, options).format(time);
+  const minute = (time: number) => show({ dateStyle: 'medium', timeStyle: 'short' }, time);
+
+  it('adds nothing to names that differ', () => {
+    expect(
+      optionsFor([
+        { id: 'a', name: 'Mike', title: 'Engineer' },
+        { id: 'b', name: 'Mike Ross', title: 'Engineer' },
+      ]),
+    ).toEqual({ options: ['Mike', 'Mike Ross'], optionIds: ['a', 'b'], optionDetails: ['', ''] });
+  });
+
+  it('adds details until every option differs, and none that does not help', () => {
+    const sarah = (id: string, title: string, createdAt: number) => ({
+      id,
+      name: 'Sarah Chen',
+      title,
+      createdAt,
+    });
+    expect(
+      optionsFor([
+        sarah('a', 'Designer', at(9)),
+        sarah('b', 'Engineer', at(9)),
+        sarah('c', 'Engineer', at(10)),
+        sarah('d', 'Engineer', at(10)),
+      ]).optionDetails,
+    ).toEqual([
+      'Designer',
+      `Engineer, hired ${minute(at(9))}`,
+      `Engineer, hired ${minute(at(10))}, id c`,
+      `Engineer, hired ${minute(at(10))}, id d`,
+    ]);
+    // Both were hired at the same time, so the time is left out.
+    expect(
+      optionsFor([sarah('a', 'Engineer', at(9)), sarah('b', 'Engineer', at(9))]).optionDetails,
+    ).toEqual(['Engineer, id a', 'Engineer, id b']);
+  });
+
+  it('treats names that differ only in case as the same name', () => {
+    const { optionDetails } = optionsFor([
+      { id: 'a', name: 'Sarah Chen', title: 'Designer' },
+      { id: 'b', name: 'sarah chen', title: 'Engineer' },
+    ]);
+    expect(optionDetails).toEqual(['Designer', 'Engineer']);
+  });
+
+  it('tells tickets apart by priority when status and date are the same', () => {
+    const ticket = (id: string, priority: string) => ({
+      id,
+      title: 'Login',
+      status: 'open',
+      priority,
+      createdAt: at(9),
+    });
+    expect(optionsFor([ticket('a', 'high'), ticket('b', 'low')]).optionDetails).toEqual([
+      `open, filed ${minute(at(9))}, high priority`,
+      `open, filed ${minute(at(9))}, low priority`,
+    ]);
+  });
+
+  it('says when each meeting started and its state', () => {
+    const meeting = (id: string, startedAt: number, status: string) => ({
+      id,
+      agenda: 'Standup',
+      title: 'Standup',
+      startedAt,
+      status,
+    });
+    expect(
+      optionsFor([meeting('a', at(9), 'active'), meeting('b', at(10), 'ended')]).optionDetails,
+    ).toEqual([`started ${minute(at(9))}, running`, `started ${minute(at(10))}, ended`]);
+  });
+
+  it('says the level of roles, and the id when nothing else differs', () => {
+    const role = (id: string, level: string) => ({ frontmatter: { id, name: 'Designer', level } });
+    expect(
+      optionsFor([role('ux', 'lead'), role('ui', 'senior'), role('web', 'senior')]).optionDetails,
+    ).toEqual(['lead', 'senior, id ui', 'senior, id web']);
+  });
+
+  it('offers five, and compares them with all the others', () => {
+    const people = [1, 2, 3, 4, 5, 6].map((n) => ({
+      id: `e${n}`,
+      name: n === 1 || n === 6 ? 'Sarah Chen' : `Sarah ${n}`,
+      title: `Engineer ${n}`,
+    }));
+    const { options, optionIds, optionDetails } = optionsFor(people);
+    expect(options).toHaveLength(5);
+    expect(optionIds).toEqual(['e1', 'e2', 'e3', 'e4', 'e5']);
+    expect(optionDetails).toEqual(['Engineer 1', '', '', '', '']);
   });
 });

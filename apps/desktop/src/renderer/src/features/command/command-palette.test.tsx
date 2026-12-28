@@ -161,6 +161,224 @@ describe('CommandPalette', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The database is locked.');
   });
 
+  describe('choosing between several matches', () => {
+    const TICKET = 'File a ticket for the login crash and assign it to Mike';
+
+    function which(
+      rawText: string,
+      options: [id: string, label: string, detail?: string][],
+      ambiguousWords = 'Mike',
+    ): IpcParseResult {
+      return {
+        kind: 'needs_clarification',
+        missing: 'assigneeId',
+        prompt: `Multiple matches for "${ambiguousWords}". Which one?`,
+        options: options.map(([, label]) => label),
+        optionIds: options.map(([id]) => id),
+        optionDetails: options.map(([, , detail = '']) => detail),
+        ambiguousWords,
+        pending: { intent: 'create_ticket', entities: {}, rawText, classifiedAt: '' },
+      };
+    }
+    const mikes: [string, string][] = [
+      ['e-1', 'Mike Chen'],
+      ['e-2', 'Mike Ross'],
+    ];
+    const lastRequest = () => command.parse.mock.lastCall?.[0];
+
+    it('keeps the whole command, reads it again with the choice, and runs nothing', async () => {
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, mikes))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-2' }));
+      const input = renderPalette();
+      type(input, TICKET);
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike Ross' }));
+
+      expect(input).toHaveValue(`${TICKET} Ross`);
+      await screen.findByText('Press Enter to run');
+      expect(lastRequest()).toMatchObject({ text: `${TICKET} Ross`, chosenIds: ['e-2'] });
+      expect(command.execute).not.toHaveBeenCalled();
+    });
+
+    it('takes the marked option on Enter, and still runs nothing', async () => {
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, mikes))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-2' }));
+      const input = renderPalette();
+      type(input, TICKET);
+      await screen.findByRole('button', { name: 'Mike Ross' });
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(input).toHaveValue(`${TICKET} Ross`);
+      await screen.findByText('Press Enter to run');
+      expect(command.execute).not.toHaveBeenCalled();
+    });
+
+    it('goes on when the choice does not change the text', async () => {
+      const names: [string, string][] = [
+        ['e-1', 'Mike'],
+        ['e-2', 'Mike Ross'],
+      ];
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, names))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-1' }));
+      const input = renderPalette();
+      type(input, TICKET);
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike' }));
+
+      expect(input).toHaveValue(TICKET);
+      expect(screen.getByText('Reading')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Chosen: Mike');
+      await screen.findByText('Press Enter to run');
+      expect(screen.getByRole('status')).toHaveTextContent('Chosen: Mike');
+      expect(lastRequest()).toMatchObject({ text: TICKET, chosenIds: ['e-1'] });
+    });
+
+    it('tells apart two matches with the same name', async () => {
+      const names: [string, string, string][] = [
+        ['e-1', 'Mike Ross', 'Designer'],
+        ['e-2', 'Mike Ross', 'Engineer'],
+      ];
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, names))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-2' }));
+      const input = renderPalette();
+      type(input, TICKET);
+      expect(await screen.findByRole('button', { name: 'Mike Ross Designer' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Mike Ross Engineer' }));
+
+      // The detail is no part of the command, so the readout has to say it.
+      expect(input).toHaveValue(`${TICKET} Ross`);
+      expect(screen.getByRole('status')).toHaveTextContent('Chosen: Mike Ross, Engineer');
+      await screen.findByText('Press Enter to run');
+      expect(lastRequest()).toMatchObject({ chosenIds: ['e-2'] });
+    });
+
+    it('says which one was chosen as long as the text does not, and in a place that was there before', async () => {
+      const written = `${TICKET} Ross`;
+      const names: [string, string, string][] = [
+        ['e-1', 'Mike Ross', 'Designer'],
+        ['e-2', 'Mike Ross', 'Engineer'],
+      ];
+      command.parse
+        .mockResolvedValueOnce(which(written, names, 'Mike Ross'))
+        .mockResolvedValue(ready('create_ticket', { title: 'login crash', assigneeId: 'e-2' }));
+      const input = renderPalette();
+      type(input, written);
+      // A screen reader announces changes only in a live region that is already on the page.
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike Ross Engineer' }));
+      expect(input).toHaveValue(written);
+      expect(status).toHaveTextContent('Chosen: Mike Ross, Engineer');
+
+      type(input, `${written}!`);
+      expect(status).toBeEmptyDOMElement();
+    });
+
+    it('says nothing about a choice the text shows', async () => {
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, mikes))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-2' }));
+      const input = renderPalette();
+      type(input, TICKET);
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike Ross' }));
+      await screen.findByText('Press Enter to run');
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('keeps the first choice while asking about something else', async () => {
+      command.parse
+        .mockResolvedValueOnce(
+          which(
+            'Assign login to Mike',
+            [
+              ['t-1', 'Login crash'],
+              ['t-2', 'Login page'],
+            ],
+            'login',
+          ),
+        )
+        .mockResolvedValueOnce(which('Assign Login page to Mike', mikes))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'x' }));
+      const input = renderPalette();
+      type(input, 'Assign login to Mike');
+      fireEvent.click(await screen.findByRole('button', { name: 'Login page' }));
+      expect(input).toHaveValue('Assign Login page to Mike');
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike Ross' }));
+      expect(input).toHaveValue('Assign Login page to Mike Ross');
+
+      await screen.findByText('Press Enter to run');
+      expect(lastRequest()).toMatchObject({ chosenIds: ['t-2', 'e-2'] });
+    });
+
+    it('forgets the choice once the command is edited', async () => {
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, mikes))
+        .mockResolvedValue(ready('create_ticket', { title: 'login crash' }));
+      const input = renderPalette();
+      type(input, TICKET);
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike Ross' }));
+      await screen.findByText('Press Enter to run');
+
+      type(input, `${TICKET} today`);
+      await waitFor(() => expect(command.parse).toHaveBeenCalledTimes(3));
+      expect(lastRequest().text).toBe(`${TICKET} today`);
+      expect(lastRequest().chosenIds).toBeUndefined();
+    });
+
+    it('does not bring a choice back with the text it was made for', async () => {
+      const names: [string, string][] = [
+        ['e-1', 'Mike'],
+        ['e-2', 'Mike Ross'],
+      ];
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, names))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-1' }))
+        .mockResolvedValue(which(TICKET, names));
+      const input = renderPalette();
+      type(input, TICKET);
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike' }));
+      await screen.findByText('Press Enter to run');
+
+      type(input, `${TICKET}s`);
+      type(input, TICKET);
+      // Until the text has been read again, Enter must not run the earlier choice.
+      expect(screen.queryByText('Press Enter to run')).not.toBeInTheDocument();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(command.execute).not.toHaveBeenCalled();
+
+      expect(await screen.findByRole('button', { name: 'Mike' })).toBeEnabled();
+      expect(lastRequest().text).toBe(TICKET);
+      expect(lastRequest().chosenIds).toBeUndefined();
+    });
+
+    it('does not bring a choice back when the same text is recalled from the history', async () => {
+      const names: [string, string][] = [
+        ['e-1', 'Mike'],
+        ['e-2', 'Mike Ross'],
+      ];
+      command.history.mockResolvedValue([entry('1', TICKET)]);
+      command.parse
+        .mockResolvedValueOnce(which(TICKET, names))
+        .mockResolvedValueOnce(ready('create_ticket', { title: 'login crash', assigneeId: 'e-1' }))
+        .mockResolvedValue(which(TICKET, names));
+      const input = renderPalette();
+      await screen.findByText(TICKET);
+      fireEvent.keyDown(input, { key: 'ArrowUp' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Mike' }));
+      await screen.findByText('Press Enter to run');
+
+      type(input, '');
+      fireEvent.keyDown(input, { key: 'ArrowUp' });
+      expect(input).toHaveValue(TICKET);
+      expect(await screen.findByRole('button', { name: 'Mike' })).toBeEnabled();
+      expect(lastRequest().chosenIds).toBeUndefined();
+    });
+  });
+
   it('walks back through more than one earlier command', async () => {
     command.history.mockResolvedValue([entry('2', 'second command'), entry('1', 'first command')]);
     command.parse.mockReturnValue(new Promise(() => undefined));
