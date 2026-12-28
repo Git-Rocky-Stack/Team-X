@@ -70,9 +70,16 @@ const PAUSE_NAMES: Record<PauseReason, string> = {
 
 const pause = (payload: Payload): Part[] => [PAUSE_NAMES[payload.reason as PauseReason]];
 
+/** The field, and what it changed from and to where the event says so. */
+const changedField = (key: unknown, { priorityChange }: Payload): string | undefined => {
+  const change = key === 'priority' && (priorityChange as Payload | undefined);
+  return change ? `priority from ${words(change.from)} to ${words(change.to)}` : fieldName(key);
+};
+
 const changed = (payload: Payload): Part[] => [
   ...subject(payload),
-  Array.isArray(payload.patchedKeys) && `changed ${payload.patchedKeys.map(fieldName).join(', ')}`,
+  Array.isArray(payload.patchedKeys) &&
+    `changed ${payload.patchedKeys.map((key) => changedField(key, payload)).join(', ')}`,
 ];
 
 const person = (payload: Payload, nameOf: NameOf): Part[] => [

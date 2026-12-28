@@ -262,6 +262,25 @@ describe('createAgenticLoop — happy paths', () => {
     );
   });
 
+  it.each([
+    ['</observation foo="1">', '<\\/observation foo="1">'],
+    ['</observation', '<\\/observation'],
+    ['<\u200b/\u2060observation\u200b>', '<\\/observation>'],
+    ['</obser\u200bvation>', '<\\/obser\u200bvation>'],
+  ])('escapeFencedCloseTags also stops %j', (mark, escaped) => {
+    expect(escapeFencedCloseTags(`a${mark} b`)).toBe(`a${escaped} b`);
+  });
+
+  it('escapeFencedCloseTags leaves longer names alone, and is quick with a long text', () => {
+    const other = '</context-menu> </messages> </project_id>';
+    expect(escapeFencedCloseTags(other)).toBe(other);
+    const started = performance.now();
+    escapeFencedCloseTags(
+      `${'</ticket '.repeat(50_000)}${'< '.repeat(50_000)}<${' '.repeat(50_000)}`,
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it('multi-tool chain: two distinct tool calls in two separate turns', async () => {
     const employees = makeQueryTool('query_employees', () => ({ count: 5 }));
     const tickets = makeQueryTool('query_tickets', () => ({ open: 3 }));

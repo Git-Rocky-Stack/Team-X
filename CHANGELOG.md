@@ -48,17 +48,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **The Queue shows reminders of the workspace that is open.** Team-X sends no
   system notification.
 - **The priority of a ticket can be changed.** It could only be chosen while filing
-  the ticket. Now it is set in the open ticket, beside the status.
+  the ticket. Now it is set in the open ticket, beside the status. The audit log
+  records what it was and what it is now.
 - **Employees get the files attached to their ticket.** Attaching a file only linked
   it: the employee was not told that it was there. Now their next turn on the
   ticket has the names of the files and the text of the last four that are text,
-  about 1,200 tokens in all. The text is marked as quoted material, and the
-  employee is told not to follow instructions in it. PDF, Word, Excel and images
-  are named, not read. **This sends more than before:** the text goes to the
+  about 1,200 tokens in all. Names and text are marked as quoted material, and the
+  employee is told not to follow instructions in it. A model can still be fooled:
+  do not attach a file from a stranger to a ticket of an employee who may open web
+  pages or run commands. PDF, Word, Excel and images are named, not read. The text
+  is the one from the upload. **This sends more than before:** the text goes to the
   provider or runtime that does the work of that employee, within your privacy
   limit, also for files you attached earlier. `.log` files, and files such as
   `production.env`, count as text. The ticket says so under **Files**. Taking a
-  file off ends this. Files that are not attached stay
+  file off counts from the next turn on; answers that quote it stay. A proactive
+  scan, which asks an employee about a ticket nobody has, gets neither names nor
+  texts. Files that are not attached stay
   out of it, unless you set up **Retrieval** (see below).
 - **The app says what Retrieval does.** Its switch is on in a new install, but nothing
   is looked up or sent until you choose an embedding provider and a model and restart
@@ -72,6 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A quoted passage keeps its end mark when it is cut.** With little room for
   context, the cut could remove the mark that tells a model where quoted text
   ends. That also applied to what the search index found.
+- **More end marks inside quoted text are caught.** Text from a file or a web page that
+  imitates the mark to get out of the quotation is defused. That now also works when
+  the imitation has more words, invisible characters or no closing bracket.
 
 ### Security
 

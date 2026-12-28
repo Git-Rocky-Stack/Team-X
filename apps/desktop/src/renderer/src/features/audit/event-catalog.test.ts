@@ -73,6 +73,12 @@ describe('describeEvent', () => {
     expect(
       describePayload('ticket.updated', { patchedKeys: ['status', 'assigneeId'] }).detail,
     ).toBe('changed status, assignee');
+    expect(
+      describePayload('ticket.updated', {
+        patchedKeys: ['priority', 'title'],
+        priorityChange: { from: 'medium', to: 'critical' },
+      }).detail,
+    ).toBe('changed priority from medium to critical, title');
   });
 
   it('describes a command with what was typed and how it went', () => {

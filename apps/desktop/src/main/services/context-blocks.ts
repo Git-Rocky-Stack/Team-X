@@ -108,11 +108,12 @@ export function formatTicketBlock(
   if (assignee) lines.push(`Assignee: ${assignee}`);
   const labels = parseStringArray(ticket.labelsJson).filter((label) => label.trim().length > 0);
   if (labels.length > 0) lines.push(`Labels: ${labels.join(', ')}`);
-  if (files) lines.push(files);
   if (ticket.description.trim().length > 0) {
     lines.push('Description:');
     lines.push(ticket.description.trim());
   }
+  // Last, because a small budget cuts from the end.
+  if (files) lines.push(files);
   return lines.join('\n');
 }
 

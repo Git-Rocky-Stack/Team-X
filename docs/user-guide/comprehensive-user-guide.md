@@ -1964,7 +1964,7 @@ When an employee creates a deliverable (code, doc, design):
 1. File saved to employee workspace
 2. If vault enabled, copied to company vault
 3. Tagged as `agent-created`
-4. Automatically attached to ticket
+4. Attach it to the ticket yourself
 
 **Use cases:**
 - Requirements documents

@@ -95,6 +95,16 @@ export function createVaultRepo<TRunResult>(db: VaultDb<TRunResult>) {
       return row ?? null;
     },
 
+    /** Whose file it is and what it is called, without loading its text. */
+    getName(id: string): Pick<FileVaultRow, 'companyId' | 'originalName'> | null {
+      const { companyId, originalName } = fileVault;
+      const row = db
+        .select({ companyId, originalName })
+        .from(fileVault)
+        .where(eq(fileVault.id, id));
+      return row.get() ?? null;
+    },
+
     /** Return every file for a company, newest first. */
     listByCompany(companyId: string): FileVaultRow[] {
       return db

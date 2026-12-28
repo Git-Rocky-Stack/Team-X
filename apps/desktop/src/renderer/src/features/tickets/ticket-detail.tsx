@@ -246,8 +246,10 @@ function Participants({ detail, employees }: TicketSectionProps) {
 }
 
 function Attachments({ ticketId, companyId }: { ticketId: string; companyId: string }) {
-  const { data: attachments = [] } = useTicketAttachments(ticketId);
-  const { data: vaultFiles = [] } = useVaultFiles(companyId);
+  const attachmentsQuery = useTicketAttachments(ticketId);
+  const attachments = attachmentsQuery.data ?? [];
+  const vaultQuery = useVaultFiles(companyId);
+  const vaultFiles = vaultQuery.data ?? [];
   const attach = useAttachFile();
   const detach = useDetachFile();
   const attached = new Set(attachments.map((attachment) => attachment.fileId));
@@ -269,27 +271,29 @@ function Attachments({ ticketId, companyId }: { ticketId: string; companyId: str
             ))}
           </LinkList>
         ) : null}
-        {vaultFiles.length === 0 ? (
+        {vaultQuery.isSuccess && vaultFiles.length === 0 ? (
           <p className="text-caption text-muted-foreground">
             The vault is empty. Upload a file there to attach it here.
           </p>
-        ) : (
-          <>
-            <LinkPicker
-              label="Attach a vault file"
-              placeholder="Attach a file from the vault"
-              options={available.map((file) => ({ value: file.id, label: file.originalName }))}
-              onPick={(fileId) => attach.mutate({ ticketId, fileId })}
-              disabled={attach.isPending}
-              describedBy="ticket-files-hint"
-            />
-            <p id="ticket-files-hint" className="text-caption text-muted-foreground">
-              The next time an employee works on this ticket, their provider or runtime gets these
-              names and the text of the last four text files, long ones in part.
-            </p>
-          </>
-        )}
-        <FormError error={attach.error ?? detach.error} />
+        ) : null}
+        <LinkPicker
+          label="Attach a vault file"
+          placeholder="Attach a file from the vault"
+          options={available.map((file) => ({ value: file.id, label: file.originalName }))}
+          onPick={(fileId) => attach.mutate({ ticketId, fileId })}
+          disabled={attach.isPending}
+          describedBy="ticket-files-hint"
+        />
+        {attachments.length > 0 || available.length > 0 ? (
+          <p id="ticket-files-hint" className="text-caption text-muted-foreground">
+            The next time an employee works on this ticket, their provider or runtime gets these
+            names and the text of the last four text files, as it was at the upload, long ones in
+            part.
+          </p>
+        ) : null}
+        <FormError
+          error={attach.error ?? detach.error ?? attachmentsQuery.error ?? vaultQuery.error}
+        />
       </div>
     </DetailSection>
   );

@@ -1,4 +1,9 @@
-import type { ActorKind, RuntimeProfileKind, RuntimeSessionStatus } from './entities.js';
+import type {
+  ActorKind,
+  RuntimeProfileKind,
+  RuntimeSessionStatus,
+  TicketPriority,
+} from './entities.js';
 
 export const RUNTIME_AUDIT_EVENT_TYPES = [
   'runtime.session.started',
@@ -1051,13 +1056,9 @@ export interface TicketUpdatedPayload {
   ticketId: string;
   /** Companion company-scope id. */
   companyId: string;
-  /**
-   * Which patch keys landed. Subset of the mutable ticket column set.
-   * Empty only when the IPC was called with a no-op patch — the handler
-   * still emits so optimistic-update renderer paths can reconcile
-   * timestamp state. Mirrors the `companies.update` convention.
-   */
+  /** Which patch keys landed; empty for a patch that changes nothing. */
   patchedKeys: Array<'title' | 'description' | 'status' | 'priority' | 'assigneeId'>;
+  priorityChange?: { from: TicketPriority; to: TicketPriority }; // Only when it is another one.
   /** Wall-clock timestamp in ms when the update handler wrote the row. */
   updatedAt: number;
 }

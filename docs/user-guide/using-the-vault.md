@@ -98,13 +98,15 @@ Attached files are listed by name in the ticket.
 The next time an employee works on the ticket, they are given:
 
 - **The names** of the attached files, up to ten
-- **The text** of the last four that are text: plain text, Markdown, CSV, JSON, XML, YAML, code and logs
+- **The text** of the last four that are text: plain text, Markdown, CSV, JSON, XML, YAML, common code files and logs
 
-All texts together take up about 1,200 tokens. Longer ones are cut, and the employee is told which. PDF, Word, Excel and images cannot be read: the employee is given the name and is told so. The same goes for a file that is no longer in the vault folder.
+All texts together take up about 1,200 tokens. Longer ones are cut, and the employee is told which. PDF, Word, Excel and images cannot be read: the employee is given the name and is told so. The same goes for a file that is no longer in the vault folder, or when that folder does not answer within two seconds.
+
+**Who gets them:** only employees who work in the ticket itself. When a proactive scan asks an employee about a ticket that nobody has, neither the names nor the texts go along.
 
 **Where the text goes:** with the work, to the provider or runtime of this employee. Your privacy limit applies as always. Look at what is in a file before you attach it: `.log` files, and files such as `production.env`, count as text.
 
-**Orders inside a file:** the text is marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. Say in the ticket or in a comment what to do with a file.
+**Orders inside a file:** the names and the text are marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. A model can still be fooled. Do not attach a file from a stranger to a ticket of an employee who may open web pages or run commands. Say in the ticket or in a comment what to do with a file.
 
 **Files that are not attached:** Team-X puts them into no prompt, unless you set up Retrieval. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the text of vault files goes to that provider, and employees can get passages of any file in the workspace, attached or not. Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off.
 
@@ -117,7 +119,7 @@ To remove an attachment:
 2. Find the file in the **Files** section
 3. Click **Remove**
 
-Detaching only removes the link; the file stays in the vault.
+Detaching only removes the link; the file stays in the vault. It counts from the next turn on: what an employee was already given is not taken back, and answers that quote the file stay in the discussion, where employees go on reading them.
 
 ## Storage Location
 

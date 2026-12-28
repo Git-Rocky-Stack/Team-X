@@ -293,7 +293,11 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
         ? ticketsRepo.getById(thread.ticketId)
         : ticketsRepo.getByThreadId(thread.id);
       if (ticket) {
-        const files = await readTicketFiles({ id: ticket.id, companyId: input.companyId });
+        // Only for those who work on the ticket. A proactive scan asks somebody who may not.
+        const files =
+          thread.kind === 'ticket'
+            ? await readTicketFiles({ id: ticket.id, companyId: input.companyId })
+            : null;
         pushBlock(blocks, countTokens, {
           id: `ticket:${ticket.id}`,
           kind: 'ticket',

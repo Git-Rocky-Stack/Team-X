@@ -17,7 +17,7 @@ These changes are in the source code. No release has them yet.
 - **Choosing between several matches in the command palette keeps the whole command**, and matches with the same name can be told apart.
 - **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 - **Reminders appear.** At its time, a reminder of a schedule entry shows in your Queue. The Queue shows reminders of the workspace that is open.
-- **The priority of a ticket can be changed** in the open ticket.
+- **The priority of a ticket can be changed** in the open ticket, and the audit log records the old and the new one.
 - **A budget says when it cannot count everything.** Work without a known price still cannot reach a cap, but the budget no longer calls itself within budget. An external runtime can report its cost, which then counts.
 
 If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.

@@ -163,6 +163,24 @@ const EVIDENCE_TAGS: Record<EmbeddingSourceType, string> = {
   vault_file: 'vault_file',
 };
 
+/** What a reader does not see: a mark with such characters in it still looks like one. */
+const HIDDEN = '\\p{C}\\p{Default_Ignorable_Code_Point}';
+const FENCE_NAMES = [
+  'observation',
+  'context',
+  'message',
+  'vault_file',
+  'ticket',
+  'meeting',
+  'goal',
+  'project',
+].map((name) => [...name].join(`[${HIDDEN}]*`));
+const GAP = `[\\s${HIDDEN}]*`;
+const CLOSE_TAG = new RegExp(
+  `<${GAP}/${GAP}(${FENCE_NAMES.join('|')})(?![\\w-])(?:${GAP}(?=>))?`,
+  'giu',
+);
+
 /**
  * Defense against fence-breakout. Retrieved content can include any
  * literal text — including a `</vault_file>` close tag that would
@@ -170,17 +188,15 @@ const EVIDENCE_TAGS: Record<EmbeddingSourceType, string> = {
  * content be interpreted as instructions. We rewrite any literal close
  * tag for our trust-boundary fences with an inert `<\/tag>` form that
  * the model still reads correctly but the parser-eye won't close on.
- * A model is no strict parser, so `</vault_file >` counts as one too.
+ * A model is no strict parser, so `</vault_file >`, `</vault_file x="1">`
+ * and one without its `>` count as well.
  *
  * Mirror of `escapeFencedCloseTags` in `@team-x/intelligence`
  * `loop/loop.ts` — kept in sync by hand because cross-package import
  * cycles aren't worth the coupling for one regex.
  */
 function escapeEvidenceCloseTags(text: string): string {
-  return text.replace(
-    /<\s*\/\s*(observation|context|message|vault_file|ticket|meeting|goal|project)\s*>/gi,
-    '<\\/$1>',
-  );
+  return text.replace(CLOSE_TAG, '<\\/$1');
 }
 
 const SOURCE_AUTHORITY: Record<EmbeddingSourceType, number> = {
