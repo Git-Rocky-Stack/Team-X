@@ -38,10 +38,13 @@ export const withHiddenShown = (text: string) =>
 
 /**
  * Whether a permission is called what it opens. Signs and pictures do not count when a permission is
- * compared, so "!shell" and "shell" are one, and only letters, digits and plain gaps are left.
+ * compared, so "!shell" and "shell" are one, and only letters, digits and plain gaps are left. The
+ * vowel signs of Hindi or Thai are no letters of their own: they stand behind one.
  */
 export const isPlainPermission = (name: string) =>
-  /^(?:\*|[\p{L}\p{Nd}][\p{L}\p{Nd} ._:-]*)$/u.test(name.normalize('NFC'));
+  /^(?:\*|[\p{L}\p{Nd}](?:[\p{L}\p{Nd} ._:-]|(?<=[\p{L}\p{M}\p{Nd}])[\p{Mn}\p{Mc}])*)$/u.test(
+    name.normalize('NFC'),
+  );
 
 /** `C:/Projects/Alpha/../..` reads like a project and is the whole drive. */
 export const leadsOut = (folder: string) =>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasHidden, withHiddenShown, withoutHidden } from './readable-text.js';
+import { hasHidden, isPlainPermission, withHiddenShown, withoutHidden } from './readable-text.js';
 
 const ZWNJ = '\u200C';
 const ZWJ = '\u200D';
@@ -82,5 +82,28 @@ describe('hidden characters', () => {
     expect(withHiddenShown(`\u2699${PICTURE_SIGN} Fi\u202Eles`)).toBe(
       `\u2699${PICTURE_SIGN} Fi\\u{202e}les`,
     );
+  });
+});
+
+describe('the name of a permission', () => {
+  it.each([
+    ['every permission', '*'],
+    ['a capability', 'filesystem.read'],
+    ['a server in Hindi, with vowel signs', '\u092B\u093C\u093E\u0907\u0932\u0947\u0902'],
+    ['a server in Thai, with vowel signs', '\u0E44\u0E1F\u0E25\u0E4C'],
+    ['a server in Tamil, with vowel signs', '\u0B95\u0BCB\u0BAA\u0BCD\u0BAA\u0BC1'],
+    ['a server in Bengali, with vowel signs', '\u09AB\u09BE\u0987\u09B2 2'],
+  ])('is plain: %s', (_, name) => {
+    expect(isPlainPermission(name)).toBe(true);
+  });
+
+  it.each([
+    ['a sign before it', '!shell'],
+    ['a ring around the last letter', 'shell\u20E0'],
+    ['an accent on nothing', '\u0301shell'],
+    ['an accent on a space', 'my \u0301shell'],
+    ['nothing at all', ''],
+  ])('can be misread: %s', (_, name) => {
+    expect(isPlainPermission(name)).toBe(false);
   });
 });
