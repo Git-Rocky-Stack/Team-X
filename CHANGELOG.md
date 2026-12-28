@@ -483,6 +483,10 @@ stopped runs do what the screen says.
   merge GitHub has signed. `scripts/plan-release.mjs` refuses any other branch, a
   commit without a verified signature and a version that is out. Pushing a tag
   no longer starts a release.
+- **The Windows installers are signed** with Azure Artifact Signing. No password
+  or key is stored: Azure trusts the release job on `main` and lets it sign with
+  one certificate profile. The release fails if the publisher on the files is not
+  the one installed apps accept updates from.
 - **The Linux packages are built on Ubuntu 24.04.** `ubuntu-latest` became 26.04,
   where the AppImage tools do not start.
 - Sixteen files over the 800-line limit are split along the seams their

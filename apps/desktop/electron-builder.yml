@@ -62,7 +62,7 @@ buildDependenciesFromSource: false
 
 # ─── Windows ──────────────────────────────────────────────────────────
 # Authenticode: release.yml supplies either a PFX (WIN_CSC_LINK +
-# WIN_CSC_KEY_PASSWORD) or Azure Trusted Signing (AZURE_* credentials, with
+# WIN_CSC_KEY_PASSWORD) or Azure Trusted Signing (no stored password, with
 # win.azureSignOptions passed on the command line), and verifies the
 # installer, the app executable and the installed uninstaller.
 win:
