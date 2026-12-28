@@ -35,7 +35,10 @@ function entry(id: string, text: string): IpcCommandHistoryEntry {
   };
 }
 
-function ready(intent: 'create_ticket' | 'show_view', entities: Record<string, string>) {
+function ready(
+  intent: 'create_ticket' | 'show_view' | 'complex_request',
+  entities: Record<string, string>,
+) {
   return { kind: 'ready', intent, entities, summary: 'Ready to go' } satisfies IpcParseResult;
 }
 
@@ -261,6 +264,49 @@ describe('CommandPalette', () => {
       await pause();
       expect(screen.getByRole('alert')).toBeInTheDocument();
       expect(command.parse).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes no Enter for a choice that has only just appeared', async () => {
+      command.parse.mockResolvedValue({
+        kind: 'needs_clarification',
+        missing: 'assigneeId',
+        prompt: 'Which one?',
+        options: ['Mike Ross', 'Mike Reyes'],
+        optionIds: ['e-1', 'e-2'],
+        ambiguousWords: 'Mike',
+        pending: { intent: 'create_ticket', entities: {}, rawText: 'for Mike', classifiedAt: '' },
+      });
+      const input = renderPalette();
+      ask(input, 'for Mike');
+      await screen.findByText('Which one?');
+      press(input);
+      await pause();
+      expect(screen.getByRole('button', { name: 'Mike Ross' })).toBeInTheDocument();
+      expect(command.parse).toHaveBeenCalledTimes(1);
+
+      enter(input);
+      await waitFor(() => expect(command.parse).toHaveBeenCalledTimes(2));
+    });
+
+    it('takes no Enter for a question that has only just appeared', async () => {
+      const question = { intent: 'complex_request', summary: 'Start it?' } as const;
+      command.parse.mockResolvedValue(ready('complex_request', {}));
+      command.execute.mockResolvedValue({
+        kind: 'needs_confirmation',
+        gateKind: 'write-side',
+        ...question,
+      });
+      const input = renderPalette();
+      ask(input, 'break down Atlas');
+      await screen.findByText('Press Enter to run');
+      enter(input);
+      const confirm = await screen.findByRole('button', { name: 'Confirm' });
+      press(input);
+      expect(confirm).not.toHaveFocus();
+
+      enter(input);
+      expect(confirm).toHaveFocus();
+      expect(command.execute).toHaveBeenCalledTimes(1);
     });
 
     it('drops an answer that comes after the text has changed, also when it was changed back', async () => {
