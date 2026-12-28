@@ -88,6 +88,8 @@ describe('User Guide shell wiring', () => {
     expect(guideContentSrc).toContain('Run Doctor, fix what it lists under');
     expect(guideContentSrc).toContain('Scans recent failures and stalled tickets');
     expect(guideContentSrc).toContain('Right-click a misspelled word for suggestions');
+    expect(guideContentSrc).toContain('Someone you remove from People stays off the ticket until');
+    expect(guideContentSrc).not.toContain('unless they have already written there');
     expect(guideHookSrc).toContain("if (action.view === 'autonomy' && action.autonomySubview) {");
     expect(guideHookSrc).toContain('setAutonomySubview(action.autonomySubview);');
   });

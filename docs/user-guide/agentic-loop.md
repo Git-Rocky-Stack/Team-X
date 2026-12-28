@@ -164,6 +164,7 @@ The loop honors every invariant the rest of Team-X does:
 
 - **Provider router is the only LLM touch-point**: the loop calls `providerRouter.complete` exclusively. Privacy tier filtering, per-provider concurrency caps, and cost tracking all apply, unchanged. If your max privacy tier is `local`, the loop runs on Ollama and nothing leaves your machine
 - **Orchestrator is the only scheduler**: if you call a meeting mid-run, the loop's pause-aware wrapper observes `orchestrator.isCompanyPaused(companyId)` on every provider call (poll 250ms) and blocks until the meeting ends. Your step log shows a single plan card and idles; it does not fight the meeting for scheduling slots
+- **Monthly budgets apply before every model call**: what the run's finished calls cost counts at once. If a budget is used up or has reached **Ask me above**, the run stops before its next call and says why. Decide in **Autonomy → Approvals**, then ask again
 - **Append-only event stream**: every step emits an `agent.step` event; the terminal state emits `agentic.completed` or `agentic.failed`. These are audit-loggable, replayable, and visible in the audit log with intent-summary labels
 - **Zero phone-home**: no anonymized metrics, no telemetry beacons, nothing. Same posture as the rest of the app
 

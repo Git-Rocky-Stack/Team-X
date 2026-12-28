@@ -248,7 +248,7 @@ A human user managing a Team-X workspace. Operators hire employees, create ticke
 ### Participant
 An employee added to a ticket for collaboration, not as the primary assignee. Participants receive notifications and can contribute to ticket threads.
 
-**Participant wake semantics:** Adding an employee as a participant "wakes" them and notifies them of ticket activity.
+**Participant wake semantics:** Adding an employee as a participant "wakes" them and notifies them of ticket activity. Someone you remove stays off the ticket until you add them again or give them the ticket.
 
 **See also:** [Assignee](#assignee), [Ticket](#ticket), [Employee](#employee)
 
@@ -450,4 +450,4 @@ See [keyboard-shortcuts.md](./keyboard-shortcuts.md) for the complete, authorita
 
 ---
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-26*

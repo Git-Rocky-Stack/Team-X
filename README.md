@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml/badge.svg)](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-5%2C626%20passing-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-6%2C209%20passing-brightgreen.svg)](#testing)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
 
 Open-source, privacy-first, local-first desktop app for running AI-agent organizations. You don't manage prompts or pipelines; you run a **company**: hire employees from a curated role library, build an org chart with real hierarchy, set goals, break them into projects, file tickets, schedule future work, watch the team work in real-time, chat with anyone on demand, and pull everyone into an all-hands meeting with one click.
@@ -29,6 +29,7 @@ https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 - **Every permission you set applies**, to MCP servers and to Team-X's own files, shell, git, document and web tools. A refusal says why.
 - **You decide whether the CEO may run shell commands.** On by default, one switch to turn it off.
 - **A rejected review reopens its ticket**, with the same employee.
+- **Nothing you write gets lost.** A message sent while someone is still writing is stored at once and answered next, also after a restart. What you stop or cancel does not start later.
 - **Current models work**, a reply that breaks off is reported, and Stop also stops the provider.
 - **Safe restores and honest costs.** A restore is checked before it replaces anything, and failed or stopped runs count against budgets.
 
@@ -170,7 +171,7 @@ Team-X/
   apps/desktop/             Electron app
     src/main/               Main process (Node.js + TypeScript)
       db/                   SQLite + Drizzle ORM (47 migrations)
-      ipc/                  Typed IPC handlers (235 channels, all open to the renderer)
+      ipc/                  Typed IPC handlers (237 channels, all open to the renderer)
       orchestrator/         Agent scheduler + event bus
       services/             Vault, backup, MCP host, providers, updater,
                             rag-indexer, command-service, agentic-loop,
@@ -238,7 +239,7 @@ Team-X/
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (5,626 tests / 446 files) |
+| Unit tests | Vitest (6,209 tests / 471 files) |
 | E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
@@ -335,7 +336,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **5,626 unit tests** across 446 files and **20 Playwright E2E specs** (30 cases):
+Team-X ships with **6,209 unit tests** across 471 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|

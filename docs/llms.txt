@@ -197,4 +197,4 @@ MIT License — See LICENSE file for details
 ## Version
 
 Documentation Version: 3.6.0
-Last Updated: 2026-12-23
+Last Updated: 2026-12-26

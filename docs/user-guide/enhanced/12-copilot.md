@@ -250,14 +250,6 @@ Each topic has a slider from 0.0x to 2.0x. All five start at 1.0x. Raise a topic
 
 Dismissing an insight takes one click and asks for no reason. When you keep dismissing the same category, Copilot may suggest a lower weight for it, for example "Reduce Cost insights to 0.8x?". Click **Apply** to accept or **Keep current** to leave the weight alone.
 
-------------------|---------------------------|
-| **Not relevant** | Similar insights less likely |
-| **Already addressed** | No effect (was valid, now resolved) |
-| **Too noisy** | Category weight decreased slightly |
-| **Useful** | Category weight increased slightly |
-
-**Provide feedback** to train Copilot on what matters to your org.
-
 ---
 
 ## Choosing Your Cadence

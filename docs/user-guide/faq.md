@@ -204,7 +204,7 @@ Yes! Employees can:
 - **Review each other's work:** Code reviews, design feedback
 - **Chat in ticket threads:** Discuss, ask questions, coordinate
 
-**Participant wake semantics:** Adding an employee as a participant wakes them and notifies them of ticket activity.
+**Participant wake semantics:** Adding an employee as a participant wakes them and notifies them of ticket activity. Someone you remove stays off the ticket until you add them again or give them the ticket.
 
 ### What if an employee makes a mistake?
 
@@ -619,4 +619,4 @@ Have an idea for improving Team-X? We'd love to hear it:
 
 ---
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-26*

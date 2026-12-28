@@ -737,7 +737,10 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 - New default models: `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `openai/gpt-oss-20b` (Groq), `zai-org/GLM-5.3-Flash` (Together), `glm-5p3-flash` (Fireworks)
 - Imported workspaces arrive switched off on the Safe level; Local Only also covers web pages and MCP servers on the web
 - Restores are checked and swapped in at the next start; failed and stopped runs count against budgets; firing keeps an employee's runs and costs
-- Migrations 0038 (run cost status) and 0039 (list indexes)
+- Work survives a restart: waiting messages, tickets and scheduled work are stored in a queue. What is stopped, cancelled or closed does not start later, and an edited ticket or schedule entry is sent as it reads when the work starts
+- Someone removed from a ticket stays off it until they are added again or given the ticket
+- Budgets are asked before every model call of a palette command or Copilot analysis; an approval counts for one month and one limit
+- Migrations 0038 to 0046: run cost status, list indexes, the turn queue and its sources, ticket removals, run bills, withdrawn messages, ticket openings, checkpoint requests
 - Release notes: docs/user-guide/whats-new.md
 
 **v3.5.0** (2026-10-08)

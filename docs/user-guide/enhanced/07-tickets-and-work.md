@@ -225,8 +225,10 @@ The heart of the ticket: the full conversation history, newest at the bottom.
 When a human adds a comment to a ticket thread:
 
 1. **All current participants** are woken (notified and ready to respond)
-2. **All historical authors** on that ticket thread are woken
+2. **Everyone who has written on the ticket** is woken too, unless you removed them
 3. **The assignee** (if different from above) is woken
+
+Employees who have left the company are not.
 
 **Example scenario:**
 
@@ -244,11 +246,10 @@ Current state: Ticket is In Progress, assigned to Mike
 You add comment: "Any update on the Safari crash?"
 
 Who wakes:
-✅ You (commenter): active participant
 ✅ Mike (current participant + assignee)
-✅ Sarah (current participant + historical author)
+✅ Sarah (current participant, has written here)
 
-All three receive the comment and can respond.
+Both receive the comment and can respond.
 ```
 
 ### Why This Matters
@@ -257,14 +258,14 @@ All three receive the comment and can respond.
 
 **Example:** Mike fixed the bug, but Sarah (QA) doesn't know it's ready for testing. If only the most recent speaker was woken, Sarah would never see the completion.
 
-**Solution:** Wake all participants and historical authors. The full collaboration team stays in the loop.
+**Solution:** Your comment wakes all participants and everyone who has written on the ticket. The full collaboration team stays in the loop.
 
 ### Difference from 1:1 Chat
 
 | 1:1 Chat | Ticket Thread |
 |----------|---------------|
 | Only two participants: you and the employee | Multiple participants: assignee + added collaborators |
-| Comment wakes only the employee | Comment wakes all participants + historical authors |
+| Comment wakes only the employee | Comment wakes all participants and everyone who has written there, except people you removed |
 | No status tracking | Status workflow (Open → In Progress → Blocked → Done) |
 | No audit trail | Full audit of changes and comments |
 | Temporary coordination | Durable work record |
@@ -466,11 +467,12 @@ When an employee creates a deliverable (code, doc, design):
 2. Card moves to the Done column
 3. Assignee and participants notified
 4. Audit log records closure
+5. Replies that had not started are dropped, and stay dropped if the ticket is reopened
 
 **Reopening:**
 1. Set **Status** back to Open or In progress, or drag the card out of **Done**
-2. Work resumes
-3. The assignee is retained (reassign if needed)
+2. The assignee is retained (reassign if needed)
+3. Add a comment to start them on it again
 4. The audit log preserves the original completion alongside the reopen
 
 ---
@@ -580,7 +582,7 @@ See attached API spec for endpoint details.
 **Fix:**
 - If Idle: Employee may have no capacity; comment "@employee-name" to wake explicitly
 - If Error: Check provider connection, resolve error
-- If not in participants: Add them to ticket
+- If not in participants: Add them to ticket. Someone you removed stays off it until you do
 
 ### "Ticket thread is truncated / old messages missing"
 

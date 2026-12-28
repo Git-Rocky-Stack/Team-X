@@ -139,6 +139,7 @@ Filter the Audit tab on `copilot.*` to see the analyzer's full lifecycle. Every 
 - **Provider router is the only LLM touch-point.** Analyzer calls go through `providerRouter.complete(...)` with `actor: 'system-copilot'`. Privacy tier + concurrency caps + cost tracking flow unchanged. With Ollama at the Local privacy tier, no analysis data leaves your machine
 - **Runs are tagged `kind: 'copilot'`** in the runs table. The Telemetry tab filters All / Work / Agentic / Copilot run buckets, so copilot spend can be separated from planner and read-side loop spend.
 - **Orchestrator is the only scheduler.** A meeting in progress pauses the analyzer's provider call; tickets and minutes are not generated behind a meeting
+- **Monthly budgets apply before every model call.** What an analysis has cost so far counts at once, and it stops before its next call when a budget says no
 - **Append-only event stream.** Every analyze, insight, dismiss, and expire surfaces on the bus
 - **Zero phone-home.** No new network surface, no external metrics, no update-check piggyback. Same posture as the rest of the app
 - **Cross-company isolation.** Each company runs its own timer + its own event window. Insights never cross workspaces
@@ -160,7 +161,7 @@ The `copilot-service.spec.ts` E2E exercises a deterministic round-trip against t
 10. **Thread persists**: `chat.list(threadId)` returns ≥ 2 messages on the system-copilot thread. `chat.listThreads(companyId)` includes the copilot thread with `isSystemAgent: true`
 11. **Regression guards**: neither the destructive confirmation gate nor the write-side gate is ever visible. Copilot is advisory by construction
 
-The focused spec is part of the desktop Playwright surface, which currently covers 17 spec files / 22 cases.
+The focused spec is part of the desktop Playwright surface, which currently covers 20 spec files / 30 cases.
 
 ## Troubleshooting
 

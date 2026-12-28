@@ -41,6 +41,14 @@ When an assignee is present, Team-X creates a durable wakeup request tied to the
 
 Editing an item moves its wakeup with it. Once the employee has been woken, only a new start time or a new assignee wakes somebody again; correcting the title or the notes does not repeat the work.
 
+The work may have to wait: for a reply that is being written, a pause, or a budget approval. Until it starts:
+
+- The employee gets the item as it reads when the work starts, with every correction you made.
+- Marking the item done, deleting it, moving it or giving it to someone else calls the work off.
+- On a shared ticket, only the assignee is given it. Nobody else is asked to do it.
+
+If you took the assignee off the linked ticket, the work reaches them in their own chat instead. While a workspace is archived nothing starts, and an item whose time passes before you restore it does not start afterwards.
+
 A wakeup that fails is tried again up to three times, with longer waits in between. After that Team-X stops trying.
 
 If no assignee is selected, the schedule item remains visible on the calendar but does not queue an agent wakeup.

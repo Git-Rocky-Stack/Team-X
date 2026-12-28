@@ -650,7 +650,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Your comment on a ticket wakes the assignee, everyone listed under People, and every employee who has written in its discussion. Remove someone from People to stop asking them, unless they have already written there.',
+        text: 'Your comment on a ticket wakes the assignee, everyone listed under People, and every employee who has written in its discussion. Someone you remove from People stays off the ticket until you add them again or give them the ticket.',
       },
       {
         kind: 'callout',
@@ -687,7 +687,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. If you assign it, the employee is woken at the start time. Open an entry to edit it, mark it done or delete it.',
+        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. If you assign it, the employee is woken at the start time and reads the entry as it is then. Open an entry to edit it, mark it done or delete it. The last two also call off its work, if that has not started.',
       },
       {
         kind: 'callout',

@@ -271,7 +271,7 @@ with strongly-typed channels declared in `@team-x/shared-types/ipc`. This
 surface is **internal to the app**; it is not exposed over the network and
 should not be treated as a public API.
 
-Channel families: the main process answers 234 channels, all bridged to the renderer by the preload `CHANNELS` table, plus the one-way `events.dashboard` push:
+Channel families: the main process answers 236 channels, all bridged to the renderer by the preload `CHANNELS` table, plus the one-way `events.dashboard` push:
 
 | Family | Examples |
 |---|---|

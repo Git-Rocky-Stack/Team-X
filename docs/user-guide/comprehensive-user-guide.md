@@ -1703,7 +1703,8 @@ checkpoint, one line below the discussion says what is remembered, and
 **People** lists every employee on the ticket thread; the owner is marked
 "assignee". Add participants from the picker; click **Remove** beside a name to
 take someone off.
-Participants are who Team-X wakes when a human comments.
+They stay off it until you add them again or give them the ticket. Participants are
+who Team-X wakes when a human comments.
 
 ### Attachments
 
@@ -1734,8 +1735,10 @@ attachment lands in the append-only audit log.
 When a human adds a comment to a ticket thread:
 
 1. **All current participants** are woken (notified and ready to respond)
-2. **All historical authors** on that ticket thread are woken
+2. **Everyone who has written on the ticket** is woken too, unless you removed them
 3. **The assignee** (if different from above) is woken
+
+Employees who have left the company are not.
 
 **Example scenario:**
 
@@ -1753,11 +1756,10 @@ Current state: Ticket is In Progress, assigned to Mike
 You add comment: "Any update on the Safari crash?"
 
 Who wakes:
-✅ You (commenter): active participant
 ✅ Mike (current participant + assignee)
-✅ Sarah (current participant + historical author)
+✅ Sarah (current participant, has written here)
 
-All three receive the comment and can respond.
+Both receive the comment and can respond.
 ```
 
 ### Why This Matters
@@ -1766,14 +1768,14 @@ All three receive the comment and can respond.
 
 **Example:** Mike fixed the bug, but Sarah (QA) doesn't know it's ready for testing. If only the most recent speaker was woken, Sarah would never see the completion.
 
-**Solution:** Wake all participants and historical authors. The full collaboration team stays in the loop.
+**Solution:** Your comment wakes all participants and everyone who has written on the ticket. The full collaboration team stays in the loop.
 
 ### Difference from 1:1 Chat
 
 | 1:1 Chat | Ticket Thread |
 |----------|---------------|
 | Only two participants: you and the employee | Multiple participants: assignee + added collaborators |
-| Comment wakes only the employee | Comment wakes all participants + historical authors |
+| Comment wakes only the employee | Comment wakes all participants and everyone who has written there, except people you removed |
 | No status tracking | Status workflow (Open → In Progress → Blocked → Done) |
 | No audit trail | Full audit of changes and comments |
 | Temporary coordination | Durable work record |
@@ -2214,7 +2216,8 @@ The **Schedule** tab in Projects shows one week at a time, with overdue entries 
 **Schedule Features:**
 - **Previous**, **Today** and **Next** move between weeks
 - Click an entry to see its details or open what it is linked to
-- **Edit** changes an entry you scheduled, until it is marked done
+- **Edit** changes an entry you scheduled, until it is marked done. The employee reads it as it is when the work starts
+- Marking an entry done, deleting it, moving it or giving it to someone else calls off work that has not started
 - Entries you scheduled can be deleted, after a confirmation
 - Assigned employee wakes automatically at scheduled time
 
@@ -2271,7 +2274,7 @@ Threads are grouped by kind:
 | **Purpose** | Direct conversation, questions | Work execution, collaboration |
 | **Participants** | You + one employee | You + assignee + participants |
 | **Context** | Conversation history | Ticket description + linked files |
-| **Waking** | Only you wake the employee | Any participant wakes all others |
+| **Waking** | Only you wake the employee | Your comment wakes the assignee and all participants |
 | **Deliverables** | Informal responses | Formal outputs and artifacts |
 
 ### When to Use Chat vs. Tickets
@@ -2691,14 +2694,6 @@ Each topic has a slider from 0.0x to 2.0x. All five start at 1.0x. Raise a topic
 ### Feedback Integration
 
 Dismissing an insight takes one click and asks for no reason. When you keep dismissing the same category, Copilot may suggest a lower weight for it, for example "Reduce Cost insights to 0.8x?". Click **Apply** to accept or **Keep current** to leave the weight alone.
-
-------------------|---------------------------|
-| **Not relevant** | Similar insights less likely |
-| **Already addressed** | No effect (was valid, now resolved) |
-| **Too noisy** | Category weight decreased slightly |
-| **Useful** | Category weight increased slightly |
-
-**Provide feedback** to train Copilot on what matters to your org.
 
 ---
 
@@ -3391,7 +3386,7 @@ Routines integrate with the Autonomy governance system:
 | **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
 | **Off** (unlit) | The budget is not enforced | None |
 
-A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. If the budget changes or its cap is reached while a request waits, a new request takes its place. Work that is already running when a cap is reached is allowed to finish.
+A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. If the budget changes or its cap is reached while a request waits, a new request takes its place. A reply that is already being written when a cap is reached is allowed to finish. A palette command or a Copilot analysis asks the budgets again before each model call: if one says no, it stops there and says why. What its finished calls cost counts at once.
 
 Failed and stopped runs count too, because the provider bills them. When it had not reported a count yet, the amount is marked as an estimate. A model without a known price shows **No price**, and a total that contains one starts with **At least**.
 
@@ -4170,8 +4165,8 @@ Check:
 
 Verify:
 1. Is the employee in the ticket's participant section?
-2. Is the employee a historical author on that ticket thread?
-3. Only participants and historical authors wake on comments
+2. Did you remove them from the ticket? They stay off it until you add them again or give them the ticket
+3. Is the workspace archived, or does a budget wait for your decision? (Autonomy → Approvals)
 
 **"Extension appears installed but doesn't work"**
 
@@ -4335,7 +4330,7 @@ If issues persist:
 
 **Leverage Participants:**
 - Add relevant expertise to tickets
-- Wake up historical authors when needed
+- Comment on the ticket to wake everyone who has worked on it
 - Use participant selector to include right people
 
 ### Autonomy & Governance
@@ -4488,6 +4483,6 @@ or with the deterministic slash commands:
 ---
 
 **Version**: 1.0
-**Last Updated**: 2026-12-23
+**Last Updated**: 2026-12-26
 **Product Phase**: Phase 6
 **Release**: Current as of v3.6.0 (2026-12)

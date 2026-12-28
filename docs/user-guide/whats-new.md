@@ -47,7 +47,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **Firing an employee keeps their history.** Their runs, costs and conversations stay under their name. Open work loses its owner, and their reports move up to the next manager.
 - **Work survives a restart.** An unanswered message and a ticket nobody had started are picked up at the next launch. A message you send while someone is still writing is stored at once and answered next, and the chat shows what waits and why.
 - **What you call off does not start.** A reply you stop, a schedule entry you cancel or move, and a ticket you take someone off no longer start work that was already waiting. Someone you take off a ticket stays off it until you add them or give them the ticket. A message you stopped before it was answered stays in the chat, but no longer goes out with the next one.
-- **What you correct is what they read.** When you edit a ticket or a schedule entry while its work waits, the employee gets the text as it reads when the work starts.
+- **What you correct is what they read.** When you edit a ticket or a schedule entry while its work waits, the employee gets the text as it reads when the work starts. On a shared ticket, scheduled work is read only by the person it is for.
 - **Switching off proactive work ends a scan.** The reply that is running finishes, and no other starts.
 - **Your message arrives whole.** One that is longer than **Context for every agent turn** allows is refused with a reason. Its end used to be cut off.
 - **Meetings take turns.** Everyone speaks once, the chair first, and once more after each thing you say.
@@ -60,6 +60,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 - **"Test connection" for every provider** says what the provider answered.
 - **A reply that breaks off is an error**, not a finished answer, and **Stop** also stops the provider. It waits for the programs a run started, and says so if one may still be running.
 - **Spend without a known price says so** instead of showing zero, and failed and stopped runs count against the budgets. An approval counts for the month it was asked for, and never for more than the request says. A cap without **Ask me above** is final.
+- **Commands and the Copilot stop at your limits.** They ask the budgets again before each model call, and what they have cost so far counts at once.
 - **Local models use the graphics card on Vulkan and Metal.** They always ran on the processor before. A model server that cannot be stopped keeps its place, so no second one is loaded on top of it.
 
 ### Backups

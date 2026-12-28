@@ -20,6 +20,7 @@ All channels are typed in `@team-x/shared-types` under `src/ipc/`: request and r
 |---------|---------|----------|
 | `system.selectDirectory` | `{ title?: string }` (optional) | `{ canceled: boolean; folderPath: string \| null }` |
 | `system.selectGgufFile` | `{ title?: string }` (optional) | `{ canceled: boolean; filePath: string \| null }` (native single-file picker filtered to `.gguf`; feeds `localGguf.library.addFile`) |
+| `system.selectFiles` | `{ title?: string }` (optional) | `{ canceled: boolean; filePaths: string[] }` (native picker for several files) |
 
 ### Companies
 
@@ -30,6 +31,7 @@ All channels are typed in `@team-x/shared-types` under `src/ipc/`: request and r
 | `companies.update` | `CompaniesUpdateRequest` | `Company` |
 | `companies.delete` | `CompaniesDeleteRequest` | — |
 | `companies.archive` | `{ companyId: string }` | — |
+| `companies.restore` | `{ companyId: string }` | — (does nothing when the workspace is not archived) |
 | `companies.exportPackage` | `ExportCompanyPackageRequest` | `{ exportPath: string; metadata: CompanyExportMetadata }` |
 | `companies.previewImportPackage` | `PreviewCompanyPackageImportRequest` | `CompanyImportPreview` |
 | `companies.importPackage` | `ImportCompanyPackageRequest` | `{ companyId: string; restoredSystemAgents: RestoredSystemAgents[] }` |
@@ -241,6 +243,7 @@ interface EmployeesSetManagerRequest {
 | `authority.list` | `{ companyId: string; employeeId?: string \| null }` | `AuthorityGrant[]` |
 | `authority.listRequests` | `ListAuthorityRequestsRequest` | `AuthorityRequest[]` |
 | `authority.create` | `CreateAuthorityGrantRequest` | `AuthorityGrant` |
+| `authority.change` | `ChangeAuthorityGrantsRequest` | — (adds and removes a workspace's permissions together, or not at all) |
 | `authority.delete` | `{ grantId: string }` | — |
 | `authority.reviewRequest` | `ReviewAuthorityRequestRequest` | — |
 | `authority.getEffective` | `GetEffectiveAuthorityRequest` | `EffectiveAuthority` |
@@ -310,6 +313,8 @@ type MeetingMode = 'round-robin' | 'chair-directed' | 'freeform';
 | `settings.setMemory` | `MemorySettings` | — |
 | `settings.getRagConfig` | — | `SettingsGetRagConfigResponse` |
 | `settings.setRagConfig` | `SettingsSetRagConfigRequest` | — |
+| `settings.getEnhancedAiConfig` | — | `SettingsGetEnhancedAiConfigResponse` |
+| `settings.setEnhancedAiConfig` | `SettingsSetEnhancedAiConfigRequest` | — (changes only the fields it is given) |
 | `settings.getAgentic` | — | `AgenticSettings` |
 | `settings.setAgentic` | `AgenticSettings` | — |
 | `settings.getPlanner` | — | `PlannerSettings` |
@@ -338,6 +343,7 @@ type MeetingMode = 'round-robin' | 'chair-directed' | 'freeform';
 |---------|---------|----------|
 | `vault.upload` | `{ companyId: string; sourcePath: string; tags?: string[] }` | `FileVault` |
 | `vault.download` | `{ fileId: string }` | `{ localPath: string }` |
+| `vault.reveal` | `{ fileId: string }` | — (shows the file in the system's file manager) |
 | `vault.list` | `{ companyId: string }` | `FileVault[]` |
 | `vault.search` | `{ companyId: string; query: string }` | `FileVaultRanked[]` |
 | `vault.delete` | `{ fileId: string }` | — |
@@ -375,9 +381,10 @@ type MeetingMode = 'round-robin' | 'chair-directed' | 'freeform';
 
 | Channel | Request | Response |
 |---------|---------|----------|
-| `backup.create` | `{ destination?: string }` | `{ backupPath: string }` |
-| `backup.restore` | `{ backupPath: string }` | — |
-| `backup.list` | — | `BackupInfo[]` |
+| `backup.create` | `{ destination?: string }` | `{ backupPath: string; manifest: BackupManifest }` |
+| `backup.restore` | `{ backupPath: string }` | `{ manifest: BackupManifest }` (sent just before the app restarts, which is when the backup is put in place) |
+| `backup.list` | — | `BackupEntry[]` |
+| `backup.delete` | `{ backupPath: string }` | `{ deletedPath: string }` (refuses a path outside the backups folder) |
 
 ### Audit Log
 
@@ -576,4 +583,4 @@ Common error types:
 
 ---
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-26*
