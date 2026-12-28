@@ -1,5 +1,5 @@
 import type { McpServerSummary } from '@team-x/shared-types';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { ImportMcpDialog } from './import-mcp-dialog.js';
 import { SettingRow, SettingRows } from './setting-row.js';
@@ -107,6 +107,7 @@ interface McpServerRowProps {
 }
 
 function McpServerRow({ server, toggle, remove }: McpServerRowProps) {
+  const hintId = useId();
   const toggling = toggle.isPending && toggle.variables.serverId === server.id;
   const enabled = toggling ? toggle.variables.enabled : server.enabled;
   const failure =
@@ -122,12 +123,14 @@ function McpServerRow({ server, toggle, remove }: McpServerRowProps) {
         (waits(server) ? whatItWouldDo(server) : null) ??
         `${server.transport === 'stdio' ? 'Runs on this machine' : 'Remote'}, ${plural(server.toolCount, 'tool')}`
       }
+      hintId={hintId}
       data-mcp-server-row={server.id}
     >
       <Lamp {...serverLamp({ ...server, enabled })} />
       <Switch
         checked={enabled}
         aria-label={`Enable ${server.name}`}
+        aria-describedby={hintId}
         disabled={toggling || remove.isPending}
         onCheckedChange={(next) => toggle.mutate({ serverId: server.id, enabled: next })}
       />

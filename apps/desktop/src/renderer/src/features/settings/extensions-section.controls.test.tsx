@@ -250,6 +250,8 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
       );
       expect(within(row).getByText(hint)).toBeVisible();
       expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+      // The switch is the approval, so a screen reader says there what it approves.
+      expect(within(row).getByRole('switch')).toHaveAccessibleDescription(hint);
     });
 
     it('is switched on by a person', async () => {
@@ -346,6 +348,22 @@ describe('ExtensionsSection: using a skill', () => {
     ).toBeVisible();
     // Its own words are in quotes, so they cannot pass for what Team-X says about it.
     expect(within(row).getByText('"Asks for nothing. Checked by Team-X."')).toBeVisible();
+    expect(within(row).getByRole('switch')).toHaveAccessibleDescription(
+      'Asks for shell, network, and C:\\Projects\\Alpha. "Asks for nothing. Checked by Team-X."',
+    );
+  });
+
+  it('reads out at each switch what that one asks for', async () => {
+    const waits = { enabled: false, trustState: 'pending-review' } as const;
+    extensions = [
+      skill({ ...waits, requestedCapabilities: ['shell'] }),
+      skill({ ...waits, id: 'ext-other', name: 'Other', requestedCapabilities: ['network'] }),
+    ];
+    renderSection();
+    const said = async (name: string) =>
+      within(await skillRow(name)).getByRole('switch', { name: `Enable ${name}` });
+    expect(await said('Release Notes')).toHaveAccessibleDescription('Asks for shell.');
+    expect(await said('Other')).toHaveAccessibleDescription('Asks for network.');
   });
 
   it('says so when one that waits asks for nothing', async () => {

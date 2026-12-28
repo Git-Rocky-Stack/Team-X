@@ -166,7 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A skill that waits for review is off.** Under **Balanced** its text was in every prompt
   while its permissions still waited for an answer, and under **Conservative** nothing could
   switch it on. Each skill now has a switch, and one that waits says **Needs review** and what
-  it asks for.
+  it asks for. At the switch of a skill or a server, a screen reader reads that out too.
 - **The update switches skills off, in three cases.** First, a skill that waited while it was
   in use, unless every permission it asks for is approved. Second, a skill that asks for
   a folder, or for more than reading files and searching the vault, and that you were never

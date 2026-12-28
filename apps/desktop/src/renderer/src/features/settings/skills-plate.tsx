@@ -1,5 +1,5 @@
 import type { ExtensionSummary } from '@team-x/shared-types';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 
 import { InstallSkillDialog } from './install-skill-dialog.js';
 import { SettingRow, SettingRows } from './setting-row.js';
@@ -89,6 +89,7 @@ interface SkillRowProps {
 }
 
 function SkillRow({ skill, toggle, remove }: SkillRowProps) {
+  const hintId = useId();
   const toggling = toggle.isPending && toggle.variables.extensionId === skill.id;
   // An imported skill comes without the text it would add.
   const hasFiles = typeof skill.manifest?.snapshotDir === 'string';
@@ -122,6 +123,7 @@ function SkillRow({ skill, toggle, remove }: SkillRowProps) {
     <SettingRow
       label={<span data-skill-name="">{skill.name}</span>}
       hint={hint}
+      hintId={hintId}
       data-skill-row={skill.id}
     >
       <Lamp {...lamp} />
@@ -129,6 +131,7 @@ function SkillRow({ skill, toggle, remove }: SkillRowProps) {
         <Switch
           checked={on}
           aria-label={`Enable ${skill.name}`}
+          aria-describedby={hintId}
           disabled={toggling || remove.isPending}
           onCheckedChange={(next) => toggle.mutate({ extensionId: skill.id, enabled: next })}
         />
