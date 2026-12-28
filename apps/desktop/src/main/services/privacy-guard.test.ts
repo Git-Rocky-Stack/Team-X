@@ -750,9 +750,9 @@ describe.each(['local', 'open-source-cloud', 'proprietary-cloud'] as const)(
       const unindexed = await adapter.embed([SECRET]).catch((err) => err);
       expect(fetched).not.toHaveBeenCalled();
       const said =
-        'My server has no server address. Add the provider again in Settings, Providers, with its address.';
-      expect((error as Error).message).toBe(said);
-      expect(unindexed.message).toBe(`${said} Then choose it under Retrieval and restart Team-X.`);
+        'My server has no server address. Add the provider again in Settings, Providers, with its address, and with the tier Local if it is your own server. Then switch it on';
+      expect((error as Error).message).toBe(`${said}.`);
+      expect(unindexed.message).toBe(`${said}, choose it under Retrieval, and restart Team-X.`);
     });
   },
 );
@@ -862,9 +862,9 @@ describe.each(PLACES)('what a higher limit cannot help, told to %s', (who, choic
     ['my-notes', ollama, ' For Ollama, any text will do as the API key.'],
   ])('names an address that cannot be read, with the model %s', async (model, provider, key) => {
     const then =
-      who === 'the search index' ? ' Then choose it under Retrieval and restart Team-X.' : '';
+      who === 'the search index' ? ', choose it under Retrieval, and restart Team-X.' : '.';
     expect(told(await ask({ ...provider(), baseUrl: 'box.lan:1234/v1' }, model))).toBe(
-      `Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://.${key}${then}`,
+      `Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on${then}${key}`,
     );
     expect(got).toEqual([]);
   });
@@ -942,7 +942,7 @@ describe('redirects of a Local provider', () => {
       [
         `My server redirects to ${origin}.`,
         'Settings, Privacy allows Local Only, so Team-X did not follow.',
-        'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local, or raise the privacy tier.',
+        'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local, and switch it on, or raise the privacy tier.',
         'For Ollama, any text will do as the API key.',
       ].join(' '),
     );
@@ -953,12 +953,12 @@ describe('redirects of a Local provider', () => {
     const add =
       'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local';
     expect(told((await chat(compatible())).error)).toMatch(
-      new RegExp(` ${add}, or raise the privacy tier\\.$`),
+      new RegExp(` ${add}, and switch it on, or raise the privacy tier\\.$`),
     );
     const adapter = await embed(compatible());
     expect(told(await adapter.embed([SECRET]).catch((err) => err))).toMatch(
       new RegExp(
-        ` ${add}, choose it under Retrieval, and restart Team-X, or raise the privacy tier\\.$`,
+        ` ${add}, switch it on, choose it under Retrieval, and restart Team-X, or raise the privacy tier\\.$`,
       ),
     );
   });

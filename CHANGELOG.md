@@ -52,12 +52,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refuses to follow, and says where the redirect leads.
 - **The search index does not take OpenAI for your own server.** Versions before
   v3.6.0 let you add an OpenAI-compatible provider without an address, and an
-  update keeps it. If the search index used it, then up to v3.6.0 the text and the
-  key of the provider went to `api.openai.com`, under Local Only too if it was
-  added as Local. Now nothing is sent, and **Rebuild** says that the address is
-  missing. If this was your case, replace the key and add the provider again with
-  its address. Then choose it under **Retrieval** in **Settings > Providers**,
-  restart Team-X, and rebuild the index.
+  update keeps it. If the search index used it, then up to v3.6.0 the key of the
+  provider went to `api.openai.com`, with the text to index, such as messages and
+  meeting minutes, and with the text of each search. In v3.5.0 and v3.6.0, Local
+  Only stopped this only if the provider was not added as Local. Before v3.5.0 it
+  did not stop it at all. Now nothing is sent, and **Rebuild** says that the address
+  is missing. Until you add the provider again, searching by meaning stops and new
+  content is not indexed. If this was your case, replace the key first. Then add
+  the provider again in **Settings > Providers** with its address, and with the
+  tier Local if it is your own server. Switch it on: a new provider starts
+  switched off. Choose it under **Retrieval** on the same tab, restart Team-X, and
+  press **Rebuild** under **Search index**.
 - **The guide says what Local Only cannot see**, such as a cloud provider that was
   added as Local. See
   [Configuring Providers](docs/user-guide/configuring-providers.md#what-local-only-cannot-see).

@@ -26,6 +26,7 @@ Team-X supports 9 LLM providers. This guide covers adding providers, setting pri
    - **Privacy tier**: filled in for you; change it if your setup differs
    - **Server address** and **Default model** (for OpenAI-compatible endpoints)
 6. Click **Add provider**
+7. Switch it on with the switch beside its name: a new provider starts switched off
 
 Your API key is stored in the OS keychain (macOS Keychain, Windows Credential Manager, or Linux Secret Service). It never touches a config file.
 

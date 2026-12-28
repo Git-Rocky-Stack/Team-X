@@ -47,8 +47,12 @@ const OTHER_MODEL = {
     'In Settings, Providers, under Retrieval, choose an embedding model that runs on your own server and restart Team-X',
 };
 
+/** What is left to do for a provider that was added again: Team-X adds each one switched off. */
+export const THEN_USE = ' Then switch it on.';
+
 /** The search index reads its provider and its model once, when Team-X starts (`boot/rag.ts`). */
-export const THEN_USE_FOR_INDEX = ' Then choose it under Retrieval and restart Team-X.';
+export const THEN_USE_FOR_INDEX =
+  ' Then switch it on, choose it under Retrieval, and restart Team-X.';
 
 /** The one type that "Add provider" asks for an address. An Ollama answers it at /v1. */
 const AS_OWN_SERVER = 'in Settings, Providers as OpenAI-compatible, with the tier Local';
@@ -153,7 +157,7 @@ export function assertTierAllows(use: ModelUse): void {
     throw brokenRefusal(
       use,
       `Team-X cannot read the address of ${provider.name}`,
-      `Add the provider again ${AS_OWN_SERVER} and an address that starts with http:// or https://.${keyNote(provider)}${use.remedyScope === 'retrieval' ? THEN_USE_FOR_INDEX : ''}`,
+      `Add the provider again ${AS_OWN_SERVER} and an address that starts with http:// or https://.${use.remedyScope === 'retrieval' ? THEN_USE_FOR_INDEX : THEN_USE}${keyNote(provider)}`,
     );
   }
   if (!model.trim()) {
@@ -191,7 +195,7 @@ const modelRefusal = (use: ModelUse, reason: string) =>
 const redirectRefusal = (use: ModelUse, { target }: RedirectedError) =>
   new PrivacyTierViolationError({
     ...use,
-    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, add it ${AS_OWN_SERVER}${use.remedyScope === 'retrieval' ? ', choose it under Retrieval, and restart Team-X' : ''}, or raise the privacy tier.${keyNote(use.provider)}`,
+    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, add it ${AS_OWN_SERVER}, ${use.remedyScope === 'retrieval' ? 'switch it on, choose it under Retrieval, and restart Team-X' : 'and switch it on'}, or raise the privacy tier.${keyNote(use.provider)}`,
   });
 
 function notHere(use: ModelUse, location: Exclude<ModelLocation, { at: 'server' }>) {

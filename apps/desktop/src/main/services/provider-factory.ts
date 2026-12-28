@@ -34,6 +34,7 @@ import type { EmployeeRow } from '../db/repos/employees.js';
 
 import {
   type ModelUse,
+  THEN_USE,
   THEN_USE_FOR_INDEX,
   assertTierAllows,
   exceedsPrivacyTier,
@@ -71,8 +72,8 @@ const DEFAULT_MODEL_SETTING = 'default model in Settings, Providers';
 const hasNoServer = ({ kind, baseUrl }: ProviderConfig) =>
   kind === 'custom-openai' && !baseUrl?.trim();
 
-const noServer = ({ name }: ProviderConfig) =>
-  `${name} has no server address. Add the provider again in Settings, Providers, with its address.`;
+const noServer = ({ name }: ProviderConfig, thenUse = THEN_USE) =>
+  `${name} has no server address. Add the provider again in Settings, Providers, with its address, and with the tier Local if it is your own server.${thenUse}`;
 
 type KeyedStreamMaker = (options: {
   apiKey: string;
@@ -589,7 +590,7 @@ async function buildRawEmbedAdapter(
     if (apiKey === null || apiKey.length === 0) return null;
     if (hasNoServer(config)) {
       const { model, dimension } = args;
-      const problem = new Error(noServer(config) + THEN_USE_FOR_INDEX);
+      const problem = new Error(noServer(config, THEN_USE_FOR_INDEX));
       return { model, dimension, embed: () => Promise.reject(problem) };
     }
     return makeOpenAIEmbedAdapter({ apiKey, ...optionsWith(apiKey) });
