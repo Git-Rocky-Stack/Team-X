@@ -98,40 +98,6 @@ describe('createRetrievalOrchestrator', () => {
     expect(result.entries.some((entry) => entry.sourceType === 'message')).toBe(true);
   });
 
-  it.each(['vault_file' as const, 'goal' as const, 'project' as const])(
-    'leaves out a stored passage of a %s that no longer exists',
-    async (sourceType) => {
-      const orchestrator = createRetrievalOrchestrator(
-        makeDeps({
-          vectorRetrieve: async () => [
-            {
-              sourceType,
-              sourceId: 'deleted',
-              chunkIndex: 0,
-              contentText: 'The salaries of the team.',
-              similarity: 0.99,
-            },
-            {
-              sourceType: 'message',
-              sourceId: 'msg-1',
-              chunkIndex: 0,
-              contentText: 'The salaries are in the file.',
-              similarity: 0.9,
-            },
-          ],
-        }),
-      );
-      const { entries } = await orchestrator.retrieveEvidence({
-        companyId: 'co-1',
-        recentMessages: [{ id: 'u1', content: 'What are the salaries?', sourceId: 'u1' }],
-        excludeSourceIds: ['u1'],
-        config: { topK: 3, threshold: 0.3, maxTokens: 200 },
-        countTokens: (text) => text.length / 4,
-      });
-      expect(entries.map(({ sourceId }) => sourceId)).toEqual(['msg-1']);
-    },
-  );
-
   it('deduplicates by source and respects per-source-type caps', async () => {
     const orchestrator = createRetrievalOrchestrator(
       makeDeps({

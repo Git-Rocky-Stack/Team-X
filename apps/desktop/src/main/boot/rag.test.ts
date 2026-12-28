@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { TeamXDb } from '../db/client.js';
@@ -15,6 +16,7 @@ import { createProvidersDataHandlers } from '../ipc/handlers/providers-data.js';
 import { createEventBus } from '../orchestrator/event-bus.js';
 import { createVaultService } from '../services/vault.js';
 
+import { type EnhancedAiDeps, bootEnhancedAi } from './enhanced-ai.js';
 import { type RagAndContextDeps, bootRagAndContext, startRagIndexer } from './rag.js';
 import { type Repositories, createRepositories } from './repositories.js';
 import { runtime } from './runtime-state.js';
@@ -47,17 +49,22 @@ beforeEach(async () => {
 afterEach(async () => {
   runtime.ragIndexerInstance?.stop();
   runtime.ragIndexerInstance = null;
+  vi.unstubAllEnvs();
   ctx.close();
   await rm(root, { recursive: true, force: true });
 });
 
-/** Boots as the app does. The settings of a new install leave Retrieval without a provider. */
-async function boot() {
+/**
+ * Boots as the app does. The settings of a new install leave Retrieval without a provider;
+ * 'on' gives it the stand-in for an embedding model that the end-to-end tests use.
+ */
+async function boot(retrieval: 'on' | 'off' = 'off') {
+  vi.stubEnv('TEAM_X_RAG_TEST', retrieval === 'on' ? '1' : '');
   const context = await bootRagAndContext({
     ...repos,
     ticketsRepo,
     vaultService,
-    testMode: false,
+    testMode: retrieval === 'on',
     threadDigestService: { getLatest: () => null },
     runCheckpointService: { getLatest: () => null },
   } as unknown as RagAndContextDeps);
@@ -71,10 +78,31 @@ async function boot() {
   return context;
 }
 
-async function upload(name: string, content: string): Promise<string> {
+/** A passage as the index keeps it. Its vector matches no question. */
+function storePassage(sourceType: string, sourceId: string, owner = companyId) {
+  repos.embeddingsRepo.upsert({
+    id: `e-${sourceId}`,
+    companyId: owner,
+    sourceType,
+    sourceId,
+    chunkIndex: 0,
+    contentText: 'a passage',
+    embedding: Buffer.alloc(4),
+    createdAt: 1,
+  });
+}
+
+const indexedSources = () =>
+  repos.companiesRepo
+    .list()
+    .flatMap(({ id }) => repos.embeddingsRepo.listByCompany(id))
+    .map(({ sourceId }) => sourceId)
+    .sort();
+
+async function upload(name: string, content: string, owner = companyId): Promise<string> {
   const source = join(root, name);
   await writeFile(source, content);
-  return vaultService.store(companyId, source, 'user');
+  return vaultService.store(owner, source, 'user');
 }
 
 it('gives a turn on a ticket the files attached to it', async () => {
@@ -128,18 +156,7 @@ it.each(Object.entries(deletable))(
     expect(ragService).toBeNull();
     const [deleted, kept] = [await create(), 'something-else'];
     // Indexed while Retrieval was on.
-    for (const sourceId of [deleted, kept]) {
-      repos.embeddingsRepo.upsert({
-        id: `e-${sourceId}`,
-        companyId,
-        sourceType,
-        sourceId,
-        chunkIndex: 0,
-        contentText: 'a passage',
-        embedding: Buffer.alloc(4),
-        createdAt: 1,
-      });
-    }
+    for (const sourceId of [deleted, kept]) storePassage(sourceType, sourceId);
 
     await remove(deleted);
 
@@ -147,3 +164,84 @@ it.each(Object.entries(deletable))(
     expect(repos.embeddingsRepo.listBySource(kept)).toHaveLength(1);
   },
 );
+
+/** Up to v3.6.0 a deletion while Retrieval was off left these behind. An old backup brings them back. */
+const leftBehind = ['vault_file', 'goal', 'project'];
+
+it.each(['on', 'off'] as const)(
+  'starts without the passages of what is gone, with Retrieval %s',
+  async (retrieval) => {
+    const other = repos.companiesRepo.create({ name: 'Other', slug: 'other' });
+    const kept: string[] = [];
+    for (const owner of [companyId, other]) {
+      const existing = {
+        vault_file: await upload(`${owner}.md`, 'text', owner),
+        goal: repos.goalsRepo.create({ companyId: owner, title: 'A goal' }),
+        project: repos.projectsRepo.create({ companyId: owner, title: 'A project' }),
+        // Never judged: only the three above can be deleted by themselves.
+        message: `message-${owner}`,
+        ticket: `ticket-${owner}`,
+        meeting_minutes: `minutes-${owner}`,
+        kind_of_a_later_version: `later-${owner}`,
+      };
+      for (const [sourceType, sourceId] of Object.entries(existing)) {
+        storePassage(sourceType, sourceId, owner);
+        kept.push(sourceId);
+      }
+      for (const sourceType of leftBehind) {
+        storePassage(sourceType, `gone-${sourceType}-${owner}`, owner);
+      }
+    }
+
+    await boot(retrieval);
+
+    expect(indexedSources()).toEqual(kept.sort());
+  },
+);
+
+it('keeps what is gone from the Copilot, which searches the index by itself', async () => {
+  // Other wordings of the question would come from a model.
+  repos.settingsRepo.set('query_expansion_enabled', false);
+  const { ragService: before } = await boot('on');
+  const salaries = 'The salaries of the team';
+  const fileId = await upload('salaries.md', salaries);
+  const sources = [
+    ...leftBehind.map((sourceType) => [sourceType, `gone-${sourceType}`] as const),
+    ['vault_file', fileId] as const,
+  ];
+  for (const [sourceType, sourceId] of sources) {
+    await before?.indexSource({
+      companyId,
+      sourceType: sourceType as 'vault_file',
+      sourceId,
+      content: salaries,
+    });
+  }
+
+  const enhancedAi = bootEnhancedAi({
+    ...repos,
+    ...(await boot('on')),
+    db: ctx.db as unknown as TeamXDb,
+  } as unknown as EnhancedAiDeps);
+
+  const found = await enhancedAi?.retrieveContext(salaries, { companyId });
+  expect(found?.passages.map(({ sourceId }) => sourceId)).toEqual([fileId]);
+});
+
+it('starts also when the index cannot be cleaned, and then leaves it as it was', async () => {
+  const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
+  for (const sourceType of leftBehind) storePassage(sourceType, `gone-${sourceType}`);
+  ctx.db.run(sql`
+    CREATE TRIGGER broken BEFORE DELETE ON embeddings WHEN OLD.source_type = 'project'
+    BEGIN SELECT RAISE(ABORT, 'the disk is full'); END
+  `);
+
+  const { contextAssemblerService } = await boot();
+
+  expect(contextAssemblerService).toBeDefined();
+  expect(indexedSources()).toHaveLength(leftBehind.length);
+  expect(logged.mock.calls).toEqual([
+    [expect.stringContaining('[rag]'), expect.objectContaining({ message: expect.any(String) })],
+  ]);
+  expect(String(logged.mock.calls[0]?.[1])).toContain('the disk is full');
+});

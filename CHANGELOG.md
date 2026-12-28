@@ -72,9 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passages of any file in the workspace, attached to their ticket or not. This is how
   it was before. The settings, the guides and the README did not say it.
 - **What you delete leaves the search index.** A file, goal or project that was deleted
-  while Retrieval was off stayed in it, and an employee could still be given its text
-  after Retrieval was switched on again. Passages of things that are gone are now
-  skipped too.
+  while Retrieval was off stayed in it, and once Retrieval was on again, employees and the
+  Copilot could still be given its text. A deletion now always reaches the index, and
+  what earlier versions left there is removed when Team-X starts.
 - **A quoted passage keeps its end mark when it is cut.** With little room for
   context, the cut could remove the mark that tells a model where quoted text
   ends. That also applied to what the search index found.

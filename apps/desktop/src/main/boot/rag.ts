@@ -94,6 +94,16 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     ticketsRepo,
   } = deps;
 
+  // First, so that no search and no indexing comes before it, and also while Retrieval is
+  // off. Up to v3.6.0 a deletion while it was off left the passages in the index, and an
+  // old backup brings them back.
+  try {
+    const removed = embeddingsRepo.deleteOrphans();
+    if (removed > 0) console.log(`[rag] removed ${removed} passages of deleted sources`);
+  } catch (err) {
+    console.error('[rag] could not remove the passages of deleted sources:', err);
+  }
+
   // ---- RAG: optional, off-by-default, zero-regression when disabled ------
   //
   // Invariant #7 (zero phone-home) is preserved: if the user has not

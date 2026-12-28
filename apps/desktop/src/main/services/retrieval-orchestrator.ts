@@ -671,14 +671,6 @@ export function createRetrievalOrchestrator(deps: RetrievalOrchestratorDeps) {
 
       const candidateList: RankedCandidate[] = [];
       const seenVectorHits = new Set<string>();
-      const goals = deps.listGoals(input.companyId);
-      const projects = deps.listProjects(input.companyId);
-      // Up to v3.6.0 a deletion while Retrieval was off left the passages in the index,
-      // and an old backup can bring them back.
-      const isDeleted = ({ sourceType, sourceId }: RetrievalHit) =>
-        (sourceType === 'vault_file' && !deps.getVaultFile(sourceId)) ||
-        (sourceType === 'goal' && !goals.some(({ id }) => id === sourceId)) ||
-        (sourceType === 'project' && !projects.some(({ id }) => id === sourceId));
 
       let vectorRefused = false;
       for (const query of queries) {
@@ -702,7 +694,6 @@ export function createRetrievalOrchestrator(deps: RetrievalOrchestratorDeps) {
           const key = `${hit.sourceType}:${hit.sourceId}:${hit.chunkIndex}`;
           if (seenVectorHits.has(key)) continue;
           seenVectorHits.add(key);
-          if (isDeleted(hit)) continue;
           candidateList.push({
             sourceType: hit.sourceType,
             sourceId: hit.sourceId,
@@ -716,8 +707,8 @@ export function createRetrievalOrchestrator(deps: RetrievalOrchestratorDeps) {
         }
 
         candidateList.push(...buildStructuredCandidates(query, deps.listTickets(input.companyId)));
-        candidateList.push(...buildGoalCandidates(query, goals));
-        candidateList.push(...buildProjectCandidates(query, projects));
+        candidateList.push(...buildGoalCandidates(query, deps.listGoals(input.companyId)));
+        candidateList.push(...buildProjectCandidates(query, deps.listProjects(input.companyId)));
         candidateList.push(
           ...buildVaultCandidates(query, deps.searchVault(input.companyId, query), (id) =>
             deps.getVaultFile(id),

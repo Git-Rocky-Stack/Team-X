@@ -21,11 +21,11 @@
  * Phase 5 — M28.
  */
 
-import { count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, notInArray, or, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 
 import type { Schema } from '../client.js';
-import { embeddings } from '../schema.js';
+import { embeddings, fileVault, goals, projects } from '../schema.js';
 
 export type EmbeddingRow = typeof embeddings.$inferSelect;
 export type EmbeddingInsert = typeof embeddings.$inferInsert;
@@ -79,6 +79,33 @@ export function createEmbeddingsRepo<TRunResult>(db: EmbeddingsDb<TRunResult>) {
         .get()?.value ?? 0) as number;
       db.delete(embeddings).where(eq(embeddings.sourceId, sourceId)).run();
       return before;
+    },
+
+    /**
+     * Deletes the passages of files, goals and projects that no longer exist. It is one
+     * statement, so all of them go or none. Nothing else in the index can be deleted by
+     * itself, and a kind that a later version added stays.
+     */
+    deleteOrphans(): number {
+      const orphansOf = (
+        sourceType: string,
+        source: typeof fileVault | typeof goals | typeof projects,
+      ) =>
+        and(
+          eq(embeddings.sourceType, sourceType),
+          notInArray(embeddings.sourceId, db.select({ id: source.id }).from(source)),
+        );
+      return db
+        .delete(embeddings)
+        .where(
+          or(
+            orphansOf('vault_file', fileVault),
+            orphansOf('goal', goals),
+            orphansOf('project', projects),
+          ),
+        )
+        .returning({ id: embeddings.id })
+        .all().length;
     },
 
     listByCompany(companyId: string): EmbeddingRow[] {
