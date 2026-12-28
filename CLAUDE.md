@@ -54,5 +54,5 @@ When the user's request matches an available skill, invoke it via the Skill tool
 
 **Desktop-app reality (don't mis-route):**
 - This is an **Electron desktop monorepo** (`apps/desktop` + `packages/*`), not a deployed website. There is no blog and no public web surface here, so `rockys-blog-diligence` and `rockys-seo-geo-diligence` do **not** apply to Team-X — they belong to the spoke sites under `Strategia-Enhanced-App/`.
-- Releases ship via `git tag v*` → `release.yml` → GitHub Releases (electron-updater). `/ship` and `/land-and-deploy` operate on PRs + CI, not a hosting deploy.
+- Releases ship via Actions → Release (`release.yml`, run on `main` with "Create the draft release" on) → draft GitHub Release → publishing it makes the `v*` tag (electron-updater). No local tag or signing key. `/ship` and `/land-and-deploy` operate on PRs + CI, not a hosting deploy.
 - Web browsing, when needed → `/browse` (gstack), never the raw `mcp__claude-in-chrome__*` tools.

@@ -101,9 +101,10 @@ pnpm install
 
 ## Releases
 
-Official releases ship from CI: pushing a `v*` tag runs `release.yml`, which
-builds all platform installers, generates `SHA256SUMS.txt` and electron-updater
-manifests, and publishes a draft GitHub Release. Local publishing
+Official releases ship from CI: running the Release workflow on `main` builds all
+platform installers, generates `SHA256SUMS.txt` and electron-updater manifests,
+and creates a draft GitHub Release. Publishing the draft makes the `v*` tag. See
+[Making a release](docs/developer-guide/governance.md#making-a-release). Local publishing
 (`pnpm dist:publish`) exists but the CI path is canonical.
 
 ---

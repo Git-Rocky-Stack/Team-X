@@ -477,6 +477,14 @@ stopped runs do what the screen says.
 
 ### Internal
 
+- **Releases are made on GitHub, without a signing key on anybody's computer.**
+  The Release workflow, run on `main` with "Create the draft release" on, builds
+  the installers and drafts the release; publishing the draft makes the tag on a
+  merge GitHub has signed. `scripts/plan-release.mjs` refuses any other branch, a
+  commit without a verified signature and a version that is out. Pushing a tag
+  no longer starts a release.
+- **The Linux packages are built on Ubuntu 24.04.** `ubuntu-latest` became 26.04,
+  where the AppImage tools do not start.
 - Sixteen files over the 800-line limit are split along the seams their
   exceptions named, and the exceptions are gone: the orchestrator and its run,
   the IPC registration, the command service, the Copilot analyzer, the agentic

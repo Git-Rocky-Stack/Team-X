@@ -20,7 +20,7 @@ The rulesets are checked in under [`.github/rulesets/`](../../.github/rulesets).
 **Release tags (`v*`):**
 
 - Only the maintainer can create, move or delete them.
-- Every tag must be signed (see [Signing release tags](#signing-release-tags)).
+- A tag points to a commit that GitHub has signed (see [Making a release](#making-a-release)).
 
 ## The review wall
 
@@ -54,21 +54,23 @@ A direct push to `main` is never allowed, even in an emergency. If something mus
 2. Open the PR, and merge it with the admin bypass once the required checks pass, or with them pending if the incident cannot wait.
 3. Link the PR from the issue and close the issue.
 
-## Signing release tags
+## Making a release
 
-`release.yml` publishes from a `v*` tag, and the tag ruleset refuses an unsigned one. Configure signing once, with an SSH key you already use for GitHub:
+Releases are made on GitHub. Nobody needs a signing key on their computer.
 
-```bash
-git config --global gpg.format ssh
-git config --global user.signingkey ~/.ssh/id_ed25519.pub
-git config --global tag.gpgSign true
-```
+1. Merge everything for the release into `main`, with the version and its date in the docs and in `CHANGELOG.md`.
+2. **Dry run:** Actions → Release → Run workflow, on `main`, with "Create the draft release" off. See [Release Signing](release-signing.md#dry-run-before-a-release).
+3. **Release:** run the same workflow again with "Create the draft release" on. It ends with a draft on the Releases page.
+4. Read the draft and publish it. GitHub then makes the `v*` tag.
 
-Add the same public key to GitHub as a **Signing key** (Settings → SSH and GPG keys). Then tag the release:
+### What is signed
 
-```bash
-git tag -s v3.6.0 -m "Team-X v3.6.0"
-git push origin v3.6.0
-```
+GitHub signs each merge into `main` with its own key and shows it as **Verified**. The tag points to that commit. It is a plain tag, without a signature of its own: what it vouches for is the signed commit and the build-provenance attestation of every installer.
 
-Run the release workflow's dry run (Actions → Release → Run workflow) before you tag; see [Release Signing](release-signing.md).
+`scripts/plan-release.mjs` runs before anything is built and refuses a release that:
+
+- does not come from `main`,
+- comes from a commit whose signature GitHub cannot verify, or
+- has a version that already has a tag.
+
+Only the maintainer can publish the draft under the tag ruleset, because only they may create a `v*` tag.

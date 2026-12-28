@@ -1,7 +1,7 @@
 /**
  * Release-pipeline pins (audit 2026-10-07 P0-4).
  *
- * The release workflow only runs on a tag, so a regression in it would
+ * The release workflow only runs for a release, so a regression in it would
  * surface at the worst possible moment. These pins keep the guarantees in
  * place: signing cannot be switched off in config, an unsigned build cannot
  * ship by accident, installers are install-smoked, and every release carries
@@ -94,9 +94,44 @@ describe('release.yml — provenance', () => {
     expect(workflow).toMatch(/id-token: write/);
     expect(workflow).toMatch(/attestations: write/);
   });
+});
 
-  it('publishes only from a version tag, so a dispatch is a dry run', () => {
-    expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).toContain("if: startsWith(github.ref, 'refs/tags/v')");
+describe('release.yml — who starts it and what it tags', () => {
+  const trigger = workflow.slice(workflow.indexOf('\non:'), workflow.indexOf('\npermissions:'));
+
+  it('is started on GitHub, so no one needs a signing key', () => {
+    expect(trigger).toContain('workflow_dispatch:');
+    // Publishing the draft makes the tag. A run for that tag would build it all again
+    // and turn the published release back into a draft.
+    expect(trigger).not.toMatch(/^ {2}(push|create|release):/m);
+  });
+
+  it('is a dry run unless a release is asked for', () => {
+    expect(trigger).toMatch(/publish:[\s\S]*type: boolean[\s\S]*default: false/);
+    expect(workflow).toMatch(/ {2}publish:\n[\s\S]*? {4}if: inputs\.publish\n/);
+  });
+
+  it('checks what may be released before it builds', () => {
+    expect(step('Decide what to release')).toContain('node scripts/plan-release.mjs');
+    expect(workflow).toMatch(/ {2}build:\n[\s\S]*? {4}needs: plan\n/);
+  });
+
+  it('tags the commit it built, not whatever main is by then', () => {
+    const s = step('Create Release');
+    expect(s).toContain('tag_name: ${{ needs.plan.outputs.tag }}');
+    expect(s).toContain('target_commitish: ${{ github.sha }}');
+    expect(s).toContain('draft: true');
+    // The run is on `main`, so its ref name is not the version.
+    expect(workflow).not.toMatch(/github\.ref_name|GITHUB_REF_NAME/);
+  });
+
+  it('keeps a dry run from cancelling a release', () => {
+    expect(workflow).toContain('group: release-${{ github.ref }}-${{ inputs.publish }}');
+    expect(workflow).toContain('cancel-in-progress: ${{ !inputs.publish }}');
+  });
+
+  it('packages Linux on a pinned machine', () => {
+    // The AppImage tools do not start on Ubuntu 26.04, which `ubuntu-latest` became.
+    expect(workflow).toMatch(/- os: ubuntu-24\.04\n\s+platform: linux/);
   });
 });
