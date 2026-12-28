@@ -3727,7 +3727,7 @@ Access via **Settings → Extensions**.
    - **A folder**: choose or type a folder path
    - **A web address**: paste a public GitHub repository, folder or file, or a direct link to the manifest
    - Then click **Install skill**
-4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X keeps its own copy of the manifest and the files it names, so later changes in the folder or at the address do not count. A file that a link brings in from outside the folder is refused
+4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X keeps its own copy of the manifest and the files it names, so later changes in the folder or at the address do not count. A file that a link brings in from outside the folder is refused, and so is a skill that asks for a permission with a sign or an emoji in its name, such as `!shell`
 5. Read what it asks for, then switch it on. Until then its row says **Needs review**, and nothing of it reaches an employee
 6. Approve or deny each permission it asks for under **Permission requests**. Switching a skill on approves none of them
 
@@ -3805,7 +3805,7 @@ Add a `sha256` to an entry to accept only that exact file. The server is then re
 2. Review each pending request
 3. **Approve** or **Deny** it
 
-A skill from an earlier version may ask for a folder by way of `..`, which leads somewhere else, or with characters that nobody sees. Such a request can only be denied.
+A skill from an earlier version may ask for a folder by way of `..`, which leads somewhere else, or with characters that nobody sees, or for a permission with a sign or an emoji in its name. Such a request can only be denied.
 
 **Extension permissions** sets what employees may do in the workspace, with the tools of extensions and with Team-X's own:
 

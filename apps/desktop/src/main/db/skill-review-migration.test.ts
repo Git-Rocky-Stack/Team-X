@@ -277,6 +277,7 @@ describe('migration 0047: what is on without a review', () => {
   it.each<[string, Skill, string[]]>([
     ['everything', { capabilities: '["*"]' }, ['capability *']],
     ['a name in capitals', { capabilities: '["Shell"]' }, ['capability Shell']],
+    ['a name with a sign', { capabilities: '["!shell"]' }, ['capability !shell']],
     [
       'names of its own',
       { capabilities: '["bash","run_command","bash"]' },

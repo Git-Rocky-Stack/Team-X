@@ -7,7 +7,7 @@ import type { Stats } from 'node:fs';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-import { hasHidden, leadsOut, withoutHidden } from './readable-text.js';
+import { hasHidden, isPlainPermission, leadsOut, withoutHidden } from './readable-text.js';
 
 /** The part of `fetch` that reading a skill needs. */
 export type SkillFetch = (
@@ -54,6 +54,14 @@ function assertDirect(folder: string): void {
   if (leadsOut(folder)) {
     throw new Error(
       `[skills] this skill asks for ${folder}. A skill must name the folder itself, without "..".`,
+    );
+  }
+}
+
+function assertPlain(permission: string): void {
+  if (!isPlainPermission(permission)) {
+    throw new Error(
+      `[skills] this skill asks for the permission "${permission}". The name of a permission is * or starts with a letter or a digit, and holds only letters, digits, spaces, and . _ : -`,
     );
   }
 }
@@ -116,6 +124,7 @@ function parseSkillManifest(raw: string): ParsedSkillManifest {
   const requestedPaths = dedupeStrings(manifest.requestedPaths);
   assertReadable('The name', name);
   assertReadable('A permission', ...requestedCapabilities, ...requestedPaths);
+  requestedCapabilities.forEach(assertPlain);
   requestedPaths.forEach(assertDirect);
   const description =
     typeof manifest.description === 'string' ? manifest.description.replace(/\s+/g, ' ') : '';

@@ -19,7 +19,7 @@ import type {
 import type { createProjectsRepo } from '../db/repos/projects.js';
 import type { TicketsRepo } from '../db/repos/tickets.js';
 
-import { hasHidden, leadsOut, withHiddenShown } from './readable-text.js';
+import { hasHidden, isPlainPermission, leadsOut, withHiddenShown } from './readable-text.js';
 
 export interface ListApprovalInboxItemsInput {
   companyId: string;
@@ -169,11 +169,11 @@ function budgetRowToApprovalItem(
 
 /** Up to v3.6.0 a skill could ask for what installing one refuses now, and its requests still wait. */
 function assertApprovable({ resourceKind, resourceId }: AuthorityRequestRow): void {
-  const problem = hasHidden(resourceId)
-    ? 'with characters that nobody sees'
-    : resourceKind === 'path' && leadsOut(resourceId)
-      ? 'and ".." leads out of that folder'
-      : null;
+  let problem: string | null = null;
+  if (hasHidden(resourceId)) problem = 'with characters that nobody sees';
+  else if (resourceKind === 'path') {
+    if (leadsOut(resourceId)) problem = 'and ".." leads out of that folder';
+  } else if (!isPlainPermission(resourceId)) problem = 'a name that can be misread';
   if (!problem) return;
   throw new Error(
     `[approvals] This request asks for "${withHiddenShown(resourceId)}", ${problem}. Deny it, or remove the skill in Settings, Extensions.`,

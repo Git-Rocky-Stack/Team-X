@@ -189,13 +189,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so is one with invisible characters in its name or its permissions, or one that asks for a
   folder by way of `..`. A request of that kind which an earlier version left behind can be
   denied, but not approved.
+- **A permission is called what it opens.** Signs and emoji do not count when a permission is
+  compared, so a skill could ask for `!shell` and got `shell` once you approved it. The name of a permission is
+  now `*`, or it starts with a letter or a digit and holds only letters, digits, spaces and
+  `. _ : -`. A skill that asks for anything else is refused. One that you already have stays in
+  the list, and such a request can be denied, but not approved.
 - **A new MCP server waits for you.** It started, or connected, as soon as it was added,
   also under **Balanced**. Now it stays off and says **Needs review**, with the program
   it would start or the host it would connect to, until you switch it on. Only under
   **Autonomous** it starts at once. Servers you have already stay as they are. A name with
   invisible characters is refused, and the message says which name is accepted. The list shows
   such characters in the name of an older server. Emoji and correct Persian spelling need some
-  of them, and are fine here and in a skill.
+  of them, and are fine here, and in the name and the folders of a skill.
 - **A server that you switch off or remove while it is still connecting does not run on.**
 - **A permission for an MCP server with a name in Cyrillic, Chinese or Arabic opens only that
   server.** Only Latin letters and digits were compared, so a permission for one such server

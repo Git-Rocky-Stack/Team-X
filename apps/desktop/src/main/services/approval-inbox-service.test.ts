@@ -275,6 +275,18 @@ describe('approval inbox service', () => {
         'capability',
         'This request asks for "shell\\u{200b}", with characters that nobody sees',
       ],
+      [
+        'a capability that reads like its opposite',
+        '\u{1F6AB} shell',
+        'capability',
+        'This request asks for "\u{1F6AB} shell", a name that can be misread',
+      ],
+      [
+        'a capability with a sign in front',
+        '!shell',
+        'capability',
+        'This request asks for "!shell", a name that can be misread',
+      ],
     ] as const)('is not approved for %s, and can be denied', async (_name, wish, kind, problem) => {
       const { decide, permissions, status } = ask(wish, kind);
       await expect(decide('approved')).rejects.toThrow(
@@ -285,9 +297,12 @@ describe('approval inbox service', () => {
       expect([status(), permissions()]).toEqual(['denied', 0]);
     });
 
+    // A capability named "../not-a-folder" stood here too. A sign in front is refused now.
     it.each([
       ['C:/Projects/Alpha..Beta/..cache', 'path'],
-      ['../not-a-folder', 'capability'],
+      ['C:/!Projects/\u{1F4C1} Alpha', 'path'],
+      ['not-a-folder:..', 'capability'],
+      ['*', 'capability'],
     ] as const)('is approved for %s, which only looks a little like that', async (wish, kind) => {
       const { decide, permissions } = ask(wish, kind);
       await decide('approved');

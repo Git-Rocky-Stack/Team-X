@@ -202,6 +202,21 @@ describe('skill IPC handlers', () => {
     expect(result).toEqual({ extensionId: 'skill-1' });
   });
 
+  it('lists a skill that an earlier version let in with a sign in a permission', async () => {
+    const deps = makeDeps();
+    const [skill] = deps.extensionsRegistry?.listByCompany('company-1') ?? [];
+    if (!skill) throw new Error('expected a skill');
+    const requestedCapabilitiesJson = JSON.stringify(['!shell']);
+    const listByCompany = () => [{ ...skill, requestedCapabilitiesJson }];
+    const handlers = createIpcHandlers({
+      ...deps,
+      extensionsRegistry: { listByCompany } as unknown as IpcHandlerDeps['extensionsRegistry'],
+    });
+    await expect(handlers.extensionsList({ companyId: 'company-1' })).resolves.toMatchObject([
+      { name: 'Ops Briefing', requestedCapabilities: ['!shell'] },
+    ]);
+  });
+
   it('lists only assignments for skills visible to the target workspace', async () => {
     const deps = makeDeps();
     const handlers = createIpcHandlers(deps);

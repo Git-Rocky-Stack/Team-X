@@ -698,6 +698,44 @@ describe('skills-service', () => {
       expect(createExtensionsRepo(ctx.db).listByCompany(COMPANY_ID)).toEqual([]);
     });
 
+    it.each(['!shell', '-shell', '\u{1F6AB} shell', '~~shell~~', 'no! shell', 'shell\u20E0', '**'])(
+      'is not a skill that asks for a permission with a sign in its name: %s',
+      async (name) => {
+        await expect(install('balanced', { requestedCapabilities: [name] })).rejects.toThrow(
+          `[skills] this skill asks for the permission "${name}". The name of a permission is * or starts with a letter or a digit, and holds only letters, digits, spaces, and . _ : -`,
+        );
+        expect(createExtensionsRepo(ctx.db).listByCompany(COMPANY_ID)).toEqual([]);
+      },
+    );
+
+    it('stays when an earlier version let it in with a sign in the name of a permission', async () => {
+      const { row, prompt, turn, authorityRepo, extensionsRepo, extensionId } = await install(
+        'balanced',
+        { requestedCapabilities: ['shell'] },
+      );
+      const requestedCapabilities = ['\u{1F6AB} shell'];
+      extensionsRepo.update(extensionId, {
+        requestedCapabilitiesJson: JSON.stringify(requestedCapabilities),
+        manifestJson: JSON.stringify({
+          ...JSON.parse(row()?.manifestJson ?? '{}'),
+          requestedCapabilities,
+        }),
+      });
+      await expect(prompt()).resolves.toBe('');
+      turn(true);
+      await expect(prompt()).resolves.toContain(TEXT);
+      expect(authorityRepo.listByCompany(COMPANY_ID)).toEqual([]);
+      expect(extensionsRepo.listByCompany(COMPANY_ID).map(({ id }) => id)).toEqual([extensionId]);
+    });
+
+    it('may ask for permissions by every name that people read as it is', async () => {
+      const names = ['*', 'filesystem.write', 'mcp:query-docs', 'My Slack_2', '\u5929\u6C14 1'];
+      // One letter with its accent, stored in two ways.
+      const both = ['Caf\u00E9', 'Cafe\u0301'];
+      const { row } = await install('balanced', { requestedCapabilities: [...names, ...both] });
+      expect(JSON.parse(row()?.requestedCapabilitiesJson ?? '')).toEqual([...names, ...both]);
+    });
+
     it('may have a picture or a Persian word in its name and its folder', async () => {
       const name = '\u2699\uFE0F \u06A9\u062A\u0627\u0628\u200C\u0647\u0627';
       const { row } = await install('balanced', { requestedPaths: [`C:/${name}`] }, { name });

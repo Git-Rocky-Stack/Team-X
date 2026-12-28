@@ -36,6 +36,13 @@ export const withHiddenShown = (text: string) =>
     (character, seen?: string) => seen ?? `\\u{${character.codePointAt(0)?.toString(16)}}`,
   );
 
+/**
+ * Whether a permission is called what it opens. Signs and pictures do not count when a permission is
+ * compared, so "!shell" and "shell" are one, and only letters, digits and plain gaps are left.
+ */
+export const isPlainPermission = (name: string) =>
+  /^(?:\*|[\p{L}\p{Nd}][\p{L}\p{Nd} ._:-]*)$/u.test(name.normalize('NFC'));
+
 /** `C:/Projects/Alpha/../..` reads like a project and is the whole drive. */
 export const leadsOut = (folder: string) =>
   folder.split(/[\\/]/).some((name) => /^\.\.[. ]*$/.test(name));

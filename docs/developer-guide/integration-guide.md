@@ -235,6 +235,8 @@ For MCP server authoring patterns (server skeleton, tool registration, best prac
 
 Skills are a higher-level extension surface than MCP tools. A Skill is a folder with a `teamx-skill.json` manifest that names a prompt file and up to 100 instruction files. Those texts are added to the instructions of the employees it is assigned to.
 
+A name in `requestedCapabilities` is `*`, or it starts with a letter or a digit and holds only letters, digits, spaces and `. _ : -`. Team-X refuses a skill with any other name there.
+
 Two installation paths.
 
 ### Local folder
