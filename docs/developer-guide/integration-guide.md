@@ -131,9 +131,11 @@ An external runtime (**Autonomy → Runtimes**) gets each piece of work as one J
 }
 ```
 
-- **`text`** is the answer. It is required in a JSON answer.
+- **The answer:** Send it as `text`.
 - **`usage.promptTokens`** and **`usage.completionTokens`** count only together. Without them Team-X estimates both from the length of the text.
 - **`usage.costUsd`** is what this one answer cost, in US dollars: a number of zero or more. It counts against budgets. Send `0` when the answer cost nothing. Without it the run has no price, and a budget cannot count it.
+
+**When something fails:** answer an HTTP request with an error status and a short reason as the body. Team-X shows the first 300 characters in the run, the chat and the log.
 
 The code is `parseRuntimeResponse` in `apps/desktop/src/main/services/runtime-protocol.ts`.
 

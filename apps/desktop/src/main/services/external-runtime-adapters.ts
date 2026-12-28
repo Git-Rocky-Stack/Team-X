@@ -11,6 +11,7 @@ import type { RuntimeProfile } from '@team-x/shared-types';
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { TicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
 
+import { cutText } from './context-blocks.js';
 import { createLocalNetworkFetch } from './local-gguf/local-network-fetch.js';
 import type { RuntimeAuditNormalizer } from './runtime-audit-normalizer-service.js';
 import { type SpawnLike, runRuntimeCommand } from './runtime-command.js';
@@ -133,6 +134,8 @@ function commandTransport(args: {
   };
 }
 
+const MAX_ERROR_CHARS = 300;
+
 function httpTransport(endpointUrl: string, fetchFn: FetchLike): RuntimeTransport {
   return {
     kind: 'http',
@@ -147,7 +150,10 @@ function httpTransport(endpointUrl: string, fetchFn: FetchLike): RuntimeTranspor
       });
       const body = await response.text();
       if (response.ok) return body;
-      throw new Error(body.trim() || `[external-runtime] HTTP adapter returned ${response.status}`);
+      // Shown in the run, the chat and the log, and it can repeat what was sent.
+      const reason = body.trim() || `[external-runtime] HTTP adapter returned ${response.status}`;
+      const isLong = reason.length > MAX_ERROR_CHARS;
+      throw new Error(isLong ? `${cutText(reason, MAX_ERROR_CHARS)}...` : reason);
     },
   };
 }

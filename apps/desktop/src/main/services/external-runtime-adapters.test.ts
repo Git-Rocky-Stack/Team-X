@@ -204,6 +204,26 @@ describe('external runtime adapters', () => {
     expect(reported?.promptTokens).toEqual('promptTokens' in usage ? 9 : expect.any(Number));
   });
 
+  it.each([
+    ['a long', 'The model is not loaded. '.repeat(400), 303],
+    ['a short', ' The model is not loaded.\n', 24],
+    ['no', '', '[external-runtime] HTTP adapter returned 502'.length],
+  ])('reports %s error of an http runtime in 300 characters at most', async (_, body, length) => {
+    const adapters = createExternalRuntimeAdapters({
+      fetchFn: async () => new Response(body, { status: 502 }),
+    });
+    const resolved = adapters.createResolvedProvider({
+      employee: makeEmployee(),
+      profile: makeProfile('http', { baseUrl: 'http://127.0.0.1:8787/runtime' }),
+    });
+    const turn = resolved?.stream({ system: '', messages: [{ role: 'user', content: 'Hello' }] });
+    const failure: Error = await (async () => {
+      for await (const _chunk of turn ?? []);
+    })().catch((error) => error);
+    expect(failure.message).toHaveLength(length);
+    expect(failure.message).toMatch(body ? /^The model is not loaded\./ : /502$/);
+  });
+
   it('sends a local-only http runtime through the local-network fetch (audit P1-3)', async () => {
     const reply = () =>
       new Response(

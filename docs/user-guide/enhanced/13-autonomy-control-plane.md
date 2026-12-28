@@ -385,6 +385,8 @@ Routines integrate with the Autonomy governance system:
 
 **Work without a known price is not counted, so it never reaches a cap by itself.** It stops only when other work has reached the cap or the approval line. That is work on a model that is not in the price table of Team-X, unless the provider reports the cost, and work on an external runtime that does not report its cost. A runtime can [report it with each answer](../../developer-guide/integration-guide.md#answering-as-an-external-runtime). The states below **Cannot count all** come first when they apply.
 
+**With a flat subscription the budget stays amber for the whole month.** Work through a Codex or Claude Code subscription has no price for a single run, and as long as the runtime reports none, each run counts as one without a known price. A runtime of your own can send `"costUsd": 0` with each answer: then the work counts, as $0, and the budget is not amber because of it.
+
 A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. A reply that is already being written when a cap is reached is allowed to finish. A palette command or a Copilot analysis asks the budgets again before each model call: if one says no, it stops there and says why. What its finished calls cost counts at once.
 
 Failed and stopped runs count too, because the provider bills them. When it had not reported a count yet, the amount is marked as an estimate. A model without a known price shows **No price**, and a total that contains one starts with **At least**.

@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A quoted passage keeps its end mark when it is cut.** With little room for
   context, the cut could remove the mark that tells a model where quoted text
   ends. That also applied to what the search index found.
+- **A failed HTTP runtime is quoted in 300 characters at most.** Its whole error page went
+  into the run, the chat and the log, also when it repeated what it had been sent.
 - **More end marks inside quoted text are caught.** Text from a file or a web page that
   imitates the mark to get out of the quotation is defused. That now also works when
   the imitation has more words, invisible characters or no closing bracket.
