@@ -27,6 +27,7 @@ import { ipcMain } from 'electron';
 import type { TeamXDb } from '../db/client.js';
 import { messages as messagesTable } from '../db/schema.js';
 import { buildRagHandlers } from '../ipc/rag-handlers.js';
+import { ChosenProviderUnusableError } from '../services/chosen-provider.js';
 import { createContextAssemblerService } from '../services/context-assembler-service.js';
 import { createContextPackerService } from '../services/context-packer-service.js';
 import { createEmbeddingFailureReporter } from '../services/embedding-failure-reporter.js';
@@ -162,7 +163,6 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
       secretsStore,
       getMaxPrivacyTier,
     });
-    if (!adapter) return null;
 
     const embedText = createEmbedText(adapter);
     // The drizzle row type surfaces `sourceType: string` because it
@@ -195,7 +195,17 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     });
   }
 
-  const ragService: RagService | null = await buildRagService();
+  let ragService: RagService | null = null;
+  /** Why the embedding provider that was chosen cannot be used, for Settings. */
+  let ragProblem: string | null = null;
+  try {
+    ragService = await buildRagService();
+  } catch (err) {
+    // No other provider takes its place: the texts of the workspace would go there.
+    if (!(err instanceof ChosenProviderUnusableError)) throw err;
+    ragProblem = err.message;
+    console.warn(`[rag] ${ragProblem}`);
+  }
   // A failed embedding degrades RAG (no semantic search, indexing paused)
   // instead of failing chat turns.
   const reportEmbeddingFailure = createEmbeddingFailureReporter();
@@ -286,7 +296,13 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     countTokens: (text) => Math.ceil(text.length / 4),
   });
 
-  return { ragService, reportEmbeddingFailure, contextAssemblerService, contextPackerService };
+  return {
+    ragService,
+    ragProblem,
+    reportEmbeddingFailure,
+    contextAssemblerService,
+    contextPackerService,
+  };
 }
 
 export interface RagIndexerDeps
@@ -374,12 +390,13 @@ export interface RagIpcDeps
       | 'vaultRepo'
     >,
     Pick<GovernanceServices, 'ticketsRepo'>,
-    Pick<RagAndContext, 'ragService'> {}
+    Pick<RagAndContext, 'ragService' | 'ragProblem'> {}
 
 export function registerRagIpcHandlers(deps: RagIpcDeps): void {
   const {
     embeddingsRepo,
     ragService,
+    ragProblem,
     threadsRepo,
     messagesRepo,
     meetingsRepo,
@@ -405,6 +422,7 @@ export function registerRagIpcHandlers(deps: RagIpcDeps): void {
   const ragHandlers = buildRagHandlers({
     embeddingsRepo,
     isRagEnabled: () => ragService !== null,
+    problem: ragProblem,
     deleteAllForCompany: (companyId: string) => {
       // Through the service when there is one, so that a source being
       // indexed again right now is not stored after the delete.

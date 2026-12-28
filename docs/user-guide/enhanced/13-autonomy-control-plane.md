@@ -259,6 +259,8 @@ In **Autonomy → Runtimes**, find the employee under **Assignments** and choose
 
 **Effect:** Employee uses the chosen runtime for all future work.
 
+**When a runtime is off:** An employee assigned to a runtime outside Team-X (every kind but **Built-in**) stops when that runtime is switched off or has no command or address. The message names the runtime. Nothing takes its place, because the employee's own provider would send the work somewhere else. Switch the runtime on, or choose another one or **None**. A **Built-in** runtime that is off leaves the employee their own provider.
+
 ### Viewing Runtime Posture
 
 **Running now** lists sessions on runtimes outside Team-X. Each one has a lamp: Starting, Working, Idle, Blocked, Not responding, Failed, Offline, or Ended.

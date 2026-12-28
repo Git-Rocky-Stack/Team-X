@@ -186,7 +186,7 @@ Open them from the workspace switcher: click **Workspace settings**.
 Configure:
 - Name and slug
 - Icon, and the dark or light finish
-- Default provider
+- Default provider: runs everyone who has no provider in their own profile. If it cannot be used, their work stops and says why. See [When a provider you chose cannot be used](./configuring-providers.md#when-a-provider-you-chose-cannot-be-used)
 
 ---
 
@@ -3275,6 +3275,8 @@ In **Autonomy → Runtimes**, find the employee under **Assignments** and choose
 
 **Effect:** Employee uses the chosen runtime for all future work.
 
+**When a runtime is off:** An employee assigned to a runtime outside Team-X (every kind but **Built-in**) stops when that runtime is switched off or has no command or address. The message names the runtime. Nothing takes its place, because the employee's own provider would send the work somewhere else. Switch the runtime on, or choose another one or **None**. A **Built-in** runtime that is off leaves the employee their own provider.
+
 ### Viewing Runtime Posture
 
 **Running now** lists sessions on runtimes outside Team-X. Each one has a lamp: Starting, Working, Idle, Blocked, Not responding, Failed, Offline, or Ended.
@@ -3993,6 +3995,8 @@ What each operator may approve or manage is in **Autonomy → Access**.
 **After an import:**
 - Everything that could act on its own is switched off: runtimes, routines, extensions and proactive mode. The preview lists each with what it would do, and you turn on what you want
 - The workspace starts on the **Safe** permission level, whatever the package allows
+- An employee assigned to a runtime outside Team-X cannot work until you switch that runtime on or choose **None** for them
+- A provider that is not in **Settings → Providers** here is left out, with its model. The preview says how many employees had one
 - MCP servers have to be set up again, because their commands and addresses are left out of packages
 
 ### Copilot Settings

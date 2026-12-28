@@ -51,6 +51,7 @@ export function RagIndexPlate() {
                 <Readout label="Passages" value={stats.embeddingCount.toLocaleString()} />
                 <Readout label="Last indexed" value={formatRelative(stats.lastIndexedAt)} />
               </div>
+              <FormError error={stats.problem} />
               <SettingRows>
                 <SettingRow
                   label="Rebuild"

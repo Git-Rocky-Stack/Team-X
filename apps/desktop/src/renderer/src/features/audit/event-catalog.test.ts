@@ -101,6 +101,14 @@ describe('describeEvent', () => {
         durationMs: 42,
       }).detail,
     ).toBe('manual, 42 ms');
+    expect(
+      describePayload('copilot.analyzed', {
+        reason: 'scheduled',
+        insightsGenerated: 0,
+        durationMs: 42,
+        errorMessage: 'Ollama (Local) is switched off, so this request was not sent.',
+      }).detail,
+    ).toBe('scheduled, 42 ms, Ollama (Local) is switched off, so this request was not sent.');
   });
 
   it('shows spending against its cap', () => {

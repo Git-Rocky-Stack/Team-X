@@ -245,7 +245,7 @@ function createImportWarnings(
 
 export function buildImportPreview(
   packageData: CompanyPackage,
-  deps: Pick<CompanyPortabilityServiceDeps, 'appVersion' | 'companiesRepo'>,
+  deps: Pick<CompanyPortabilityServiceDeps, 'appVersion' | 'companiesRepo' | 'providerExists'>,
   source: CompanyPackageSourceRef,
 ): CompanyImportPreview {
   const suggestedSlug = suggestAvailableSlug(
@@ -271,6 +271,7 @@ export function buildImportPreview(
       suggestedSlug,
       renamed: suggestedSlug !== normalizeSlugCandidate(packageData.company.slug),
       missingSecretRefs,
+      providerExists: deps.providerExists,
     }),
     switchedOff: listSwitchedOff(packageData),
     source,

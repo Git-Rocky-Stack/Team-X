@@ -326,7 +326,7 @@ export function createCompaniesRepo<TRunResult>(db: CompaniesDb<TRunResult>) {
     //     string never occurs and the update matched zero rows.
     //
     // It was also the wrong design: company-default inheritance is resolved
-    // lazily at read time by `provider-factory.pickConfigured`
+    // lazily at read time by `choiceFor` in provider-factory
     // (employee.providerPref -> company.settings.defaultProviderId ->
     // built-in fallbacks). Eagerly stamping the company default onto
     // employee rows would convert "inherits from company" into "explicitly

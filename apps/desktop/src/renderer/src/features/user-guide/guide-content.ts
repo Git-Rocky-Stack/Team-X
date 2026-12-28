@@ -302,7 +302,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'A provider is a service that runs models: Ollama on this machine, or a cloud service such as Anthropic, OpenAI, Google AI, Groq or OpenRouter. An employee uses the provider in their own profile first, then the workspace default, then the built-in ones.',
+        text: 'A provider is a service that runs models: Ollama on this machine, or a cloud service such as Anthropic, OpenAI, Google AI, Groq or OpenRouter. An employee uses the provider in their own profile, or else the workspace default. If that one cannot be used, the work stops and says why: no other provider takes its place.',
       },
       {
         kind: 'paragraph',

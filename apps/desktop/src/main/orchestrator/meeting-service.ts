@@ -19,6 +19,7 @@ import type { CreateMeetingInput, MeetingRow } from '../db/repos/meetings.js';
 import type { AppendMessageInput, MessageRow } from '../db/repos/messages.js';
 import type { CreateTicketInput } from '../db/repos/tickets.js';
 import { LOCAL_OWNER_OPERATOR_ID } from '../services/operator-access-service.js';
+import { isRefusal } from '../services/privacy-guard.js';
 import { findStaff, isStaff } from '../services/staff.js';
 
 import type { Orchestrator, OrchestratorEmployeesRepo } from './contracts.js';
@@ -119,6 +120,8 @@ export interface InterjectResult {
   messageId: string;
 }
 
+const NO_SUMMARY = { summary: null, actionItems: null };
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -149,15 +152,16 @@ export function createMeetingService(opts: MeetingServiceOptions) {
   });
 
   /**
-   * Run the chair-model minutes call; null (after one log line) on any
-   * failure so `endMeeting` falls back to the transcript-only minutes.
+   * Run the chair-model minutes call. Any failure gets one log line, and
+   * `endMeeting` falls back to the transcript-only minutes. They say why there is
+   * no summary when Team-X did not send the transcript to the model of the chair.
    */
-  async function generateMinutesOrNull(
+  async function generateMinutes(
     meeting: MeetingRow,
     attendeeIds: string[],
     transcript: string,
-  ): Promise<{ summary: string; actionItems: MeetingActionItem[] } | null> {
-    if (!minutes) return null;
+  ): Promise<{ summary: string | null; actionItems: MeetingActionItem[] | null }> {
+    if (!minutes) return NO_SUMMARY;
     try {
       const everyone = [...new Set([meeting.chairId, ...attendeeIds])]
         .map((id) => employeesRepo.getById(id))
@@ -184,7 +188,9 @@ export function createMeetingService(opts: MeetingServiceOptions) {
         `minutes for meeting ${meeting.id} fell back to the transcript — chair model unavailable or reply invalid`,
         err,
       );
-      return null;
+      return isRefusal(err)
+        ? { ...NO_SUMMARY, summary: `There is none. ${err.message}` }
+        : NO_SUMMARY;
     }
   }
 
@@ -363,25 +369,25 @@ export function createMeetingService(opts: MeetingServiceOptions) {
         // 2. Chair summary + action items. Skipped for an empty meeting
         // (nothing to summarize) or when no model deps are wired.
         const attendeeIds = parseStringArray(meeting.attendeesJson);
-        const generated =
-          transcript.length > 0 && minutes
-            ? await generateMinutesOrNull(meeting, attendeeIds, transcript)
-            : null;
-        const actionItems: MeetingActionItem[] = generated?.actionItems ?? [];
+        const { summary, actionItems: found } =
+          transcript.length > 0
+            ? await generateMinutes(meeting, attendeeIds, transcript)
+            : NO_SUMMARY;
+        const actionItems = found ?? [];
 
         const header = `# Meeting Minutes\n\n**Agenda:** ${meeting.agenda || '(none)'}`;
         const discussion = `## Discussion\n\n${transcript}`;
         const minutesMd =
           transcript.length === 0
             ? null
-            : generated
-              ? [
-                  header,
-                  `## Summary\n\n${generated.summary}`,
-                  `## Action Items\n\n${formatActionItems(actionItems)}`,
-                  discussion,
-                ].join('\n\n')
-              : `${header}\n\n${discussion}`;
+            : [
+                header,
+                summary && `## Summary\n\n${summary}`,
+                found && `## Action Items\n\n${formatActionItems(found)}`,
+                discussion,
+              ]
+                .filter(Boolean)
+                .join('\n\n');
 
         // 3. Create tickets for any action items. One bad row must not fail
         // the meeting end (the company is still paused until step 5), so each

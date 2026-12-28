@@ -4,6 +4,7 @@ import {
   type PrivacyTier,
   addressPlace,
   isOllamaCloudModel,
+  isUnreadableProviderId,
   modelPrivacyTier,
 } from './providers.js';
 
@@ -107,4 +108,19 @@ describe('modelPrivacyTier', () => {
       expect(modelPrivacyTier({ privacyTier }, '')).toBe(privacyTier);
     },
   );
+});
+
+describe('isUnreadableProviderId', () => {
+  it('tells the id of a provider that somebody added from one that came with Team-X', () => {
+    expect(isUnreadableProviderId('dc92a4c1-6977-49a3-9b11-8aa9a1de849e')).toBe(true);
+    for (const id of [
+      'groq',
+      'ollama-local',
+      'dc92a4c1',
+      '',
+      'x dc92a4c1-6977-49a3-9b11-8aa9a1de849e',
+    ]) {
+      expect(isUnreadableProviderId(id)).toBe(false);
+    }
+  });
 });

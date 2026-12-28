@@ -5,6 +5,7 @@ import type { PrivacyTier, RuntimeProfile } from '@team-x/shared-types';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { unusableRuntime } from './chosen-provider.js';
 import type { ExternalRuntimeAdapters } from './external-runtime-adapters.js';
 import { nonLocalHostReason } from './local-gguf/local-network.js';
 import { PrivacyTierViolationError, exceedsPrivacyTier } from './privacy-guard.js';
@@ -96,7 +97,28 @@ async function classifyRuntimeTier(
   }
 }
 
+/** What a runtime without an adapter lacks, in the words of its form under Autonomy, Runtimes. */
+function lackOf({ kind }: RuntimeProfile): [problem: string, remedy: string] {
+  switch (kind) {
+    case 'bash':
+      return ['has no command', 'Enter one'];
+    case 'http':
+      return ['has no Base URL', 'Enter one'];
+    case 'codex':
+    case 'claude-code':
+    case 'cursor':
+      return ['has no command and no endpoint URL', 'Enter one of them'];
+    default:
+      return ['is of a kind that Team-X does not know', 'Choose another kind'];
+  }
+}
+
 export interface RuntimeProfileProviderService {
+  /**
+   * The runtime that was chosen for an employee, or their provider when none was. A runtime
+   * outside Team-X that is off or not set up stops the work: their provider may be a company
+   * that this work was never meant for.
+   */
   resolveForEmployee(employee: EmployeeRow): Promise<{
     providerName: string;
     providerKind?: string;
@@ -140,27 +162,25 @@ export function createRuntimeProfileProviderService(
   }
 
   async function resolveThrough(profile: RuntimeProfile | null, employee: EmployeeRow) {
-    if (!profile || !profile.enabled) {
-      return providerFactory.resolveForEmployee(employee);
-    }
+    if (!profile) return providerFactory.resolveForEmployee(employee);
 
+    const { name } = profile;
     if (profile.kind === 'teamx-internal') {
+      // One that is off only takes back what it sets: the work stays in Team-X.
+      if (!profile.enabled) return providerFactory.resolveForEmployee(employee);
       const providerId = getOptionalString(profile.config, 'providerId');
       const model = getOptionalString(profile.config, 'model');
+      const place = `for ${name} in Autonomy, Runtimes`;
+      const modelChoice = model ? { model, modelSetting: `model ${place}` } : {};
       if (providerId) {
-        return providerFactory.create({
-          providerId,
-          ...(model ? { model } : {}),
-        });
+        return providerFactory.create({ providerId, chosenAt: place, ...modelChoice });
       }
-      if (model) {
-        const fallback = await providerFactory.resolveForEmployee(employee);
-        return providerFactory.create({
-          providerId: fallback.providerName,
-          model,
-        });
-      }
-      return providerFactory.resolveForEmployee(employee);
+      const own = await providerFactory.resolveForEmployee(employee);
+      return model ? providerFactory.create({ providerId: own.providerName, ...modelChoice }) : own;
+    }
+
+    if (!profile.enabled) {
+      throw unusableRuntime(`The runtime ${name} is switched off`, 'Switch it on', employee.name);
     }
 
     // When cloud is not allowed, whatever runs must stay on the LAN at the
@@ -177,12 +197,12 @@ export function createRuntimeProfileProviderService(
       profile,
       checkPrivacy,
     });
-    if (adapted) {
-      await assertRuntimeAllowed(profile);
-      return adapted;
+    if (!adapted) {
+      const [problem, remedy] = lackOf(profile);
+      throw unusableRuntime(`The runtime ${name} ${problem}`, remedy, employee.name);
     }
-
-    return providerFactory.resolveForEmployee(employee);
+    await assertRuntimeAllowed(profile);
+    return adapted;
   }
 
   return {

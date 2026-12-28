@@ -539,6 +539,17 @@ describe('copilot-analyzer-service — what an analysis costs', () => {
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect((analyzed?.payload as CopilotAnalyzedPayload).tokensOut).toBe(1003);
   });
+
+  // Nobody waits for an analysis on a schedule, so the timeline is where the reason can be read.
+  it('says on the timeline why there was no answer', async () => {
+    const reason = 'Ollama (Local) is switched off, so this request was not sent.';
+    const { deps, bus } = baseDeps({
+      resolveComplete: () => Promise.reject(new Error(reason)),
+    });
+    await createCopilotAnalyzerService(deps).tick('co-1');
+    const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
+    expect(analyzed?.payload).toMatchObject({ insightsGenerated: 0, errorMessage: reason });
+  });
 });
 
 describe('copilot-analyzer-service — pause-aware dispatch', () => {

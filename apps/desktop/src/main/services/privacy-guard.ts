@@ -17,6 +17,11 @@ import {
 } from '@team-x/shared-types';
 
 import {
+  ChosenProviderUnusableError,
+  THEN_CHOOSE_FOR_INDEX,
+  thenChoose,
+} from './chosen-provider.js';
+import {
   type ModelLocation,
   NoAnswerError,
   NotNowError,
@@ -46,13 +51,6 @@ const OTHER_MODEL = {
   retrieval:
     'In Settings, Providers, under Retrieval, choose an embedding model that runs on your own server and restart Team-X',
 };
-
-/** What is left to do for a provider that was added again: Team-X adds each one switched off. */
-export const THEN_USE = ' Then switch it on.';
-
-/** The search index reads its provider and its model once, when Team-X starts (`boot/rag.ts`). */
-export const THEN_USE_FOR_INDEX =
-  ' Then switch it on, choose it under Retrieval, and restart Team-X.';
 
 /** The one type that "Add provider" asks for an address. An Ollama answers it at /v1. */
 const AS_OWN_SERVER = 'in Settings, Providers as OpenAI-compatible, with the tier Local';
@@ -87,6 +85,8 @@ export class PrivacyTierViolationError extends Error {
     maxTier: string;
     /** Where the user fixes it: the employee, or Retrieval in Settings, Providers (embeddings). */
     remedyScope: 'none' | 'employee' | 'retrieval';
+    /** Where the provider was chosen, for who is no employee that a person can change. */
+    chosenAt?: string;
     purpose: 'run' | 'embedding' | 'runtime';
     /** Why the provider ranks where it does, when that is not self-evident. */
     reason?: string;
@@ -100,16 +100,20 @@ export class PrivacyTierViolationError extends Error {
     const alternative = isPrivacyTier(maxTier)
       ? ALLOWED_ALTERNATIVE[maxTier]
       : ALLOWED_ALTERNATIVE.local;
-    const scope =
-      args.remedyScope === 'employee'
-        ? ' for this employee'
-        : args.remedyScope === 'retrieval'
-          ? ' in Settings, Providers, under Retrieval, and restart Team-X'
-          : '';
+    const place =
+      args.remedyScope === 'retrieval'
+        ? 'in Settings, Providers, under Retrieval, and restart Team-X'
+        : args.remedyScope === 'none' && args.chosenAt;
+    const scope = args.remedyScope === 'employee' ? ' for this employee' : place ? ` ${place}` : '';
+    // While a runtime is chosen for somebody, their provider is not asked.
+    const choose =
+      args.purpose === 'runtime'
+        ? `In Org, under Details, choose None as Runtime profile and ${alternative}${scope},`
+        : `Choose ${alternative}${scope}${place ? ',' : ''}`;
     // Every limit refuses a tier that nobody knows.
-    const orRaise = isPrivacyTier(provider.privacyTier)
-      ? `${args.remedyScope === 'retrieval' ? ',' : ''} or raise the privacy tier`
-      : '';
+    const remedy = isPrivacyTier(provider.privacyTier)
+      ? `${choose} or raise the privacy tier`
+      : choose.replace(/,$/, '');
     const subject =
       args.purpose === 'embedding'
         ? 'Embedding provider'
@@ -119,7 +123,7 @@ export class PrivacyTierViolationError extends Error {
     const reason = args.reason ? ` ${args.reason}` : '';
     super(
       args.message ??
-        `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${limitLabel(maxTier)}.${reason} Choose ${alternative}${scope}${orRaise}.`,
+        `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${limitLabel(maxTier)}.${reason} ${remedy}.`,
     );
     this.name = 'PrivacyTierViolationError';
     this.providerId = provider.id;
@@ -128,6 +132,10 @@ export class PrivacyTierViolationError extends Error {
     this.maxTier = maxTier;
   }
 }
+
+/** Whether Team-X itself refused to send the work, with a message that is written for a person. */
+export const isRefusal = (err: unknown): err is Error =>
+  err instanceof PrivacyTierViolationError || err instanceof ChosenProviderUnusableError;
 
 /** `true` when `provider` sits above `maxTier`, by the shared, fail-closed rule. */
 export function exceedsPrivacyTier(
@@ -143,10 +151,16 @@ export interface ModelUse {
   model: string;
   maxTier: string;
   remedyScope: 'none' | 'employee' | 'retrieval';
+  /** Where the provider was chosen: it completes "choose it ...". */
+  chosenAt?: string;
   purpose: 'run' | 'embedding';
   /** What names the model, and where: it completes "choose another ...". */
   modelSetting: string;
 }
+
+/** What is left to do for a provider that was added again. */
+const thenUse = ({ remedyScope, chosenAt }: ModelUse) =>
+  remedyScope === 'retrieval' ? THEN_CHOOSE_FOR_INDEX : thenChoose(chosenAt);
 
 /** Refuses a provider above the limit, and a model that its name or address puts above it. */
 export function assertTierAllows(use: ModelUse): void {
@@ -157,7 +171,7 @@ export function assertTierAllows(use: ModelUse): void {
     throw brokenRefusal(
       use,
       `Team-X cannot read the address of ${provider.name}`,
-      `Add the provider again ${AS_OWN_SERVER} and an address that starts with http:// or https://.${use.remedyScope === 'retrieval' ? THEN_USE_FOR_INDEX : THEN_USE}${keyNote(provider)}`,
+      `Add the provider again ${AS_OWN_SERVER} and an address that starts with http:// or https://. Then ${thenUse(use)}.${keyNote(provider)}`,
     );
   }
   if (!model.trim()) {
@@ -195,7 +209,7 @@ const modelRefusal = (use: ModelUse, reason: string) =>
 const redirectRefusal = (use: ModelUse, { target }: RedirectedError) =>
   new PrivacyTierViolationError({
     ...use,
-    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, add it ${AS_OWN_SERVER}, ${use.remedyScope === 'retrieval' ? 'switch it on, choose it under Retrieval, and restart Team-X' : 'and switch it on'}, or raise the privacy tier.${keyNote(use.provider)}`,
+    message: `${use.provider.name} redirects to ${target ?? 'another address'}. Settings, Privacy allows ${limitLabel(use.maxTier)}, so Team-X did not follow. If that is your own server too, add it ${AS_OWN_SERVER}, ${thenUse(use)}, or raise the privacy tier.${keyNote(use.provider)}`,
   });
 
 function notHere(use: ModelUse, location: Exclude<ModelLocation, { at: 'server' }>) {

@@ -116,6 +116,14 @@ export function modelPrivacyTier(
   return mayRunElsewhere ? 'open-source-cloud' : 'local';
 }
 
+/**
+ * A provider that somebody added has a random id, which says nothing to a person. The ones
+ * that came with Team-X have ids such as `groq`.
+ */
+export function isUnreadableProviderId(id: string): boolean {
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+}
+
 /** Default per-provider concurrency caps from design doc. */
 export const DEFAULT_CONCURRENCY_CAPS: Record<ProviderKind, number> = {
   ollama: 1,

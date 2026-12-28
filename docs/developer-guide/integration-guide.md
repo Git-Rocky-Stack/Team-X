@@ -328,7 +328,7 @@ const { companyId } = await invoke('companies.importPackage', {
 
 The import is one transaction: the whole workspace lands or none of it does.
 
-A package comes from someone else, so nothing in it acts until a person turns it on. Runtimes, routines and extensions arrive switched off, proactive mode is off, and the workspace starts on the **Safe** permission level. What the package denies stays denied; what it allows is ignored.
+A package comes from someone else, so nothing in it acts until a person turns it on. Runtimes, routines and extensions arrive switched off, proactive mode is off, and the workspace starts on the **Safe** permission level. What the package denies stays denied; what it allows is ignored. A provider id that does not exist on this computer is left out, with the model that went with it.
 
 ---
 

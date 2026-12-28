@@ -21,7 +21,7 @@
  * are visible at a single point in the boot graph.
  */
 
-import type { RagRebuildAllResponse } from '@team-x/shared-types';
+import type { RagRebuildAllResponse, RagStatsResponse } from '@team-x/shared-types';
 
 export interface RagHandlersDeps {
   /**
@@ -41,6 +41,8 @@ export interface RagHandlersDeps {
    * when the user toggles RAG mid-session.
    */
   isRagEnabled: () => boolean;
+  /** Why the embedding provider that was chosen cannot be used, or null. */
+  problem: string | null;
   /**
    * Wipes every embedding row for a company and returns how many
    * rows were deleted. Implemented in `main/index.ts` as a loop over
@@ -61,15 +63,11 @@ export interface RagHandlers {
    * `rag.stats` — count + last-indexed timestamp + enabled flag for
    * the Settings panel summary card.
    */
-  stats(companyId: string): Promise<{
-    embeddingCount: number;
-    lastIndexedAt: number | null;
-    enabled: boolean;
-  }>;
+  stats(companyId: string): Promise<RagStatsResponse>;
   /**
    * `rag.rebuildAll` — indexes all supported sources again. Each source's
    * old passages stay in use until its new ones are stored. Rejects when not
-   * a single source could be indexed.
+   * a single source could be indexed, or the embedding provider cannot be used.
    */
   rebuildAll(companyId: string): Promise<RagRebuildAllResponse>;
   /**
@@ -87,10 +85,12 @@ export function buildRagHandlers(deps: RagHandlersDeps): RagHandlers {
       const rows = deps.embeddingsRepo.listByCompany(companyId);
       const lastIndexedAt =
         rows.length === 0 ? null : rows.reduce((max, r) => Math.max(max, r.createdAt), 0);
-      return { embeddingCount, lastIndexedAt, enabled: deps.isRagEnabled() };
+      const { problem } = deps;
+      return { embeddingCount, lastIndexedAt, enabled: deps.isRagEnabled(), problem };
     },
 
     async rebuildAll(companyId: string) {
+      if (deps.problem) throw new Error(deps.problem);
       const result = await deps.rebuildSources(companyId);
       if (result.scheduled === 0 && result.failed > 0) {
         throw new Error(

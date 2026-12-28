@@ -123,7 +123,7 @@ function deps(provider: Partial<ProviderConfig>) {
       isConfigured: async () => true,
     } as unknown as ProvidersService,
     secretsStore: { getApiKey: async () => 'the-key' },
-    companiesRepo: { getById: () => null },
+    companiesRepo: { getById: () => ({ settingsJson: '{"defaultProviderId":"p"}' }) },
     getMaxPrivacyTier: () => limit,
   };
 }
@@ -752,7 +752,7 @@ describe.each(['local', 'open-source-cloud', 'proprietary-cloud'] as const)(
       expect(fetched).not.toHaveBeenCalled();
       const said =
         'My server has no server address. Add the provider again in Settings, Providers, with its address, and with the tier Local if it is your own server. Then switch it on';
-      expect((error as Error).message).toBe(`${said}.`);
+      expect((error as Error).message).toBe(`${said}, and choose it where this one was chosen.`);
       expect(unindexed.message).toBe(`${said}, choose it under Retrieval, and restart Team-X.`);
     });
   },
@@ -791,37 +791,54 @@ it('ends with the reason of the stop when a turn is stopped while the server is 
   expect(paths()).toEqual(['/api/version']);
 });
 
-/** Who sends work, how their screen calls the model, and what they are told when it is refused. */
+/** Enhanced AI names the places where its provider and its model were chosen. */
+const HELPER = {
+  chosenAt: 'as Helper provider in Settings, Providers, under Enhanced AI',
+  modelSetting: 'Helper model in Settings, Providers, under Enhanced AI',
+};
+
+/**
+ * Who sends work, how their screen calls the model, what is left to do for a provider that is added
+ * again, and what they are told when it is refused.
+ */
 const PLACES: Array<
-  [string, string, (provider: Partial<ProviderConfig>, model: string) => Promise<unknown>]
+  [string, string, string, (provider: Partial<ProviderConfig>, model: string) => Promise<unknown>]
 > = [
   [
     'an employee with a model of their own',
     'model for Iris in Org, under Details',
+    'switch it on, and choose it for Iris in Org, under Details',
     (provider, modelPref) => replyError(provider, { name: 'Iris', modelPref }),
   ],
   [
     'an employee on the default model',
     'default model in Settings, Providers',
+    'switch it on, and choose it for Iris in Org, under Details',
     (provider, defaultModel) => replyError({ ...provider, defaultModel }, { name: 'Iris' }),
   ],
   [
     'Copilot or the palette',
     'default model in Settings, Providers',
+    'switch it on, and choose it as Default provider in Workspace settings',
     (provider, defaultModel) =>
-      replyError({ ...provider, defaultModel }, { name: 'System agent', isSystem: true }),
+      replyError(
+        { ...provider, defaultModel },
+        { name: 'System agent', isSystem: true, providerPref: null },
+      ),
   ],
   [
     'whoever tests the connection',
     'default model in Settings, Providers',
+    'switch it on, and choose it where this one was chosen',
     async (provider, defaultModel) => (await chat({ ...provider, defaultModel })).error,
   ],
   [
     'Enhanced AI with a model of its own',
-    'model',
+    'Helper model in Settings, Providers, under Enhanced AI',
+    'switch it on, and choose it as Helper provider in Settings, Providers, under Enhanced AI',
     (provider, model) =>
       createProviderFactory(deps(provider))
-        .create({ providerId: 'p', model })
+        .create({ providerId: 'p', model, ...HELPER })
         .then(async ({ stream }) => {
           const messages = [{ role: 'user' as const, content: SECRET }];
           for await (const _ of stream({ system: '', messages }));
@@ -831,6 +848,7 @@ const PLACES: Array<
   [
     'the search index',
     'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
+    'switch it on, choose it under Retrieval, and restart Team-X',
     async (provider, model) =>
       (await embed(provider, model)).embed([SECRET]).catch((error: unknown) => error),
   ],
@@ -838,7 +856,7 @@ const PLACES: Array<
 
 // Whoever raises the limit opens Team-X to the cloud for everybody. So it is no advice where the
 // request would fail all the same.
-describe.each(PLACES)('what a higher limit cannot help, told to %s', (who, choice, ask) => {
+describe.each(PLACES)('what a higher limit cannot help, told to %s', (who, choice, then, ask) => {
   it('names a model that Ollama does not have', async () => {
     answers['/api/show'] = NO_SUCH_MODEL;
     expect(told(await ask(ollama(), 'qwen3:4b'))).toBe(
@@ -862,10 +880,8 @@ describe.each(PLACES)('what a higher limit cannot help, told to %s', (who, choic
     ['my-notes-cloud', compatible, ''],
     ['my-notes', ollama, ' For Ollama, any text will do as the API key.'],
   ])('names an address that cannot be read, with the model %s', async (model, provider, key) => {
-    const then =
-      who === 'the search index' ? ', choose it under Retrieval, and restart Team-X.' : '.';
     expect(told(await ask({ ...provider(), baseUrl: 'box.lan:1234/v1' }, model))).toBe(
-      `Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on${then}${key}`,
+      `Team-X cannot read the address of My server, so this request was not sent. Add the provider again in Settings, Providers as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then ${then}.${key}`,
     );
     expect(got).toEqual([]);
   });
@@ -943,7 +959,7 @@ describe('redirects of a Local provider', () => {
       [
         `My server redirects to ${origin}.`,
         'Settings, Privacy allows Local Only, so Team-X did not follow.',
-        'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local, and switch it on, or raise the privacy tier.',
+        'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local, switch it on, and choose it where this one was chosen, or raise the privacy tier.',
         'For Ollama, any text will do as the API key.',
       ].join(' '),
     );
@@ -954,7 +970,9 @@ describe('redirects of a Local provider', () => {
     const add =
       'If that is your own server too, add it in Settings, Providers as OpenAI-compatible, with the tier Local';
     expect(told((await chat(compatible())).error)).toMatch(
-      new RegExp(` ${add}, and switch it on, or raise the privacy tier\\.$`),
+      new RegExp(
+        ` ${add}, switch it on, and choose it where this one was chosen, or raise the privacy tier\\.$`,
+      ),
     );
     const adapter = await embed(compatible());
     expect(told(await adapter.embed([SECRET]).catch((err) => err))).toMatch(

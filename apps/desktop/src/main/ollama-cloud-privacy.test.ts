@@ -126,6 +126,8 @@ let companyId: string;
 let iris: string;
 let threadId: string;
 let messageId: string;
+/** The key of every provider in the cloud, if any. */
+let cloudKey: string | null;
 /** The runtime profile of everybody, if any. */
 let profile: { config: Record<string, unknown> } | null;
 
@@ -154,11 +156,12 @@ beforeEach(async () => {
   replies = [];
   show = null;
   profile = null;
+  cloudKey = null;
   ctx = await makeTestDb();
   const db = ctx.db as unknown as TeamXDb;
   repos = createRepositories(db);
   providers = createProvidersService(ctx.db, {
-    getApiKey: async () => null,
+    getApiKey: async () => cloudKey,
   } as unknown as Parameters<typeof createProvidersService>[1]);
   providers.seedIfEmpty();
   setProvider({});
@@ -365,7 +368,7 @@ const PATHS: Record<string, (model: string) => Promise<string>> = {
     settingsRepo.set('embedding_provider', 'ollama-local');
     settingsRepo.set('embedding_model', model);
     settingsRepo.set('embedding_dimension', 3);
-    const { ragService } = await bootRagAndContext({
+    const { ragService, ragProblem } = await bootRagAndContext({
       ...repos,
       ticketsRepo: createTicketsRepo(ctx.db),
       testMode: false,
@@ -375,7 +378,7 @@ const PATHS: Record<string, (model: string) => Promise<string>> = {
       runCheckpointService: {},
       artifactService: {},
     } as unknown as RagAndContextDeps);
-    if (!ragService) throw new Error('no retrieval');
+    if (!ragService) throw new Error(ragProblem ?? 'no retrieval');
     await ragService.retrieve({ companyId, query: SECRET, topK: 1, threshold: 0 });
     return '';
   },
@@ -451,6 +454,39 @@ it.each([
     `Ollama (Local) has no model named "${LOCAL}", so this request was not sent. Install it in Ollama, or choose another default model in Settings, Providers.`,
   );
   expect(sent()).toEqual([]);
+});
+
+const NOBODY_CHOSE = 'an employee without a provider, by the automatic choice';
+
+// It used to send all of these to Anthropic.
+describe('Ollama is switched off, and Anthropic is ready', () => {
+  let toOthers: string[];
+  beforeEach(() => {
+    setLimit('proprietary-cloud');
+    cloudKey = 'key';
+    providers.update('anthropic', { enabled: true });
+    providers.update('ollama-local', { enabled: false });
+    toOthers = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      toOthers.push(String(input));
+      throw new Error('no network in this test');
+    });
+  });
+
+  it.each(Object.keys(PATHS).filter((path) => path !== NOBODY_CHOSE))(
+    'sends nothing to either where Ollama was chosen, and says why: %s',
+    async (path) => {
+      const told = await run(path, LOCAL);
+      expect([...toOthers, ...got]).toEqual([]);
+      expect(told).toContain('Ollama (Local) is switched off, so ');
+      expect(told).toContain('Switch it on in Settings, Providers, or choose another provider ');
+    },
+  );
+
+  it('goes to Anthropic where nobody chose', async () => {
+    await run(NOBODY_CHOSE, LOCAL);
+    expect(toOthers[0]).toContain('https://api.anthropic.com/');
+  });
 });
 
 it('names whoever writes the minutes, who is not in sight there', async () => {

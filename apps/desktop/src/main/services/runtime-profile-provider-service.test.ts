@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { ChosenProviderUnusableError } from './chosen-provider.js';
 import {
   type ExternalRuntimeAdapters,
   createExternalRuntimeAdapters,
@@ -159,40 +160,74 @@ describe('runtime profile provider service', () => {
     expect(providerFactory.create).toHaveBeenCalledWith({
       providerId: 'ollama-local',
       model: 'llama3.1:8b',
+      chosenAt: 'for Profile teamx-internal in Autonomy, Runtimes',
+      modelSetting: 'model for Profile teamx-internal in Autonomy, Runtimes',
     });
     expect(result.providerName).toBe('ollama-local');
     expect(result.model).toBe('llama3.1:8b');
   });
+});
 
-  it('falls back to the normal provider path when an adapter-backed profile has no executable transport', async () => {
-    const employee = makeEmployee();
-    const providerFactory = {
-      create: vi.fn(),
-      resolveForEmployee: vi.fn(async () => ({
-        providerName: 'anthropic',
-        providerKind: 'anthropic',
-        model: 'claude-haiku-4-5',
-        stream: vi.fn(),
-      })),
-    };
+// It used to go to the employee's own provider: the work that was meant for a program on this
+// computer went to a company in the cloud.
+describe('a runtime that was chosen and cannot be used', () => {
+  function serviceFor(profile: RuntimeProfile) {
+    const providerFactory = { create: vi.fn(), resolveForEmployee: vi.fn(async () => ({})) };
     const service = createRuntimeProfileProviderService({
-      runtimeProfilesService: {
-        getProfileForEmployee: vi.fn(() =>
-          makeProfile('codex', {
-            command: 'codex',
-          }),
-        ),
-      } as never,
+      runtimeProfilesService: { getProfileForEmployee: () => profile } as never,
       providerFactory: providerFactory as never,
-      externalRuntimeAdapters: {
-        createResolvedProvider: vi.fn(() => null),
-      },
+      externalRuntimeAdapters: createExternalRuntimeAdapters({ userDataDir: 'unused' } as never),
+      getMaxPrivacyTier: () => 'proprietary-cloud',
     });
+    return { service, providerFactory };
+  }
+  const OR_ANOTHER =
+    'in Autonomy, Runtimes, or choose another Runtime profile, or None, for Iris in Org, under Details.';
 
-    const result = await service.resolveForEmployee(employee);
+  it.each(['codex', 'claude-code', 'cursor', 'bash', 'http'] as const)(
+    'stops the work when it is off: %s',
+    async (kind) => {
+      const profile = makeProfile(kind, { command: 'run', baseUrl: 'http://127.0.0.1:1' });
+      const { service, providerFactory } = serviceFor({ ...profile, enabled: false });
+      const error = await service.resolveForEmployee(makeEmployee()).catch((reason) => reason);
+      expect(error).toBeInstanceOf(ChosenProviderUnusableError);
+      expect(error.message).toBe(
+        `The runtime Profile ${kind} is switched off, so this request was not sent. Switch it on ${OR_ANOTHER}`,
+      );
+      expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
+    },
+  );
 
-    expect(providerFactory.resolveForEmployee).toHaveBeenCalledWith(employee);
-    expect(result.providerName).toBe('anthropic');
+  it.each([
+    ['bash', 'command', 'Enter one'],
+    ['http', 'Base URL', 'Enter one'],
+    ['codex', 'command and no endpoint URL', 'Enter one of them'],
+    ['claude-code', 'command and no endpoint URL', 'Enter one of them'],
+    ['cursor', 'command and no endpoint URL', 'Enter one of them'],
+  ] as const)('stops the work when a %s runtime has no %s', async (kind, lacks, enter) => {
+    const { service, providerFactory } = serviceFor(makeProfile(kind, { command: ' ' }));
+    const error = await service.resolveForEmployee(makeEmployee()).catch((reason) => reason);
+    expect(error).toBeInstanceOf(ChosenProviderUnusableError);
+    expect(error.message).toBe(
+      `The runtime Profile ${kind} has no ${lacks}, so this request was not sent. ${enter} ${OR_ANOTHER}`,
+    );
+    expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
+  });
+
+  it('stops the work when its kind is not known', async () => {
+    const { service, providerFactory } = serviceFor(makeProfile('gemini' as never, {}));
+    await expect(service.resolveForEmployee(makeEmployee())).rejects.toBeInstanceOf(
+      ChosenProviderUnusableError,
+    );
+    expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
+  });
+
+  it('leaves the employee their own provider when a built-in runtime is off', async () => {
+    const profile = makeProfile('teamx-internal', { providerId: 'ollama-local' });
+    const { service, providerFactory } = serviceFor({ ...profile, enabled: false });
+    await service.resolveForEmployee(makeEmployee());
+    expect(providerFactory.resolveForEmployee).toHaveBeenCalledTimes(1);
+    expect(providerFactory.create).not.toHaveBeenCalled();
   });
 });
 
@@ -374,21 +409,25 @@ describe('runtime profile provider service — privacy tier', () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
-  it('leaves a profile with no executable transport to the provider factory', async () => {
-    const { providerFactory } = harness(makeProfile('codex', {}), 'local');
-    // The factory applies its own tier check to whatever it resolves.
-    const service = createRuntimeProfileProviderService({
-      runtimeProfilesService: {
-        getProfileForEmployee: vi.fn(() => makeProfile('codex', {})),
-      } as never,
-      providerFactory: providerFactory as never,
-      externalRuntimeAdapters: { createResolvedProvider: vi.fn(() => null) },
-      getMaxPrivacyTier: () => 'local',
-    });
+  it('says what to choose instead, since a provider alone changes nothing', async () => {
+    const { service } = harness(makeProfile('codex', { command: 'codex' }), 'local');
+    await expect(service.resolveForEmployee(makeEmployee())).rejects.toThrow(
+      / In Org, under Details, choose None as Runtime profile and a local provider \(Ollama\) for this employee, or raise the privacy tier\.$/,
+    );
+  });
 
-    await expect(service.resolveForEmployee(makeEmployee())).resolves.toMatchObject({
-      providerName: 'ollama-local',
-    });
+  // It used to be left to the provider factory, which picked a provider of its own.
+  it('does not leave a profile without a command to the provider factory', async () => {
+    const { service, providerFactory, externalRuntimeAdapters } = harness(
+      makeProfile('codex', {}),
+      'local',
+    );
+    externalRuntimeAdapters.createResolvedProvider.mockReturnValue(null);
+
+    await expect(service.resolveForEmployee(makeEmployee())).rejects.toBeInstanceOf(
+      ChosenProviderUnusableError,
+    );
+    expect(providerFactory.resolveForEmployee).not.toHaveBeenCalled();
   });
 });
 

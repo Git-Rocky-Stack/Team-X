@@ -11,6 +11,7 @@ import {
   createEnhancedAiMemoryRepo,
 } from '../db/repos/enhanced-ai-memory.js';
 import type { ResolveProvider } from '../orchestrator/index.js';
+import { AS_WORKSPACE_DEFAULT } from '../services/chosen-provider.js';
 import { type EnhancedAiService, createEnhancedAiService } from '../services/enhanced-ai.js';
 import { runGovernedCompletion } from '../services/governed-completion.js';
 
@@ -21,6 +22,8 @@ import type { ProviderRouting } from './provider-routing.js';
 import type { RagAndContext } from './rag.js';
 import type { Repositories } from './repositories.js';
 import { runtime } from './runtime-state.js';
+
+const HELPER_MODEL = 'Helper model in Settings, Providers, under Enhanced AI';
 
 export interface EnhancedAiDeps
   extends Pick<Repositories, 'settingsRepo' | 'companiesRepo' | 'employeesRepo' | 'runsRepo'>,
@@ -78,7 +81,8 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
     } else if (llmProviderPref !== 'auto') {
       resolved = await providerFactory.create({
         providerId: llmProviderPref,
-        ...(llmModelPref !== 'auto' ? { model: llmModelPref } : {}),
+        chosenAt: 'as Helper provider in Settings, Providers, under Enhanced AI',
+        ...(llmModelPref !== 'auto' ? { model: llmModelPref, modelSetting: HELPER_MODEL } : {}),
       });
     } else {
       // Model chosen, provider on auto: apply the model to the provider
@@ -89,7 +93,12 @@ export function bootEnhancedAi(deps: EnhancedAiDeps): EnhancedAiService | null {
       const own = await resolveProvider(actorRow);
       resolved =
         providersService.get(own.providerName) !== null
-          ? await providerFactory.create({ providerId: own.providerName, model: llmModelPref })
+          ? await providerFactory.create({
+              providerId: own.providerName,
+              model: llmModelPref,
+              chosenAt: AS_WORKSPACE_DEFAULT,
+              modelSetting: HELPER_MODEL,
+            })
           : own;
     }
     const budget = runtime.budgetGovernanceServiceInstance;

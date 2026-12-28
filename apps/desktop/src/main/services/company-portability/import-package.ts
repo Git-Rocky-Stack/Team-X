@@ -42,6 +42,15 @@ function mapped(ids: IdMap, id: string | null | undefined): string | null {
   return (id && ids.get(id)) || null;
 }
 
+/**
+ * A provider has another id on every computer, and one that is chosen and missing stops the work.
+ * So a package keeps its choice only of what is set up here.
+ */
+const isHere = (
+  providerId: string | null | undefined,
+  { providerExists }: Pick<CompanyPortabilityServiceDeps, 'providerExists'>,
+) => typeof providerId === 'string' && providerExists(providerId);
+
 /** Synchronous, because one database transaction has to hold all of it. */
 export function importPackage(
   packageData: CompanyPackage,
@@ -49,9 +58,14 @@ export function importPackage(
   deps: CompanyPortabilityServiceDeps,
 ): string {
   const { company, manifest } = packageData;
+  const { defaultProviderId, ...settings } = company.settings;
   const companyId = deps.companiesRepo.create({
     ...target,
-    settings: { ...company.settings, proactiveEnabled: false },
+    settings: {
+      ...settings,
+      ...(isHere(defaultProviderId, deps) ? { defaultProviderId } : {}),
+      proactiveEnabled: false,
+    },
     icon: company.icon ?? undefined,
     theme: company.theme,
     workspaceOriginId: manifest.workspaceOriginId,
@@ -91,6 +105,8 @@ export function importPackage(
 function importEmployees({ companyId, packageData, deps, people, staff }: ImportContext): void {
   for (const employee of packageData.employees ?? []) {
     const role = deps.roleLookup.getSpec(employee.roleId)?.frontmatter;
+    // The name of a model means nothing to another provider.
+    const keepsModel = !employee.providerPref || isHere(employee.providerPref, deps);
     const id = deps.employeesRepo.create({
       companyId,
       rolePackId: employee.rolePackId ?? 'strategia-official',
@@ -100,8 +116,7 @@ function importEmployees({ companyId, packageData, deps, people, staff }: Import
       name: employee.name,
       title: employee.title,
       status: employee.status,
-      modelPref: employee.modelPref,
-      providerPref: employee.providerPref,
+      ...(keepsModel ? { modelPref: employee.modelPref, providerPref: employee.providerPref } : {}),
       avatar: employee.avatar,
       toolsAllowed: role?.tools_allowed ?? [],
       toolsDenied: role?.tools_denied ?? [],
@@ -220,7 +235,10 @@ function remapDependencies(dependenciesJson: string, tickets: IdMap): string {
   return JSON.stringify(known.filter((id) => id !== null));
 }
 
-/** Employees stay assigned to it, and use their own provider until it is turned on. */
+/**
+ * Employees stay assigned to it. Until a person turns it on, a built-in runtime leaves them their
+ * own provider, and one outside Team-X leaves them without work.
+ */
 function importRuntimeProfiles(context: ImportContext): void {
   const { companyId, packageData, deps, staff } = context;
   for (const profile of packageData.autonomy?.runtimeProfiles ?? []) {

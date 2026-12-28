@@ -181,7 +181,7 @@ describe('PrivacySection — blocked-provider readout', () => {
 
     expect(
       within(well).getByText(
-        'Team-X cannot read the address of Ollama (Local), so it cannot tell where its models run, and Local Only blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on. For Ollama, any text will do as the API key.',
+        'Team-X cannot read the address of Ollama (Local), so it cannot tell where its models run, and Local Only blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on, and choose it wherever this one was chosen. For Ollama, any text will do as the API key.',
       ),
     ).toBeVisible();
     expect(within(well).queryByText(/Ollama's servers/)).toBeNull();

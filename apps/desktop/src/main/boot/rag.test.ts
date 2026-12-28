@@ -17,11 +17,24 @@ import { createEventBus } from '../orchestrator/event-bus.js';
 import { createVaultService } from '../services/vault.js';
 
 import { type EnhancedAiDeps, bootEnhancedAi } from './enhanced-ai.js';
-import { type RagAndContextDeps, bootRagAndContext, startRagIndexer } from './rag.js';
+import {
+  type RagAndContextDeps,
+  type RagIpcDeps,
+  bootRagAndContext,
+  registerRagIpcHandlers,
+  startRagIndexer,
+} from './rag.js';
 import { type Repositories, createRepositories } from './repositories.js';
 import { runtime } from './runtime-state.js';
 
-vi.mock('electron', () => ({ app: { getPath: () => 'C:/nowhere' }, ipcMain: {} }));
+const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
+vi.mock('electron', () => ({
+  app: { getPath: () => 'C:/nowhere' },
+  ipcMain: {
+    handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) =>
+      handlers.set(channel, handler),
+  },
+}));
 
 let ctx: TestDbHandle;
 let root: string;
@@ -77,6 +90,37 @@ async function boot(retrieval: 'on' | 'off' = 'off') {
   });
   return context;
 }
+
+it('says in Settings which embedding provider cannot be used, and why', async () => {
+  const logged = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+  repos.settingsRepo.set('rag_enabled', true);
+  repos.settingsRepo.set('embedding_provider', 'openai');
+  repos.settingsRepo.set('embedding_model', 'text-embedding-3-small');
+  const context = await bootRagAndContext({
+    ...repos,
+    ticketsRepo,
+    vaultService,
+    testMode: false,
+    providersService: { get: () => ({ id: 'openai', name: 'OpenAI', enabled: false }) },
+  } as unknown as RagAndContextDeps);
+  // Without the service nothing is indexed, looked up, or remembered of a conversation.
+  expect(context.ragService).toBeNull();
+
+  registerRagIpcHandlers({ ...repos, ...context, ticketsRepo } as unknown as RagIpcDeps);
+  const ask = (channel: string) => handlers.get(channel)?.({}, companyId);
+  const problem =
+    'OpenAI is switched off, so nothing is looked up. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. Then restart Team-X.';
+  expect(await ask('rag.stats')).toMatchObject({ enabled: false, problem });
+  await expect(ask('rag.rebuildAll')).rejects.toThrow(problem);
+  expect(logged.mock.calls).toEqual([[`[rag] ${problem}`]]);
+});
+
+it('has nothing to say while Retrieval is off', async () => {
+  const context = await boot();
+  registerRagIpcHandlers({ ...repos, ...context, ticketsRepo } as unknown as RagIpcDeps);
+  const stats = await handlers.get('rag.stats')?.({}, companyId);
+  expect(stats).toMatchObject({ enabled: false, problem: null });
+});
 
 /** A passage as the index keeps it. Its vector matches no question. */
 function storePassage(sourceType: string, sourceId: string, owner = companyId) {

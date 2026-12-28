@@ -241,6 +241,7 @@ const EVENTS: Partial<Record<EventType, EventEntry>> = {
       amount(p.insightsMerged) ? `${p.insightsMerged} merged` : null,
       amount(p.insightsExpired) ? `${p.insightsExpired} expired` : null,
       duration(p.durationMs),
+      cause(p.errorMessage),
     ],
   },
   'copilot.expired': { label: 'Copilot insight expired' },

@@ -124,6 +124,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Work goes only to the provider you chose.** When the provider of an employee, or
+  the default provider of a workspace, was missing, switched off or without a key,
+  Team-X took Anthropic or Ollama instead and said nothing. So work meant for this
+  computer could go to a cloud provider. An employee whose Codex, Claude Code,
+  Cursor, command or HTTP runtime was switched off worked through a model provider
+  in the same way. Now the work stops, nothing is sent, and the message says what is
+  wrong and where to change it. This holds for chats, tickets, meetings and their
+  minutes, the planner, the Copilot, Enhanced AI, the palette and the search index.
+  **If employees stop after the update,** the message names what to switch on or
+  choose. A provider that you remove and add again has to be chosen again. Where
+  nobody chose a provider, Team-X still takes Anthropic when it is set up, and
+  otherwise Ollama, within your privacy limit.
+- **The profile of an employee offers the providers by name.** It was a text field, so
+  a typing error sent the work elsewhere. The lists mark a provider or a runtime that
+  is **(off)** or **(removed)**, also in the settings of the workspace.
+- **An imported workspace keeps a choice of provider only when that provider is set up
+  here.** The preview says how many employees lose theirs, and how many cannot work
+  until an imported runtime is on.
+- **Settings says why nothing is looked up.** When the provider of **Retrieval**
+  cannot be used, **Search index** shows the reason, and **Rebuild** says it too.
 - **The question before a run that writes can no longer be skipped.** `command.execute`
   had a switch for that, `skipConfirmation`. Nothing in the app used it, and it is gone:
   once the question is asked, the run starts only when a person confirms it. Which

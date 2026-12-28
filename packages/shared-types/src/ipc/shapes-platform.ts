@@ -562,6 +562,8 @@ export interface RagStatsResponse {
   lastIndexedAt: number | null;
   /** Whether the RAG subsystem is currently active (provider configured). */
   enabled: boolean;
+  /** Why the chosen embedding provider cannot be used, in words to show; null when it can. */
+  problem: string | null;
 }
 
 /** Result of re-indexing every eligible source for a company. */

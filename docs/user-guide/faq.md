@@ -333,11 +333,11 @@ Team-X does not silently fail over between providers mid-run. If the provider a 
 
 To stay resilient, keep more than one provider configured:
 
-1. When Team-X dispatches autonomous work, its provider router picks among your **enabled** providers by policy order and privacy tier.
-2. If the chosen provider is down, the run reports the error rather than continuing on a different one.
-3. Retry the run, or switch that employee to another configured provider, and it proceeds normally.
+1. An employee uses the provider in their profile, or else the **Default provider** of the workspace.
+2. If that provider is down, switched off, or without a key, the run stops and says so rather than continuing on a different one. See [When a provider you chose cannot be used](./configuring-providers.md#when-a-provider-you-chose-cannot-be-used).
+3. Retry the run, or switch that employee to another provider, and it proceeds normally.
 
-Configure and enable your providers in **Settings > Providers**; a local Ollama provider makes a good always-available backstop.
+Set up and switch on your providers in **Settings > Providers**. With a local Ollama among them you always have one to switch to.
 
 ---
 

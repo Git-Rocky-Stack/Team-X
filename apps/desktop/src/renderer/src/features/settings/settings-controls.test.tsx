@@ -38,6 +38,7 @@ beforeEach(() => {
     enabled: true,
     embeddingCount: 42,
     lastIndexedAt: null,
+    problem: null,
   });
   rag.rebuildAll.mockReset().mockResolvedValue({ scheduled: 3, failed: 0, failureReason: null });
   rag.deleteForCompany.mockReset().mockResolvedValue({ deleted: 42 });
@@ -219,6 +220,19 @@ describe('the search index', () => {
     rag.rebuildAll.mockRejectedValue(new Error('No embedding provider is allowed.'));
     await rebuild();
     expect(await screen.findByRole('alert')).toHaveTextContent(/no embedding provider is allowed/i);
+  });
+
+  it('says why nothing is looked up when the chosen provider cannot be used', async () => {
+    const problem = 'OpenAI is switched off, so nothing is looked up. Then restart Team-X.';
+    rag.stats.mockResolvedValue({
+      enabled: false,
+      embeddingCount: 42,
+      lastIndexedAt: null,
+      problem,
+    });
+    renderSection(<RagSection />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(problem);
+    expect(screen.getByText('Off')).toBeVisible();
   });
 
   it('deletes only after a second press, and reports what it did', async () => {

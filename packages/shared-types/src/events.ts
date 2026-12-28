@@ -672,12 +672,10 @@ export interface CopilotAnalyzedPayload {
    * this field — backfilled to 0 by `rowToAnalyzedPayload` readers.
    */
   criticalProposed: number;
-  /**
-   * H13 (audit 2026-05-07): count of `critical` drafts downgraded to
-   * `warning` after hitting the per-tick ceiling. Pre-H13 historical
-   * events lack this field — backfilled to 0 by readers.
-   */
+  /** H13: `critical` drafts downgraded to `warning` above the per-tick ceiling. Absent before. */
   criticalDowngraded: number;
+  /** Why the analysis failed, in words to show; null when it did not. Absent up to v3.6.0. */
+  errorMessage?: string | null;
   tokensIn: number;
   tokensOut: number;
   costUsd: number;

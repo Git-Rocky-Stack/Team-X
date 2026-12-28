@@ -16,7 +16,9 @@ import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { switchedOffProvider } from '../services/chosen-provider.js';
 import { LOCAL_OWNER_OPERATOR_ID } from '../services/operator-access-service.js';
+import { PrivacyTierViolationError } from '../services/privacy-guard.js';
 
 import { createEventBus } from './event-bus.js';
 import { type MeetingServiceOptions, createMeetingService } from './meeting-service.js';
@@ -609,7 +611,7 @@ describe('meeting service — model-generated minutes', () => {
   async function buildHarness(opts: {
     /** Canned model reply; a function form can embed fixture ids (attendee ids). */
     reply?: string | ((f: Fixture) => string);
-    resolveThrows?: boolean;
+    resolveThrows?: boolean | Error;
     budgetAllowed?: boolean;
   }): Promise<MinutesHarness> {
     const providerCalls: MinutesHarness['providerCalls'] = [];
@@ -636,6 +638,7 @@ describe('meeting service — model-generated minutes', () => {
         gate: { assertOpen: () => undefined },
         resolveProvider: async (employee) => {
           resolvedFor.push(employee.id);
+          if (opts.resolveThrows instanceof Error) throw opts.resolveThrows;
           if (opts.resolveThrows) throw new Error('no API key configured');
           return { providerName: 'fake', model: 'fake-model', stream };
         },
@@ -882,6 +885,29 @@ describe('meeting service — model-generated minutes', () => {
     expect(h.f.meetingsRepo.getById(meetingId)?.status).toBe('ended');
     expect(h.f.orchestrator.isCompanyPaused(h.f.companyId)).toBe(false);
     expect(h.warn).toHaveBeenCalledTimes(1);
+  });
+
+  // The meeting is over by then, so its minutes are the one place where somebody will read it.
+  it.each([
+    switchedOffProvider('Ollama (Local)', { chosenAt: 'for Alice in Org, under Details' }),
+    new PrivacyTierViolationError({
+      provider: { id: 'a', name: 'Anthropic', privacyTier: 'proprietary-cloud' },
+      model: 'm',
+      maxTier: 'local',
+      remedyScope: 'employee',
+      purpose: 'run',
+    }),
+  ])('says in the minutes why there is no summary: %s', async (refusal) => {
+    h = await buildHarness({ resolveThrows: refusal });
+    const { meetingId } = await holdMeeting(h.f);
+    const { minutesMd } = await h.f.meetingService.endMeeting(meetingId);
+    expect(minutesMd).toBe(
+      TRANSCRIPT_ONLY_MINUTES.replace(
+        '## Discussion',
+        `## Summary\n\nThere is none. ${refusal.message}\n\n## Discussion`,
+      ),
+    );
+    expect(h.providerCalls).toEqual([]);
   });
 
   it('does not call the model when budget governance refuses the run', async () => {

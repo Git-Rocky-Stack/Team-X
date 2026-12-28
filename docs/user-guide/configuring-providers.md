@@ -48,11 +48,33 @@ Set it to 16,384 or more, then start Ollama again:
 
 ## Enabling/Disabling Providers
 
-Use the switch beside a provider to enable or disable it. Disabled providers are never used by the agent runtime, even if they're the only option for a role's preferred provider list.
+Use the switch beside a provider to enable or disable it. A provider that is off is never used, and [no other one takes its place](#when-a-provider-you-chose-cannot-be-used).
 
 ## Removing a Provider
 
 Click **Configure**, then **Remove**, then **Remove provider**. This deletes the provider configuration and removes the API key from the keychain.
+
+Whoever was set to it stops until you choose another provider for them. If you add the same provider again, choose it there again too: Team-X does not take it for the old one.
+
+## When a provider you chose cannot be used
+
+> **New after v3.6.0.** Up to v3.6.0, Team-X took another provider that was set up when the chosen one was missing, switched off or without a key. So work could go to a company that nobody had chosen.
+
+A provider that is missing, switched off, without a key, without an address, or above your privacy limit stops the work. Nothing is sent, and the message names the provider, says what is wrong, and says where to change it. This is so wherever you can choose one:
+
+| Chosen in | Counts for |
+|-----------|------------|
+| **Org**, **Details**, **Provider** | One employee: chats, tickets and meetings |
+| **Workspace settings**, **Default provider** | Everybody without a provider of their own, the Copilot, and the command palette |
+| **Settings > Providers**, **Enhanced AI**, **Helper provider** | Enhanced AI |
+| **Settings > Providers**, **Retrieval**, **Embedding provider** | The search index. **Search index** says why nothing is looked up. Restart Team-X after the change |
+| **Autonomy > Runtimes** | Whoever is assigned to that runtime |
+
+In the lists, a provider that is switched off is marked **(off)**, and one that was removed is marked **(removed)**. One that you had added yourself shows as **Removed provider**, because its name went with it.
+
+**If you have chosen none**, Team-X takes Anthropic when it is switched on and has a key, and otherwise Ollama, within your privacy limit.
+
+A runtime outside Team-X (a command line, HTTP, Codex, Claude Code or Cursor) stops the work in the same way when it is switched off or has no command or address. A **Built-in** runtime that is switched off leaves the employee their own provider.
 
 ## Privacy Tiers
 
@@ -72,7 +94,7 @@ In **Settings > Privacy**, set the maximum allowed tier:
 - **Open-Source Cloud**: agents can use local or open-source cloud providers.
 - **All Providers**: agents can use any provider (default).
 
-The tier is enforced at call time for everything that reaches a model (employee runs, Copilot, Enhanced AI, meeting minutes, the command palette and retrieval embeddings) and for external runtime profiles: Codex, Claude Code, Cursor and command runtimes count as Proprietary Cloud, and an HTTP runtime counts as Local only when its address is on your local network. A provider above the tier is **refused, never silently swapped**: the run fails before any key is read, and the reason (which provider, which tiers, what to change) appears in the chat and on the timeline. **Provider access**, on the same tab, shows which configured providers your current tier blocks, so you can see the consequence before anything runs. If the refused provider is your retrieval embedding provider, chats keep ticket, goal, project and vault context but semantic search pauses until you choose an allowed embedding provider or raise the tier.
+The tier is enforced at call time for everything that reaches a model (employee runs, Copilot, Enhanced AI, meeting minutes, the command palette and retrieval embeddings) and for external runtime profiles: Codex, Claude Code, Cursor and command runtimes count as Proprietary Cloud, and an HTTP runtime counts as Local only when its address is on your local network. A provider above the tier is **refused, never silently swapped**: the run fails before any key is read, and the reason (which provider, which tiers, what to change) appears in the chat and on the timeline. An employee set to a runtime outside Team-X that the tier refuses stops too. **Provider access**, on the same tab, shows which configured providers your current tier blocks, so you can see the consequence before anything runs. If the refused provider is your retrieval embedding provider, chats keep ticket, goal, project and vault context but semantic search pauses until you choose an allowed embedding provider or raise the tier.
 
 ### Ollama's cloud models
 

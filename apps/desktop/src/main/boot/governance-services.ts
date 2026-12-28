@@ -350,6 +350,7 @@ export function bootGovernanceServices(deps: GovernanceServicesDeps) {
         copilotCreated: copilot.created,
       };
     },
+    providerExists: (providerId) => providersService.get(providerId) !== null,
     exportRootDir: join(userDataDir(), 'portability'),
     appVersion: app.getVersion(),
     roleLookup: { getSpec: (roleId) => getRoleLoader().getSpec(roleId) },

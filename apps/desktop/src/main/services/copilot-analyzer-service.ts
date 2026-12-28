@@ -375,6 +375,7 @@ export function createCopilotAnalyzerService(
       ...summary,
       ...(outcome.usage ?? NO_USAGE),
       durationMs: now() - tick.startedAt,
+      errorMessage: outcome.errorMessage ?? null,
     });
     return {
       ...summary,

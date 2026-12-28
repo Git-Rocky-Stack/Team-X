@@ -318,7 +318,7 @@ describe('createProviderFactory', () => {
 
     it('rejects when the provider id does not exist', async () => {
       await expect(factory.create({ providerId: 'nonexistent', model: 'm' })).rejects.toThrow(
-        /not found/i,
+        'The provider "nonexistent" is not in Settings, Providers',
       );
     });
 
@@ -326,14 +326,14 @@ describe('createProviderFactory', () => {
       providers.set({ ...ANTHROPIC_ROW, enabled: false }, false);
       await expect(
         factory.create({ providerId: 'anthropic', model: 'claude-haiku-4-5' }),
-      ).rejects.toThrow(/disabled/i);
+      ).rejects.toThrow('Anthropic is switched off');
     });
 
     it('rejects when an Anthropic provider has no key in the keychain', async () => {
       providers.set(ANTHROPIC_ROW, false);
       await expect(
         factory.create({ providerId: 'anthropic', model: 'claude-haiku-4-5' }),
-      ).rejects.toThrow(/configured/i);
+      ).rejects.toThrow('Anthropic has no API key');
     });
   });
 
@@ -388,14 +388,17 @@ describe('createProviderFactory', () => {
       expect(calls.makeAnthropic).toHaveLength(0);
     });
 
-    it('falls back to ollama-local when the preferred provider is not configured', async () => {
+    // It used to fall back to Ollama, and with Ollama chosen to Anthropic: the work went to a
+    // provider that nobody had chosen for it (chosen-provider.test.ts has every way).
+    it('stops when the preferred provider is not configured, although Ollama is', async () => {
       providers.set(OLLAMA_ROW);
       providers.set(ANTHROPIC_ROW, false);
 
       const employee = makeEmployee({ providerPref: 'anthropic' });
-      const resolved = await factory.resolveForEmployee(employee);
-
-      expect(resolved.providerName).toBe('ollama-local');
+      await expect(factory.resolveForEmployee(employee)).rejects.toThrow(
+        'Anthropic has no API key',
+      );
+      expect(calls.makeOllama).toEqual([]);
     });
 
     it('honors employee.modelPref over the per-kind default', async () => {
@@ -462,8 +465,9 @@ describe('createProviderFactory', () => {
       providers.set(ANTHROPIC_ROW, false);
       // No ollama row at all
 
-      const employee = makeEmployee({ providerPref: 'anthropic' });
-      await expect(factory.resolveForEmployee(employee)).rejects.toThrow(/no configured provider/i);
+      await expect(factory.resolveForEmployee(makeEmployee())).rejects.toThrow(
+        'No provider is ready, so this request was not sent. Choose one as Default provider in Workspace settings, or set up Ollama or Anthropic in Settings, Providers.',
+      );
     });
   });
 });

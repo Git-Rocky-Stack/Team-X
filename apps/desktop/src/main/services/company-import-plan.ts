@@ -18,6 +18,25 @@ function planTotals(items: CompanyPackageImportPlan['items']) {
   return totals;
 }
 
+/** What becomes of the providers that the package chose and that are not set up here. */
+function describeMissingProviders(
+  { company, employees = [] }: CompanyPackage,
+  exists: (providerId: string) => boolean,
+): string | null {
+  const isMissing = (providerId: string | undefined) => !!providerId && !exists(providerId);
+  const lost = employees.filter(({ providerPref }) => isMissing(providerPref)).length;
+  const defaultIsMissing = isMissing(company.settings.defaultProviderId);
+  if (lost === 0) {
+    return defaultIsMissing
+      ? 'The Default provider of the package is not in Settings, Providers here, so choose one in Workspace settings.'
+      : null;
+  }
+  const people = `${formatCount(lost, 'employee')} had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace.`;
+  return defaultIsMissing
+    ? `${people} The one of the package is not there either, so choose one in Workspace settings.`
+    : people;
+}
+
 function formatCount(count: number, singular: string): string {
   return `${count} ${singular}${count === 1 ? '' : 's'}`;
 }
@@ -29,8 +48,10 @@ export function buildImportPlan(input: {
   /** The package's own short name was taken here. */
   renamed: boolean;
   missingSecretRefs: CompanyPackageMissingSecretRef[];
+  /** Whether a provider is set up under Settings, Providers here. */
+  providerExists: (providerId: string) => boolean;
 }): CompanyPackageImportPlan {
-  const { packageData, source, suggestedSlug, renamed, missingSecretRefs } = input;
+  const { packageData, source, suggestedSlug, renamed, missingSecretRefs, providerExists } = input;
   const items: CompanyPackageImportPlan['items'] = [];
 
   items.push({
@@ -53,6 +74,17 @@ export function buildImportPlan(input: {
     detail: employees > 0 ? `${formatCount(employees, 'employee')}.` : 'The package has none.',
     count: employees,
   });
+
+  const missingProviders = describeMissingProviders(packageData, providerExists);
+  if (missingProviders) {
+    items.push({
+      id: 'providers',
+      section: 'employees',
+      action: 'skip',
+      label: 'Leave out providers that are not here',
+      detail: missingProviders,
+    });
+  }
 
   const orgEdges = packageData.orgEdges?.length ?? 0;
   items.push({
@@ -77,10 +109,12 @@ export function buildImportPlan(input: {
     count: runtimeProfiles,
   });
 
-  const runtimeBindings = (packageData.autonomy?.runtimeProfiles ?? []).reduce(
-    (total, profile) => total + profile.boundEmployeeIds.length,
-    0,
+  const bound = (packageData.autonomy?.runtimeProfiles ?? []).flatMap(
+    ({ kind, boundEmployeeIds }) => boundEmployeeIds.map(() => kind),
   );
+  const runtimeBindings = bound.length;
+  // Without a built-in runtime they keep their own provider. Nothing takes the place of the others.
+  const waiting = bound.filter((kind) => kind !== 'teamx-internal').length;
   if (runtimeProfiles > 0) {
     items.push({
       id: 'runtime-bindings',
@@ -89,7 +123,9 @@ export function buildImportPlan(input: {
       label: runtimeBindings > 0 ? 'Assign runtimes' : 'Skip runtime assignments',
       detail:
         runtimeBindings > 0
-          ? `${formatCount(runtimeBindings, 'employee')} will use an imported runtime once it is on.`
+          ? `${formatCount(runtimeBindings, 'employee')} will use an imported runtime once it is on.${
+              waiting > 0 ? ` ${waiting} of them cannot work before that.` : ''
+            }`
           : 'No employee uses an imported runtime.',
       count: runtimeBindings,
     });

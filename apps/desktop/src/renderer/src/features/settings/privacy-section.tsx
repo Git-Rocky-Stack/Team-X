@@ -131,7 +131,7 @@ function BlockedProviders({ privacy }: { privacy: SettingsGetPrivacyResponse }) 
           ) : null}
           {[...unreadable].map((name) => (
             <p key={name} className="max-w-[72ch] text-body-sm">
-              {`Team-X cannot read the address of ${name}, so it cannot tell where its models run, and ${tierLabel} blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on. For Ollama, any text will do as the API key.`}
+              {`Team-X cannot read the address of ${name}, so it cannot tell where its models run, and ${tierLabel} blocks them. Add the provider again as OpenAI-compatible, with the tier Local and an address that starts with http:// or https://. Then switch it on, and choose it wherever this one was chosen. For Ollama, any text will do as the API key.`}
             </p>
           ))}
           {retrievalName ? (
