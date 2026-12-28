@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **macOS no longer calls Team-X damaged.** Without an Apple certificate the
+  build skipped signing. The Apple Silicon app of v3.6.0 kept a signature that
+  covers one file of it, so macOS offered only the Trash. The app now gets a
+  whole signature without a certificate. macOS still stops the first start, and
+  now offers **Open Anyway** in System Settings. The release stops when a Mac
+  app has no signature or a broken one, also when unsigned builds are allowed.
+- **The guides say what macOS really shows** at the first start, and what to do
+  when it says that v3.6.0 is damaged.
+
 ## [3.6.0] - 2026-12-27
 
 The interface is rebuilt as Solid State, and permissions, budgets, backups and

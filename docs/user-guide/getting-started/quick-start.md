@@ -42,8 +42,10 @@ Double-click Team-X-<version>-Setup-x64.exe
 ```
 Double-click Team-X-<version>-x64.dmg (Intel) or Team-X-<version>-arm64.dmg (Apple Silicon)
 → Drag Team-X to Applications folder
-→ Open Launchpad → Click Team-X
+→ Open the Applications folder → Double-click Team-X
 ```
+
+> **macOS stops the first start**, because Team-X has no Apple certificate yet. Do not move it to the Trash. [macOS does not open Team-X](../troubleshooting.md#macos-does-not-open-team-x) has the steps, also for "Team-X" is damaged.
 
 **Linux (AppImage):**
 ```

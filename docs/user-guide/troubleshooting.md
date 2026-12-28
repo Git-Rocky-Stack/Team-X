@@ -36,8 +36,7 @@
 
 2. **Run as administrator:**
    - **Windows:** Right-click → "Run as administrator"
-   - **macOS:** Verify app from unknown developer
-     - System Preferences → Security & Privacy → "Open Anyway"
+   - **macOS:** See [macOS does not open Team-X](#macos-does-not-open-team-x)
 
 3. **Disable antivirus temporarily:**
    - Antivirus may block installer
@@ -50,6 +49,36 @@
    - **Linux:** Ubuntu 20.04+, Debian 11+
 
 **Still not working?** Try the portable version (no installation required).
+
+---
+
+### macOS does not open Team-X
+
+Team-X has no Apple certificate yet, so macOS stops the first start of every download. Do not press **Move to Trash**. What to do instead depends on what the window says. The words here are those of macOS 15 and 26.
+
+**First, check the download.** Run this in Terminal and compare the result with `SHA256SUMS.txt` on the release page:
+
+```
+shasum -a 256 ~/Downloads/Team-X-*.dmg
+```
+
+**"Team-X" Not Opened. Apple could not verify "Team-X" is free of malware that may harm your Mac or compromise your privacy.**
+
+1. Press **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Next to '"Team-X" was blocked to protect your Mac', press **Open Anyway**.
+4. Press **Open Anyway** again and enter the name and password of an administrator.
+
+**"Team-X" is damaged and can't be opened. You should move it to the Trash.**
+
+This is v3.6.0 on a Mac with Apple Silicon. If the checksum is right, the download is fine: the app was built with an incomplete signature, and macOS offers no **Open Anyway** for that.
+
+1. Press **Cancel**.
+2. Run this in Terminal. It takes the download mark off Team-X, and off nothing else:
+   ```
+   xattr -dr com.apple.quarantine /Applications/Team-X.app
+   ```
+3. Open Team-X.
 
 ---
 
