@@ -148,7 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Cursor, command or HTTP runtime was switched off worked through a model provider
   in the same way. Now the work stops, nothing is sent, and the message says what is
   wrong and where to change it. This holds for chats, tickets, meetings and their
-  minutes, the planner, the Copilot, Enhanced AI, the palette and the search index.
+  minutes, the planner, the Copilot, Enhanced AI and the palette. **The search index needs
+  a restart for that.** It reads its provider when Team-X starts, so after you switch that
+  provider off or remove it, restart Team-X. Until then the index still sends texts to it.
   **If employees stop after the update,** the message names what to switch on or
   choose. A provider that you remove and add again has to be chosen again. Where
   nobody chose a provider, Team-X still takes Anthropic when it is set up, and

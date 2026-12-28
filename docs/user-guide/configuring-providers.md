@@ -48,7 +48,9 @@ Set it to 16,384 or more, then start Ollama again:
 
 ## Enabling/Disabling Providers
 
-Use the switch beside a provider to enable or disable it. A provider that is off is never used, and [no other one takes its place](#when-a-provider-you-chose-cannot-be-used).
+Use the switch beside a provider to enable or disable it. A provider that is off gets no work, and [no other one takes its place](#when-a-provider-you-chose-cannot-be-used).
+
+**If the search index uses it, restart Team-X.** The index reads its provider when Team-X starts, and still sends texts to it until then. The same holds when you remove that provider.
 
 ## Removing a Provider
 
@@ -67,7 +69,7 @@ A provider that is missing, switched off, without a key, without an address, or 
 | **Org**, **Details**, **Provider** | One employee: chats, tickets and meetings |
 | **Workspace settings**, **Default provider** | Everybody without a provider of their own, the Copilot, and the command palette |
 | **Settings > Providers**, **Enhanced AI**, **Helper provider** | Enhanced AI |
-| **Settings > Providers**, **Retrieval**, **Embedding provider** | The search index. **Search index** says why nothing is looked up. Restart Team-X after the change |
+| **Settings > Providers**, **Retrieval**, **Embedding provider** | The search index. It reads its provider when Team-X starts, so restart Team-X after every change, also after you switch that provider off or remove it. **Search index** says why nothing is looked up |
 | **Autonomy > Runtimes** | Whoever is assigned to that runtime |
 
 In the lists, a provider that is switched off is marked **(off)**, and one that was removed is marked **(removed)**. One that you had added yourself shows as **Removed provider**, because its name went with it.

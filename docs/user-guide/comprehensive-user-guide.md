@@ -3908,6 +3908,8 @@ Open **Settings → App → Performance**:
 
 **It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not. Your privacy limit applies to the embedding provider too.
 
+**After you switch that provider off or remove it, restart Team-X.** The search index reads its provider when Team-X starts, and still sends texts to it until then.
+
 **Settings → Providers → Retrieval:**
 - **Add context to prompts**: Turns retrieval on or off
 - **Embedding provider** and **Embedding model**: What makes the index. While one of them is automatic, nothing is looked up
