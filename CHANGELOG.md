@@ -188,7 +188,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also under **Balanced**. Now it stays off and says **Needs review**, with the program
   it would start or the host it would connect to, until you switch it on. Only under
   **Autonomous** it starts at once. Servers you have already stay as they are. A name with
-  invisible characters is refused, and the list shows them in the name of an older server.
+  invisible characters is refused, and the message says which name is accepted. The list shows
+  such characters in the name of an older server. Emoji and correct Persian spelling need some
+  of them, and are fine here and in a skill.
 - **A server that you switch off or remove while it is still connecting does not run on.**
 - **A permission for an MCP server with a name in Cyrillic, Chinese or Arabic opens only that
   server.** Only Latin letters and digits were compared, so a permission for one such server

@@ -698,6 +698,13 @@ describe('skills-service', () => {
       expect(createExtensionsRepo(ctx.db).listByCompany(COMPANY_ID)).toEqual([]);
     });
 
+    it('may have a picture or a Persian word in its name and its folder', async () => {
+      const name = '\u2699\uFE0F \u06A9\u062A\u0627\u0628\u200C\u0647\u0627';
+      const { row } = await install('balanced', { requestedPaths: [`C:/${name}`] }, { name });
+      expect(row()).toMatchObject({ name });
+      expect(JSON.parse(row()?.requestedPathsJson ?? '')).toEqual([`C:/${name}`]);
+    });
+
     it('is a description without the characters that nobody sees', async () => {
       const { prompt } = await install('balanced', {}, { description: 'Rhy\u200bmes\u202e well.' });
       await expect(prompt()).resolves.toContain('Rhymes well.');

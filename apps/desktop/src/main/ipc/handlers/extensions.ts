@@ -11,7 +11,7 @@ import type {
 
 import type { AuthorityGrantRow } from '../../db/repos/extensions.js';
 import { createMcpSwitch, mcpTarget } from '../../services/mcp-switch.js';
-import { hasHidden, withHiddenShown } from '../../services/readable-text.js';
+import { hasHidden, withHiddenShown, withoutHidden } from '../../services/readable-text.js';
 
 import {
   optionalChoice,
@@ -186,8 +186,11 @@ export function createExtensionsHandlers(ctx: HandlerContext): ExtensionsHandler
       const companyId = optionalId(req.companyId, channel, 'companyId') ?? null;
       const name = required(optionalTitle(req.name, channel, 'name'), channel, 'name');
       if (hasHidden(name)) {
+        const accepted = withoutHidden(name).trim();
         throw new Error(
-          `[ipc] ${channel}: the name of this server has characters that nobody sees. Type it yourself.`,
+          accepted
+            ? `[ipc] ${channel}: the name of this server has characters that nobody sees. This name is accepted: "${accepted}".`
+            : `[ipc] ${channel}: the name of this server has only characters that nobody sees. Choose another.`,
         );
       }
       const transport = required(

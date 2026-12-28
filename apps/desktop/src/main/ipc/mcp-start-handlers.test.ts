@@ -209,15 +209,38 @@ describe('a new MCP server', () => {
     'is not added with a name that hides something, under %s',
     async (mode) => {
       autonomyMode = mode;
-      for (const name of ['Files\u200B', '\u202EseliF', 'Fi\u00ADles']) {
+      for (const [name, accepted] of [
+        ['Files\u200B', 'Files'],
+        ['\u202EseliF', 'seliF'],
+        ['Fi\u00ADles', 'Files'],
+        ['\u0DC1\u0DCA\u200D\u0DBB\u0DD3', '\u0DC1\u0DCA\u0DBB\u0DD3'],
+      ] as const) {
         await expect(api.mcpAddServer({ companyId, ...PROGRAM, name })).rejects.toThrow(
-          '[ipc] mcp.addServer: the name of this server has characters that nobody sees. Type it yourself.',
+          `[ipc] mcp.addServer: the name of this server has characters that nobody sees. This name is accepted: "${accepted}".`,
         );
+        expect(await api.mcpList({ companyId })).toEqual([]);
+        expect(host.connectToServer).not.toHaveBeenCalled();
+
+        const { serverId } = await api.mcpAddServer({ companyId, ...PROGRAM, name: accepted });
+        expect((await shown(serverId))?.name).toBe(accepted);
+        await api.mcpRemoveServer({ serverId });
+        host.connectToServer.mockClear();
       }
-      expect(await api.mcpList({ companyId })).toEqual([]);
-      expect(host.connectToServer).not.toHaveBeenCalled();
+      await expect(
+        api.mcpAddServer({ companyId, ...PROGRAM, name: '\u200B\u200B' }),
+      ).rejects.toThrow(
+        '[ipc] mcp.addServer: the name of this server has only characters that nobody sees. Choose another.',
+      );
     },
   );
+
+  it.each([
+    ['a picture', '\u2699\uFE0F Tools'],
+    ['a Persian word', '\u06A9\u062A\u0627\u0628\u200C\u0647\u0627'],
+  ])('may have a name with %s', async (_what, name) => {
+    const { serverId } = await api.mcpAddServer({ companyId, ...PROGRAM, name });
+    expect((await shown(serverId))?.name).toBe(name);
+  });
 
   it('shows what the name of an older one hides', async () => {
     const serverId = mcpServersRepo.create({
