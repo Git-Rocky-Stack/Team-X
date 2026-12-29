@@ -31,7 +31,7 @@ export function RagSection() {
               <SwitchSetting
                 id="rag-enabled-toggle"
                 label="Add context to prompts"
-                hint="Finds related messages, meeting minutes, tickets, goals, projects and files for each run, once a provider and a model are chosen below. The Copilot can search them too. Switching it takes effect after a restart, and so does every change to its provider, model or vector size. When you switch that provider off or remove it, it gets nothing from then on."
+                hint="Finds related messages, meeting minutes, tickets, goals, projects and files for each run, once a provider and a model are chosen below. The Copilot can search them too. Switching it takes effect after a restart, and so does every change to its provider, model or vector size. When you switch that provider off or remove it, it gets nothing from then on. Press Rebuild below once you use one again: it adds what was written in between."
                 value={config.ragEnabled}
                 onSave={(next) => set('ragEnabled', next)}
               />

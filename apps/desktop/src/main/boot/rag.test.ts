@@ -112,7 +112,7 @@ it('says in Settings which embedding provider cannot be used, and why', async ()
   registerRagIpcHandlers({ ...repos, ...context, ticketsRepo } as unknown as RagIpcDeps);
   const ask = (channel: string) => handlers.get(channel)?.({}, companyId);
   const problem =
-    'OpenAI is switched off, so nothing is looked up. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. Then restart Team-X.';
+    'OpenAI is switched off, so nothing is looked up. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. Then restart Team-X, and press Rebuild to add what is missing.';
   expect(await ask('rag.stats')).toMatchObject({ enabled: false, problem });
   await expect(ask('rag.rebuildAll')).rejects.toThrow(problem);
   expect(logged.mock.calls).toEqual([[`[rag] ${problem}`]]);
@@ -206,7 +206,7 @@ describe('what Search index says of a provider that is on', () => {
       baseUrl: 'http://box/api',
     };
     const OFF =
-      'Ollama is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X.';
+      'Ollama is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X. Either way, then press Rebuild to add what was written in between.';
     let saved: Partial<ProviderConfig> | null;
     const embedded = () =>
       fetched.mock.calls.filter(([url]) => String(url).endsWith('/embed')).length;
@@ -240,6 +240,47 @@ describe('what Search index says of a provider that is on', () => {
       saved = null;
       await expect(lookUp()).rejects.toThrow('The provider "p" is not in Settings, Providers');
       expect(embedded()).toBe(2);
+    });
+
+    it('leaves out what is written while it is off, until Rebuild is pressed', async () => {
+      vi.spyOn(console, 'warn').mockReturnValue(undefined);
+      const context = await startOn(OLLAMA);
+      const db = ctx.db as unknown as TeamXDb;
+      startRagIndexer({ ...repos, ...context, ticketsRepo, bus, db });
+      const titles = () =>
+        repos.embeddingsRepo
+          .listByCompany(companyId)
+          .map(({ sourceId }) => ticketsRepo.getById(sourceId)?.title)
+          .sort();
+      async function write(title: string) {
+        const ticketId = ticketsRepo.create({
+          companyId,
+          title,
+          description: '',
+          priority: 'medium',
+          reporterId: 'user',
+          reporterKind: 'user',
+        });
+        bus.emit({
+          type: 'ticket.created',
+          companyId,
+          actorId: 'user',
+          actorKind: 'user',
+          payload: { ticketId },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      await write('before');
+      saved = { ...OLLAMA, enabled: false } as Partial<ProviderConfig>;
+      await write('meanwhile');
+      saved = OLLAMA as Partial<ProviderConfig>;
+      await write('since');
+      expect(await problem()).toBeNull();
+      expect(titles()).toEqual(['before', 'since']);
+
+      await ask('rag.rebuildAll');
+      expect(titles()).toEqual(['before', 'meanwhile', 'since']);
     });
 
     it('stops no chat: the employee answers with what its words alone find', async () => {

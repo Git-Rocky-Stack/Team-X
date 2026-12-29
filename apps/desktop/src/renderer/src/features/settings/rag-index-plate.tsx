@@ -59,7 +59,7 @@ export function RagIndexPlate() {
                   hint={
                     rebuildIndex.data
                       ? rebuildOutcome(rebuildIndex.data)
-                      : 'Reads every source again. Search keeps using the old passages until the new ones are in.'
+                      : 'Reads every source again, also what was written while the provider was off. Search keeps using the old passages until the new ones are in.'
                   }
                 >
                   <Button

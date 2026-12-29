@@ -774,9 +774,9 @@ describe('privacy-tier enforcement', () => {
         maxTier = 'proprietary-cloud';
         const adapter = await build('openai', withGetter);
         const switchedOff =
-          'OpenAI is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X.';
+          'OpenAI is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X. Either way, then press Rebuild to add what was written in between.';
         const missing =
-          'The provider "openai" is not in Settings, Providers, so nothing is looked up by meaning. Choose another provider as Embedding provider in Settings, Providers, under Retrieval. If you add this one again, switch it on and choose it there too. Then restart Team-X.';
+          'The provider "openai" is not in Settings, Providers, so nothing is looked up by meaning. Choose another provider as Embedding provider in Settings, Providers, under Retrieval. If you add this one again, switch it on and choose it there too. Then restart Team-X, and press Rebuild to add what is missing.';
 
         providers.set({ ...OPENAI_ROW, enabled: false });
         await expect(adapter.embed(['a'])).rejects.toThrow(

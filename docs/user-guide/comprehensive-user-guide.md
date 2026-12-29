@@ -3920,7 +3920,7 @@ Open **Settings → App → Performance**:
 
 **It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not, and also of a `.env` file. Your privacy limit applies to the embedding provider too.
 
-**Restart Team-X after you choose another embedding provider or model, or change the key of the one you have.** The search index takes those when Team-X starts, and uses the old ones until then. When you switch that provider off or remove it, it gets no more texts from then on. Chats go on: tickets, goals, projects and file names are still matched by their words, but nothing is looked up by meaning.
+**Restart Team-X after you choose another embedding provider or model, or change the key of the one you have.** The search index takes those when Team-X starts, and uses the old ones until then. When you switch that provider off or remove it, it gets no more texts from then on. Chats go on: tickets, goals, projects and file names are still matched by their words, but nothing is looked up by meaning. What is written in that time stays out of the index: once you use a provider again, press **Rebuild** in **Settings → Providers**, under **Search index**, to add it.
 
 **Settings → Providers → Retrieval:**
 - **Add context to prompts**: Turns retrieval on or off, after a restart

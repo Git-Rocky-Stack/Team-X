@@ -285,7 +285,7 @@ describe('the provider that was chosen for Retrieval', () => {
   const build = (provider: string) =>
     buildEmbedAdapter({ ...deps(), provider, model: 'nomic-embed-text', dimension: 3 });
   const CHOOSE = 'choose another provider as Embedding provider in Settings, Providers, under';
-  const RESTART = 'Retrieval. Then restart Team-X.';
+  const RESTART = 'Retrieval. Then restart Team-X, and press Rebuild to add what is missing.';
 
   it.each([
     [
@@ -296,7 +296,7 @@ describe('the provider that was chosen for Retrieval', () => {
     [
       'groq',
       () => undefined,
-      `The provider "groq" is not in Settings, Providers, so nothing is looked up. Choose another provider as Embedding provider in Settings, Providers, under Retrieval. If you add this one again, switch it on and choose it there too. Then restart Team-X.`,
+      `The provider "groq" is not in Settings, Providers, so nothing is looked up. Choose another provider as Embedding provider in Settings, Providers, under Retrieval. If you add this one again, switch it on and choose it there too. Then restart Team-X, and press Rebuild to add what is missing.`,
     ],
     [
       'office',

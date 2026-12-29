@@ -197,9 +197,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrong and where to change it. This holds for chats, tickets, meetings and their
   minutes, the planner, the Copilot, Enhanced AI and the palette, and for the search index:
   when you switch off or remove its provider, no more texts go there. Chats go on, with
-  the tickets, goals, projects and file names that match by their words. **Restart
-  Team-X** after you choose another embedding provider or model, or change the key of the
-  one you have. Until then the index uses the old ones.
+  the tickets, goals, projects and file names that match by their words. Once you use one
+  again, press **Rebuild** under **Search index** in **Settings > Providers** to add what
+  was written in between. **Restart Team-X** after you choose another embedding provider or
+  model, or change the key of the one you have. Until then the index uses the old ones.
   **If employees stop after the update,** the message names what to switch on or
   choose. A provider that you remove and add again has to be chosen again. Where
   nobody chose a provider, Team-X still takes Anthropic when it is set up, and

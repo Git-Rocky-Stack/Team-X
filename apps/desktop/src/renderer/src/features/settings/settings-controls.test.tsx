@@ -237,6 +237,14 @@ describe('the search index', () => {
     },
   );
 
+  it('says beside Rebuild, and where the provider is chosen, what a time without one leaves out', async () => {
+    renderSection(<RagSection />);
+    expect(
+      await screen.findByText(/also what was written while the provider was off/),
+    ).toBeVisible();
+    expect(await screen.findByText(/Press Rebuild below once you use one again/)).toBeVisible();
+  });
+
   it('deletes only after a second press, and reports what it did', async () => {
     renderSection(<RagSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));

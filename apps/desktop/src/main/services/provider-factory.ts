@@ -518,16 +518,20 @@ export interface EmbedProvidersReader {
 const FOR_RETRIEVAL: ChosenPlace = {
   chosenAt: 'as Embedding provider in Settings, Providers, under Retrieval',
   outcome: 'nothing is looked up',
-  afterwards: 'Then restart Team-X.',
+  afterwards: 'Then restart Team-X, and press Rebuild to add what is missing.',
 };
 
 /** Once Team-X runs, tickets, goals, projects and file names are still matched by their words. */
 const GONE_SINCE: ChosenPlace = { ...FOR_RETRIEVAL, outcome: 'nothing is looked up by meaning' };
 
-/** What was on at the start needs no restart when it is switched on again. */
+/**
+ * What was on at the start needs no restart when it is switched on again. What was written
+ * meanwhile went to nobody, and only Rebuild reads it.
+ */
 const OFF_SINCE: ChosenPlace = {
   ...GONE_SINCE,
-  afterwards: 'After you choose another one, restart Team-X.',
+  afterwards:
+    'After you choose another one, restart Team-X. Either way, then press Rebuild to add what was written in between.',
 };
 
 /** An adapter that knows its provider and the privacy limit as they are now. */

@@ -381,7 +381,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not, and also of a .env file. Restart Team-X also after you choose another one: until then the old one still gets them. When you switch that one off or remove it, it gets nothing more.',
+        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not, and also of a .env file. Restart Team-X also after you choose another one: until then the old one still gets them. When you switch that one off or remove it, it gets nothing more. Once you use one again, press Rebuild in Settings, Providers, under Search index: it adds what was written in between.',
       },
       {
         kind: 'paragraph',
