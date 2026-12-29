@@ -1,3 +1,4 @@
+import { notesAsText } from './release-notes.js';
 import { SettingRow, SettingRows } from './setting-row.js';
 
 import { Lamp, Plate } from '@/components/console/index.js';
@@ -71,7 +72,7 @@ export function UpdaterSection() {
       </SettingRows>
       {result?.status === 'available' && result.releaseNotes ? (
         <p className="tray max-h-48 overflow-y-auto whitespace-pre-line px-4 py-3 text-body-sm">
-          {result.releaseNotes}
+          {notesAsText(result.releaseNotes)}
         </p>
       ) : null}
       <FormError error={checkError ?? installError} />

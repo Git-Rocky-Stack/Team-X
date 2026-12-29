@@ -4,22 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * Map-backed in-memory stand-in for the OS keychain. Same pattern as
  * `secrets.test.ts` — the real keytar module is a native binding and must
  * never be loaded under Vitest. Entries are keyed as `${service}:${account}`.
- *
- * The mock factory exposes top-level named functions (NOT a `{ default: ... }`
- * wrapper) because production `secrets.ts` uses `import * as keytar from
- * 'keytar'`, which means the module namespace IS the factory return value.
  */
 const keytarStore = new Map<string, string>();
 
-vi.mock('keytar', () => ({
-  getPassword: async (service: string, account: string): Promise<string | null> =>
-    keytarStore.get(`${service}:${account}`) ?? null,
-  setPassword: async (service: string, account: string, password: string): Promise<void> => {
-    keytarStore.set(`${service}:${account}`, password);
-  },
-  deletePassword: async (service: string, account: string): Promise<boolean> =>
-    keytarStore.delete(`${service}:${account}`),
-}));
+vi.mock('keytar', () => {
+  const keytar = {
+    getPassword: async (service: string, account: string): Promise<string | null> =>
+      keytarStore.get(`${service}:${account}`) ?? null,
+    setPassword: async (service: string, account: string, password: string): Promise<void> => {
+      keytarStore.set(`${service}:${account}`, password);
+    },
+    deletePassword: async (service: string, account: string): Promise<boolean> =>
+      keytarStore.delete(`${service}:${account}`),
+  };
+  return { default: keytar, getPassword: keytar.getPassword };
+});
 
 import { providers as providersTable } from '../db/schema.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';

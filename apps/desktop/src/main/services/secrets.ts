@@ -1,10 +1,9 @@
-// Canonical namespace import for CJS modules whose `.d.ts` declares only
-// named exports (`export declare function ...`). keytar has no `default`
-// export in its types, so `import keytar from 'keytar'` would compile only
-// under `esModuleInterop` + `allowSyntheticDefaultImports` — a fragile
-// implicit dependency on tsconfig flags. The namespace form is stable under
-// every sane tsconfig and matches how the types are actually declared.
-import * as keytar from 'keytar';
+// The default import, on purpose. keytar is CommonJS, and Node finds only its
+// first function, `getPassword`, by name. With `import * as keytar`,
+// `setPassword` and `deletePassword` were undefined in the running app: no key
+// could be saved or deleted through v3.6.0. keytar's types list all of them,
+// so the type check does not catch it. `secrets.test.ts` does.
+import keytar from 'keytar';
 
 /**
  * Service name under which all Team-X secrets are stored in the OS keychain.

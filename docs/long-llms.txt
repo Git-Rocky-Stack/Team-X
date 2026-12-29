@@ -759,7 +759,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 - Local GGUF groundwork (the v3.3.0 scope) shipped inside this release as backend-only infrastructure
 
 **v3.2.1** (2026-05-12)
-- Release-engineering patch: differential auto-update path validated
+- Release-engineering patch: the files that updating needs on Windows and Linux are part of each release (updating from inside the app did not work yet)
 - Canonical 14-asset release shape (installers, blockmaps, updater manifests, SHA256SUMS)
 
 **v3.2.0** (2026-05-11)
