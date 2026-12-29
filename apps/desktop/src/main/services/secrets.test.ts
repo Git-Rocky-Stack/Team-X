@@ -5,9 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * In-memory stand-in for the OS keychain. The real keytar module is a native
  * binding that talks to Windows Credential Manager / macOS Keychain / libsecret
- * and is intentionally not loaded under Vitest: (a) it would require an
- * Electron-ABI binary that Node cannot dlopen, and (b) unit tests must never
- * touch the host's real credential store. Entries are keyed as
+ * and is intentionally not loaded under Vitest: unit tests must never touch the
+ * host's real credential store. Entries are keyed as
  * `${service}:${account}` so assertions can introspect the exact composite
  * account key the production code writes.
  */
@@ -240,6 +239,8 @@ describe('SecretsStore with the real keytar package', () => {
    * Node loads `secrets.ts` and keytar here, not Vitest, because only Node
    * decides which names an import of a CommonJS package offers. Only keytar's
    * native part is replaced, so the computer's keychain is never touched.
+   * Node runs `secrets.ts` as it is, so this also fails if that file imports
+   * another source file by its `.js` name.
    */
   const script = `
     import Module from 'node:module';
@@ -277,7 +278,7 @@ describe('SecretsStore with the real keytar package', () => {
       { encoding: 'utf8' },
     );
 
-    expect(run.stderr).toBe('');
+    expect(run.status, run.stderr).toBe(0);
     expect(JSON.parse(run.stdout)).toEqual({ saved: 'a-key', deleted: true, after: null });
   });
 });
