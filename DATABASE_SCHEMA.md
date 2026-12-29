@@ -1,6 +1,6 @@
 # Team-X Database Schema
 
-**Version:** 3.6.0 (released 2026-12-27)  
+**Version:** 3.7.0 (released 2026-12-29)  
 **Engine:** SQLite (WAL mode)  
 **ORM:** Drizzle ORM  
 **Migrations:** `apps/desktop/src/main/db/migrations/`
@@ -1089,4 +1089,4 @@ Knowledge-graph relationships.
 
 ---
 
-*Last updated: 2026-12-28*
+*Last updated: 2026-12-29*

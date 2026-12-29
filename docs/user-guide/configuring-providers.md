@@ -60,7 +60,7 @@ Whoever was set to it stops until you choose another provider for them. If you a
 
 ## When a provider you chose cannot be used
 
-> **New after v3.6.0.** Up to v3.6.0, Team-X took another provider that was set up when the chosen one was missing, switched off or without a key. So work could go to a company that nobody had chosen.
+> **New in v3.7.0.** Up to v3.6.0, Team-X took another provider that was set up when the chosen one was missing, switched off or without a key. So work could go to a company that nobody had chosen.
 
 A provider that is missing, switched off, without a key, without an address, or above your privacy limit stops the work. Nothing is sent, and the message names the provider, says what is wrong, and says where to change it. This is so wherever you can choose one:
 
@@ -102,7 +102,7 @@ The tier is enforced at call time for everything that reaches a model (employee 
 
 Ollama also offers models that [run on its own servers](https://docs.ollama.com/cloud), such as `gpt-oss:120b-cloud`. What you send to one leaves your network. In Team-X they all count as **Open-Source Cloud**, although Ollama itself is a Local provider. Team-X does not check whether such a model has an open license.
 
-> **New after v3.6.0.** v3.5.0 and v3.6.0 check only the provider, so they send work to these models under Local Only. With those versions, choose models without `cloud` in the name, or [switch the cloud off in Ollama](https://docs.ollama.com/faq).
+> **New in v3.7.0.** v3.5.0 and v3.6.0 check only the provider, so they send work to these models under Local Only. With those versions, choose models without `cloud` in the name, or [switch the cloud off in Ollama](https://docs.ollama.com/faq).
 
 Under **Local Only**, a request to a cloud model is refused before it leaves Team-X, and the message says what to do. Team-X recognises these models in three ways:
 
@@ -116,7 +116,7 @@ In **Settings > Providers**, the model list of Ollama marks them as **blocked**.
 
 ### Lowering the limit while work is running
 
-Team-X checks every request against the limit of that moment, also the later requests of a turn with tools. So a lower limit stops a turn at its next request. If an employee had already used tools in that turn, the message names them, because what they did stays. This is new after v3.6.0, which checks a chat or a ticket only when a turn begins.
+Team-X checks every request against the limit of that moment, also the later requests of a turn with tools. So a lower limit stops a turn at its next request. If an employee had already used tools in that turn, the message names them, because what they did stays. This is new in v3.7.0: v3.6.0 checks a chat or a ticket only when a turn begins.
 
 A request that is already sent, and an external runtime that is already running, cannot be called back.
 

@@ -23,17 +23,17 @@ https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 
 ## What's new
 
-**v3.6.0** is a new interface, with permissions that hold.
+**v3.7.0** makes the limits you set hold, and repairs API keys, updates, and the Mac app.
 
-- **Solid State.** Every screen is rebuilt as one instrument: brushed metal for controls, dark glass for what the app reports, amber glass for what you set. Two finishes, black and silver.
-- **Every permission you set applies**, to MCP servers and to Team-X's own files, shell, git, document and web tools. A refusal says why.
-- **You decide whether the CEO may run shell commands.** On by default, one switch to turn it off.
-- **A rejected review reopens its ticket**, with the same employee.
-- **Nothing you write gets lost.** A message sent while someone is still writing is stored at once and answered next, also after a restart. What you stop or cancel does not start later.
-- **Current models work**, a reply that breaks off is reported, and Stop also stops the provider.
-- **Safe restores and honest costs.** A restore is checked before it replaces anything, and failed or stopped runs count against budgets.
+- **API keys can be saved again, and "Check for updates" works.** Both failed in v3.6.0. Older versions cannot fetch this one: download it by hand once.
+- **macOS no longer calls the app damaged.** It still stops the first start, and you can allow it in System Settings.
+- **Work goes only to the provider you chose.** When it is missing, off or without a key, the work stops and the message says why. If you chose none, Team-X takes Anthropic when that is on and has a key, and otherwise Ollama.
+- **Local Only refuses the models that run on Ollama's servers**, and a lower limit stops a turn at its next request.
+- **A new workspace starts on Safe**, and a new MCP server waits until you switch it on, unless **New extensions** is set to **Autonomous**.
+- **Employees get the files attached to their ticket.** The names, and the text of the last four text files (about 1,200 tokens together), go to their provider or runtime.
+- **The command palette sends nothing while you type.** `Enter` sends the command to be read, and `Enter` again runs it.
 
-Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.6.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.6.0)**.
+Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.7.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.7.0)**.
 
 ---
 
@@ -377,7 +377,7 @@ Team-X is built with a privacy-first posture:
 - **Local-first by default.** Runs entirely on local models (Ollama) with no cloud dependency.
 - **Zero phone-home.** No analytics, no telemetry, no crash reporting, no auto-update checks.
 - **OS keychain for secrets.** API keys are stored in the system keychain via keytar, never in plaintext config files.
-- **Enforced privacy tiers.** Choose which provider tiers (local, open-source cloud, proprietary cloud) may be used. Every model call and external runtime is checked; a provider above the tier is refused with a reason, never silently swapped. After v3.6.0, Local Only also refuses the models that Ollama runs on its own servers, such as `gpt-oss:120b-cloud`; v3.6.0 does not.
+- **Enforced privacy tiers.** Choose which provider tiers (local, open-source cloud, proprietary cloud) may be used. Every model call and external runtime is checked; a provider you chose that is above the tier is refused with a reason, never silently swapped. From v3.7.0 on, Local Only also refuses the models that Ollama runs on its own servers, such as `gpt-oss:120b-cloud`.
 - **Your data stays yours.** All data lives in a local SQLite database and filesystem vault on your machine.
 
 ---

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-29
+
+The limits you set hold: which provider gets the work, what may leave this
+computer, and what an extension may do. API keys can be saved again, updates can
+be found, and macOS no longer calls the app damaged.
+
 ### Changed
 
 - **A new workspace starts on the Safe permission level**, also the one that Team-X makes
@@ -77,8 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now, unlit, also for work from before this update. The last step of a command says so
   too, where it said **Error** in red, and its record says whether you stopped it or
   Team-X was closed. The search for improvements no longer counts stopped work: two
-  stopped turns could open a ticket about repeated failures. A program that ran out of
-  time still counts, also when you stopped other work in the same thread.
+  stopped turns could open a ticket about repeated failures. An external runtime that ran
+  out of time still counts, also when you stopped other work in the same thread.
 - **A crash is not taken for a stop.** When a provider or an external runtime broke off
   with a word like "aborted" or "canceled", the work counted as stopped by you, and the
   reason was lost. The same happened to an external runtime whose time ran out. Now work

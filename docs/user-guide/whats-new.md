@@ -2,22 +2,25 @@
 
 Release notes for Team-X, newest first. The full technical record, including every internal fix, is in the [Changelog](../../CHANGELOG.md).
 
-- [Not released yet](#not-released-yet)
+- [v3.7.0 (2026-12-29)](#v370-2026-12-29)
 - [v3.6.0 (2026-12-27)](#v360-2026-12-27)
 - [v3.5.0 (2026-10-08)](#v350-2026-10-08)
 - [v3.4.0 (2026-07-11)](#v340-2026-07-11)
 
 ---
 
-## Not released yet
+## v3.7.0 (2026-12-29)
 
-These changes are in the source code. No release has them yet.
+> Download the installers from the [v3.7.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.7.0). **Older versions cannot fetch it:** their **Check for updates** always ends in an error. Install this one by hand, over the old one. Your workspaces and settings stay.
 
+- **API keys can be saved again.** Saving a key in Settings, or while importing a workspace, failed with "Keytar.setPassword is not a function". Deleting failed too, so a provider that you removed left its key in the keychain of your system. Delete such a key there yourself, under the name `team-x`.
+- **"Check for updates" works.** It ended in an error every time. From this version on, **Settings → App → Updates** finds new versions, and shows their notes as text. Team-X looks only when you press the button.
+- **macOS no longer calls Team-X damaged.** On Apple Silicon it offered only the Trash. macOS still stops the first start, because the app has no Apple certificate, and now you can allow it. [How to open it](./troubleshooting.md#macos-does-not-open-team-x).
 - **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now such a request is refused before it leaves Team-X, also when your Ollama server has the model under another name, and the message says what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models), and [what Local Only cannot see](./configuring-providers.md#what-local-only-cannot-see).
 - **Only Ollama and OpenAI-compatible providers can be Local.** Any other provider that you added as Local now counts as what it is, a cloud provider. So **Local Only** stops its work, and what it costs from now on counts against your budgets. If it was a server of your own, add it again as **OpenAI-compatible**.
-- **A new workspace starts on Safe.** Employees may read Documents, but nobody writes files or has the shell or git, not even the CEO, and most tools of MCP servers stay closed. Choose **Standard** or **Advanced** in **Settings → Extensions** when the work needs more. Workspaces you already have do not change.
+- **A new workspace starts on Safe.** Employees may read Documents, but with Team-X's own tools nobody writes files or has the shell or git, not even the CEO, unless you approve that for an extension. Most tools of MCP servers stay closed. An external runtime, such as Claude Code, is not held to this level. Choose **Standard** or **Advanced** in **Settings → Extensions** when the work needs more. Workspaces you already have are not put on Safe: they keep their level, or have none.
 - **Some workspaces open up again.** A permission you approved for an extension no longer closes all other tools and folders to everyone. If you relied on that, choose **Safe** or **Standard**, or allow folders by name, in **Settings → Extensions**. It also counts only while the extension is on. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
-- **Work goes only to the provider you chose.** When the provider of an employee or of the workspace is missing, off, without a key or above your privacy limit, the work stops and the message says what to change. Until now Team-X took another provider without a word. The search index stops at once too when you switch off or remove its provider. Once you use one again, press **Rebuild** under **Search index** to add what was written in between. After you choose another embedding provider or model, restart Team-X. A runtime that is off stops the work too.
+- **Work goes only to the provider you chose.** When the provider of an employee or of the workspace is missing, off or without a key, the work stops and the message says what to change. Until now Team-X took another provider without a word. One above your privacy limit is refused, as before. If you chose none, Team-X takes Anthropic when that is on and has a key, and otherwise Ollama. The search index stops at once too when you switch off or remove its provider. Once you use one again, press **Rebuild** under **Search index** to add what was written in between. After you choose another embedding provider or model, restart Team-X. An external runtime that is off stops the work too. A **Built-in** one that is off leaves the employee their own provider.
 - **A new MCP server waits until you switch it on**, unless **New extensions** is set to **Autonomous**. Servers you already have stay as they are.
 - **A skill that waits for review is off.** Until now its text was in use while it waited. The update switches a skill off when it waited while not every permission it asks for was approved, when Team-X never asked you about one that goes beyond reading files and searching the vault (not while the mode is **Autonomous**: such a skill stays on, also when you choose another mode later, so switch it off yourself), and when it came with a workspace that v3.5.0 or an earlier version imported. Look for **Needs review** in **Settings → Extensions**.
 - **A lower privacy limit stops a turn at its next request.** v3.6.0 checks a chat or a ticket only when a turn begins. What is already sent, or already running, cannot be called back.
@@ -26,9 +29,9 @@ These changes are in the source code. No release has them yet.
 - **A long command no longer ends the turn after 45 seconds.** That limit is for a provider that sends nothing, and it now rests while a tool works. A whole turn still has two minutes, and when that runs out during a command, the reply says so.
 - **The Team list shows Error and Blocked.** The guide promised both lamps, but only Working was ever lit. **Error** comes on when a turn fails and goes when that employee's next turn starts. **Blocked** is on while one of their tickets is blocked. The Floor, Mission Control and the conversation show the same.
 - **Stopped work says Stopped.** Mission Control, the timeline, the audit log and the command window called it Failed, with a red lamp. The record of a stopped run is still there.
-- **On a Mac, an update leads to its download page.** **Install and restart** could only end in an error there. Now **Settings → App → Updates** opens the page of the new version and says how to put it in place of the old one.
+- **On a Mac, an update leads to its download page.** Team-X cannot install an update by itself there. **Settings → App → Updates** opens the page of the new version and says how to put it in place of the old one.
 - **The Copilot has its name in past work.** Conversations, the timeline, the audit log and Telemetry called it "Former employee" or showed an internal id.
-- **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. `.log` files count as text, so remove what must not be sent. Of a `.env` file only the name is sent, unless Retrieval is set up. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
+- **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. Long texts are cut, and of PDF, Word, Excel and images only the name is sent. `.log` files count as text, so remove what must not be sent. Of a `.env` file only the name is sent, unless Retrieval is set up. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 - **Reminders appear.** At its time, a reminder of a schedule entry shows in your Queue. The Queue shows reminders of the workspace that is open.
 - **The priority of a ticket can be changed** in the open ticket, and the audit log records the old and the new one.
 - **The command palette keeps the priority and the description of a new ticket.** "File a P0 bug" makes a critical ticket. Until now both were dropped. A new project and a new goal keep their description too.
@@ -37,7 +40,7 @@ These changes are in the source code. No release has them yet.
 - **A run of the Copilot can be stopped in Chat**, also after the palette is closed, and also a question from the Copilot drawer.
 - **A budget says when it cannot count everything.** Work without a known price still cannot reach a cap, but the budget no longer calls itself within budget. An external runtime can report its cost, which then counts.
 
-If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
+If you stay on v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
 
 ---
 
