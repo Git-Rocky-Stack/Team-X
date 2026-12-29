@@ -36,6 +36,18 @@ describe('UpdaterSection', () => {
     expect(await screen.findByText('Up to date')).toBeVisible();
   });
 
+  it('shows the notes as text, not as the HTML GitHub sends', async () => {
+    check.mockResolvedValue({
+      status: 'available',
+      version: '2.0.0',
+      releaseNotes: '<h2>Fixed</h2>\n<ul>\n<li><strong>Keys</strong> are saved.</li>\n</ul>',
+    });
+    renderSection();
+    press('Check for updates');
+    const notes = await screen.findByText(/Keys are saved/);
+    expect(notes.textContent).toBe('Fixed\n\n- Keys are saved.');
+  });
+
   it('installs the version it found, and stays put while restarting', async () => {
     renderSection();
     press('Check for updates');

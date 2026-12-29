@@ -36,6 +36,18 @@ export interface UpdaterServiceDeps {
 }
 
 /**
+ * The default import, on purpose. electron-updater is CommonJS, and Node does
+ * not find its `autoUpdater` by name. With `const { autoUpdater } = await
+ * import(...)` it was undefined in the running app, so every check ended in an
+ * error, through v3.6.0. The package's types do list it by name, so the type
+ * check does not catch it. `updater-check.test.ts` does.
+ */
+async function loadAutoUpdater() {
+  const { default: electronUpdater } = await import('electron-updater');
+  return electronUpdater.autoUpdater;
+}
+
+/**
  * Create a stub updater for dev/test — never hits the network.
  */
 function createNoopUpdater(): UpdaterService {
@@ -61,7 +73,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   async function ensureAutoUpdater() {
     if (autoUpdaterReady) return;
     try {
-      const { autoUpdater } = await import('electron-updater');
+      const autoUpdater = await loadAutoUpdater();
       // Never auto-download or auto-install — user-triggered only.
       autoUpdater.autoDownload = false;
       autoUpdater.autoInstallOnAppQuit = false;
@@ -77,10 +89,17 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     async checkForUpdate(): Promise<UpdateCheckResult> {
       try {
         await ensureAutoUpdater();
-        const { autoUpdater } = await import('electron-updater');
+        const autoUpdater = await loadAutoUpdater();
 
         const result = await autoUpdater.checkForUpdates();
-        if (!result?.isUpdateAvailable) return { status: 'not-available' };
+        if (!result) {
+          return {
+            status: 'error',
+            error:
+              'This copy of Team-X cannot look for updates. Download the newest version by hand.',
+          };
+        }
+        if (!result.isUpdateAvailable) return { status: 'not-available' };
 
         const info = result.updateInfo;
         const releaseNotes =
@@ -106,7 +125,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     async downloadAndInstall(): Promise<UpdateInstallResult> {
       try {
         await ensureAutoUpdater();
-        const { autoUpdater } = await import('electron-updater');
+        const autoUpdater = await loadAutoUpdater();
 
         // Download the update
         await autoUpdater.downloadUpdate();

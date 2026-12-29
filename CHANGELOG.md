@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **API keys can be saved again.** Saving a provider's API key in Settings
+  failed with "Keytar.setPassword is not a function". A key typed in while
+  importing a workspace package was not saved either, and in development a key
+  in a `.env` file stopped the app from starting. Only keys that were already
+  in the system keychain worked. Deleting failed too, so a removed provider
+  left its key in the keychain. Team-X does not look for such leftovers: delete
+  them there yourself, under the name `team-x`.
+- **"Check for updates" works.** It ended in an error every time: the faulty
+  line is in every release since 1.0.0. So no older version can fetch this one:
+  download it by hand once. On a Mac, "Install and restart" still ends in an error: download
+  the disk image of the new version there.
+- **The notes of a new version are readable.** GitHub sends them as HTML, and
+  the Updates panel would have shown the raw code.
+- **"Up to date" only appears after a check.** A copy that cannot look for
+  updates, such as an unpacked AppImage, would have shown it too. It now says to
+  download the newest version by hand.
+
 ## [3.6.0] - 2026-12-27
 
 The interface is rebuilt as Solid State, and permissions, budgets, backups and
@@ -1740,6 +1759,11 @@ the v3.2.0 ship surfaced four latent bugs in `release.yml` and
 masking. Three are closed here; the fourth (`mac.identity: null`
 removal) is still gated on Apple Developer enrollment landing
 externally.
+
+(Corrected 2026-12-28: updating from inside the app did not work in this
+release, although this entry says so below and under "Added". The files for
+Windows and Linux were in place, but the app could not load the updater, and **Check for Updates** ended
+in an error.)
 
 The single user-visible effect is that **auto-update now works**.
 v3.2.0 users who click "Check for Updates" in Settings will see v3.2.1
