@@ -244,6 +244,73 @@ describe('agent improvement service', () => {
     ]);
   });
 
+  describe('the end of a program, in a thread where someone also stopped work', () => {
+    const STOPPED = { error: 'Run canceled by user' };
+    const TIMED_OUT = { error: 'provider stream timed out' };
+    /** One line of the log. Later lines have a higher `at`. */
+    const line = (at: number, eventType: string, payload: Record<string, unknown>) =>
+      makeEvent({
+        id: `event-${at}`,
+        eventType,
+        createdAt: NOW - 10_000 + at,
+        payloadJson: JSON.stringify({ employeeId: 'iris', threadId: 'thread-1', ...payload }),
+      });
+    /** v3.6.0 wrote `ended` for a stop and for time that ran out. */
+    const end = (at: number, payload: Record<string, unknown> = {}) =>
+      line(at, 'runtime.execution.failed', { status: 'ended', message: 'Aborted', ...payload });
+    const failed = (at: number, payload: Record<string, unknown>) =>
+      line(at, 'work.failed', payload);
+    /** How many ends of programs count as a failure. The log comes newest first. */
+    const counted = (...events: FakeEventRow[]) =>
+      createFixture({ events: [...events].reverse() })
+        .service.run({ companyId: COMPANY_ID })
+        .recommendations.find(({ signalKind }) => signalKind === 'runtime_failures')?.sourceCount ??
+      0;
+
+    it.each([
+      ['a stop', 0, [end(1), failed(2, STOPPED)]],
+      ['a stop in the same millisecond', 0, [end(1), failed(1, STOPPED)]],
+      [
+        'a stop that names the same run',
+        0,
+        [end(1, { runId: 'a' }), failed(2, { ...STOPPED, runId: 'a' })],
+      ],
+      [
+        'time that ran out, and a later stop',
+        1,
+        [end(1), failed(2, TIMED_OUT), end(3), failed(4, STOPPED)],
+      ],
+      [
+        'time that ran out, another provider that answered, and a later stop',
+        1,
+        [end(1), line(2, 'work.completed', {}), failed(3, STOPPED)],
+      ],
+      [
+        'an end without a last word, and a stop of the next turn',
+        1,
+        [end(1), line(2, 'work.started', {}), failed(3, STOPPED)],
+      ],
+      ['an earlier stop', 1, [failed(1, STOPPED), end(2)]],
+      [
+        'a stop that names another run',
+        1,
+        [end(1, { runId: 'a' }), failed(2, { ...STOPPED, runId: 'b' })],
+      ],
+      [
+        'a stop of someone else in the thread',
+        1,
+        [end(1), failed(2, { ...STOPPED, employeeId: 'theo' })],
+      ],
+      [
+        'a stop, and neither names a thread',
+        1,
+        [end(1, { threadId: null }), failed(2, { ...STOPPED, threadId: null })],
+      ],
+    ])('after %s, %i count', (_what, expected, events) => {
+      expect(counted(...events)).toBe(expected);
+    });
+  });
+
   it('does not duplicate an open improvement ticket for the same signal', () => {
     const existing = makeTicket({
       id: 'existing-improvement',

@@ -42,8 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them there yourself, under the name `team-x`.
 - **"Check for updates" works.** It ended in an error every time: the faulty
   line is in every release since 1.0.0. So no older version can fetch this one:
-  download it by hand once. On a Mac, "Install and restart" still ends in an error: download
-  the disk image of the new version there.
+  download it by hand once.
 - **The notes of a new version are readable.** GitHub sends them as HTML, and
   the Updates panel would have shown the raw code.
 - **"Up to date" only appears after a check.** A copy that cannot look for
@@ -70,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now, unlit, also for work from before this update. The last step of a command says so
   too, where it said **Error** in red, and its record says whether you stopped it or
   Team-X was closed. The search for improvements no longer counts stopped work: two
-  stopped turns could open a ticket about repeated failures.
+  stopped turns could open a ticket about repeated failures. A program that ran out of
+  time still counts, also when you stopped other work in the same thread.
 - **A crash is not taken for a stop.** When a provider or an external runtime broke off
   with a word like "aborted" or "canceled", the work counted as stopped by you, and the
   reason was lost. The same happened to an external runtime whose time ran out. Now work

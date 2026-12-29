@@ -348,21 +348,41 @@ function isSelfCausedEvent(event: EventRowLike, scope: ImprovementScope): boolea
   return false;
 }
 
+/** The events that begin or end a turn of an employee. */
+const TURN_EVENTS = new Set(['work.started', 'work.completed', 'work.failed']);
+
 /**
  * Leaves out work that someone stopped, and the end of the program that did it:
  * neither is a failure. The log of v3.6.0 and before also says `ended` for a
- * program whose turn ran out of time, and that still counts, so the program's
- * own event does not decide it.
+ * program whose turn ran out of time, and that still counts. So the program's own
+ * event does not decide it, but what came next for its employee in its thread:
+ * only a stop, and not one of another run. In doubt, the end counts.
  */
 function withoutStoppedWork(events: EventRowLike[]): EventRowLike[] {
   const isStop = (event: EventRowLike) =>
     event.eventType === 'work.failed' && wasWorkStopped(payloadOf(event));
-  const stoppedThreads = new Set(events.filter(isStop).map((event) => payloadOf(event).threadId));
-  return events.filter((event) => {
-    if (event.eventType !== 'runtime.execution.failed') return !isStop(event);
-    const { status, threadId } = payloadOf(event);
-    return status !== 'ended' || !stoppedThreads.has(threadId);
-  });
+  const turns = events
+    .filter(({ eventType }) => TURN_EVENTS.has(eventType))
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((event) => ({ event, payload: payloadOf(event) }));
+
+  const wasEndedByStop = (program: EventRowLike) => {
+    const { status, threadId, employeeId, runId } = payloadOf(program);
+    if (status !== 'ended' || typeof threadId !== 'string') return false;
+    const next = turns.find(
+      ({ event, payload }) =>
+        event.createdAt >= program.createdAt &&
+        payload.threadId === threadId &&
+        payload.employeeId === employeeId,
+    );
+    if (!next || !isStop(next.event)) return false;
+    // A stop of v3.6.0 and before names no run.
+    return next.payload.runId === undefined || next.payload.runId === runId;
+  };
+
+  return events.filter((event) =>
+    event.eventType === 'runtime.execution.failed' ? !wasEndedByStop(event) : !isStop(event),
+  );
 }
 
 function priorityFor(signalKind: AgentImprovementSignalKind, sourceCount: number): TicketPriority {

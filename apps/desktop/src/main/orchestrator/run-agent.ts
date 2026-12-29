@@ -623,6 +623,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         threadId: input.threadId,
         employeeId: input.employeeId,
         messageId,
+        runId,
         error: message,
         ...(status === 'cancelled' ? { stopped: true } : {}),
       },

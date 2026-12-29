@@ -251,6 +251,9 @@ export function guardedFetch(readUse: () => ModelUse, apiKey?: string): typeof f
         const signal = init?.signal ?? undefined;
         const location = await locateModel({ provider, model, apiKey, signal });
         if (location.at !== 'server') throw notHere(use, location);
+        // That answer can take a while, and Settings may have changed since. Nothing may wait
+        // between this check and the request.
+        assertTierAllows(readUse());
       }
       return await fetchWithoutRedirects(input, init);
     } catch (err) {

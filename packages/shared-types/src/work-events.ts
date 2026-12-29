@@ -32,6 +32,8 @@ export interface WorkFailedPayload {
   threadId: string;
   employeeId: string;
   messageId: string;
+  /** The run that ended. A turn that was refused before it started has none, nor has the log of v3.6.0 and before. */
+  runId?: string;
   error: string;
   /** Someone stopped the turn, or the app closed. Nothing went wrong. */
   stopped?: true;

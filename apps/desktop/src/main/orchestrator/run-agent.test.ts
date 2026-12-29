@@ -1354,7 +1354,11 @@ describe('runAgent', () => {
       );
       await expect(turn).rejects.toThrow();
       expect(lastRun()).toMatchObject({ status: 'cancelled', error: 'Run canceled by user' });
-      expect(f.seen.at(-1)).toMatchObject({ type: 'work.failed', payload: { stopped: true } });
+      expect(f.seen.at(-1)).toMatchObject({
+        type: 'work.failed',
+        payload: { stopped: true, runId: lastRun()?.id },
+      });
+      expect(lastRun()?.id).toEqual(expect.any(String));
     }, 2_000);
 
     it('tries again when the provider hangs up before it answers', async () => {

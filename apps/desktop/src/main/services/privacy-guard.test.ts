@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { ChosenProviderUnusableError } from './chosen-provider.js';
 import { PrivacyTierViolationError } from './privacy-guard.js';
 import { buildEmbedAdapter, createProviderFactory } from './provider-factory.js';
 import type { ProvidersService } from './providers.js';
@@ -338,6 +339,43 @@ describe('a limit that is lowered while a turn runs', () => {
     told(await adapter.embed([SECRET]).catch((error) => error));
     expect(sent).toHaveLength(1);
   });
+
+  it.each([
+    ['switched off', (row: ProviderConfig) => ({ ...row, enabled: false })],
+    ['removed', () => null],
+    ['kept', (row: ProviderConfig) => row],
+  ])(
+    'checks again after its server said where the model runs: provider %s',
+    async (how, change) => {
+      limit = 'local';
+      let row: ProviderConfig | null = { ...PROVIDER, ...ollama() } as ProviderConfig;
+      // Settings changes while Team-X waits for this answer.
+      answers['/api/show'] = () => {
+        row = change(row as ProviderConfig);
+        return HERE();
+      };
+      answers['/api/embed'] = () => ({ body: { embeddings: [[1, 0, 0]] } });
+      const adapter = await buildEmbedAdapter({
+        ...deps({}),
+        providersService: { get: () => row },
+        provider: 'p',
+        model: MODEL,
+        dimension: 3,
+      });
+      const error = await adapter.embed([SECRET]).then(
+        () => null,
+        (reason) => reason,
+      );
+      if (how === 'kept') {
+        expect(error).toBeNull();
+        expect(work()).toHaveLength(1);
+      } else {
+        expect(error).toBeInstanceOf(ChosenProviderUnusableError);
+        expect(work()).toEqual([]);
+      }
+      expect(paths()[0]).toBe('/api/show');
+    },
+  );
 });
 
 /** The kinds that have no address of their own. */
