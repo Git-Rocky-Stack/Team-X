@@ -36,6 +36,45 @@ export interface UpdaterServiceDeps {
 }
 
 /**
+ * The default import, on purpose. electron-updater is CommonJS, and Node does
+ * not find its `autoUpdater` by name. With `const { autoUpdater } = await
+ * import(...)` it was undefined in the running app, so every check ended in an
+ * error, through v3.6.0. The package's types do list it by name, so the type
+ * check does not catch it. `updater-check.test.ts` does.
+ */
+async function loadAutoUpdater() {
+  const { default: electronUpdater } = await import('electron-updater');
+  return electronUpdater.autoUpdater;
+}
+
+const ENTITIES = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['nbsp', ' '],
+]);
+
+/** GitHub sends the notes of a release as HTML. The panel shows plain text. */
+function notesAsText(notes: string): string {
+  if (!/<[a-z][^>]*>/i.test(notes)) return notes;
+  return notes
+    .replace(/(<pre[\s>][\s\S]*?<\/pre>)|\s+/gi, (_, pre?: string) => pre ?? ' ')
+    .replace(/<svg[\s>][\s\S]*?<\/svg>/gi, '')
+    .replace(/<li[^>]*>/gi, '- ')
+    .replace(/<\/t[hd]>\s*(?=<t[hd])/gi, ' | ')
+    .replace(/<br[^>]*>|<\/(?:li|tr)>/gi, '\n')
+    .replace(/<\/(?:p|div|h[1-6]|ul|ol|table|blockquote|pre)>/gi, '\n\n')
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/&(?:#(\d{1,6})|(\w+));/g, (whole, code?: string, name?: string) =>
+      code ? String.fromCodePoint(Number(code)) : (ENTITIES.get(name ?? '') ?? whole),
+    )
+    .replace(/[^\S\n]*\n[^\S\n]*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
  * Create a stub updater for dev/test — never hits the network.
  */
 function createNoopUpdater(): UpdaterService {
@@ -61,7 +100,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   async function ensureAutoUpdater() {
     if (autoUpdaterReady) return;
     try {
-      const { autoUpdater } = await import('electron-updater');
+      const autoUpdater = await loadAutoUpdater();
       // Never auto-download or auto-install — user-triggered only.
       autoUpdater.autoDownload = false;
       autoUpdater.autoInstallOnAppQuit = false;
@@ -77,7 +116,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     async checkForUpdate(): Promise<UpdateCheckResult> {
       try {
         await ensureAutoUpdater();
-        const { autoUpdater } = await import('electron-updater');
+        const autoUpdater = await loadAutoUpdater();
 
         const result = await autoUpdater.checkForUpdates();
         if (!result?.isUpdateAvailable) return { status: 'not-available' };
@@ -93,7 +132,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
         return {
           status: 'available',
           version: info.version,
-          releaseNotes,
+          releaseNotes: releaseNotes === undefined ? undefined : notesAsText(releaseNotes),
           releaseDate: info.releaseDate,
         };
       } catch (err) {
@@ -106,7 +145,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     async downloadAndInstall(): Promise<UpdateInstallResult> {
       try {
         await ensureAutoUpdater();
-        const { autoUpdater } = await import('electron-updater');
+        const autoUpdater = await loadAutoUpdater();
 
         // Download the update
         await autoUpdater.downloadUpdate();
