@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **API keys can be saved again.** Saving a provider's API key failed with
+  "Keytar.setPassword is not a function", in Settings, from a `.env` file in
+  development, and when a workspace package brought keys along. Only keys that
+  were already in the system keychain worked. Deleting failed too, so a removed
+  provider left its key in the keychain. Team-X does not look for such
+  leftovers: delete them there yourself, under the name `team-x`.
+
 ## [3.6.0] - 2026-12-27
 
 The interface is rebuilt as Solid State, and permissions, budgets, backups and

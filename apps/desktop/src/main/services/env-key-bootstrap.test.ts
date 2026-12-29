@@ -4,22 +4,21 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * Map-backed keytar mock — same shape as `secrets.test.ts` and
- * `providers.test.ts`. Top-level named exports (no `default:` wrapper) to
- * match the namespace-import pattern in `secrets.ts`.
- */
+/** Map-backed keytar mock, in the same shape as in `secrets.test.ts`. */
 const keytarStore = new Map<string, string>();
 
-vi.mock('keytar', () => ({
-  getPassword: async (service: string, account: string): Promise<string | null> =>
-    keytarStore.get(`${service}:${account}`) ?? null,
-  setPassword: async (service: string, account: string, password: string): Promise<void> => {
-    keytarStore.set(`${service}:${account}`, password);
-  },
-  deletePassword: async (service: string, account: string): Promise<boolean> =>
-    keytarStore.delete(`${service}:${account}`),
-}));
+vi.mock('keytar', () => {
+  const keytar = {
+    getPassword: async (service: string, account: string): Promise<string | null> =>
+      keytarStore.get(`${service}:${account}`) ?? null,
+    setPassword: async (service: string, account: string, password: string): Promise<void> => {
+      keytarStore.set(`${service}:${account}`, password);
+    },
+    deletePassword: async (service: string, account: string): Promise<boolean> =>
+      keytarStore.delete(`${service}:${account}`),
+  };
+  return { default: keytar, getPassword: keytar.getPassword };
+});
 
 import { bootstrapEnvKeys } from './env-key-bootstrap.js';
 import { DEFAULT_ANTHROPIC_ID } from './providers.js';

@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -12,21 +14,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const store = new Map<string, string>();
 
 /**
- * The factory returns top-level named functions — NOT a `{ default: { ... } }`
- * wrapper — to match keytar's real module shape: `keytar.d.ts` declares
- * `export declare function getPassword/...` with no default export, and
- * production code uses `import * as keytar from 'keytar'` so the namespace
- * object is the module itself.
+ * The shape Node gives the real package: everything on `default`, and by name
+ * only `getPassword`. A stand-in that offered every function by name hid for
+ * eight months that no key could be saved.
  */
-vi.mock('keytar', () => ({
-  getPassword: async (service: string, account: string): Promise<string | null> =>
-    store.get(`${service}:${account}`) ?? null,
-  setPassword: async (service: string, account: string, password: string): Promise<void> => {
-    store.set(`${service}:${account}`, password);
-  },
-  deletePassword: async (service: string, account: string): Promise<boolean> =>
-    store.delete(`${service}:${account}`),
-}));
+vi.mock('keytar', () => {
+  const keytar = {
+    getPassword: async (service: string, account: string): Promise<string | null> =>
+      store.get(`${service}:${account}`) ?? null,
+    setPassword: async (service: string, account: string, password: string): Promise<void> => {
+      store.set(`${service}:${account}`, password);
+    },
+    deletePassword: async (service: string, account: string): Promise<boolean> =>
+      store.delete(`${service}:${account}`),
+  };
+  return { default: keytar, getPassword: keytar.getPassword };
+});
 
 // Import AFTER vi.mock so the module under test receives the mocked keytar.
 // (vi.mock is hoisted by Vitest so the ordering here is cosmetic, but the
@@ -229,5 +232,52 @@ describe('SecretsStore', () => {
       await expect(secrets.deleteHfToken('')).rejects.toThrow(/keyRef is required/);
       expect(store.size).toBe(0);
     });
+  });
+});
+
+describe('SecretsStore with the real keytar package', () => {
+  /**
+   * Node loads `secrets.ts` and keytar here, not Vitest, because only Node
+   * decides which names an import of a CommonJS package offers. Only keytar's
+   * native part is replaced, so the computer's keychain is never touched.
+   */
+  const script = `
+    import Module from 'node:module';
+    const kept = new Map();
+    const native = {
+      getPassword: async (service, account) => kept.get(service + ':' + account) ?? null,
+      setPassword: async (service, account, password) => {
+        kept.set(service + ':' + account, password);
+      },
+      deletePassword: async (service, account) => kept.delete(service + ':' + account),
+    };
+    const load = Module._load;
+    Module._load = (request, ...rest) =>
+      request.endsWith('keytar.node') ? native : load(request, ...rest);
+
+    const { SecretsStore } = await import(process.argv[1]);
+    const secrets = new SecretsStore();
+    await secrets.setApiKey('openai', 'a-key');
+    const saved = await secrets.getApiKey('openai');
+    const deleted = await secrets.deleteApiKey('openai');
+    console.log(JSON.stringify({ saved, deleted, after: await secrets.getApiKey('openai') }));
+  `;
+
+  it('saves, reads, and deletes a key', () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--experimental-strip-types',
+        '--no-warnings',
+        '--input-type=module',
+        '--eval',
+        script,
+        new URL('./secrets.ts', import.meta.url).href,
+      ],
+      { encoding: 'utf8' },
+    );
+
+    expect(run.stderr).toBe('');
+    expect(JSON.parse(run.stdout)).toEqual({ saved: 'a-key', deleted: true, after: null });
   });
 });
