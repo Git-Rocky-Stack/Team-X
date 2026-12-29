@@ -269,6 +269,8 @@ describe('agent improvement service', () => {
 
     it.each([
       ['a stop', 0, [end(1), failed(2, STOPPED)]],
+      // As v3.6.0 wrote it: the end names its run, the stop names none.
+      ['a stop that names no run', 0, [end(1, { runId: 'a' }), failed(2, STOPPED)]],
       ['a stop in the same millisecond', 0, [end(1), failed(1, STOPPED)]],
       [
         'a stop that names the same run',
@@ -291,6 +293,11 @@ describe('agent improvement service', () => {
         [end(1), line(2, 'work.started', {}), failed(3, STOPPED)],
       ],
       ['an earlier stop', 1, [failed(1, STOPPED), end(2)]],
+      [
+        'a program that failed by itself, and a stop of the same run',
+        1,
+        [end(1, { runId: 'a', status: 'failed' }), failed(2, { ...STOPPED, runId: 'a' })],
+      ],
       [
         'a stop that names another run',
         1,
