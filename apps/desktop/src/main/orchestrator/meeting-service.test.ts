@@ -54,6 +54,8 @@ interface Fixture {
   refusal: string | null;
   /** The name of somebody whose model fails, or never answers. */
   failFor: string | null;
+  failWith: Error;
+  hangUpWith?: Error;
   hangFor: string | null;
   /** Fired while their prompt is being prepared. */
   leavesFirst: string | null;
@@ -107,12 +109,20 @@ async function buildFixture(
 
   const control: Pick<
     Fixture,
-    'prompts' | 'toolsOffered' | 'refusal' | 'failFor' | 'hangFor' | 'leavesFirst'
+    | 'prompts'
+    | 'toolsOffered'
+    | 'refusal'
+    | 'failFor'
+    | 'failWith'
+    | 'hangFor'
+    | 'hangUpWith'
+    | 'leavesFirst'
   > = {
     prompts: [],
     toolsOffered: [],
     refusal: null,
     failFor: null,
+    failWith: new Error('model gone'),
     hangFor: null,
     leavesFirst: null,
   };
@@ -147,10 +157,12 @@ async function buildFixture(
       stream: async function* (input) {
         control.prompts.push(input.messages.map((message) => message.content).join('\n'));
         control.toolsOffered.push(input.tools);
-        if (control.failFor === name) throw new Error('model gone');
+        if (control.failFor === name) throw control.failWith;
         if (control.hangFor === name) {
           await new Promise((_resolve, reject) => {
-            input.signal?.addEventListener('abort', () => reject(input.signal?.reason));
+            input.signal?.addEventListener('abort', () =>
+              reject(control.hangUpWith ?? input.signal?.reason),
+            );
           });
         }
         yield* makeFakeProvider([`${name} speaks`], { promptTokens: 1, completionTokens: 1 })(
@@ -378,6 +390,15 @@ describe('meeting service', () => {
       expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
     });
 
+    it('does not say that the person stopped it when a request ended itself', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      f.failFor = 'Alice';
+      f.failWith = new DOMException('This operation was aborted', 'AbortError');
+      const { meetingId, threadId } = await call();
+      await f.meetingService.roundsSettled(meetingId);
+      expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
+    });
+
     it('goes on with the others when somebody leaves just before they speak', async () => {
       f.leavesFirst = 'Alice';
       const { meetingId, threadId } = await call();
@@ -385,8 +406,12 @@ describe('meeting service', () => {
       expect(said(threadId)).toEqual([['Bob', 'Bob speaks']]);
     });
 
-    it('goes no further when the person stops the one who is speaking', async () => {
+    it.each<[string, Error | undefined]>([
+      ['', undefined],
+      [', also when the provider then fails in its own words', new Error('socket hang up')],
+    ])('goes no further when the person stops the one who is speaking%s', async (_how, error) => {
       f.hangFor = 'Alice';
+      f.hangUpWith = error;
       const { meetingId, threadId } = await call();
       await vi.waitFor(() => expect(f.prompts).toHaveLength(1));
       f.orchestrator.stopThread(threadId);

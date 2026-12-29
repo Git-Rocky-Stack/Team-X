@@ -207,7 +207,7 @@ function createRuntimeStream(args: {
       yield { done: true, usage };
       await lifecycle?.complete({ usage });
     } catch (error) {
-      lifecycle?.fail({ error });
+      lifecycle?.fail({ error, signal: input.signal });
       throw error;
     }
   };

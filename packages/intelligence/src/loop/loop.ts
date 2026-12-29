@@ -123,11 +123,14 @@ interface RunContext {
  */
 async function runLoop(ctx: RunContext): Promise<LoopRun> {
   const controller = new AbortController();
-  const abort = () => controller.abort();
   const externalSignal = ctx.options.signal;
+  // The reason goes along: whoever does the work has to tell a stop from time that ran out.
+  const abort = () => controller.abort(externalSignal?.reason);
   if (externalSignal?.aborted) abort();
   externalSignal?.addEventListener('abort', abort, { once: true });
-  const clock = createRunClock(ctx.budget.timeoutMs, ctx.now, abort);
+  const clock = createRunClock(ctx.budget.timeoutMs, ctx.now, () =>
+    controller.abort(new DOMException('The run reached its time limit.', 'TimeoutError')),
+  );
   try {
     return await iterate(ctx, controller.signal, clock);
   } finally {
@@ -282,10 +285,8 @@ async function iterate(ctx: RunContext, signal: AbortSignal, clock: RunClock): P
     } catch (err) {
       const stoppedMidCall = signal.aborted ? finishIfStopped() : null;
       if (stoppedMidCall) return stoppedMidCall;
+      // Nobody stopped it, whatever words the error uses.
       const msg = err instanceof Error ? err.message : String(err);
-      if (/abort|canceled/i.test(msg)) {
-        return emitErrorAndFinish('canceled', `Provider aborted: ${msg}`, 'canceled');
-      }
       return emitErrorAndFinish('provider_error', msg, 'failed');
     }
 

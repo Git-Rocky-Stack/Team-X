@@ -32,6 +32,7 @@ import {
 } from '@team-x/intelligence';
 
 import type { ResolvedProvider } from '../orchestrator/contracts.js';
+import { TimeUpError } from '../orchestrator/turn-abort.js';
 
 import { type GovernedCompletionAccounting, runGovernedCompletion } from './governed-completion.js';
 import { type ModelCallGate, ModelCallRefusedError } from './model-call-gate.js';
@@ -119,8 +120,11 @@ export function createClassifierCompleteFor<TEmployee extends { id: string }>(
           }),
           new Promise<never>((_resolve, reject) => {
             timer = setTimeout(() => {
-              controller.abort();
-              reject(new Error(`intent classification timed out after ${timeoutMs} ms`));
+              const timeUp = new TimeUpError(
+                `intent classification timed out after ${timeoutMs} ms`,
+              );
+              controller.abort(timeUp);
+              reject(timeUp);
             }, timeoutMs);
           }),
         ]);

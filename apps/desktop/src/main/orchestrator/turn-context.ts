@@ -17,6 +17,8 @@ import type { MessageRow } from '../db/repos/messages.js';
 import type { ThreadRow } from '../db/repos/threads.js';
 import { withTaskLast } from '../services/context-blocks.js';
 
+import { isStop } from './turn-abort.js';
+
 /** Map a DB message's author kind to the provider-facing stream role. */
 function authorKindToStreamRole(kind: AuthorKind): StreamMessage['role'] {
   switch (kind) {
@@ -257,7 +259,6 @@ export class ContextPreparationError extends Error {
 
 export function classifyCheckpointFailure(
   err: unknown,
-  aborted: boolean,
   resumeOrigin?: RunCheckpointResumeOrigin | null,
 ): {
   checkpointKind: 'stopped' | 'timeout';
@@ -271,7 +272,7 @@ export function classifyCheckpointFailure(
 } | null {
   const message = err instanceof Error ? err.message : String(err);
   const resumePhrase = resumeOriginPhrase(resumeOrigin);
-  if (aborted || /aborted|canceled/i.test(message)) {
+  if (isStop(err)) {
     return {
       checkpointKind: 'stopped',
       progressSummary: resumePhrase

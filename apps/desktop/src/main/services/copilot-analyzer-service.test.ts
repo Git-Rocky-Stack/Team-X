@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CopilotInsightRow } from '../db/repos/copilot-insights.js';
 import { createModelCalls } from '../orchestrator/model-calls.js';
+import { isStop } from '../orchestrator/turn-abort.js';
 
 import { createCommandService } from './command-service.js';
 import type { CommandEntityResolver, CommandHandlers } from './command-types.js';
@@ -840,6 +841,33 @@ describe('copilot-analyzer-service — AbortController', () => {
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect(analyzed).toBeDefined();
   });
+});
+
+describe('copilot-analyzer-service: why a call ends', () => {
+  it.each(['stop', 'stopAll'] as const)(
+    '%s() is a stop, not a failure of the runtime',
+    async (how) => {
+      let reason: unknown = null;
+      const { deps } = baseDeps({
+        resolveComplete: async () => ({
+          complete: ({ signal }) =>
+            new Promise(() => {
+              signal.addEventListener('abort', () => {
+                reason = signal.reason;
+              });
+            }),
+          provider: 'test-mode',
+          model: 'test-copilot',
+        }),
+      });
+      const service = createCopilotAnalyzerService(deps);
+      const tick = service.tick('co-1');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await service[how]('co-1');
+      await tick;
+      expect(isStop(reason)).toBe(true);
+    },
+  );
 });
 
 describe('copilot-analyzer-service — one analysis at a time', () => {

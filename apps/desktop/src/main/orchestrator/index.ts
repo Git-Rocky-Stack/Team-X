@@ -702,7 +702,7 @@ export function buildOrchestrator(opts: BuildOrchestratorOptions): Orchestrator 
       const controller = slots.controllerOf(threadId);
       if (controller) {
         const isRunning = !controller.signal.aborted;
-        controller.abort();
+        controller.abort(new TurnStoppedError());
         return isRunning;
       }
       const waiting = pending.filter((task) => task.threadId === threadId);

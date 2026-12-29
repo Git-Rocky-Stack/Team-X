@@ -147,7 +147,7 @@ export function composeReply(turn: FinishedTurn): { content: string; error: stri
 }
 
 /** Why a turn ended at the limit for all of it when its tools, and not the provider, took the time. */
-export function describeTimeUp(toolsAtWork: string[]): string {
+export function describeTimeUp(toolsAtWork: readonly string[]): string {
   const names = [...new Set(toolsAtWork)].map((name) => `"${readableToolName(name)}"`);
   const running =
     names.length === 1
@@ -159,7 +159,7 @@ export function describeTimeUp(toolsAtWork: string[]): string {
 /** The partial text of a reply that was broken off, and why it ends there. */
 export function composeInterruptedReply(
   text: string,
-  cause: 'stalled' | 'timed out' | 'app closed' | { toolsAtWork: string[] },
+  cause: 'stalled' | 'timed out' | 'app closed' | { toolsAtWork: readonly string[] },
 ): string {
   if (cause === 'app closed') {
     return withNote(text, 'The app closed before I finished this reply. Please ask again.');

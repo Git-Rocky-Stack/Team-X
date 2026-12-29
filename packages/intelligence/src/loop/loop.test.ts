@@ -762,6 +762,52 @@ describe('createAgenticLoop — system prompt, telemetry, onStep, cancel', () =>
     expect(last.message).toContain('upstream 503');
   });
 
+  it.each<[string, Error]>([
+    ['a connection that broke', new Error('Cannot connect to API: read ECONNABORTED')],
+    ['a server that gave up', new Error('context canceled')],
+    ['a request that ended itself', new DOMException('This operation was aborted', 'AbortError')],
+  ])('provider error: %s is a failure with its reason, not a stop', async (_what, error) => {
+    const loop = createAgenticLoop({
+      complete: async () => {
+        throw error;
+      },
+      tools: [],
+      model: 'test-model',
+    });
+
+    const run = await loop.run('hi', { signal: new AbortController().signal });
+
+    expect(run.status).toBe('failed');
+    expect(terminalError(run)).toMatchObject({ reason: 'provider_error', message: error.message });
+  });
+
+  it('tells the provider why its call ends: a stop with its reason, or the time that ran out', async () => {
+    const reasons: unknown[] = [];
+    const loop = createAgenticLoop({
+      complete: ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reasons.push(signal.reason);
+            reject(new Error('connection closed'));
+          });
+        }),
+      tools: [],
+      timeoutMs: 30,
+      model: 'test-model',
+    });
+    const stop = new AbortController();
+    const why = new Error('someone pressed Stop');
+    const stopped = loop.run('hi', { signal: stop.signal });
+    stop.abort(why);
+
+    expect((await stopped).status).toBe('canceled');
+    expect((await loop.run('hi')).status).toBe('budget_exhausted');
+    expect(reasons).toEqual([
+      why,
+      expect.objectContaining({ message: 'The run reached its time limit.' }),
+    ]);
+  });
+
   it('telemetry: every step carries provider/model/tokens/cost; run.used aggregates them', async () => {
     const tool = makeQueryTool('query_employees');
     const loop = createAgenticLoop({

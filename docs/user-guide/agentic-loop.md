@@ -60,13 +60,14 @@ The palette's footer shows the steps, tokens, and cost of the run so far. The se
 
 ### Palette States
 
-The lamp at the top of the step log shows one of three states.
+The lamp at the top of the step log shows one of four states.
 
 | Lamp | Trigger | What you see |
 |------|---------|--------------|
 | Blue **Working** | The loop is running | "Waiting for the first step.", then steps appearing in sequence + **Stop** |
 | Green **Done** | `agentic.completed` event fired | All steps + **Open thread** + **Close** |
-| Red **Stopped** | `agentic.failed` event fired: you clicked **Stop**, a limit was reached, or something went wrong | Steps up to that point + red **Run failed** lamp with the reason + **Open thread** + **Close** |
+| Red **Failed** | `agentic.failed` event fired: a limit was reached, or something went wrong | Steps up to that point + red **Run failed** lamp with the reason + **Open thread** + **Close** |
+| Unlit **Stopped** | `agentic.failed` event fired with the reason `canceled`: you clicked **Stop** | Steps up to that point + "Stopped before it finished." + **Open thread** + **Close** |
 
 In every terminal state you can click **Open thread** to jump to the persisted transcript, useful when you want to copy-paste the grounded answer, dig into a specific tool result, or reference the run later.
 

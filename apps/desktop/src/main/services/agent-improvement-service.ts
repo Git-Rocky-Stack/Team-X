@@ -350,8 +350,9 @@ function isSelfCausedEvent(event: EventRowLike, scope: ImprovementScope): boolea
 
 /**
  * Leaves out work that someone stopped, and the end of the program that did it:
- * neither is a failure. A turn that ran out of time ends its program too, and
- * that still counts, so the program's own event does not decide it.
+ * neither is a failure. The log of v3.6.0 and before also says `ended` for a
+ * program whose turn ran out of time, and that still counts, so the program's
+ * own event does not decide it.
  */
 function withoutStoppedWork(events: EventRowLike[]): EventRowLike[] {
   const isStop = (event: EventRowLike) =>

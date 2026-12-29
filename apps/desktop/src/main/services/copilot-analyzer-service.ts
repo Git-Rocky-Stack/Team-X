@@ -16,7 +16,7 @@ import {
 } from '@team-x/shared-types';
 
 import { COPILOT_CATEGORIES } from '../db/repos/copilot-insights.js';
-import { AppClosingError } from '../orchestrator/turn-abort.js';
+import { AppClosingError, TurnStoppedError } from '../orchestrator/turn-abort.js';
 import type { TurnBill } from '../orchestrator/turn-bill.js';
 
 import type {
@@ -411,7 +411,7 @@ export function createCopilotAnalyzerService(
       clearIntervalFn(timer);
       schedules.delete(companyId);
     }
-    inflight.get(companyId)?.stop.abort();
+    inflight.get(companyId)?.stop.abort(new TurnStoppedError());
   }
 
   function restart(companyId: string): void {
@@ -426,7 +426,7 @@ export function createCopilotAnalyzerService(
     }
     schedules.clear();
     const running = [...inflight.values()];
-    for (const { stop } of running) stop.abort();
+    for (const { stop } of running) stop.abort(new AppClosingError());
     await Promise.all(running.map(({ result }) => result));
   }
 

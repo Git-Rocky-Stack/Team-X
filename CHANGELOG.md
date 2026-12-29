@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ended because Team-X was closed, as failed with a red lamp. They say **Stopped**
   now, unlit, also for work from before this update. The search for improvements no
   longer counts it: two stopped turns could open a ticket about repeated failures.
+- **A crash is not taken for a stop.** When a provider or an external runtime broke off
+  with a word like "aborted" or "canceled", the work counted as stopped by you, and the
+  reason was lost. The same happened to an external runtime whose time ran out. Now work
+  counts as stopped only when somebody stopped it or Team-X was closed. Everything else
+  is an error, with its reason. The other way round, **Stop** in a meeting ends the round
+  also when the provider answers it with an error: the next one still spoke then.
 - **The Copilot is no longer called "Former employee".** Its messages, its
   conversations, the timeline and Telemetry named it like somebody who was fired,
   and the audit log showed an internal id. They all say **Copilot** now. It stays

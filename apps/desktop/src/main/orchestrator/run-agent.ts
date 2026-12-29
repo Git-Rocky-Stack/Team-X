@@ -70,7 +70,7 @@ import {
   getProviderRetryBackoffMs,
   isTransientFetchFailure,
 } from './transient-errors.js';
-import { AppClosingError } from './turn-abort.js';
+import { AppClosingError, TimeUpError } from './turn-abort.js';
 import { type CostCalculator, type TurnBill, createCallMeter } from './turn-bill.js';
 import {
   type CompletedToolResult,
@@ -212,22 +212,22 @@ export interface RunAgentResult {
   traceId: string;
 }
 
-function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException) {
-    return err.name === 'AbortError';
-  }
-  if (err instanceof Error) {
-    return err.name === 'AbortError' || /aborted|canceled/i.test(err.message);
-  }
-  return false;
-}
-
 const DEFAULT_RUN_TIMEOUT_MS = 120_000;
 const DEFAULT_RUN_IDLE_TIMEOUT_MS = 45_000;
 const PROVIDER_TIMED_OUT_MESSAGE = 'provider timed out before completing reply';
 const PROVIDER_STALLED_MESSAGE = 'provider stream stalled before completing reply';
 
 type ToolAtWork = Pick<Extract<StreamChunk, { kind: 'tool-call' }>, 'toolCallId' | 'toolName'>;
+
+function timeUpError(
+  limit: 'timeout' | 'idle-timeout',
+  toolsAtWork: readonly ToolAtWork[],
+): TimeUpError {
+  if (limit === 'idle-timeout') return new TimeUpError(PROVIDER_STALLED_MESSAGE);
+  if (toolsAtWork.length === 0) return new TimeUpError(PROVIDER_TIMED_OUT_MESSAGE);
+  const names = toolsAtWork.map(({ toolName }) => toolName);
+  return new TimeUpError(describeTimeUp(names), names);
+}
 
 /**
  * The tools that are still at work after this chunk. A request is over only once all of its tools
@@ -418,7 +418,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     const abortWithKind = (kind: 'external' | 'timeout' | 'idle-timeout') => {
       if (streamController.signal.aborted) return;
       abortKind = kind;
-      streamController.abort(kind === 'external' ? input.signal?.reason : undefined);
+      streamController.abort(
+        kind === 'external' ? input.signal?.reason : timeUpError(kind, toolsAtWork),
+      );
     };
 
     const externalAbortListener = () => {
@@ -537,7 +539,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       lastErr = err;
       lastAbortKind = abortKind;
 
-      const isAborted = abortKind !== null || input.signal?.aborted === true || isAbortError(err);
+      const isAborted = abortKind !== null || input.signal?.aborted === true;
       const canRetry =
         !isAborted &&
         !chunkSeen &&
@@ -629,27 +631,19 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   };
 
   if (lastErr !== null) {
-    const timedOut = lastAbortKind === 'timeout' || lastAbortKind === 'idle-timeout';
-    const aborted =
-      lastAbortKind === 'external' ||
-      (!timedOut && (input.signal?.aborted === true || isAbortError(lastErr)));
-
-    if (timedOut) {
-      const stalled = lastAbortKind === 'idle-timeout';
-      const names = toolsAtWork.map(({ toolName }) => toolName);
-      const isToolTime = !stalled && names.length > 0;
-      const providerMessage = stalled ? PROVIDER_STALLED_MESSAGE : PROVIDER_TIMED_OUT_MESSAGE;
-      const message = isToolTime ? describeTimeUp(names) : providerMessage;
-      const providerCause = stalled ? 'stalled' : 'timed out';
+    if (lastAbortKind === 'timeout' || lastAbortKind === 'idle-timeout') {
+      const timeUp = timeUpError(lastAbortKind, toolsAtWork);
+      const providerCause = lastAbortKind === 'idle-timeout' ? 'stalled' : 'timed out';
       deps.messages.updateContent(
         messageId,
-        composeInterruptedReply(buffer, isToolTime ? { toolsAtWork: names } : providerCause),
+        composeInterruptedReply(buffer, timeUp.toolsAtWork.length > 0 ? timeUp : providerCause),
       );
-      reportFailure('error', message);
-      throw new Error(message);
+      reportFailure('error', timeUp.message);
+      throw timeUp;
     }
-    if (aborted) {
-      const closing = input.signal?.reason instanceof AppClosingError ? input.signal.reason : null;
+    // Only the signal says that it was stopped. An error can use the same words for a crash.
+    if (input.signal?.aborted) {
+      const closing = input.signal.reason instanceof AppClosingError ? input.signal.reason : null;
       if (closing) {
         deps.messages.updateContent(messageId, composeInterruptedReply(buffer, 'app closed'));
       }
@@ -657,7 +651,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       if (!closing && buffer.trim().length === 0 && toolCallsCount === 0) {
         input.onStoppedUnanswered?.();
       }
-      throw closing ?? lastErr;
+      throw input.signal.reason;
     }
     if (!chunkSeen && isTransientFetchFailure(lastErr)) {
       reportFailure('error', PROVIDER_CONNECTION_DROPPED_MESSAGE);

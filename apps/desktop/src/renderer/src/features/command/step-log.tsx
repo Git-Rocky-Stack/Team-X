@@ -17,7 +17,6 @@ interface StepLogProps {
   onDismiss: () => void;
 }
 
-/** Watch an agent run step by step, and stop it. Replaces the palette's input while a run is open. */
 /** Someone stops a run on purpose, so that is not a fault. */
 const LAMP = {
   running: { label: 'Working', tone: 'live' },
@@ -26,6 +25,7 @@ const LAMP = {
   stopped: { label: 'Stopped', tone: 'off' },
 } as const;
 
+/** Watch an agent run step by step, and stop it. Replaces the palette's input while a run is open. */
 export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogProps) {
   // The run id lets the hook fetch steps that finished before it subscribed.
   const { steps, result } = useAgentStepStream(threadId, runId);
