@@ -428,9 +428,9 @@ pnpm dist:linux  # Linux
 - **The chosen provider or none** (`services/chosen-provider.ts`): a provider that is missing,
   off or without a key stops the work with a reason. Nothing falls back to another one
 - **Every request is checked where it leaves** (`services/privacy-guard.ts`): `guardedFetch`
-  compares the privacy limit, and the provider's switch, with the settings of that moment. For a
-  Local provider it first asks the server where the model runs (`services/model-location.ts`), so
-  Ollama's cloud models are refused under Local Only
+  holds each one against the privacy limit of that moment. Under Local Only it first asks the
+  server where the model runs (`services/model-location.ts`), so Ollama's cloud models are
+  refused. The search index also checks right before it sends that its provider is still on
 - **Extensions wait for a person** (`services/mcp-switch.ts`, `0047_skill_review`): a new MCP
   server is off until it is switched on, and a skill that waits for review is not in use. Under
   Autonomous they start at once
