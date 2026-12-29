@@ -235,6 +235,61 @@ describe('the end of a turn', () => {
     });
   });
 
+  describe('leaves a checkpoint to go on from when its time ran out', () => {
+    const calls = (...toolNames: string[]): ProviderStreamFn =>
+      async function* (input) {
+        for (const toolName of toolNames) {
+          yield { toolCall: { toolCallId: toolName, toolName, args: {} } };
+        }
+        yield* breaksOffWith()(input);
+      };
+
+    it.each([
+      [
+        'and names the tool that took it',
+        calls('shell'),
+        'The turn took longer than two minutes, and the tool "shell" was still running.',
+        'other',
+      ],
+      [
+        'and names both tools that took it',
+        calls('shell', 'git'),
+        'The turn took longer than two minutes, and these tools were still running: "shell", "git".',
+        'other',
+      ],
+      [
+        'and names the provider that took it',
+        breaksOffWith(),
+        'provider timed out before completing reply',
+        'provider',
+      ],
+    ])('%s', async (_what, stream, summary, kind) => {
+      const ended = await turn(stream, { runTimeoutMs: 60 });
+      expect(ended).toMatchObject({
+        run: { status: 'error', error: summary },
+        employee: 'error',
+        checkpoints: [
+          {
+            checkpointKind: 'timeout',
+            progressSummary: 'Run timed out before the reply completed.',
+            blockers: [{ kind, refId: null, summary }],
+            nextAction: 'Retry the run from the latest checkpoint.',
+          },
+        ],
+      });
+    });
+
+    it('and none for another failure, whatever its error says', async () => {
+      const failure = new Error('ffmpeg is not installed');
+      const { error, checkpoints, employee } = await turn(failsWith(failure));
+      expect({ error, checkpoints, employee }).toEqual({
+        error: failure,
+        checkpoints: [],
+        employee: 'error',
+      });
+    });
+  });
+
   describe('is a stop when somebody stopped it, whatever the error says', () => {
     const stopped = {
       run: { status: 'cancelled', error: 'Run canceled by user' },

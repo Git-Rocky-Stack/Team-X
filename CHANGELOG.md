@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   What ends a command that never ends has not changed: its own limit of 30 seconds,
   unless the employee sets a longer one, the two minutes for a whole turn, and **Stop**.
 - **A turn that runs out of its two minutes during a tool says so.** It blamed the
-  provider. Now the reply names the tool that was still running.
+  provider. Now the reply names the tool that was still running, and so does the
+  checkpoint that the next turn goes on from.
 - **The Team list says who has an error and who is blocked.** The guide promised both
   lamps, but only **Working** was ever lit, so an employee whose provider had no key
   looked idle. **Error** is red from a turn that failed until the next turn of that

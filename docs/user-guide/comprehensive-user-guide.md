@@ -3832,7 +3832,7 @@ Safe and Standard keep web pages closed, except for the CEO, whose role allows t
 
 Off wins over everything else, including a permission given to the CEO by name, and it affects nobody but the CEO. Turn it off when the CEO should only plan, decide and delegate. A change counts from the CEO's next turn, and is written to the audit log. The CEO still cannot write files with the file tools: their role hands that work to the team. Commands can change files, so leave the switch off if the CEO must not change anything.
 
-**What ends a command that never ends:** its own limit, which is 30 seconds unless the employee sets a longer one. A whole turn may take two minutes, so a command that needs more ends with the turn, and the reply names it. **Stop** ends both at once.
+**What ends a command that never ends:** its own limit, which is 30 seconds unless the employee sets a longer one. A whole turn may take two minutes, so a command that needs more ends with the turn, and the reply names the tool that was still running: shell or git. **Stop** ends both at once.
 
 **What you approve for an extension** comes on top of the level, and closes nothing else:
 

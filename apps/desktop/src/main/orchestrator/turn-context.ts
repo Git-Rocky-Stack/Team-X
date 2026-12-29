@@ -17,7 +17,7 @@ import type { MessageRow } from '../db/repos/messages.js';
 import type { ThreadRow } from '../db/repos/threads.js';
 import { withTaskLast } from '../services/context-blocks.js';
 
-import { isStop } from './turn-abort.js';
+import { TimeUpError, isStop } from './turn-abort.js';
 
 /** Map a DB message's author kind to the provider-facing stream role. */
 function authorKindToStreamRole(kind: AuthorKind): StreamMessage['role'] {
@@ -270,7 +270,6 @@ export function classifyCheckpointFailure(
   }>;
   nextAction: string | null;
 } | null {
-  const message = err instanceof Error ? err.message : String(err);
   const resumePhrase = resumeOriginPhrase(resumeOrigin);
   if (isStop(err)) {
     return {
@@ -282,7 +281,7 @@ export function classifyCheckpointFailure(
       nextAction: 'Resume from the latest checkpoint when ready.',
     };
   }
-  if (/timed out|stalled/i.test(message)) {
+  if (err instanceof TimeUpError) {
     return {
       checkpointKind: 'timeout',
       progressSummary: resumePhrase
@@ -290,9 +289,9 @@ export function classifyCheckpointFailure(
         : 'Run timed out before the reply completed.',
       blockers: [
         {
-          kind: 'provider',
+          kind: err.toolsAtWork.length > 0 ? 'other' : 'provider',
           refId: null,
-          summary: message,
+          summary: err.message,
         },
       ],
       nextAction: 'Retry the run from the latest checkpoint.',
