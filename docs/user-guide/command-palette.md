@@ -53,7 +53,7 @@ Team-X classifies your input into one of 15 intents. Each intent has required an
 
 `call_meeting` reads only what the meeting is about. The meeting starts with the first active employee alone, who also chairs it. The palette names them before you run it, and says that all other work waits until you end the meeting. To choose who attends, call it from **Meetings**.
 
-File creation is handled by employee execution tools, not by a dedicated palette intent. Ask an employee in chat or on a ticket for deliverables such as Markdown briefs, XLSX trackers, DOCX reports, or PPTX updates. Created files appear in the employee workspace and, when vault storage is available, in **Files** and **Autonomy > Artifacts**.
+File creation is handled by employee execution tools, not by a dedicated palette intent. A new workspace starts on **Safe**, where employees write no files: choose **Standard** or **Advanced** in **Settings → Extensions** first. Then ask an employee in chat or on a ticket for deliverables such as Markdown briefs, XLSX trackers, DOCX reports, or PPTX updates. Created files appear in the employee workspace and, when vault storage is available, in **Files** and **Autonomy > Artifacts**.
 
 ## Destructive Actions
 

@@ -19,7 +19,7 @@ The File Vault is Team-X's built-in file storage system. Files are stored on you
 
 ## Agent-Created Files
 
-Agents can create deliverables directly from a task when their execution tools are enabled. Supported outputs include:
+Agents can create deliverables directly from a task when the workspace is on **Standard** or **Advanced**. A new one starts on **Safe**, where they write no files: choose another level in **Settings → Extensions** first. Supported outputs include:
 
 - Plain text: `.txt`, `.md`, `.csv`, `.json`, `.html`
 - Office documents: `.docx`, `.xlsx`, `.pptx`

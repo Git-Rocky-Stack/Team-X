@@ -101,7 +101,7 @@ Every tool returns a `{rows, truncated}` envelope. The loop caps results at 50 r
 
 ## Employee File Creation
 
-The command-palette agentic loop above is read-only unless it routes into the Task Planner. Regular employee turns are different: when an employee has execution tools enabled, Team-X gives that employee workspace file tools, including `create_document`.
+The command-palette agentic loop above is read-only unless it routes into the Task Planner. Regular employee turns are different: when the workspace is on **Standard** or **Advanced**, Team-X gives employees workspace file tools, including `create_document`. A new workspace starts on **Safe**, where they write no files: choose another level in **Settings → Extensions** first.
 
 Use employee chat or a ticket when you want an actual file deliverable. The supported output set is:
 

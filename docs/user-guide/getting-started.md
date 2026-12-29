@@ -132,7 +132,7 @@ The Dashboard has 5 views, one per tab:
 
 A new workspace starts on the **Safe** permission level, where employees write no files. First choose **Standard** in **Settings → Extensions → Extension permissions**.
 
-Once providers are configured and an employee has execution tools enabled, you can ask that employee to create a concrete file deliverable from chat or a ticket. Team-X supports:
+Once a provider is set up too, you can ask an employee to create a concrete file deliverable from chat or a ticket. Team-X supports:
 
 - Text deliverables: `.txt`, `.md`, `.csv`, `.json`, `.html`
 - Office deliverables: `.docx`, `.xlsx`, `.pptx`

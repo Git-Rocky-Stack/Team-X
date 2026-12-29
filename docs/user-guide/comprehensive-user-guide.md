@@ -2425,7 +2425,7 @@ Open it with **Files** in the left rail.
 
 ### Agent-Generated Deliverables
 
-Employees can create files during work:
+When the workspace is on **Standard** or **Advanced**, employees can create files during work. A new workspace starts on **Safe**, where they write no files: choose another level in **Settings → Extensions** first.
 
 **Ask in chat or on a ticket:**
 - "Create a Markdown brief documenting the API"
