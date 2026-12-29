@@ -27,10 +27,10 @@ https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 
 - **API keys can be saved again, and "Check for updates" works.** Both failed in v3.6.0. Older versions cannot fetch this one: download it by hand once.
 - **macOS no longer calls the app damaged.** It still stops the first start, and you can allow it in System Settings.
-- **Work goes only to the provider you chose.** When it is missing, off or without a key, the work stops and the message says why.
+- **Work goes only to the provider you chose.** When it is missing, off or without a key, the work stops and the message says why. If you chose none, Team-X takes Anthropic when that is on and has a key, and otherwise Ollama.
 - **Local Only refuses the models that run on Ollama's servers**, and a lower limit stops a turn at its next request.
 - **A new workspace starts on Safe**, and a new MCP server waits until you switch it on, unless **New extensions** is set to **Autonomous**.
-- **Employees get the files attached to their ticket.** The text of the last four text files goes to their provider or runtime.
+- **Employees get the files attached to their ticket.** The names, and the text of the last four text files (about 1,200 tokens together), go to their provider or runtime.
 - **The command palette sends nothing while you type.** `Enter` sends the command to be read, and `Enter` again runs it.
 
 Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.7.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.7.0)**.
@@ -377,7 +377,7 @@ Team-X is built with a privacy-first posture:
 - **Local-first by default.** Runs entirely on local models (Ollama) with no cloud dependency.
 - **Zero phone-home.** No analytics, no telemetry, no crash reporting, no auto-update checks.
 - **OS keychain for secrets.** API keys are stored in the system keychain via keytar, never in plaintext config files.
-- **Enforced privacy tiers.** Choose which provider tiers (local, open-source cloud, proprietary cloud) may be used. Every model call and external runtime is checked; a provider above the tier is refused with a reason, never silently swapped. From v3.7.0 on, Local Only also refuses the models that Ollama runs on its own servers, such as `gpt-oss:120b-cloud`.
+- **Enforced privacy tiers.** Choose which provider tiers (local, open-source cloud, proprietary cloud) may be used. Every model call and external runtime is checked; a provider you chose that is above the tier is refused with a reason, never silently swapped. From v3.7.0 on, Local Only also refuses the models that Ollama runs on its own servers, such as `gpt-oss:120b-cloud`.
 - **Your data stays yours.** All data lives in a local SQLite database and filesystem vault on your machine.
 
 ---

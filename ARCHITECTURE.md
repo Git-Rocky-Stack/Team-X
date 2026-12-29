@@ -426,16 +426,20 @@ pnpm dist:linux  # Linux
 
 **v3.7.0: the limits you set hold** (released 2026-12-29):
 - **The chosen provider or none** (`services/chosen-provider.ts`): a provider that is missing,
-  off or without a key stops the work with a reason. Nothing falls back to another one
+  off or without a key stops the work with a reason. Only where nobody chose one does Team-X
+  take a built-in one: Anthropic when it is set up, otherwise Ollama
 - **Every request is checked where it leaves** (`services/privacy-guard.ts`): `guardedFetch`
   holds each one against the privacy limit of that moment. Under Local Only it first asks the
   server where the model runs (`services/model-location.ts`), so Ollama's cloud models are
   refused. The search index also checks right before it sends that its provider is still on
 - **Extensions wait for a person** (`services/mcp-switch.ts`, `0047_skill_review`): a new MCP
   server is off until it is switched on, and a skill that waits for review is not in use. Under
-  Autonomous they start at once
+  Balanced, a skill that asks only to read files or search the vault starts at once. Under
+  Autonomous every new extension does
 - **Attached files reach the employee** (`services/ticket-files-context.ts`), as quoted text
-- **Lamps from the log** (`boot/employee-errors.ts`): Error and Blocked, also after a restart
+- **Lamps that stay** (`boot/employee-errors.ts`, and `lib/employee-labels.ts` in the renderer):
+  Error is stored on the employee and Blocked comes from their tickets, so both are still there
+  after a restart
 - **Reminders** (`app/use-due-reminders.ts` in the renderer) show in the Queue at their time
 - **macOS builds without an Apple certificate get a whole ad hoc signature**, and the release
   workflow stops when a Mac app has none or a broken one
