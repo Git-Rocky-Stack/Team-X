@@ -63,6 +63,10 @@ describe('notesAsText', () => {
       '- One.\nMore.\n- Two.',
     ],
     ['<ul><li>Run this:<pre><code>a\nb</code></pre></li></ul>', '- Run this:\na\nb'],
+    [
+      '<ul><li>Run this:<pre><code>a</code></pre>then restart</li></ul>',
+      '- Run this:\na\nthen restart',
+    ],
     ['<p>Do <del>not</del> delete</p>', 'Do delete'],
     ['<details><summary>Title</summary>Body</details><p>End</p>', 'Title\n\nBody\n\nEnd'],
     ['<p>See <img alt="the chart" src="x"></p>', 'See the chart'],

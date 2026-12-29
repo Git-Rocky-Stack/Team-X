@@ -24,6 +24,9 @@ export function notesAsText(notes: string): string {
   for (const el of all(':is(td, th) + :is(td, th)')) el.prepend(' | ');
   for (const el of all('tr')) el.append('\n');
   for (const el of all(BLOCKS)) {
+    const next = el.nextSibling;
+    // Words right after a command must not look like a part of it.
+    if (next?.nodeType === Node.TEXT_NODE && next.textContent?.trim()) el.after('\n');
     if (!el.parentElement?.closest('li')) el.append('\n\n');
     else if (!el.matches('ul, ol')) el.prepend('\n');
   }
