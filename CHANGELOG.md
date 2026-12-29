@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-29
+
+The limits you set hold: which provider gets the work, what may leave this
+computer, and what an extension may do. API keys can be saved again, updates can
+be found, and macOS no longer calls the app damaged.
+
 ### Changed
 
 - **A new workspace starts on the Safe permission level**, also the one that Team-X makes

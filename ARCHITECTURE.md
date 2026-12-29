@@ -1,6 +1,6 @@
 # Team-X Architecture
 
-**Version:** 3.6.0 (released 2026-12-27)  
+**Version:** 3.7.0 (released 2026-12-29)  
 **Description:** Run an AI company. Not a prompt.
 
 ## Overview
@@ -424,6 +424,22 @@ pnpm dist:linux  # Linux
 - **Paperclip Import** (`paperclip.*`) — preview an export folder and save it as a package that
   Portability's `companies.importPackage` commits
 
+**v3.7.0: the limits you set hold** (released 2026-12-29):
+- **The chosen provider or none** (`services/chosen-provider.ts`): a provider that is missing,
+  off or without a key stops the work with a reason. Nothing falls back to another one
+- **Every request is checked where it leaves** (`services/privacy-guard.ts`): `guardedFetch`
+  compares the privacy limit, and the provider's switch, with the settings of that moment. For a
+  Local provider it first asks the server where the model runs (`services/model-location.ts`), so
+  Ollama's cloud models are refused under Local Only
+- **Extensions wait for a person** (`services/mcp-switch.ts`, `0047_skill_review`): a new MCP
+  server is off until it is switched on, and a skill that waits for review is not in use. Under
+  Autonomous they start at once
+- **Attached files reach the employee** (`services/ticket-files-context.ts`), as quoted text
+- **Lamps from the log** (`boot/employee-errors.ts`): Error and Blocked, also after a restart
+- **Reminders** (`app/use-due-reminders.ts` in the renderer) show in the Queue at their time
+- **macOS builds without an Apple certificate get a whole ad hoc signature**, and the release
+  workflow stops when a Mac app has none or a broken one
+
 **v3.6.0: Solid State, and permissions that hold** (released 2026-12-27):
 - **Solid State**: the renderer is recomposed from `components/console` and the recipes in
   `globals.css`; `DESIGN.md` is the source of truth and a contract test enforces it
@@ -474,4 +490,4 @@ pnpm dist:linux  # Linux
 
 ---
 
-*Last updated: 2026-12-26*
+*Last updated: 2026-12-29*

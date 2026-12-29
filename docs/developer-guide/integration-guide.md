@@ -66,7 +66,7 @@ the server says that it runs there, and follows no redirect. A `custom-openai`
 provider is first asked `/api/version`, and then for its list of models, to find
 an Ollama behind it. A server that answers a question with 408, 429, or 5xx except
 501 cannot do so now: that answer is passed on as the answer to the request, and
-nothing is sent. This is new after v3.6.0. A new adapter has to pass its
+nothing is sent. This is new in v3.7.0. A new adapter has to pass its
 `fetch` option on, or its requests are not checked.
 
 Set the ceiling via `settings.setPrivacy`:
@@ -185,7 +185,7 @@ await invoke('mcp.addServer', {
 });
 ```
 
-A new server is off, and nothing starts or connects, until a person switches it on in **Settings → Extensions** or a call of `mcp.toggle` does. With **New extensions** set to **Autonomous** it starts at once. This is new after v3.6.0, which started every new server at once.
+A new server is off, and nothing starts or connects, until a person switches it on in **Settings → Extensions** or a call of `mcp.toggle` does. With **New extensions** set to **Autonomous** it starts at once. This is new in v3.7.0: v3.6.0 started every new server at once.
 
 Team-X reads `command`, `args` and `env` from `configJson` and nothing else. It stores the whole object in its local database as you pass it, so a key in `env` is stored there in plain text. Placeholders such as `${env:NAME}` are not expanded.
 

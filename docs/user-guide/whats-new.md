@@ -2,17 +2,20 @@
 
 Release notes for Team-X, newest first. The full technical record, including every internal fix, is in the [Changelog](../../CHANGELOG.md).
 
-- [Not released yet](#not-released-yet)
+- [v3.7.0 (2026-12-29)](#v370-2026-12-29)
 - [v3.6.0 (2026-12-27)](#v360-2026-12-27)
 - [v3.5.0 (2026-10-08)](#v350-2026-10-08)
 - [v3.4.0 (2026-07-11)](#v340-2026-07-11)
 
 ---
 
-## Not released yet
+## v3.7.0 (2026-12-29)
 
-These changes are in the source code. No release has them yet.
+> Download the installers from the [v3.7.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.7.0). **Older versions cannot fetch it:** their **Check for updates** always ends in an error. Install this one by hand, over the old one. Your workspaces and settings stay.
 
+- **API keys can be saved again.** Saving a key in Settings, or while importing a workspace, failed with "Keytar.setPassword is not a function". Deleting failed too, so a provider that you removed left its key in the keychain of your system. Delete such a key there yourself, under the name `team-x`.
+- **"Check for updates" works.** It ended in an error every time. From this version on, **Settings → App → Updates** finds new versions, and shows their notes as text.
+- **macOS no longer calls Team-X damaged.** On Apple Silicon it offered only the Trash. macOS still stops the first start, because the app has no Apple certificate, and now you can allow it. [How to open it](./troubleshooting.md#macos-does-not-open-team-x).
 - **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now such a request is refused before it leaves Team-X, also when your Ollama server has the model under another name, and the message says what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models), and [what Local Only cannot see](./configuring-providers.md#what-local-only-cannot-see).
 - **Only Ollama and OpenAI-compatible providers can be Local.** Any other provider that you added as Local now counts as what it is, a cloud provider. So **Local Only** stops its work, and what it costs from now on counts against your budgets. If it was a server of your own, add it again as **OpenAI-compatible**.
 - **A new workspace starts on Safe.** Employees may read Documents, but nobody writes files or has the shell or git, not even the CEO, and most tools of MCP servers stay closed. Choose **Standard** or **Advanced** in **Settings → Extensions** when the work needs more. Workspaces you already have do not change.
@@ -37,7 +40,7 @@ These changes are in the source code. No release has them yet.
 - **A run of the Copilot can be stopped in Chat**, also after the palette is closed, and also a question from the Copilot drawer.
 - **A budget says when it cannot count everything.** Work without a known price still cannot reach a cap, but the budget no longer calls itself within budget. An external runtime can report its cost, which then counts.
 
-If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
+If you stay on v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
 
 ---
 

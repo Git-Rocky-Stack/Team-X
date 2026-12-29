@@ -3749,7 +3749,7 @@ Installing from a web address is not held against the privacy limit: Team-X asks
 
 Under **Autonomous** a new skill or server is on at once, and Team-X writes no permission request for it. What it may do is still limited by the level and by roles.
 
-After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches a skill off in three cases:
+From v3.7.0 on, a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches a skill off in three cases:
 
 - It waited while it was in use, and not every permission it asks for is approved.
 - It asks for a folder, or for more than reading files and searching the vault, and Team-X never asked you about it. Up to v3.6.0 **Balanced** asked about folders and eight names only, and **Autonomous** never asks. What was never asked is now under **Permission requests**. While the mode is **Autonomous**, such a skill stays on. It stays on also when you choose another mode later. Switch it off yourself.
@@ -3775,7 +3775,7 @@ A skill that came with an imported workspace has no files. Its row says so: inst
 4. Click **Add server**
 5. Switch it on. Until then the row says **Needs review** and names the program it would start or the host it would connect to, and nothing starts or connects
 
-The switch is your approval. A server that is on is on for every employee of the workspace, also after a restart. On the **Safe** and **Standard** levels employees get only those of its tools that do what the level allows, such as reading a file. For its other tools the workspace needs **Advanced**, unless the role of an employee names the server, as the role of the CEO does with Context7. Only when **New extensions** is set to **Autonomous** does a new server start at once. **Test connection** starts or reaches the server once and ends it again, also before you have added it. This is new after v3.6.0, which started every new server at once.
+The switch is your approval. A server that is on is on for every employee of the workspace, also after a restart. On the **Safe** and **Standard** levels employees get only those of its tools that do what the level allows, such as reading a file. For its other tools the workspace needs **Advanced**, unless the role of an employee names the server, as the role of the CEO does with Context7. Only when **New extensions** is set to **Autonomous** does a new server start at once. **Test connection** starts or reaches the server once and ends it again, also before you have added it. This is new in v3.7.0: v3.6.0 started every new server at once.
 
 **Allow a program (local servers only):**
 
@@ -3840,7 +3840,7 @@ Off wins over everything else, including a permission given to the CEO by name, 
 - It never lifts what a role denies or what you denied, and opens nothing inside a folder you closed
 - It opens the folder the request names. If that folder is a link, it does not open what the link leads to
 
-Only a level, a role, or a permission you set by hand is a limit. After v3.6.0 this is new: before, one approved tool or folder closed all others to every employee. If you relied on that, choose **Safe** or **Standard**, or allow folders by name.
+Only a level, a role, or a permission you set by hand is a limit. This is new in v3.7.0: before, one approved tool or folder closed all others to every employee. If you relied on that, choose **Safe** or **Standard**, or allow folders by name.
 
 **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
 
@@ -3912,7 +3912,7 @@ Open **Settings → App → Performance**:
 2. Every model call (runs, Copilot, Enhanced AI, minutes, the palette, retrieval embeddings, external runtimes) is checked at call time
 3. A refused provider is not swapped for another: the run fails with a reason naming the provider and the fix, shown in the chat and on the timeline
 4. Under **Local Only**, employees cannot open web pages, and an MCP server with a web address works only when it is on your network. After you raise the tier, switch such a server off and on to connect it again. A local MCP server is a program you allowed yourself: Team-X cannot see where it sends data
-5. Under **Local Only**, models that run on Ollama's servers are refused, such as `gpt-oss:120b-cloud`. This is new after v3.6.0, which sends work to them. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models)
+5. Under **Local Only**, models that run on Ollama's servers are refused, such as `gpt-oss:120b-cloud`. This is new in v3.7.0: v3.6.0 sends work to them. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models)
 
 ### RAG Configuration
 
@@ -4375,7 +4375,7 @@ If issues persist:
 - Revoke unused authority
 
 **Use Privacy Tiers:**
-- Local Only: Maximum privacy, only providers in the Local tier, and (new after v3.6.0) none of Ollama's cloud models
+- Local Only: Maximum privacy, only providers in the Local tier, and (new in v3.7.0) none of Ollama's cloud models
 - Open-Source Cloud: Community models, third-party servers
 - All Providers: Includes proprietary models; data leaves your machine
 
@@ -4551,6 +4551,6 @@ or with the deterministic slash commands:
 ---
 
 **Version**: 1.0
-**Last Updated**: 2026-12-26
+**Last Updated**: 2026-12-29
 **Product Phase**: Phase 6
-**Release**: Current as of v3.6.0 (2026-12)
+**Release**: Current as of v3.7.0 (2026-12)

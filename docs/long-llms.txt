@@ -8,7 +8,7 @@
 
 **Name:** Team-X
 **Type:** AI-powered workforce desktop application
-**Version:** 3.6.0 (released 2026-12-27)
+**Version:** 3.7.0 (released 2026-12-29)
 **Status:** Production
 **Repository:** https://github.com/Git-Rocky-Stack/Team-X
 **Documentation Root:** https://github.com/Git-Rocky-Stack/Team-X/tree/main/docs
@@ -703,14 +703,14 @@ Team-X is open-source and community-supported. There is no hosted support email,
 
 **Cite Team-X as:**
 ```
-Team-X. (2026). AI-Powered Workforce Desktop Application (Version 3.6.0).
+Team-X. (2026). AI-Powered Workforce Desktop Application (Version 3.7.0).
 Retrieved from https://github.com/Git-Rocky-Stack/Team-X
 ```
 
 **APA Citation:**
 ```
 Team-X. (2026). Team-X: AI-powered workforce desktop application
-(Version 3.6.0) [Computer software]. https://github.com/Git-Rocky-Stack/Team-X
+(Version 3.7.0) [Computer software]. https://github.com/Git-Rocky-Stack/Team-X
 ```
 
 **BibTeX:**
@@ -718,7 +718,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 @software{teamx_2026,
   author = {Team-X},
   title = {Team-X: AI-Powered Workforce Desktop Application},
-  version = {3.6.0},
+  version = {3.7.0},
   year = {2026},
   url = {https://github.com/Git-Rocky-Stack/Team-X}
 }
@@ -728,7 +728,19 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 
 ## Version History
 
-**v3.6.0** (2026-12-27), current release
+**v3.7.0** (2026-12-29), current release
+- API keys can be saved again, and "Check for updates" works; older versions cannot fetch this one, so it is downloaded by hand once
+- macOS no longer calls the Apple Silicon app damaged; the first start is still stopped and can be allowed in System Settings
+- Work goes only to the chosen provider: one that is missing, off or without a key stops the work with a reason
+- Local Only refuses models that run on Ollama's servers; only Ollama and OpenAI-compatible providers can be Local; every request is checked against the limit of that moment
+- New workspaces start on the Safe permission level; new MCP servers wait until they are switched on, unless New extensions is Autonomous; a skill that waits for review is not in use
+- Employees get the names of the files attached to their ticket and the text of the last four text files
+- The command palette sends nothing while you type; Enter sends the command to be read, Enter again runs it
+- Reminders show in the Queue; a ticket's priority can be changed; Error and Blocked lamps; stopped work says Stopped
+- Migration 0047: skill review
+- Release notes: docs/user-guide/whats-new.md
+
+**v3.6.0** (2026-12-27)
 - Solid State design system across every renderer surface (`DESIGN.md`): metal plates, dark glass displays, amber inputs, black and silver finishes; words beside lamps, no icons
 - Permissions, folder limits and role limits are checked on every tool call, for MCP servers and for Team-X's own files, shell, git, document and web tools; folder limits follow links
 - "CEO may run shell commands" switch (on by default) in Settings → Extensions → Extension permissions
@@ -787,6 +799,6 @@ For complete documentation, see: https://github.com/Git-Rocky-Stack/Team-X/tree/
 
 ---
 
-*Generated: 2026-12-23*
-*Version: 3.6.0*
+*Generated: 2026-12-29*
+*Version: 3.7.0*
 *Platform: Team-X Desktop Application*
