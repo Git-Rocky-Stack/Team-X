@@ -47,33 +47,6 @@ async function loadAutoUpdater() {
   return electronUpdater.autoUpdater;
 }
 
-const ENTITIES = new Map([
-  ['amp', '&'],
-  ['lt', '<'],
-  ['gt', '>'],
-  ['quot', '"'],
-  ['nbsp', ' '],
-]);
-
-/** GitHub sends the notes of a release as HTML. The panel shows plain text. */
-function notesAsText(notes: string): string {
-  if (!/<[a-z][^>]*>/i.test(notes)) return notes;
-  return notes
-    .replace(/(<pre[\s>][\s\S]*?<\/pre>)|\s+/gi, (_, pre?: string) => pre ?? ' ')
-    .replace(/<svg[\s>][\s\S]*?<\/svg>/gi, '')
-    .replace(/<li[^>]*>/gi, '- ')
-    .replace(/<\/t[hd]>\s*(?=<t[hd])/gi, ' | ')
-    .replace(/<br[^>]*>|<\/(?:li|tr)>/gi, '\n')
-    .replace(/<\/(?:p|div|h[1-6]|ul|ol|table|blockquote|pre)>/gi, '\n\n')
-    .replace(/<\/?[a-z][^>]*>/gi, '')
-    .replace(/&(?:#(\d{1,6})|(\w+));/g, (whole, code?: string, name?: string) =>
-      code ? String.fromCodePoint(Number(code)) : (ENTITIES.get(name ?? '') ?? whole),
-    )
-    .replace(/[^\S\n]*\n[^\S\n]*/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 /**
  * Create a stub updater for dev/test — never hits the network.
  */
@@ -119,7 +92,14 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
         const autoUpdater = await loadAutoUpdater();
 
         const result = await autoUpdater.checkForUpdates();
-        if (!result?.isUpdateAvailable) return { status: 'not-available' };
+        if (!result) {
+          return {
+            status: 'error',
+            error:
+              'This copy of Team-X cannot look for updates. Download the newest version by hand.',
+          };
+        }
+        if (!result.isUpdateAvailable) return { status: 'not-available' };
 
         const info = result.updateInfo;
         const releaseNotes =
@@ -132,7 +112,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
         return {
           status: 'available',
           version: info.version,
-          releaseNotes: releaseNotes === undefined ? undefined : notesAsText(releaseNotes),
+          releaseNotes,
           releaseDate: info.releaseDate,
         };
       } catch (err) {

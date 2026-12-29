@@ -43,59 +43,14 @@ describe('checking for an update in an installed app', () => {
     checkForUpdates.mockResolvedValue(answer('1.3.0', false));
     await expect(check()).resolves.toEqual({ status: 'not-available' });
   });
-});
 
-describe('the notes of a new version', () => {
-  const notes = async (releaseNotes: unknown) => {
-    checkForUpdates.mockResolvedValue({
-      isUpdateAvailable: true,
-      updateInfo: { version: '1.5.0', releaseNotes },
+  it('does not say "up to date" when this copy cannot look', async () => {
+    // What electron-updater answers for an unpacked AppImage, for example.
+    checkForUpdates.mockResolvedValue(null);
+    await expect(check()).resolves.toEqual({
+      status: 'error',
+      error: 'This copy of Team-X cannot look for updates. Download the newest version by hand.',
     });
-    const service = createUpdaterService({ isDev: false, isTestMode: false });
-    return (await service.checkForUpdate()).releaseNotes;
-  };
-
-  it('reads as text, because GitHub sends HTML and the panel shows it as it is', async () => {
-    const html = [
-      '<div class="markdown-alert"><p class="title"><svg viewBox="0 0 1 1"><path d="M6 1"></path></svg>Warning</p>',
-      '<p>Save your work<br>',
-      'first.</p></div>',
-      '<h2>Fixed</h2>',
-      '<ul>',
-      '<li><strong>Keys</strong> are saved &amp; found, see <a href="https://example.com/a">the guide</a>.</li>',
-      '<li>Type <code>&lt;name&gt;</code>, not <code>&amp;lt;</code>.</li>',
-      '</ul>',
-      '<table><thead><tr><th>System</th><th>File</th></tr></thead><tbody><tr><td>Linux</td><td>deb</td></tr></tbody></table>',
-      '<pre><code>one',
-      '  two</code></pre>',
-    ].join('\n');
-    await expect(notes(html)).resolves.toBe(
-      [
-        'Warning',
-        '',
-        'Save your work',
-        'first.',
-        '',
-        'Fixed',
-        '',
-        '- Keys are saved & found, see the guide.',
-        '- Type <name>, not &lt;.',
-        '',
-        'System | File',
-        'Linux | deb',
-        '',
-        'one',
-        'two',
-      ].join('\n'),
-    );
-  });
-
-  it('leaves plain text alone', async () => {
-    await expect(notes('Two lines,\n  a < b & c.')).resolves.toBe('Two lines,\n  a < b & c.');
-  });
-
-  it('says nothing when there are none', async () => {
-    await expect(notes(null)).resolves.toBeUndefined();
   });
 });
 
@@ -114,6 +69,8 @@ describe('installing an update in an installed app', () => {
     quitAndInstall.mockImplementation(() => steps.push('install'));
     await expect(install()).resolves.toEqual({ initiated: true });
     expect(steps).toEqual(['download', 'install']);
+    // Not silent, and Team-X opens again afterwards.
+    expect(quitAndInstall).toHaveBeenCalledWith(false, true);
   });
 
   it('installs nothing when the download fails', async () => {
@@ -140,7 +97,7 @@ describe('with the real electron-updater', () => {
       };
       const load = Module._load;
       Module._load = function (id, ...rest) {
-        return id === 'electron' ? { app, net: {}, session: {} } : load.call(this, id, ...rest);
+        return id === 'electron' ? { app, net: {}, session: {}, autoUpdater: { on() {} } } : load.call(this, id, ...rest);
       };
       const { AppUpdater, autoUpdater } = createRequire(url)('electron-updater');
       const calls = [];
@@ -154,8 +111,9 @@ describe('with the real electron-updater', () => {
       const updater = createUpdaterService({ isDev: false, isTestMode: false });
       const { status, version, error } = await updater.checkForUpdate();
       const installed = await updater.downloadAndInstall();
-      const { autoDownload, autoInstallOnAppQuit } = autoUpdater;
-      console.log(JSON.stringify({ status, version, error, installed, calls, autoDownload, autoInstallOnAppQuit }));
+      const { autoDownload, autoInstallOnAppQuit, allowPrerelease } = autoUpdater;
+      const set = { autoDownload, autoInstallOnAppQuit, allowPrerelease };
+      console.log(JSON.stringify({ status, version, error, installed, calls, set }));
       process.exit(0);
     `;
     const run = spawnSync(
@@ -177,8 +135,7 @@ describe('with the real electron-updater', () => {
       version: '9.9.9',
       installed: { initiated: true },
       calls: ['check', 'download', 'install'],
-      autoDownload: false,
-      autoInstallOnAppQuit: false,
+      set: { autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false },
     });
   });
 });

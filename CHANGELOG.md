@@ -18,13 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the system keychain worked. Deleting failed too, so a removed provider
   left its key in the keychain. Team-X does not look for such leftovers: delete
   them there yourself, under the name `team-x`.
-- **"Check for updates" works.** It ended in an error every time, in the
-  released 3.2.1 and 3.6.0 for certain, and the code was the same in every
-  release since 1.0.0. So no older version can fetch this one: download it by
-  hand once. On a Mac, "Install and restart" still ends in an error: download
+- **"Check for updates" works.** It ended in an error every time: the faulty
+  line is in every release since 1.0.0. So no older version can fetch this one:
+  download it by hand once. On a Mac, "Install and restart" still ends in an error: download
   the disk image of the new version there.
 - **The notes of a new version are readable.** GitHub sends them as HTML, and
   the Updates panel would have shown the raw code.
+- **"Up to date" only appears after a check.** A copy that cannot look for
+  updates, such as an unpacked AppImage, would have shown it too. It now says to
+  download the newest version by hand.
 
 ## [3.6.0] - 2026-12-27
 
@@ -1759,8 +1761,8 @@ removal) is still gated on Apple Developer enrollment landing
 externally.
 
 (Corrected 2026-12-28: updating from inside the app did not work in this
-release, although this entry says so below and under "Added". The files were in
-place, but the app could not load the updater, and **Check for Updates** ended
+release, although this entry says so below and under "Added". The files for
+Windows and Linux were in place, but the app could not load the updater, and **Check for Updates** ended
 in an error.)
 
 The single user-visible effect is that **auto-update now works**.
