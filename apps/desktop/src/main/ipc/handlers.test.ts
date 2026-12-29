@@ -11,6 +11,7 @@ import type {
   ThreadMemberRow,
   ThreadRow,
 } from '../db/repos/threads.js';
+import { AppClosingError, TurnStoppedError } from '../orchestrator/turn-abort.js';
 import { markWorkFailureReported } from '../orchestrator/work-failure-reports.js';
 import { makeHandlerDeps } from '../test-utils/handler-deps.js';
 import { makeRoleSpec } from '../test-utils/role-spec.js';
@@ -937,6 +938,22 @@ describe('IPC: chat.send orchestrator failure handling', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(fx.bus.emitted.filter((e) => e.type === 'work.failed')).toEqual([]);
+  });
+
+  it.each([
+    ['somebody stopped it', new TurnStoppedError()],
+    ['the app closed', new AppClosingError()],
+  ])('reports no failure of a turn that never started because %s', async (_why, reason) => {
+    const fx = buildFixture();
+    fx.employees.put(makeEmployeeRow({ id: 'emp-iris', companyId: 'co-1' }));
+    fx.threads.putThread(makeThreadRow({ id: 'thread-1', companyId: 'co-1' }));
+    fx.orchestrator.nextEnqueueResult = Promise.reject(reason);
+
+    await fx.handlers.chatSend({ threadId: 'thread-1', employeeId: 'emp-iris', content: 'hi' });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(fx.bus.emitted).toEqual([]);
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 });
 
