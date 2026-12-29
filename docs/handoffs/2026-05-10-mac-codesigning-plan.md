@@ -7,6 +7,10 @@
 
 ---
 
+> **Correction, 2026-12-28.** Tried on macOS 15 and 26. "Damaged" is not what every unsigned app gets: it comes from a broken signature, as in v3.6.0 for Apple Silicon. Apple [took Option A away with macOS 15](https://developer.apple.com/news/?id=saqachfa). The steps that do are in [macOS does not open Team-X](../user-guide/troubleshooting.md#macos-does-not-open-team-x), and the current signing setup is in [Release Signing](../developer-guide/release-signing.md).
+
+---
+
 ## Why this matters
 
 Without code-signing and notarization, every Mac user who downloads `Team-X-3.x.x-arm64.dmg` or `Team-X-3.x.x-x64.dmg` will see one of two security dialogs on first launch:

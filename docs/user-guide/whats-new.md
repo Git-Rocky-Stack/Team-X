@@ -44,6 +44,8 @@ If you use v3.6.0 with Local Only, choose models that run on your own computer: 
 ## v3.6.0 (2026-12-27)
 
 > Download the installers from the [v3.6.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.6.0). The work landed in [pull request #49](https://github.com/Git-Rocky-Stack/Team-X/pull/49).
+>
+> **On a Mac with Apple Silicon**, macOS says that this version is damaged. [What to do](./troubleshooting.md#macos-does-not-open-team-x).
 
 This release has two halves: a new interface called **Solid State**, and an app that keeps its word about permissions, budgets, backups and stopped runs.
 

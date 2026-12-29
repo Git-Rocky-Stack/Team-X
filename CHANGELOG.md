@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **macOS no longer calls Team-X damaged.** Without an Apple certificate the
+  build skipped signing. The Apple Silicon app of v3.6.0 kept a signature that
+  covers one file of it, so macOS offered only the Trash. The app now gets a
+  whole signature without a certificate. macOS still stops the first start, and
+  now offers **Open Anyway** in System Settings. The release stops when a Mac
+  app has no signature or a broken one, also when unsigned builds are allowed.
+- **The guides say what macOS really shows** at the first start, and what to do
+  when it says that v3.6.0 is damaged.
 - **API keys can be saved again.** Saving a provider's API key in Settings
   failed with "Keytar.setPassword is not a function". A key typed in while
   importing a workspace package was not saved either, and in development a key

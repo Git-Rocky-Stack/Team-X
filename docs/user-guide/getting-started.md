@@ -9,7 +9,7 @@ This guide walks you through installing Team-X and having your first conversatio
 Download the installer for your platform from the Team-X releases page:
 
 - **Windows**: Run the `.exe` installer (NSIS). Follow the prompts.
-- **macOS**: Open the `.dmg` and drag Team-X to Applications.
+- **macOS**: Open the `.dmg` and drag Team-X to Applications. macOS stops the first start: see [macOS does not open Team-X](./troubleshooting.md#macos-does-not-open-team-x).
 - **Linux**: Run the `.AppImage` directly, or install the `.deb` package.
 
 ### From Source

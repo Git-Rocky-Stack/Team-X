@@ -16,10 +16,10 @@ Then, for each platform (Windows, macOS, Linux):
 4. **Verify packaged renderer CSP.** The renderer inside the installer must carry the strict production policy.
 5. **Verify code signatures.**
    - **Windows:** every installer and app executable must have a `Valid` Authenticode signature.
-   - **macOS:** every `Team-X.app` must pass `codesign --verify --deep --strict`, carry a stapled notarization ticket, and be accepted by Gatekeeper (`spctl`).
+   - **macOS:** every `Team-X.app` must pass `codesign --verify --deep --strict`. No setting excuses this. It must also carry a stapled notarization ticket and be accepted by Gatekeeper (`spctl`), which only a build with a certificate can.
 6. **Install, launch, uninstall.**
    - **Windows:** runs the real x64 NSIS installer silently, launches the installed app and requires it to stay up for 25 seconds. It also checks the installed executable and uninstaller signatures, then uninstalls and confirms the files are gone.
-   - **macOS:** mounts the DMG, copies the app out, launches it, then removes it.
+   - **macOS:** mounts the DMG, copies the app out, checks its signature again, launches it, then removes it.
    - **Linux:** boots the AppImage on a host with FUSE 2 removed.
 
 Then, once for the release:
@@ -44,6 +44,21 @@ Add credentials under **Settings → Secrets and variables → Actions**. The wo
 | `APPLE_TEAM_ID` | The 10-character team ID |
 
 If the certificate is present but any of the notarization secrets are missing, the run fails rather than shipping a signed but un-notarized app. Gatekeeper rejects un-notarized apps, so they cannot auto-update either. Enrolment steps are in [the macOS code-signing plan](../handoffs/2026-05-10-mac-codesigning-plan.md).
+
+**Without a certificate** the workflow passes `-c.mac.identity=-` to electron-builder. That gives the app an ad hoc signature: it says nothing about who made the app, but it covers all of it. Two rules come with it:
+
+- **Keep `identity` out of `electron-builder.yml`.** electron-builder looks for a certificate with that text in its name first and signs ad hoc if it finds none. With `-` there, a certificate without a hyphen in its name would be passed over without a warning.
+- **The hardened runtime is off for such a build** (`-c.mac.hardenedRuntime=false`). With it, macOS may refuse to load the Electron libraries, because an ad hoc signature names no team. GitHub's Macs run with System Integrity Protection off and do not show this, so a passing run is no proof.
+
+What macOS says to the person who downloads the app (seen on macOS 15 and 26):
+
+| Signature | First start |
+| --- | --- |
+| Certificate and notarization | Not tried yet: there is no certificate |
+| Ad hoc, whole | "Not Opened". **Open Anyway** is in System Settings |
+| Broken, as in v3.6.0 for Apple Silicon | "is damaged and can't be opened". No **Open Anyway** |
+
+The steps for both are in [macOS does not open Team-X](../user-guide/troubleshooting.md#macos-does-not-open-team-x).
 
 ### Windows: pick one
 
@@ -79,7 +94,7 @@ AppImage and `.deb` have no platform signature. Users verify them with `SHA256SU
 
 With no credentials, the signature gate fails the release. To ship unsigned anyway, set the repository variable `TEAMX_ALLOW_UNSIGNED_RELEASE` to `true`.
 
-The run then passes with a warning, and the release notes open with a bold **Unsigned build** notice. The notice names each unsigned platform and explains how to verify the download. Delete the variable once signing is set up.
+The run then passes with a warning, unless the signature of a Mac app is missing or broken: that always stops it. The release notes open with a bold **Unsigned build** notice. The notice names each unsigned platform and explains how to verify the download. Delete the variable once signing is set up.
 
 ## Dry run before a release
 
