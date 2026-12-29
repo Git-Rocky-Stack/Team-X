@@ -100,7 +100,11 @@ describe('installing an update in an installed app', () => {
   });
 
   const install = () =>
-    createUpdaterService({ isDev: false, isTestMode: false }).downloadAndInstall();
+    createUpdaterService({
+      isDev: false,
+      isTestMode: false,
+      platform: 'win32',
+    }).downloadAndInstall();
 
   it('downloads first, then installs and starts again', async () => {
     const steps: string[] = [];
@@ -147,7 +151,8 @@ describe('with the real electron-updater', () => {
       autoUpdater.downloadUpdate = async () => { calls.push('download'); };
       autoUpdater.quitAndInstall = () => { calls.push('install'); };
       const { createUpdaterService } = await import(url);
-      const updater = createUpdaterService({ isDev: false, isTestMode: false });
+      // On a Mac Team-X leaves the installing to the person, so not that system here.
+      const updater = createUpdaterService({ isDev: false, isTestMode: false, platform: 'win32' });
       const { status, version, error } = await updater.checkForUpdate();
       const installed = await updater.downloadAndInstall();
       const { autoDownload, autoInstallOnAppQuit, allowPrerelease } = autoUpdater;
