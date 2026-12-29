@@ -49,6 +49,7 @@ import {
   type RetrieveEvidenceInput,
   formatEvidenceLine,
 } from './retrieval-orchestrator.js';
+import type { TicketFiles } from './ticket-files-context.js';
 
 const DEFAULT_CONTEXT_RECENT_TURN_LIMIT = 12;
 
@@ -108,6 +109,7 @@ export interface ContextAssemblerServiceDeps {
     getById(id: string): TicketRow | null;
     getByThreadId(threadId: string): TicketRow | null;
   };
+  readTicketFiles: (ticket: { id: string; companyId: string }) => Promise<TicketFiles | null>;
   projectsRepo: {
     listByCompany(companyId: string): ProjectRow[];
     listTickets(projectId: string): string[];
@@ -149,6 +151,7 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
     messagesRepo,
     employeesRepo,
     ticketsRepo,
+    readTicketFiles,
     projectsRepo,
     goalsRepo,
     threadDigestService,
@@ -290,18 +293,34 @@ export function createContextAssemblerService(deps: ContextAssemblerServiceDeps)
         ? ticketsRepo.getById(thread.ticketId)
         : ticketsRepo.getByThreadId(thread.id);
       if (ticket) {
+        // Only for those who work on the ticket. A proactive scan asks somebody who may not.
+        const files =
+          thread.kind === 'ticket'
+            ? await readTicketFiles({ id: ticket.id, companyId: input.companyId })
+            : null;
         pushBlock(blocks, countTokens, {
           id: `ticket:${ticket.id}`,
           kind: 'ticket',
           priority: 'critical',
           title: `Ticket ${ticket.title}`,
-          body: formatTicketBlock(ticket, employeesRepo),
+          body: formatTicketBlock(ticket, employeesRepo, files?.list),
           sourceRefId: ticket.id,
           sourceLabel: ticket.status,
           metadata: {
             priority: ticket.priority,
             assigneeId: ticket.assigneeId,
           },
+        });
+        // Behind the ticket and the conversation: those must not make room for a file.
+        pushBlock(blocks, countTokens, {
+          id: `ticket-files:${ticket.id}`,
+          kind: 'ticket',
+          priority: 'medium',
+          title: 'Attached files',
+          body: files?.texts ?? '',
+          sourceRefId: null,
+          sourceLabel: null,
+          metadata: {},
         });
       }
 

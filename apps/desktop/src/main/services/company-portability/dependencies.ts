@@ -237,6 +237,8 @@ export interface CompanyPortabilityServiceDeps {
   authorityRepo: PortabilityAuthorityRepo;
   operatorAccessService: PortabilityOperatorAccessService;
   ensureSystemForCompany?: (companyId: string) => EnsureSystemForCompanyResult;
+  /** Whether a provider is set up under Settings, Providers here. */
+  providerExists: (providerId: string) => boolean;
   exportRootDir: string;
   appVersion: string;
   roleLookup: PortabilityRoleLookup;

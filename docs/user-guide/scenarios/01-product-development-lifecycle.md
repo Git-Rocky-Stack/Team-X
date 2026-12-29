@@ -6,6 +6,8 @@
 
 ## Executive Summary
 
+> Ticket numbers such as #1 are labels for this story. Team-X itself does not number tickets.
+
 This scenario demonstrates using Team-X to manage a complete product development lifecycle from initial concept through launch. It shows how an operator leverages AI employees for planning, decomposition, execution, coordination, and delivery, all within a governed, auditable framework.
 
 **Scenario Duration:** 6 weeks (compressed for documentation)
@@ -1086,9 +1088,9 @@ James, can you check CloudFront cache hit ratio tomorrow? If it's
 
 **Operator Action:** Schedule retrospective meeting.
 
-**Command Palette:**
+**Meetings → Call Meeting:**
 ```
-Ctrl+K → "Call a meeting: TeamFlow Analytics MVP Retro"
+Agenda: TeamFlow Analytics MVP Retro
 ```
 
 **Meeting Participants:** All team members

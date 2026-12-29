@@ -1,4 +1,5 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TicketPriority, TicketStatus } from '@team-x/shared-types';
 
 import { ipc } from '@/lib/ipc.js';
 
@@ -64,11 +65,11 @@ export function useRemoveTicketParticipant() {
   });
 }
 
-export function useUpdateTicketStatus() {
+export function useUpdateTicket() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (req: { ticketId: string; status: string }) =>
-      ipc.tickets.update({ ticketId: req.ticketId, status: req.status }),
+    mutationFn: (req: { ticketId: string; status?: TicketStatus; priority?: TicketPriority }) =>
+      ipc.tickets.update(req),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tickets'] });
       qc.invalidateQueries({ queryKey: ['ticket-detail'] });

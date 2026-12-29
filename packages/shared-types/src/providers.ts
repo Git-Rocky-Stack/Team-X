@@ -68,6 +68,90 @@ export function exceedsPrivacyTier(providerTier: string, maxTier: string): boole
   return providerRank > maxRank;
 }
 
+/** Where the kinds run that nobody can run themselves. */
+const CLOUD_KIND_TIER: Readonly<
+  Record<Exclude<ProviderKind, 'ollama' | 'custom-openai'>, PrivacyTier>
+> = {
+  anthropic: 'proprietary-cloud',
+  openai: 'proprietary-cloud',
+  google: 'proprietary-cloud',
+  openrouter: 'proprietary-cloud',
+  groq: 'open-source-cloud',
+  together: 'open-source-cloud',
+  fireworks: 'open-source-cloud',
+};
+
+/** True for the kinds that can be a server of one's own. The others have one place to run. */
+export const canBeLocal = (kind: string): boolean => kind === 'ollama' || kind === 'custom-openai';
+
+/**
+ * The tier that counts for a provider that was saved as `saved`. Up to v3.6.0 every kind could be
+ * added as Local, and then Local Only let its work go out, at no cost. A kind that this build does
+ * not know is taken for the least private one.
+ */
+export function providerPrivacyTier(kind: string, saved: PrivacyTier): PrivacyTier {
+  if (saved !== 'local' || canBeLocal(kind)) return saved;
+  return Object.hasOwn(CLOUD_KIND_TIER, kind)
+    ? CLOUD_KIND_TIER[kind as keyof typeof CLOUD_KIND_TIER]
+    : 'proprietary-cloud';
+}
+
+/**
+ * True for the name of a model that Ollama runs on its own servers, such as `glm-5.1:cloud` or
+ * `gpt-oss:120b-cloud`. Any name with "cloud" in it counts, so a new spelling is not taken for a
+ * local model.
+ */
+export function isOllamaCloudModel(model: string | null | undefined): boolean {
+  return /cloud/i.test(model ?? '');
+}
+
+/** The global of Node and the browser. This package is built without the types of either. */
+declare const URL: new (address: string) => { protocol: string; hostname: string };
+
+/**
+ * Where a provider's address leads. It is read by the parser that `fetch` uses, so another
+ * spelling of ollama.com is ollama.com here too. Without an address Ollama is on this computer.
+ */
+export function addressPlace(
+  baseUrl: string | null | undefined,
+): 'own-server' | 'ollama-cloud' | 'unreadable' {
+  if (!baseUrl) return 'own-server';
+  let host: string;
+  try {
+    const { protocol, hostname } = new URL(baseUrl);
+    if (protocol !== 'http:' && protocol !== 'https:') return 'unreadable';
+    host = `.${hostname}`;
+  } catch {
+    return 'unreadable';
+  }
+  while (host.endsWith('.')) host = host.slice(0, -1);
+  return host.endsWith('.ollama.com') ? 'ollama-cloud' : 'own-server';
+}
+
+/**
+ * The tier of one model of a provider, for `exceedsPrivacyTier`. A Local provider can offer models
+ * that run elsewhere: Ollama passes its cloud models on to ollama.com. Those rank as Open-Source
+ * Cloud, like the open models that Groq or Together AI run on their servers. So does a model
+ * without a name, or at an address nobody can read: nothing says where it would run.
+ */
+export function modelPrivacyTier(
+  provider: Pick<ProviderConfig, 'privacyTier' | 'baseUrl'>,
+  model: string | null | undefined,
+): PrivacyTier {
+  if (provider.privacyTier !== 'local') return provider.privacyTier;
+  const mayRunElsewhere =
+    !model?.trim() || isOllamaCloudModel(model) || addressPlace(provider.baseUrl) !== 'own-server';
+  return mayRunElsewhere ? 'open-source-cloud' : 'local';
+}
+
+/**
+ * A provider that somebody added has a random id, which says nothing to a person. The ones
+ * that came with Team-X have ids such as `groq`.
+ */
+export function isUnreadableProviderId(id: string): boolean {
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+}
+
 /** Default per-provider concurrency caps from design doc. */
 export const DEFAULT_CONCURRENCY_CAPS: Record<ProviderKind, number> = {
   ollama: 1,

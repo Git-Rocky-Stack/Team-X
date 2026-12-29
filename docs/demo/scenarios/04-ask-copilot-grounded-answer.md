@@ -43,13 +43,13 @@ understands what *Intelligence Layer* means.
    - Text: *"why is the frontend team behind?"*
    - Narrator: *"That's a vague question. Classically it
      would need a human to answer."*
-3. **Watch the classifier fire.**
-   - Under the input, a live NLU chip appears:
+3. **Press Enter and watch the classifier fire.**
+   - Nothing was sent until now. Under the input, an NLU chip appears:
      `intent=complex_request, confidence=0.94`.
    - Narrator: *"The classifier ran first. It knows this
      is a reasoning question, not a command."*
 4. **Submit and watch the step log.**
-   - Press Enter.
+   - Press Enter again.
    - The palette transitions into the **step log** view.
      Cards render top-down:
      - `data-step-kind="plan"` — the loop's plan (what it
@@ -79,7 +79,7 @@ understands what *Intelligence Layer* means.
 ## Key moments to highlight on camera
 
 - **The classifier chip under the input.** The palette shows
-  the intent + confidence live. That's the M30 surface.
+  the intent + confidence before anything runs. That's the M30 surface.
 - **The step log cards cycling.** This is the single best
   visual in the whole demo — plan, tool_call, tool_result,
   answer. Let it breathe for 5–8 seconds. The narrator can

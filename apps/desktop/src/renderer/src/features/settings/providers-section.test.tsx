@@ -5,16 +5,25 @@
  */
 import '@/components/console/test-setup';
 
-import type { ProviderConfig } from '@team-x/shared-types';
+import {
+  type PrivacyTier,
+  type ProviderConfig,
+  canBeLocal,
+  providerPrivacyTier,
+} from '@team-x/shared-types';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { useRagStats } from '../../hooks/use-rag.js';
 
 import { PROVIDER_KINDS } from './provider-kinds.js';
 import { ProvidersSection } from './providers-section.js';
 import { renderWithBridge } from './test-kit.js';
 
 let providers: ProviderConfig[];
+let maxTier: PrivacyTier;
+const settings = { getPrivacy: vi.fn(async () => ({ maxTier })) };
 const bridge = {
   list: vi.fn(),
   add: vi.fn(),
@@ -25,6 +34,8 @@ const bridge = {
 };
 
 beforeEach(() => {
+  maxTier = 'proprietary-cloud';
+  settings.getPrivacy.mockClear();
   providers = [
     {
       id: 'ollama-local',
@@ -49,7 +60,7 @@ beforeEach(() => {
 });
 
 function renderSection() {
-  return renderWithBridge(<ProvidersSection />, { providers: bridge });
+  return renderWithBridge(<ProvidersSection />, { providers: bridge, settings });
 }
 
 async function openRow(name: string) {
@@ -115,6 +126,28 @@ describe('a provider row', () => {
     expect(bridge.remove).toHaveBeenCalledWith('anthropic');
     await waitFor(() => expect(bridge.list.mock.calls.length).toBeGreaterThan(readsBefore));
   });
+
+  it('has Search index ask again whether its provider can be used, after a switch and a removal', async () => {
+    const stats = vi.fn(async () => ({ problem: null }));
+    function SearchIndex() {
+      useRagStats('c1');
+      return null;
+    }
+    renderWithBridge(
+      <>
+        <ProvidersSection />
+        <SearchIndex />
+      </>,
+      { providers: bridge, settings, rag: { stats } },
+    );
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enable Ollama (Local)' }));
+    await waitFor(() => expect(stats).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Configure Ollama (Local)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove provider' }));
+    await waitFor(() => expect(stats).toHaveBeenCalledTimes(3));
+  });
 });
 
 describe('the Ollama model', () => {
@@ -160,6 +193,70 @@ describe('the Ollama model', () => {
     const row = await openRow('Ollama (Local)');
     expect(await row.findByText(/refused the request \(401 Unauthorized\)/)).toBeVisible();
     expect(row.queryByRole('group', { name: 'On this server' })).toBeNull();
+  });
+});
+
+describe('the cloud models of Ollama under Local Only', () => {
+  const cloudOptions = async (row: Awaited<ReturnType<typeof openRow>>) => {
+    const list = await row.findByLabelText('Choose a model');
+    return within(within(list).getByRole('group', { name: 'Ollama Cloud' })).getAllByRole('option');
+  };
+
+  it('cannot be chosen, and say that they are blocked', async () => {
+    maxTier = 'local';
+    const row = await openRow('Ollama (Local)');
+    expect(await row.findByText('Blocked')).toBeVisible();
+    expect(row.getByText(/run on Ollama's servers, so Local Only blocks them/)).toBeVisible();
+    for (const option of await cloudOptions(row)) {
+      expect(option).toBeDisabled();
+      expect(option).toHaveTextContent(/ \(blocked\)$/);
+    }
+    expect(row.getByRole('option', { name: 'qwen3:4b' })).toBeEnabled();
+  });
+
+  it('are found under a local name too', async () => {
+    maxTier = 'local';
+    bridge.listModels.mockResolvedValue({
+      status: 'ok',
+      models: ['my-notes:latest', 'qwen3:4b'],
+      remoteModels: ['my-notes:latest'],
+    });
+    const row = await openRow('Ollama (Local)');
+    expect(await row.findByRole('option', { name: 'my-notes:latest (blocked)' })).toBeDisabled();
+    expect(row.getByRole('option', { name: 'qwen3:4b' })).toBeEnabled();
+  });
+
+  it('are named when one is the default already', async () => {
+    maxTier = 'local';
+    providers = providers.map((p) => ({ ...p, defaultModel: 'gpt-oss:120b-cloud' }));
+    const row = await openRow('Ollama (Local)');
+    expect(
+      await row.findByText(/^gpt-oss:120b-cloud counts as a cloud model, so Local Only blocks it/),
+    ).toBeVisible();
+    expect(row.getByText('Blocked')).toBeVisible();
+  });
+
+  it.each(['open-source-cloud', 'proprietary-cloud'] as const)(
+    'can be chosen under %s',
+    async (tier) => {
+      maxTier = tier;
+      const row = await openRow('Ollama (Local)');
+      await waitFor(() => expect(settings.getPrivacy).toHaveBeenCalled());
+      for (const option of await cloudOptions(row)) {
+        expect(option).toBeEnabled();
+        expect(option).not.toHaveTextContent('blocked');
+      }
+      expect(row.queryByText('Blocked')).toBeNull();
+    },
+  );
+
+  it('are looked at again after the default model has changed', async () => {
+    maxTier = 'local';
+    const row = await openRow('Ollama (Local)');
+    await row.findByText('2 on this server.');
+    const before = settings.getPrivacy.mock.calls.length;
+    fireEvent.change(row.getByLabelText('Choose a model'), { target: { value: 'qwen3:4b' } });
+    await waitFor(() => expect(settings.getPrivacy.mock.calls.length).toBeGreaterThan(before));
   });
 });
 
@@ -236,6 +333,46 @@ describe('adding a provider', () => {
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Work account' } });
     fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'openai' } });
     expect(dialog.getByLabelText('Name')).toHaveValue('Work account');
+  });
+
+  it('offers Local only for a kind that a person can run', async () => {
+    const dialog = await openDialog();
+    const tiers = () =>
+      within(dialog.getByLabelText('Privacy tier'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+    const choose = (kind: string) =>
+      fireEvent.change(dialog.getByLabelText('Type'), { target: { value: kind } });
+
+    for (const { value } of PROVIDER_KINDS) {
+      choose(value);
+      const offersLocal = value === 'ollama' || value === 'custom-openai';
+      expect(tiers(), value).toEqual([
+        ...(offersLocal ? ['Local'] : []),
+        'Open-Source Cloud',
+        'Proprietary Cloud',
+      ]);
+    }
+  });
+
+  it('does not keep Local when the type changes to one that cannot be', async () => {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'ollama' } });
+    expect(dialog.getByLabelText('Privacy tier')).toHaveValue('local');
+    fireEvent.change(dialog.getByLabelText('Type'), { target: { value: 'openai' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add provider' }));
+    await waitFor(() =>
+      expect(bridge.add).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'openai', privacyTier: 'proprietary-cloud' }),
+      ),
+    );
+  });
+
+  it('starts a kind that cannot be Local on the tier it is read as', () => {
+    for (const { value, defaultTier } of PROVIDER_KINDS) {
+      if (canBeLocal(value)) continue;
+      expect(defaultTier, value).toBe(providerPrivacyTier(value, 'local'));
+    }
   });
 
   // OpenRouter resells proprietary models; starting it a tier lower would let

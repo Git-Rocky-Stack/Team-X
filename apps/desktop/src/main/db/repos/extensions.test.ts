@@ -206,6 +206,114 @@ describe('extensions repos', () => {
     expect(companyRows.some((row) => row.scopeId === OTHER_EMPLOYEE_ID)).toBe(false);
   });
 
+  describe('what an extension was allowed counts', () => {
+    type State = Parameters<typeof extensionsRepo.update>[1];
+
+    function rulesOf(
+      kind: 'skill' | 'mcp',
+      state: State,
+      assignments: [employeeId: string | null, enabled: boolean][],
+    ) {
+      const extensionId = extensionsRepo.create({
+        companyId: COMPANY_ID,
+        kind,
+        name: 'Reports',
+        slug: 'reports',
+        sourceKind: 'local',
+        sourceRef: 'C:/skills/reports',
+        enabled: true,
+        trustState: 'trusted',
+      });
+      extensionsRepo.update(extensionId, state);
+      for (const [employeeId, enabled] of assignments) {
+        skillAssignmentsRepo.create({
+          extensionId,
+          companyId: COMPANY_ID,
+          employeeId,
+          enabled,
+          source: employeeId ? 'employee-override' : 'workspace-default',
+        });
+      }
+      for (const permission of ['allow', 'deny', 'prompt'] as const) {
+        authorityRepo.createGrant({
+          scopeKind: 'extension',
+          scopeId: extensionId,
+          resourceKind: 'capability',
+          resourceId: `for-${permission}`,
+          permission,
+        });
+      }
+      return authorityRepo.listForEmployee(COMPANY_ID, EMPLOYEE_ID).map((row) => row.permission);
+    }
+
+    it.each<[string, 'skill' | 'mcp', State, [string | null, boolean][]]>([
+      ['everyone uses the skill', 'skill', {}, [[null, true]]],
+      ['this employee uses the skill', 'skill', {}, [[EMPLOYEE_ID, true]]],
+      [
+        'this employee uses it, and others do not',
+        'skill',
+        {},
+        [
+          [null, false],
+          [EMPLOYEE_ID, true],
+        ],
+      ],
+      ['the server is on', 'mcp', {}, []],
+    ])('while %s', (_name, kind, state, assignments) => {
+      expect(rulesOf(kind, state, assignments).sort()).toEqual(['allow', 'deny', 'prompt']);
+    });
+
+    // What it must not do stays forbidden: that is the safe side.
+    it.each<[string, 'skill' | 'mcp', State, [string | null, boolean][]]>([
+      ['the skill is off', 'skill', { enabled: false }, [[null, true]]],
+      ['the skill waits for review', 'skill', { trustState: 'pending-review' }, [[null, true]]],
+      ['the skill was refused', 'skill', { trustState: 'denied' }, [[null, true]]],
+      ['nobody uses the skill', 'skill', {}, []],
+      ['the workspace does not use the skill', 'skill', {}, [[null, false]]],
+      [
+        'this employee does not use the skill',
+        'skill',
+        {},
+        [
+          [null, true],
+          [EMPLOYEE_ID, false],
+        ],
+      ],
+      ['the server is off', 'mcp', { enabled: false }, []],
+      ['the server waits for review', 'mcp', { trustState: 'pending-review' }, []],
+    ])('not while %s, and its limits do', (_name, kind, state, assignments) => {
+      expect(rulesOf(kind, state, assignments).sort()).toEqual(['deny', 'prompt']);
+    });
+
+    it('not for a skill that only another workspace uses', () => {
+      const extensionId = extensionsRepo.create({
+        companyId: null,
+        kind: 'skill',
+        name: 'Shared',
+        slug: 'shared',
+        sourceKind: 'local',
+        sourceRef: 'shared',
+        enabled: true,
+        trustState: 'trusted',
+      });
+      skillAssignmentsRepo.create({
+        extensionId,
+        companyId: OTHER_COMPANY_ID,
+        enabled: true,
+        source: 'workspace-default',
+      });
+      authorityRepo.createGrant({
+        scopeKind: 'extension',
+        scopeId: extensionId,
+        resourceKind: 'capability',
+        resourceId: 'shell',
+        permission: 'allow',
+      });
+      expect(authorityRepo.listForEmployee(COMPANY_ID, EMPLOYEE_ID)).toEqual([]);
+      expect(authorityRepo.listForEmployee(OTHER_COMPANY_ID, OTHER_EMPLOYEE_ID)).toHaveLength(1);
+    });
+  });
+
   it('deletes every authority grant for one scope without touching sibling scopes', () => {
     const extensionId = extensionsRepo.create({
       companyId: COMPANY_ID,

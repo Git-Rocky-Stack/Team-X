@@ -1,5 +1,5 @@
 import type { McpServerSummary } from '@team-x/shared-types';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { ImportMcpDialog } from './import-mcp-dialog.js';
 import { SettingRow, SettingRows } from './setting-row.js';
@@ -17,7 +17,13 @@ import { plural } from '@/lib/format.js';
 /** The host stores `error: …` after a failed connection, and a time after a good one. */
 const FAILED = /^error:\s*/;
 
-function serverLamp({ enabled, lastHealth }: McpServerSummary): { label: string; tone: LampTone } {
+/** Nobody has switched it on yet. */
+const waits = ({ enabled, trustState }: McpServerSummary) =>
+  !enabled && trustState === 'pending-review';
+
+function serverLamp(server: McpServerSummary): { label: string; tone: LampTone } {
+  const { enabled, lastHealth } = server;
+  if (waits(server)) return { label: 'Needs review', tone: 'hold' };
   if (!enabled) return { label: 'Off', tone: 'off' };
   if (!lastHealth) return { label: 'Not connected', tone: 'hold' };
   return FAILED.test(lastHealth)
@@ -84,6 +90,16 @@ export function McpServersPlate({ companyId }: { companyId: string }) {
   );
 }
 
+/** What a person decides about with the switch. */
+function whatItWouldDo({ transport, target }: McpServerSummary): string {
+  if (transport === 'stdio') {
+    return target ? `Starts ${target} when you switch it on.` : 'Has no program to start.';
+  }
+  return target
+    ? `Connects to ${target} when you switch it on.`
+    : 'Connects to an address that Team-X cannot read.';
+}
+
 interface McpServerRowProps {
   server: McpServerSummary;
   toggle: ReturnType<typeof useToggleMcpServer>;
@@ -91,6 +107,7 @@ interface McpServerRowProps {
 }
 
 function McpServerRow({ server, toggle, remove }: McpServerRowProps) {
+  const hintId = useId();
   const toggling = toggle.isPending && toggle.variables.serverId === server.id;
   const enabled = toggling ? toggle.variables.enabled : server.enabled;
   const failure =
@@ -103,14 +120,17 @@ function McpServerRow({ server, toggle, remove }: McpServerRowProps) {
       label={<span data-mcp-server-name="">{server.name}</span>}
       hint={
         failure ??
+        (waits(server) ? whatItWouldDo(server) : null) ??
         `${server.transport === 'stdio' ? 'Runs on this machine' : 'Remote'}, ${plural(server.toolCount, 'tool')}`
       }
+      hintId={hintId}
       data-mcp-server-row={server.id}
     >
       <Lamp {...serverLamp({ ...server, enabled })} />
       <Switch
         checked={enabled}
         aria-label={`Enable ${server.name}`}
+        aria-describedby={hintId}
         disabled={toggling || remove.isPending}
         onCheckedChange={(next) => toggle.mutate({ serverId: server.id, enabled: next })}
       />

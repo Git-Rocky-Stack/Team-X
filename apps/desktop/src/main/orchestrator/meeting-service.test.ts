@@ -16,7 +16,9 @@ import { createThreadsRepo } from '../db/repos/threads.js';
 import { createTicketsRepo } from '../db/repos/tickets.js';
 import { createTurnRequestsRepo } from '../db/repos/turn-requests.js';
 import { type TestDbHandle, makeTestDb } from '../db/test-helpers.js';
+import { switchedOffProvider } from '../services/chosen-provider.js';
 import { LOCAL_OWNER_OPERATOR_ID } from '../services/operator-access-service.js';
+import { PrivacyTierViolationError } from '../services/privacy-guard.js';
 
 import { createEventBus } from './event-bus.js';
 import { type MeetingServiceOptions, createMeetingService } from './meeting-service.js';
@@ -52,6 +54,8 @@ interface Fixture {
   refusal: string | null;
   /** The name of somebody whose model fails, or never answers. */
   failFor: string | null;
+  failWith: Error;
+  hangUpWith?: Error;
   hangFor: string | null;
   /** Fired while their prompt is being prepared. */
   leavesFirst: string | null;
@@ -105,12 +109,20 @@ async function buildFixture(
 
   const control: Pick<
     Fixture,
-    'prompts' | 'toolsOffered' | 'refusal' | 'failFor' | 'hangFor' | 'leavesFirst'
+    | 'prompts'
+    | 'toolsOffered'
+    | 'refusal'
+    | 'failFor'
+    | 'failWith'
+    | 'hangFor'
+    | 'hangUpWith'
+    | 'leavesFirst'
   > = {
     prompts: [],
     toolsOffered: [],
     refusal: null,
     failFor: null,
+    failWith: new Error('model gone'),
     hangFor: null,
     leavesFirst: null,
   };
@@ -145,10 +157,12 @@ async function buildFixture(
       stream: async function* (input) {
         control.prompts.push(input.messages.map((message) => message.content).join('\n'));
         control.toolsOffered.push(input.tools);
-        if (control.failFor === name) throw new Error('model gone');
+        if (control.failFor === name) throw control.failWith;
         if (control.hangFor === name) {
           await new Promise((_resolve, reject) => {
-            input.signal?.addEventListener('abort', () => reject(input.signal?.reason));
+            input.signal?.addEventListener('abort', () =>
+              reject(control.hangUpWith ?? input.signal?.reason),
+            );
           });
         }
         yield* makeFakeProvider([`${name} speaks`], { promptTokens: 1, completionTokens: 1 })(
@@ -376,6 +390,15 @@ describe('meeting service', () => {
       expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
     });
 
+    it('does not say that the person stopped it when a request ended itself', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      f.failFor = 'Alice';
+      f.failWith = new DOMException('This operation was aborted', 'AbortError');
+      const { meetingId, threadId } = await call();
+      await f.meetingService.roundsSettled(meetingId);
+      expect(said(threadId).at(-1)).toEqual(['Bob', 'Bob speaks']);
+    });
+
     it('goes on with the others when somebody leaves just before they speak', async () => {
       f.leavesFirst = 'Alice';
       const { meetingId, threadId } = await call();
@@ -383,8 +406,12 @@ describe('meeting service', () => {
       expect(said(threadId)).toEqual([['Bob', 'Bob speaks']]);
     });
 
-    it('goes no further when the person stops the one who is speaking', async () => {
+    it.each<[string, Error | undefined]>([
+      ['', undefined],
+      [', also when the provider then fails in its own words', new Error('socket hang up')],
+    ])('goes no further when the person stops the one who is speaking%s', async (_how, error) => {
       f.hangFor = 'Alice';
+      f.hangUpWith = error;
       const { meetingId, threadId } = await call();
       await vi.waitFor(() => expect(f.prompts).toHaveLength(1));
       f.orchestrator.stopThread(threadId);
@@ -609,7 +636,7 @@ describe('meeting service — model-generated minutes', () => {
   async function buildHarness(opts: {
     /** Canned model reply; a function form can embed fixture ids (attendee ids). */
     reply?: string | ((f: Fixture) => string);
-    resolveThrows?: boolean;
+    resolveThrows?: boolean | Error;
     budgetAllowed?: boolean;
   }): Promise<MinutesHarness> {
     const providerCalls: MinutesHarness['providerCalls'] = [];
@@ -636,6 +663,7 @@ describe('meeting service — model-generated minutes', () => {
         gate: { assertOpen: () => undefined },
         resolveProvider: async (employee) => {
           resolvedFor.push(employee.id);
+          if (opts.resolveThrows instanceof Error) throw opts.resolveThrows;
           if (opts.resolveThrows) throw new Error('no API key configured');
           return { providerName: 'fake', model: 'fake-model', stream };
         },
@@ -882,6 +910,29 @@ describe('meeting service — model-generated minutes', () => {
     expect(h.f.meetingsRepo.getById(meetingId)?.status).toBe('ended');
     expect(h.f.orchestrator.isCompanyPaused(h.f.companyId)).toBe(false);
     expect(h.warn).toHaveBeenCalledTimes(1);
+  });
+
+  // The meeting is over by then, so its minutes are the one place where somebody will read it.
+  it.each([
+    switchedOffProvider('Ollama (Local)', { chosenAt: 'for Alice in Org, under Details' }),
+    new PrivacyTierViolationError({
+      provider: { id: 'a', name: 'Anthropic', privacyTier: 'proprietary-cloud' },
+      model: 'm',
+      maxTier: 'local',
+      remedyScope: 'employee',
+      purpose: 'run',
+    }),
+  ])('says in the minutes why there is no summary: %s', async (refusal) => {
+    h = await buildHarness({ resolveThrows: refusal });
+    const { meetingId } = await holdMeeting(h.f);
+    const { minutesMd } = await h.f.meetingService.endMeeting(meetingId);
+    expect(minutesMd).toBe(
+      TRANSCRIPT_ONLY_MINUTES.replace(
+        '## Discussion',
+        `## Summary\n\nThere is none. ${refusal.message}\n\n## Discussion`,
+      ),
+    );
+    expect(h.providerCalls).toEqual([]);
   });
 
   it('does not call the model when budget governance refuses the run', async () => {

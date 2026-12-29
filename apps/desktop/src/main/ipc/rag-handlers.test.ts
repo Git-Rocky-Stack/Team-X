@@ -9,6 +9,7 @@ function makeDeps(overrides: Partial<RagHandlersDeps> = {}): RagHandlersDeps {
       listByCompany: vi.fn(() => [{ createdAt: 100 }, { createdAt: 200 }] as never[]),
     },
     isRagEnabled: () => true,
+    problem: () => null,
     deleteAllForCompany: vi.fn(() => 42),
     rebuildSources: vi.fn(async () => ({ scheduled: 10, failed: 0, failureReason: null })),
     ...overrides,
@@ -20,7 +21,12 @@ describe('rag.stats', () => {
     const deps = makeDeps();
     const handlers = buildRagHandlers(deps);
     const result = await handlers.stats('c1');
-    expect(result).toEqual({ embeddingCount: 42, lastIndexedAt: 200, enabled: true });
+    expect(result).toEqual({
+      embeddingCount: 42,
+      lastIndexedAt: 200,
+      enabled: true,
+      problem: null,
+    });
   });
 
   it('returns null lastIndexedAt when no rows', async () => {

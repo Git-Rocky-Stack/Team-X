@@ -36,6 +36,7 @@ export function useSetRagConfig() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['rag-config'] });
       queryClient.invalidateQueries({ queryKey: ['rag-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['settings', 'privacy'] });
     },
   });
 }

@@ -26,7 +26,7 @@ Team-X is provider-agnostic. The default provider router ships with adapters for
 
 | Provider | Kind | Privacy tier | Use case |
 |---|---|---|---|
-| **Ollama** | `ollama` | `local` | Fully offline; nothing leaves the machine |
+| **Ollama** | `ollama` | `local` | Fully offline with a model on this machine. Its cloud models rank as `open-source-cloud` |
 | **Custom (OpenAI-compatible)** | `custom-openai` | `local` (typical) | Self-hosted vLLM, llama.cpp server, LM Studio, etc |
 | **Anthropic** (Claude) | `anthropic` | `proprietary-cloud` | Claude models via API key |
 | **OpenAI** | `openai` | `proprietary-cloud` | GPT model family |
@@ -47,12 +47,27 @@ factory for runs, by the embed adapter per `embed()` call, and by the
 runtime-profile resolver for external runtimes — never silently re-routed.
 An unrecognised tier on either side is refused. Team-X tracks **three** tiers:
 
-- **`local`**: traffic never leaves the host. Ollama and a custom
+- **`local`**: for servers of your own. Ollama and a custom
   OpenAI-compatible provider pointed at a localhost endpoint both qualify.
 - **`open-source-cloud`**: hosted inference over open-weights models
-  (Groq, Together AI, Fireworks AI).
+  (Groq, Together AI, Fireworks AI, and Ollama's cloud models).
 - **`proprietary-cloud`**: hosted proprietary APIs
   (Anthropic, OpenAI, Google Gemini, OpenRouter).
+
+A model can rank above its provider. `modelPrivacyTier` in the same file gives a
+model of a `local` provider the tier `open-source-cloud` when its name contains
+`cloud` or is blank, or when the address is `ollama.com` or cannot be read.
+
+`guardedFetch` in `apps/desktop/src/main/services/privacy-guard.ts` sends every
+request of an adapter, so each step of a turn, each repeat by the AI SDK, and
+each embedding is held against the ceiling of that moment. Under a `local`
+ceiling it also asks Ollama's `/api/show` where the model runs, refuses it unless
+the server says that it runs there, and follows no redirect. A `custom-openai`
+provider is first asked `/api/version`, and then for its list of models, to find
+an Ollama behind it. A server that answers a question with 408, 429, or 5xx except
+501 cannot do so now: that answer is passed on as the answer to the request, and
+nothing is sent. This is new after v3.6.0. A new adapter has to pass its
+`fetch` option on, or its requests are not checked.
 
 Set the ceiling via `settings.setPrivacy`:
 
@@ -83,7 +98,7 @@ await invoke('providers.add', {
   }),
 });
 
-// Custom OpenAI-compatible (vLLM, llama.cpp server, LM Studio)
+// Custom OpenAI-compatible (vLLM, llama.cpp server, LM Studio). Besides `ollama`, only this kind can be `local`
 await invoke('providers.add', {
   name: 'Local vLLM',
   kind: 'custom-openai',
@@ -112,6 +127,25 @@ if (!result.ok) {
 If your model lives behind a non-standard API, add a file to `packages/provider-router/src/adapters/` that exports a `make...Stream` function. It takes the key, the model and an optional address, and returns a `ProviderStreamFn`: a function that yields text, tool calls and usage as they arrive. An API with an AI SDK provider needs only a few lines, because `makeSdkStream` does the rest; `groq.ts` is the shortest example. Then add the kind to `ProviderKind` in `packages/shared-types`, to `KEYED_STREAMS` and `DEFAULT_MODEL_BY_KIND` in `apps/desktop/src/main/services/provider-factory.ts`, and to `PROVIDER_KINDS` in the provider settings.
 
 For operator-facing provider setup walkthrough, see [Configuring providers](../user-guide/configuring-providers.md).
+
+### Answering as an external runtime
+
+An external runtime (**Autonomy → Runtimes**) gets each piece of work as one JSON object: a command on its standard input, an HTTP runtime as a `POST`. It answers with plain text, or with JSON:
+
+```json
+{
+  "text": "The login page is fixed.",
+  "usage": { "promptTokens": 1200, "completionTokens": 340, "costUsd": 0.021 }
+}
+```
+
+- **The answer:** Send it as `text`.
+- **`usage.promptTokens`** and **`usage.completionTokens`** count only together. Without them Team-X estimates both from the length of the text.
+- **`usage.costUsd`** is what this one answer cost, in US dollars: a number of zero or more. It counts against budgets. Send `0` when the answer cost nothing. Without it the run has no price, and a budget cannot count it.
+
+**When something fails:** answer an HTTP request with an error status and a short reason as the body. Team-X shows the first 300 characters in the run, the chat and the log.
+
+The code is `parseRuntimeResponse` in `apps/desktop/src/main/services/runtime-protocol.ts`.
 
 ---
 
@@ -144,14 +178,16 @@ await invoke('mcp.addServer', {
   name: 'GitHub MCP',
   transport: 'stdio',
   configJson: JSON.stringify({
-    command: 'node',
-    args: ['/path/to/github-mcp-server/dist/index.js'],
-    env: { GITHUB_TOKEN: '${env:GITHUB_TOKEN}' },
+    command: 'C:\\Program Files\\nodejs\\node.exe',
+    args: ['C:\\Servers\\github-mcp-server\\dist\\index.js'],
+    env: { GITHUB_TOKEN: 'your token' },
   }),
 });
 ```
 
-The `configJson` is opaque to Team-X. It is forwarded verbatim to the transport layer. Any environment-variable interpolation syntax (such as the `env` block in the example above) is the transport's responsibility, not Team-X's. Credentials passed via `env` are never persisted; Team-X re-reads them from the host environment when the server is restarted.
+A new server is off, and nothing starts or connects, until a person switches it on in **Settings → Extensions** or a call of `mcp.toggle` does. With **New extensions** set to **Autonomous** it starts at once. This is new after v3.6.0, which started every new server at once.
+
+Team-X reads `command`, `args` and `env` from `configJson` and nothing else. It stores the whole object in its local database as you pass it, so a key in `env` is stored there in plain text. Placeholders such as `${env:NAME}` are not expanded.
 
 ### Hand-rolled SSE registration
 
@@ -199,6 +235,8 @@ For MCP server authoring patterns (server skeleton, tool registration, best prac
 
 Skills are a higher-level extension surface than MCP tools. A Skill is a folder with a `teamx-skill.json` manifest that names a prompt file and up to 100 instruction files. Those texts are added to the instructions of the employees it is assigned to.
 
+A name in `requestedCapabilities` is `*`, or it starts with a letter or a digit and holds only letters, digits, spaces and `. _ : -`. Team-X refuses a skill with any other name there.
+
 Two installation paths.
 
 ### Local folder
@@ -212,7 +250,7 @@ await invoke('extensions.installLocalSkill', {
 });
 ```
 
-The folder is read once; the contents are copied into the workspace's skills directory. Subsequent edits to the source folder do not affect the installed copy. To pick up changes, reinstall.
+The folder is read once; the contents are copied into the workspace's skills directory. Subsequent edits to the source folder do not affect the installed copy. To pick up changes, reinstall. A file that a link leads to outside the folder is refused.
 
 ### GitHub source
 
@@ -225,7 +263,7 @@ await invoke('extensions.installGithubSkill', {
 });
 ```
 
-GitHub-source Skills are pinned by commit at install time. To update, reinstall.
+Team-X reads the files at the branch, tag, or commit in the address, or at the default branch when the address names none. It keeps its own copy, and records which commit the branch or tag pointed to. To update, reinstall.
 
 ### Assignment
 
@@ -240,7 +278,7 @@ await invoke('extensions.upsertSkillAssignment', {
 });
 ```
 
-Pass `employeeId: null` to make the Skill available to every employee in the company. Disabling an assignment retains the install but removes the Skill from the assigned employee's capability list. Removing the Skill entirely:
+Pass `employeeId: null` to switch the Skill on or off for the whole workspace, as the switch in **Settings → Extensions** does. Switching it on is also its review: a Skill that waits is in no prompt, whatever an assignment for one employee says. With an `employeeId`, the call decides for that employee while the Skill is on. The installed files stay. Removing the Skill entirely:
 
 ```typescript
 await invoke('extensions.removeSkill', {
@@ -294,7 +332,7 @@ const { companyId } = await invoke('companies.importPackage', {
 
 The import is one transaction: the whole workspace lands or none of it does.
 
-A package comes from someone else, so nothing in it acts until a person turns it on. Runtimes, routines and extensions arrive switched off, proactive mode is off, and the workspace starts on the **Safe** permission level. What the package denies stays denied; what it allows is ignored.
+A package comes from someone else, so nothing in it acts until a person turns it on. Runtimes, routines and extensions arrive switched off, proactive mode is off, and the workspace starts on the **Safe** permission level. What the package denies stays denied; what it allows is ignored. A provider id that does not exist on this computer is left out, with the model that went with it.
 
 ---
 
@@ -336,7 +374,7 @@ const json = await invoke('audit.export', {
 });
 ```
 
-For continuous streaming (rather than periodic export), poll `audit.list` with the highest `eventId` from the previous batch and the appropriate `fromMs` cursor. The audit log is append-only; events never mutate or disappear.
+For continuous streaming (rather than periodic export), poll `audit.list` with `fromMs` set to the `createdAt` of the newest event you have, and skip the events whose `id` you already hold. It returns the newest events first, 100 at a time unless you set `limit`; use `offset` for the rest. Like every channel in this guide, it can only be called from inside the app. The audit log is append-only; events never mutate or disappear.
 
 ---
 
@@ -366,7 +404,7 @@ For operator-facing backup walkthrough, see [Backup and restore](../user-guide/b
 ## What is intentionally not here
 
 - **No native GitHub, GitLab, Slack, Discord, Jira, or Notion integration.** Anyone can build any of these as an MCP server, and several community MCP servers exist for GitHub, Slack, and a handful of others. Team-X itself ships no first-party SaaS connectors.
-- **No outbound webhooks to external services.** The `events.dashboard` stream is renderer-only inside the desktop process. To relay events outside the process, use the audit-log export, or build an MCP server that polls `events.list`.
+- **No outbound webhooks to external services.** The `events.dashboard` stream is renderer-only inside the desktop process. To relay events outside the process, use the audit-log export. An MCP server cannot read them: `events.list` is a channel inside the app.
 - **No "Connect to X" OAuth flow.** Team-X never asks for third-party credentials and never holds OAuth tokens on your behalf. If an MCP server needs credentials, it manages them inside its own config and environment.
 - **No managed cloud bridge.** Even with the optional `cloud.linkWorkspace` linkage, traffic does not relay through a remote server; the linkage is a metadata pointer.
 - **No SaaS-style API rate limits, quotas, or usage caps imposed by Team-X.** The only limits in play are the ones your AI provider imposes (Anthropic rate limit, OpenAI tier, etc) and the budget policies you configure locally via `budgets.createPolicy`.

@@ -36,9 +36,9 @@ telemetry, and exports the current insight set locally.
 
 1. **Open the command palette.**
    - Press `Cmd+K` or `Ctrl+K`.
-   - Type: *"decompose the frontend redesign into tickets"*.
+   - Type: *"decompose the frontend redesign into tickets"* and press Enter.
    - Confirm the intent chip reads **Route to Agent**.
-2. **Pause on the write-side gate.**
+2. **Press Enter again and pause on the write-side gate.**
    - The confirmation card reads **Confirm write-side agentic run**.
    - Narrator: *"This still uses the M32 safety gate. Phase 6 improves the
      evidence behind the planner; it does not remove approval."*

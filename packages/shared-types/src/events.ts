@@ -1,4 +1,9 @@
-import type { ActorKind, RuntimeProfileKind, RuntimeSessionStatus } from './entities.js';
+import type {
+  ActorKind,
+  RuntimeProfileKind,
+  RuntimeSessionStatus,
+  TicketPriority,
+} from './entities.js';
 
 export const RUNTIME_AUDIT_EVENT_TYPES = [
   'runtime.session.started',
@@ -667,12 +672,10 @@ export interface CopilotAnalyzedPayload {
    * this field — backfilled to 0 by `rowToAnalyzedPayload` readers.
    */
   criticalProposed: number;
-  /**
-   * H13 (audit 2026-05-07): count of `critical` drafts downgraded to
-   * `warning` after hitting the per-tick ceiling. Pre-H13 historical
-   * events lack this field — backfilled to 0 by readers.
-   */
+  /** H13: `critical` drafts downgraded to `warning` above the per-tick ceiling. Absent before. */
   criticalDowngraded: number;
+  /** Why the analysis failed, in words to show; null when it did not. Absent up to v3.6.0. */
+  errorMessage?: string | null;
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
@@ -1051,13 +1054,9 @@ export interface TicketUpdatedPayload {
   ticketId: string;
   /** Companion company-scope id. */
   companyId: string;
-  /**
-   * Which patch keys landed. Subset of the mutable ticket column set.
-   * Empty only when the IPC was called with a no-op patch — the handler
-   * still emits so optimistic-update renderer paths can reconcile
-   * timestamp state. Mirrors the `companies.update` convention.
-   */
+  /** Which patch keys landed; empty for a patch that changes nothing. */
   patchedKeys: Array<'title' | 'description' | 'status' | 'priority' | 'assigneeId'>;
+  priorityChange?: { from: TicketPriority; to: TicketPriority }; // Only when it is another one.
   /** Wall-clock timestamp in ms when the update handler wrote the row. */
   updatedAt: number;
 }

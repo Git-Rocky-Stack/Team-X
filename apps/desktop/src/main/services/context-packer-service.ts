@@ -11,6 +11,8 @@ import type {
 } from '@team-x/shared-types';
 import { RUN_CHECKPOINT_RESUMABLE_KINDS } from '@team-x/shared-types';
 
+import { cutText } from './context-blocks.js';
+
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 2200;
 
 const DEFAULT_RECENT_TURN_BUDGET_RATIO = 0.42;
@@ -94,6 +96,21 @@ function renderBlockText(
   return `${header}\n${sourceLine}${block.body}`.trim();
 }
 
+/**
+ * The end mark for a passage that `formatEvidenceLine` quoted and that a cut left
+ * open. Without it, everything after the cut would count as part of the quote, or
+ * the quote as part of the app's own words.
+ */
+function missingEndMark(cut: string): string {
+  const mark = /<([a-z_]+) id="[^"]*" trust="untrusted">/g;
+  for (let start = mark.exec(cut); start !== null; start = mark.exec(cut)) {
+    const end = cut.indexOf(`</${start[1]}>`, mark.lastIndex);
+    if (end === -1) return `\n</${start[1]}>`;
+    mark.lastIndex = end;
+  }
+  return '';
+}
+
 function fitTextToBudget(
   text: string,
   remainingTokens: number,
@@ -106,13 +123,13 @@ function fitTextToBudget(
     return null;
   }
 
-  let next = text.slice(0, Math.max(24, remainingTokens * 4 - 3)).trim();
+  let next = cutText(text, Math.max(24, remainingTokens * 4 - 3)).trim();
   while (next.length >= 24) {
-    const candidate = `${next}...`;
+    const candidate = `${next}...${missingEndMark(next)}`;
     if (countTokens(candidate) <= remainingTokens) {
       return { text: candidate, truncated: true };
     }
-    next = next.slice(0, Math.max(24, next.length - 20)).trim();
+    next = cutText(next, Math.max(24, next.length - 20)).trim();
   }
   return null;
 }

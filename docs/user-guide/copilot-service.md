@@ -136,14 +136,14 @@ Filter the Audit tab on `copilot.*` to see the analyzer's full lifecycle. Every 
 
 ## Privacy and Runtime
 
-- **Provider router is the only LLM touch-point.** Analyzer calls go through `providerRouter.complete(...)` with `actor: 'system-copilot'`. Privacy tier + concurrency caps + cost tracking flow unchanged. With Ollama at the Local privacy tier, no analysis data leaves your machine
+- **Provider router is the only LLM touch-point.** Analyzer calls go through `providerRouter.complete(...)` with `actor: 'system-copilot'`. Privacy tier + concurrency caps + cost tracking flow unchanged. With a model that Ollama runs on this computer, no analysis data leaves it
 - **Runs are tagged `kind: 'copilot'`** in the runs table. The Telemetry tab filters All / Work / Agentic / Copilot run buckets, so copilot spend can be separated from planner and read-side loop spend.
 - **Orchestrator is the only scheduler.** A meeting in progress pauses the analyzer's provider call; tickets and minutes are not generated behind a meeting
 - **Monthly budgets apply before every model call.** What an analysis has cost so far counts at once, and it stops before its next call when a budget says no
 - **Append-only event stream.** Every analyze, insight, dismiss, and expire surfaces on the bus
 - **Zero phone-home.** No new network surface, no external metrics, no update-check piggyback. Same posture as the rest of the app
 - **Cross-company isolation.** Each company runs its own timer + its own event window. Insights never cross workspaces
-- **No write-side authority.** The Copilot has zero ability to create tickets, fire employees, end meetings, or call write-side tools. Its `tools_denied` list locks out the M32 planner tools at composition root, and its role card's `decision_authority: advisory` is the human-readable form of the same constraint
+- **No write-side authority.** The Copilot has zero ability to create tickets, fire employees, end meetings, or call write-side tools. The app never gives it the M32 planner tools: they are left out of its tool set at composition root, and its role card's `decision_authority: advisory` is the human-readable form of the same constraint
 
 ## Example Cycle
 

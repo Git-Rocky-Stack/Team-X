@@ -72,7 +72,7 @@ const UNREACHABLE_CODES = new Set([
  * or token into the application log. Falls back to a generic label when the
  * value can't be parsed as a URL.
  */
-function sanitizeEndpointForLog(rawUrl: string): string {
+export function sanitizeEndpointForLog(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     return `${parsed.origin}${parsed.pathname}`;
@@ -90,7 +90,7 @@ function sanitizeEndpointForLog(rawUrl: string): string {
  * sanitized. Replaces the known raw endpoint with its sanitized form, then
  * strips `user:pass@` userinfo from any other URL the text may still carry.
  */
-function redactUrlSecrets(text: string, rawUrl: string, safeUrl: string): string {
+export function redactUrlSecrets(text: string, rawUrl: string, safeUrl: string): string {
   return text
     .split(rawUrl)
     .join(safeUrl)
@@ -168,7 +168,12 @@ export async function listOllamaModels(
     }
 
     const data = (await response.json()) as {
-      models?: Array<{ name?: string; model?: string }>;
+      models?: Array<{
+        name?: string;
+        model?: string;
+        remote_host?: string;
+        remote_model?: string;
+      }>;
     };
 
     // A genuine Ollama /api/tags response always carries a `models` ARRAY
@@ -190,18 +195,25 @@ export async function listOllamaModels(
     }
 
     const models = new Set<string>();
+    const remoteModels = new Set<string>();
     for (const row of data.models) {
       const model =
         typeof row.model === 'string' && row.model.trim().length > 0 ? row.model : row.name;
       if (typeof model === 'string' && model.trim().length > 0) {
         models.add(model.trim());
+        if (row.remote_host || row.remote_model) remoteModels.add(model.trim());
       }
     }
     if (trimmedDefault) {
       models.add(trimmedDefault);
     }
 
-    return { models: [...models].sort((a, b) => a.localeCompare(b)), status: 'ok' };
+    const sorted = (names: Set<string>) => [...names].sort((a, b) => a.localeCompare(b));
+    return {
+      models: sorted(models),
+      ...(remoteModels.size > 0 ? { remoteModels: sorted(remoteModels) } : {}),
+      status: 'ok',
+    };
   } catch (err) {
     // Degrade silently only for the "can't reach the server" family
     // (UNREACHABLE_CODES) — a benign not-running/connectivity state. Every

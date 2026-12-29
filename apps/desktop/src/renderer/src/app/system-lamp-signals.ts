@@ -18,7 +18,7 @@ export interface SystemLampInputs {
   /** runtime posture from useRuntimeOperations */
   runtime: { stateTone: 'default' | 'accent' | 'warning' | 'danger'; sessionCount: number };
   /** budget posture from useBudgetOverview */
-  budget: { configured: boolean; usedPct: number; periodKey: string };
+  budget: { configured: boolean; usedPct: number; periodKey: string; cannotCountAll: boolean };
   /** pending approvals count */
   approvalsPending: number;
   /** id of the newest pending approval ; a new one blinks again */
@@ -69,7 +69,7 @@ export function deriveSystemLamps(inputs: SystemLampInputs): SystemLamp[] {
           tone: 'fault',
           ...ackState('budg', `budg:${b.periodKey}:over`),
         }
-      : { id: 'budg', label: 'Budget', tone: b.usedPct >= 80 ? 'hold' : 'go' };
+      : { id: 'budg', label: 'Budget', tone: b.usedPct >= 80 || b.cannotCountAll ? 'hold' : 'go' };
 
   const appr: SystemLamp =
     inputs.approvalsPending > 0

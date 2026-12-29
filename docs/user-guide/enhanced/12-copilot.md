@@ -66,7 +66,7 @@ Each insight card has consistent structure for quick scanning.
 | **Category** | Beside the lamp | Operational, Cost, Org, Workflow, or Anomaly |
 | **Title** | Below the lamp | One-line summary of the finding |
 | **Detail** | 2-3 sentences | Context, evidence, what was observed |
-| **Action button** | Optional | Runs the suggested next step; risky actions ask you to confirm |
+| **Suggestion** | Optional | What you could do about it. It is a button when Team-X can run it, with every text it will use above it. A task for the agent asks you to confirm |
 | **Dismiss** | Right | Remove this insight from the panel |
 
 ### Reading an Insight Card

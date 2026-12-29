@@ -283,11 +283,14 @@ export interface TeamXApiWorkspace {
   };
   employees: {
     /**
-     * Return the staff of the given company. People who were fired are left
-     * out unless `includeFired` is set, which is what a view of past work needs
-     * to name them.
+     * Return the staff of the given company. People who were fired and the
+     * Copilot are left out unless `includeFired` and `includeCopilot` are set,
+     * which is what a view of past work needs to name them.
      */
-    list(companyId: string, options?: { includeFired?: boolean }): Promise<Employee[]>;
+    list(
+      companyId: string,
+      options?: { includeFired?: boolean; includeCopilot?: boolean },
+    ): Promise<Employee[]>;
 
     /**
      * Create a new employee for the given company from a role-pack role.

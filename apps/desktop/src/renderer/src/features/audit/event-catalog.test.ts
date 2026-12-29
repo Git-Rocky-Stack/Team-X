@@ -46,6 +46,28 @@ describe('describeEvent', () => {
     expect(describePayload('project.deleted', {}).tone).toBe('off');
   });
 
+  it('tells work that was stopped from work that failed', () => {
+    const stopped = 'Stopped before it finished';
+    expect(describePayload('work.failed', { error: 'Run canceled by user' })).toEqual({
+      label: 'Work stopped',
+      tone: 'off',
+      detail: stopped,
+    });
+    expect(
+      describePayload('agentic.failed', { reason: 'canceled', message: 'Run canceled by user' }),
+    ).toEqual({ label: 'Agent run stopped', tone: 'off', detail: stopped });
+    expect(
+      describePayload('agentic.failed', { reason: 'budget_timeout', message: 'Time is up' }),
+    ).toMatchObject({ label: 'Agent run failed', tone: 'fault' });
+    expect(
+      describePayload('runtime.execution.failed', { status: 'ended', message: stopped }),
+    ).toMatchObject({ label: 'Runtime stopped', tone: 'off' });
+    expect(describePayload('runtime.execution.failed', { status: 'failed' })).toMatchObject({
+      label: 'Runtime failed',
+      tone: 'fault',
+    });
+  });
+
   it('falls back to the title or name of the subject', () => {
     expect(describePayload('ticket.created', { title: 'Fix the login page' }).detail).toBe(
       'Fix the login page',
@@ -73,6 +95,12 @@ describe('describeEvent', () => {
     expect(
       describePayload('ticket.updated', { patchedKeys: ['status', 'assigneeId'] }).detail,
     ).toBe('changed status, assignee');
+    expect(
+      describePayload('ticket.updated', {
+        patchedKeys: ['priority', 'title'],
+        priorityChange: { from: 'medium', to: 'critical' },
+      }).detail,
+    ).toBe('changed priority from medium to critical, title');
   });
 
   it('describes a command with what was typed and how it went', () => {
@@ -95,6 +123,14 @@ describe('describeEvent', () => {
         durationMs: 42,
       }).detail,
     ).toBe('manual, 42 ms');
+    expect(
+      describePayload('copilot.analyzed', {
+        reason: 'scheduled',
+        insightsGenerated: 0,
+        durationMs: 42,
+        errorMessage: 'Ollama (Local) is switched off, so this request was not sent.',
+      }).detail,
+    ).toBe('scheduled, 42 ms, Ollama (Local) is switched off, so this request was not sent.');
   });
 
   it('shows spending against its cap', () => {

@@ -5,7 +5,7 @@ import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Company } from '@team-x/shared-types';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CompanySettings } from './company-settings.js';
@@ -48,7 +48,10 @@ beforeEach(() => {
   (window as unknown as { teamx: unknown }).teamx = {
     companies,
     providers: {
-      list: vi.fn().mockResolvedValue([{ id: 'p-1', name: 'Local', kind: 'ollama' }]),
+      list: vi.fn().mockResolvedValue([
+        { id: 'p-1', name: 'Local', kind: 'ollama', enabled: true },
+        { id: 'p-2', name: 'Anthropic', kind: 'anthropic', enabled: false },
+      ]),
     },
   };
   client = new QueryClient({
@@ -61,7 +64,7 @@ beforeEach(() => {
 describe('CompanySettings', () => {
   it('saves every general field and renames the workspace at once', async () => {
     renderSettings();
-    await screen.findByRole('option', { name: 'Local, ollama' });
+    await screen.findByRole('option', { name: 'Local' });
     type('Workspace name', ' Acme Two ');
     type('Slug', 'acme-two');
     type('Icon', 'A2');
@@ -87,6 +90,20 @@ describe('CompanySettings', () => {
 
     type('Workspace name', 'Acme Three');
     await waitFor(() => expect(screen.queryByText('Saved')).toBeNull());
+  });
+
+  // One that is off or gone stops the work of everybody who follows it.
+  it('says which provider is off or gone', async () => {
+    renderSettings({ ...acme, settings: { defaultProviderId: 'groq' } });
+    await screen.findByRole('option', { name: 'Local' });
+    const options = within(screen.getByLabelText('Default provider')).getAllByRole('option');
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      'Use the app default',
+      'Local',
+      'Anthropic (off)',
+      'groq (removed)',
+    ]);
+    expect(screen.getByLabelText('Default provider')).toHaveValue('groq');
   });
 
   it('puts a taken slug on the slug field', async () => {

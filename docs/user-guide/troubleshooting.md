@@ -36,8 +36,7 @@
 
 2. **Run as administrator:**
    - **Windows:** Right-click → "Run as administrator"
-   - **macOS:** Verify app from unknown developer
-     - System Preferences → Security & Privacy → "Open Anyway"
+   - **macOS:** See [macOS does not open Team-X](#macos-does-not-open-team-x)
 
 3. **Disable antivirus temporarily:**
    - Antivirus may block installer
@@ -46,10 +45,44 @@
 
 4. **Check system requirements:**
    - **Windows:** Windows 10/11 (64-bit)
-   - **macOS:** macOS 11+ (Big Sur or later)
+   - **macOS:** macOS 13+ (Ventura or later)
    - **Linux:** Ubuntu 20.04+, Debian 11+
 
 **Still not working?** Try the portable version (no installation required).
+
+---
+
+### macOS does not open Team-X
+
+Team-X has no Apple certificate yet, so macOS stops the first start of every download. Do not press **Move to Trash**. What to do instead depends on what the window says. The words here are those of macOS 15 and 26.
+
+**First, check the download.** Run this in Terminal and compare the result with `SHA256SUMS.txt` on the release page:
+
+```
+shasum -a 256 ~/Downloads/Team-X-*.dmg
+```
+
+If the two differ, delete the file and download it again.
+
+**"Team-X" Not Opened. Apple could not verify "Team-X" is free of malware that may harm your Mac or compromise your privacy.**
+
+1. Press **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Next to '"Team-X" was blocked to protect your Mac', press **Open Anyway**.
+4. Press **Open Anyway** again and enter the name and password of an administrator.
+
+**"Team-X" is damaged and can't be opened. You should move it to the Trash.**
+
+This is v3.6.0 on a Mac with Apple Silicon. If the checksum is right, the download is fine: the app was built with an incomplete signature, and macOS offers no **Open Anyway** for that.
+
+If a later version says this, do not run the command below. Delete the app and download it again.
+
+1. Press **Cancel**.
+2. Run this in Terminal. It takes the download mark off Team-X, and off nothing else:
+   ```
+   xattr -dr com.apple.quarantine /Applications/Team-X.app
+   ```
+3. Open Team-X.
 
 ---
 
@@ -66,8 +99,8 @@
    ```
    Delete cache directory:
    - Windows: %APPDATA%/Team-X/Cache
-   - macOS: ~/Library/Caches/Team-X
-   - Linux: ~/.cache/Team-X
+   - macOS: ~/Library/Application Support/Team-X/Cache
+   - Linux: ~/.config/Team-X/Cache
    ```
 
 2. **Update graphics drivers:**
@@ -103,7 +136,7 @@
    - Architecture planning: 15-40 minutes
 
 3. **Cancel the run:**
-   - A command palette run: click **Stop** in the palette
+   - A command palette run or a question to the Copilot: click **Stop** in the palette, or in the Copilot's conversation in Chat
    - An employee's reply: click **Stop** in the chat with that employee
 
 4. **Review run logs:**

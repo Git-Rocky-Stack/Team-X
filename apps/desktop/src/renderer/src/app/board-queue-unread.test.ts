@@ -5,12 +5,13 @@
  * lamp, so a regression here desyncs the lamp from the panel. Node env: every
  * function under test is pure (no window / localStorage).
  */
-import type { Thread, Ticket } from '@team-x/shared-types';
+import type { ScheduleItem, Thread, Ticket } from '@team-x/shared-types';
 import { describe, expect, it } from 'vitest';
 
 import {
   type BoardQueueReadState,
   MAX_VISIBLE_ITEMS,
+  dueReminders,
   isItemUnread,
   makeBoardUnreadItems,
   parseLabels,
@@ -40,6 +41,16 @@ const attentionTicket = (over: Partial<Ticket> = {}): Ticket =>
     updatedAt: 300,
     ...over,
   }) as unknown as Ticket;
+
+const NOTHING_READ: BoardQueueReadState = {
+  checkedAllBefore: 0,
+  threads: {},
+  tickets: {},
+  reminders: {},
+};
+
+const entry = (over: Partial<ScheduleItem> = {}): ScheduleItem =>
+  ({ id: 's1', status: 'scheduled', reminderAt: 500, ...over }) as unknown as ScheduleItem;
 
 describe('parseLabels', () => {
   it('returns the string array for valid JSON, [] otherwise', () => {
@@ -87,15 +98,50 @@ describe('threadHasBoardAudience', () => {
 describe('isItemUnread', () => {
   const item = { kind: 'message', id: 't1', timestamp: 200 } as const;
   it('is unread when the timestamp beats every checkpoint', () => {
-    expect(isItemUnread(item, { checkedAllBefore: 0, threads: {}, tickets: {} })).toBe(true);
+    expect(isItemUnread(item, NOTHING_READ)).toBe(true);
   });
   it('respects the global checkedAllBefore checkpoint', () => {
-    expect(isItemUnread(item, { checkedAllBefore: 250, threads: {}, tickets: {} })).toBe(false);
+    expect(isItemUnread(item, { ...NOTHING_READ, checkedAllBefore: 250 })).toBe(false);
   });
   it('respects a per-item checkpoint and takes the later of the two', () => {
-    const state: BoardQueueReadState = { checkedAllBefore: 0, threads: { t1: 250 }, tickets: {} };
+    const state: BoardQueueReadState = { ...NOTHING_READ, threads: { t1: 250 } };
     expect(isItemUnread(item, state)).toBe(false);
     expect(isItemUnread(item, { ...state, threads: { t1: 150 } })).toBe(true);
+  });
+});
+
+describe('dueReminders', () => {
+  const idsAt = (now: number, entries: ScheduleItem[], state = NOTHING_READ) =>
+    dueReminders(entries, state, now).map(({ id }) => id);
+
+  it('holds a reminder back until its time', () => {
+    expect(idsAt(499, [entry()])).toEqual([]);
+    expect(idsAt(500, [entry()])).toEqual(['s1']);
+  });
+
+  it('asks nothing of an entry without a reminder, or one that is no longer open', () => {
+    const entries = [
+      entry({ id: 'none', reminderAt: null }),
+      entry({ id: 'done', status: 'completed' }),
+      entry({ id: 'off', status: 'cancelled' }),
+    ];
+    expect(idsAt(900, entries)).toEqual([]);
+  });
+
+  it('goes once it is read, and comes back for a later time', () => {
+    const read = { ...NOTHING_READ, reminders: { s1: 500 } };
+    expect(idsAt(900, [entry()], read)).toEqual([]);
+    expect(idsAt(900, [entry({ reminderAt: 800 })], read)).toEqual(['s1']);
+  });
+
+  it('is not read by a "Mark all read" that did not show it', () => {
+    // The computer slept through its time and the key was pressed before the list had caught up.
+    expect(idsAt(900, [entry()], { ...NOTHING_READ, checkedAllBefore: 600 })).toEqual(['s1']);
+  });
+
+  it('is not read because a ticket or a message with the same id is', () => {
+    const others = { ...NOTHING_READ, threads: { s1: 900 }, tickets: { s1: 900 } };
+    expect(idsAt(900, [entry()], others)).toEqual(['s1']);
   });
 });
 
@@ -115,5 +161,15 @@ describe('makeBoardUnreadItems', () => {
       [attentionTicket({ id: 'kt', status: 'blocked' })],
     );
     expect(items.map((i) => i.id).sort()).toEqual(['keep', 'kt']);
+  });
+
+  it('keeps every reminder, however much has happened since', () => {
+    const tickets = Array.from({ length: MAX_VISIBLE_ITEMS + 2 }, (_unused, i) =>
+      attentionTicket({ id: `k${i}`, updatedAt: 1_000 + i }),
+    );
+    const due = dueReminders([entry()], NOTHING_READ, 900);
+    const items = makeBoardUnreadItems([], tickets, due);
+    expect(items).toHaveLength(MAX_VISIBLE_ITEMS + 1);
+    expect(items.at(-1)).toEqual({ kind: 'reminder', id: 's1', timestamp: 500 });
   });
 });

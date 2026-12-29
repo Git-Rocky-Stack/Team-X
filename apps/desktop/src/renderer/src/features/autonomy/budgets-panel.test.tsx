@@ -79,6 +79,38 @@ describe('spend without a known price', () => {
     expect(detail.getByText('$2.00, partly estimated')).toBeInTheDocument();
   });
 
+  it('is never called within budget, on the limit or in its details', async () => {
+    setup();
+    const limit = await screen.findByRole('button', { name: /warns at 80%/ });
+    expect(limit).toHaveTextContent('Cannot count all');
+    await userEvent.click(limit);
+    const detail = within(screen.getByRole('dialog'));
+    expect(detail.getByText('Cannot count all')).toBeInTheDocument();
+    expect(detail.queryByText('Within budget')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ alertLevel: 'exceeded' }, 'Cap reached'],
+    [{ alertLevel: 'approval-required' }, 'Needs approval'],
+    [{ alertLevel: 'warning' }, 'Near the cap'],
+    [{ enabled: false }, 'Off'],
+  ] as const)('gives way to what matters more: %o', async (change, state) => {
+    setup({ policySummaries: [{ ...policy, ...change }] });
+    const limit = await screen.findByRole('button', { name: /warns at 80%/ });
+    expect(limit).toHaveTextContent(state);
+    expect(limit).not.toHaveTextContent('Cannot count all');
+  });
+
+  it('is announced before a budget is created', async () => {
+    setup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Create Budget' }));
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        /Work without a known price is not counted, so it cannot reach the cap/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows even when nothing else was spent', async () => {
     setup({ companySpendUsd: '0', providerMix: [], policySummaries: [] });
     expect(await screen.findByText(MISSING)).toBeInTheDocument();

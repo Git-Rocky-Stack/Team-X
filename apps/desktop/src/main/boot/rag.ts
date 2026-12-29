@@ -27,6 +27,7 @@ import { ipcMain } from 'electron';
 import type { TeamXDb } from '../db/client.js';
 import { messages as messagesTable } from '../db/schema.js';
 import { buildRagHandlers } from '../ipc/rag-handlers.js';
+import { ChosenProviderUnusableError } from '../services/chosen-provider.js';
 import { createContextAssemblerService } from '../services/context-assembler-service.js';
 import { createContextPackerService } from '../services/context-packer-service.js';
 import { createEmbeddingFailureReporter } from '../services/embedding-failure-reporter.js';
@@ -34,6 +35,7 @@ import { buildEmbedAdapter, makeFakeEmbedAdapter } from '../services/provider-fa
 import { createRagIndexer } from '../services/rag-indexer.js';
 import { rebuildCompanyRagSources } from '../services/rag-rebuild.js';
 import { createRetrievalOrchestrator } from '../services/retrieval-orchestrator.js';
+import { createTicketFilesReader } from '../services/ticket-files-context.js';
 
 import type { GovernanceServices } from './governance-services.js';
 import type { PlatformServices } from './platform-services.js';
@@ -54,10 +56,12 @@ export interface RagAndContextDeps
       | 'goalsRepo'
       | 'routinesRepo'
       | 'vaultRepo'
+      | 'ticketAttachmentsRepo'
     >,
     Pick<
       PlatformServices,
       | 'testMode'
+      | 'vaultService'
       | 'secretsStore'
       | 'threadDigestService'
       | 'runCheckpointService'
@@ -80,7 +84,9 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     goalsRepo,
     routinesRepo,
     vaultRepo,
+    ticketAttachmentsRepo,
     testMode,
+    vaultService,
     secretsStore,
     threadDigestService,
     runCheckpointService,
@@ -88,6 +94,22 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     providersService,
     ticketsRepo,
   } = deps;
+
+  // First, so that no search and no indexing comes before it, and also while Retrieval is
+  // off. Up to v3.6.0 a deletion while it was off left the passages in the index, and an
+  // old backup brings them back.
+  try {
+    const removed = embeddingsRepo.deleteOrphans();
+    if (removed > 0) console.log(`[rag] removed ${removed} passages of deleted sources`);
+  } catch (err) {
+    console.error('[rag] could not remove the passages of deleted sources:', err);
+  }
+
+  /**
+   * Why the embedding provider that was chosen cannot be used, for Settings. Asked each time,
+   * because the privacy limit can change while Team-X runs.
+   */
+  let ragProblem: () => string | null = () => null;
 
   // ---- RAG: optional, off-by-default, zero-regression when disabled ------
   //
@@ -147,7 +169,8 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
       secretsStore,
       getMaxPrivacyTier,
     });
-    if (!adapter) return null;
+
+    ragProblem = adapter.refusal;
 
     const embedText = createEmbedText(adapter);
     // The drizzle row type surfaces `sourceType: string` because it
@@ -180,7 +203,15 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     });
   }
 
-  const ragService: RagService | null = await buildRagService();
+  let ragService: RagService | null = null;
+  try {
+    ragService = await buildRagService();
+  } catch (err) {
+    // No other provider takes its place: the texts of the workspace would go there.
+    if (!(err instanceof ChosenProviderUnusableError)) throw err;
+    ragProblem = () => err.message;
+    console.warn(`[rag] ${err.message}`);
+  }
   // A failed embedding degrades RAG (no semantic search, indexing paused)
   // instead of failing chat turns.
   const reportEmbeddingFailure = createEmbeddingFailureReporter();
@@ -245,6 +276,7 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     messagesRepo,
     employeesRepo,
     ticketsRepo,
+    readTicketFiles: createTicketFilesReader({ ticketAttachmentsRepo, vaultRepo, vaultService }),
     projectsRepo,
     goalsRepo,
     threadDigestService,
@@ -270,13 +302,19 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     countTokens: (text) => Math.ceil(text.length / 4),
   });
 
-  return { ragService, reportEmbeddingFailure, contextAssemblerService, contextPackerService };
+  return {
+    ragService,
+    ragProblem,
+    reportEmbeddingFailure,
+    contextAssemblerService,
+    contextPackerService,
+  };
 }
 
 export interface RagIndexerDeps
   extends Pick<
       Repositories,
-      'threadsRepo' | 'meetingsRepo' | 'goalsRepo' | 'projectsRepo' | 'vaultRepo'
+      'embeddingsRepo' | 'threadsRepo' | 'meetingsRepo' | 'goalsRepo' | 'projectsRepo' | 'vaultRepo'
     >,
     Pick<PlatformServices, 'bus'>,
     Pick<GovernanceServices, 'ticketsRepo'>,
@@ -290,6 +328,7 @@ export function startRagIndexer(deps: RagIndexerDeps): void {
     bus,
     ragService,
     reportEmbeddingFailure,
+    embeddingsRepo,
     threadsRepo,
     meetingsRepo,
     ticketsRepo,
@@ -301,15 +340,15 @@ export function startRagIndexer(deps: RagIndexerDeps): void {
   // ---- RAG indexer: subscribes to the event bus, indexes on write --------
   //
   // Constructed after the orchestrator so `bus` is fully wired. When
-  // ragService is null the indexer's service callbacks are no-ops,
-  // so the subscription itself is cheap — `isEnabled()` short-circuits
-  // every event dispatch and nothing hits the embeddings table.
+  // ragService is null nothing is indexed, because `isEnabled()` stops it.
+  // Deletions go on: a source that is gone must not wait in the table for
+  // the day Retrieval is on again.
   const ragIndexer = createRagIndexer({
     bus,
     service: {
       indexSource: async (input) => (ragService !== null ? ragService.indexSource(input) : 0),
       retrieve: async (input) => (ragService !== null ? ragService.retrieve(input) : []),
-      deleteBySource: (id) => (ragService !== null ? ragService.deleteBySource(id) : 0),
+      deleteBySource: (id) => (ragService ?? embeddingsRepo).deleteBySource(id),
     },
     // messagesRepo has no `getById` — pull the single row directly via
     // the shared drizzle handle. Scoped inline so there is no need to
@@ -357,12 +396,13 @@ export interface RagIpcDeps
       | 'vaultRepo'
     >,
     Pick<GovernanceServices, 'ticketsRepo'>,
-    Pick<RagAndContext, 'ragService'> {}
+    Pick<RagAndContext, 'ragService' | 'ragProblem'> {}
 
 export function registerRagIpcHandlers(deps: RagIpcDeps): void {
   const {
     embeddingsRepo,
     ragService,
+    ragProblem,
     threadsRepo,
     messagesRepo,
     meetingsRepo,
@@ -388,6 +428,7 @@ export function registerRagIpcHandlers(deps: RagIpcDeps): void {
   const ragHandlers = buildRagHandlers({
     embeddingsRepo,
     isRagEnabled: () => ragService !== null,
+    problem: ragProblem,
     deleteAllForCompany: (companyId: string) => {
       // Through the service when there is one, so that a source being
       // indexed again right now is not stored after the delete.

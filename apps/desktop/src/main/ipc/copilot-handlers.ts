@@ -63,6 +63,7 @@ import type {
 import { COPILOT_CATEGORIES, COPILOT_CATEGORY_WEIGHTS_DEFAULT } from '@team-x/shared-types';
 
 import { HUMAN_USER_ID } from '../db/human-user.js';
+import { runnableAction } from '../services/copilot-drafts.js';
 
 // ---------------------------------------------------------------------------
 // Dependency shapes — structurally narrow so tests pass plain fakes
@@ -248,15 +249,27 @@ const DISMISSAL_FEEDBACK_WINDOW_MS = DISMISSAL_FEEDBACK_WINDOW_DAYS * 24 * 60 * 
  */
 const SYSTEM_COPILOT_ACTOR_ID = 'system-copilot';
 
+/** The stored entities of an action, or null when they cannot be read. */
+function readEntities(json: string | null): unknown {
+  try {
+    return JSON.parse(json ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Project a repo row onto the JSON-safe wire shape. Runtime-identical
- * today (both sides use `number | null` timestamps and nullable
- * strings for the optional action columns) but the cast narrows the
- * `category` / `severity` strings into the exported unions so
+ * Project a repo row onto the JSON-safe wire shape. The cast narrows
+ * the `category` / `severity` strings into the exported unions so
  * renderer consumers get discriminated types without a second
- * validation layer.
+ * validation layer. The action is checked again: earlier versions
+ * stored actions that could never run.
  */
 function toWire(row: CopilotInsightHandlerRow): CopilotInsight {
+  const action = runnableAction({
+    ...row,
+    actionEntities: readEntities(row.actionEntitiesJson),
+  });
   return {
     id: row.id,
     companyId: row.companyId,
@@ -265,8 +278,8 @@ function toWire(row: CopilotInsightHandlerRow): CopilotInsight {
     title: row.title,
     detail: row.detail,
     actionSuggestion: row.actionSuggestion,
-    actionIntent: row.actionIntent,
-    actionEntitiesJson: row.actionEntitiesJson,
+    actionIntent: action?.intent ?? null,
+    actionEntitiesJson: action ? JSON.stringify(action.entities) : null,
     dismissedAt: row.dismissedAt,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,

@@ -125,6 +125,10 @@ export interface McpServerSummary {
   name: string;
   transport: 'stdio' | 'sse';
   enabled: boolean;
+  /** `pending-review` until a person switches it on for the first time. */
+  trustState: 'trusted' | 'pending-review' | 'denied';
+  /** The program it starts, or the host it reaches. Null when its setup names neither. */
+  target: string | null;
   lastHealth: string | null;
   toolCount: number;
 }
@@ -324,6 +328,8 @@ export interface ListProviderModelsRequest {
 
 export interface ListProviderModelsResponse {
   models: string[];
+  /** Those of `models` that the server says it runs elsewhere, whatever they are called. */
+  remoteModels?: string[];
   /**
    * Reachability of the model source, so the settings UI can tell a benign
    * "Ollama not running" state apart from a genuine server-side failure:
@@ -537,6 +543,11 @@ export interface UpdateCheckResult {
   releaseNotes?: string;
   /** Set when status is 'available'. Release date ISO string. */
   releaseDate?: string;
+  /**
+   * Set when status is 'available' and this system cannot install the update by itself:
+   * the web page of that release, and what the person does there.
+   */
+  byHand?: { page: string; steps: string };
   /** Set when status is 'error'. */
   error?: string;
 }
@@ -560,6 +571,8 @@ export interface RagStatsResponse {
   lastIndexedAt: number | null;
   /** Whether the RAG subsystem is currently active (provider configured). */
   enabled: boolean;
+  /** Why the chosen embedding provider cannot be used, in words to show; null when it can. */
+  problem: string | null;
 }
 
 /** Result of re-indexing every eligible source for a company. */

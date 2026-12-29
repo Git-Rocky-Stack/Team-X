@@ -144,10 +144,10 @@ describe('createClassifierCompleteFor — bounds', () => {
   it('gives up on a stalled provider after the timeout and aborts the stream', async () => {
     vi.useFakeTimers();
     try {
-      let aborted = false;
+      let reason: unknown = null;
       const stalled: ProviderStreamFn = async function* (args) {
         args.signal?.addEventListener('abort', () => {
-          aborted = true;
+          reason = args.signal?.reason;
         });
         await new Promise(() => undefined);
         yield { done: true, usage: { promptTokens: 0, completionTokens: 0 } };
@@ -161,7 +161,8 @@ describe('createClassifierCompleteFor — bounds', () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       await expect(pending).resolves.toBe(CLASSIFIER_FALLBACK_REPLY);
-      expect(aborted).toBe(true);
+      // A runtime writes it into its session as the reason of its failure.
+      expect(String(reason)).toMatch(/timed out after 5000 ms/);
       expect(String(warn.mock.calls[0]?.[1])).toMatch(/timed out after 5000 ms/);
     } finally {
       vi.useRealTimers();

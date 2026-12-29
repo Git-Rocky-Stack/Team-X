@@ -31,14 +31,14 @@ export function RagSection() {
               <SwitchSetting
                 id="rag-enabled-toggle"
                 label="Add context to prompts"
-                hint="Finds related messages, tickets and meetings for each run. Switching it, or its provider, takes effect after a restart."
+                hint="Finds related messages, meeting minutes, tickets, goals, projects and files for each run, once a provider and a model are chosen below. The Copilot can search them too. Switching it takes effect after a restart, and so does every change to its provider, model or vector size. When you switch that provider off or remove it, it gets nothing from then on. Press Rebuild below once you use one again: it adds what was written in between."
                 value={config.ragEnabled}
                 onSave={(next) => set('ragEnabled', next)}
               />
               <SelectSetting
                 id="rag-embedding-provider"
                 label="Embedding provider"
-                hint="Turns text into vectors the index can search."
+                hint="Makes the index, so it gets the text of messages, meeting minutes, tickets, goals and projects, and the names and text of all files. Employees and the Copilot can then get passages of any file, attached or not. On Automatic, nothing is looked up."
                 value={config.embeddingProvider}
                 options={providerOptions}
                 disabled={off}
@@ -47,7 +47,7 @@ export function RagSection() {
               <TextSetting
                 id="rag-embedding-model"
                 label="Embedding model"
-                hint="Leave as auto to use the provider’s own choice."
+                hint="A model of this provider that makes embeddings. On auto, nothing is looked up."
                 value={config.embeddingModel}
                 emptyValue="auto"
                 placeholder="auto"

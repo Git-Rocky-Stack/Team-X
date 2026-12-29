@@ -174,15 +174,41 @@ export function capabilitiesOf(toolName: string): ToolCapability[] {
   return found;
 }
 
+/**
+ * `Episodic Memory` and `episodic-memory` are the same name, in any script, however its letters are
+ * stored. A picture is no part of it.
+ */
+const spoken = (name: string) =>
+  name
+    .normalize('NFC')
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
+    .join(' ');
+
+/** Nothing is left of a name without letters and digits, and nothing is like nothing. */
+function isSameName(rule: string, name: string): boolean {
+  const said = spoken(rule);
+  return said !== '' && said === spoken(name);
+}
+
+/**
+ * The same, or the same in Latin letters and digits. Up to v3.6.0 nothing else counted. A denial that
+ * stops closing something says nothing about it, so a denial stays as wide as it was.
+ */
+const mayBeSameName = (rule: string, name: string) =>
+  isSameName(rule, name) || words(rule).join(' ') === words(name).join(' ');
+
 function matches(
   rule: string,
   { toolName, serverName }: ToolRef,
   capabilities: readonly ToolCapability[],
+  isMeant: (rule: string, name: string) => boolean,
 ): boolean {
-  if (rule === '*' || rule === toolName) return true;
-  const spoken = words(rule).join(' ');
-  if (serverName !== undefined && spoken === words(serverName).join(' ')) return true;
-  return capabilities.some((capability) => spoken === words(capability).join(' '));
+  if (rule === '*' || rule === toolName || rule === serverName) return true;
+  if (serverName !== undefined && isMeant(rule, serverName)) return true;
+  return capabilities.some((capability) => isMeant(rule, capability));
 }
 
 /**
@@ -192,13 +218,22 @@ function matches(
  */
 export function toolRefusal(tool: ToolRef, { allowed, denied }: ToolRules): ToolRefusal | null {
   const capabilities = tool.capability ? [tool.capability] : capabilitiesOf(tool.toolName);
-  if (denied.some((rule) => matches(rule, tool, capabilities))) return 'explicit-deny';
+  if (denied.some((rule) => matches(rule, tool, capabilities, mayBeSameName))) {
+    return 'explicit-deny';
+  }
   const main = capabilities.slice(0, 1);
-  if (allowed.length > 0 && !allowed.some((rule) => matches(rule, tool, main))) {
+  if (allowed.length > 0 && !allowed.some((rule) => matches(rule, tool, main, isSameName))) {
     return 'not-allowlisted';
   }
   return null;
 }
+
+/**
+ * What a refused call says. The role, the level of the workspace or a choice of a person can be the
+ * reason, so it blames none of them, and names the one place where a person changes it.
+ */
+export const notAllowedMessage = (action: string): string =>
+  `This employee is not allowed to ${action}. A person can allow it in Settings, Extensions, unless the role forbids it.`;
 
 /** The path in a `file:` address, or null for any other text. An address nobody can read stays as it is. */
 function pathOfFileAddress(value: string): string | null {

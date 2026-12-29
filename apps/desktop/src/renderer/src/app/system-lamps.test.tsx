@@ -13,7 +13,7 @@ vi.mock('./system-lamp-data', () => ({
     inputs: {
       queueUnread: 2,
       runtime: { stateTone: 'danger', sessionCount: 1 },
-      budget: { configured: true, usedPct: 50, periodKey: 'p1' },
+      budget: { configured: true, usedPct: 50, periodKey: 'p1', cannotCountAll: false },
       approvalsPending: 0,
       approvalsNewestId: null,
       meetingsActive: 1,

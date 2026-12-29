@@ -6,7 +6,12 @@
 
 import type { ToolSpec } from '@team-x/provider-router';
 
-import { type ToolAccess, type ToolCapability, toolRefusal } from '../services/tool-permissions.js';
+import {
+  type ToolAccess,
+  type ToolCapability,
+  notAllowedMessage,
+  toolRefusal,
+} from '../services/tool-permissions.js';
 
 import { buildBrowseTool } from './execution/browse-tool.js';
 import { buildGitTool, buildShellTool } from './execution/command-tools.js';
@@ -35,6 +40,13 @@ export function buildExecutionTools(deps: ExecutionToolDeps, access: ToolAccess)
   ];
 }
 
+const CAPABILITY_ACTIONS: Record<ToolCapability, string> = {
+  'filesystem.read': 'read files',
+  'filesystem.write': 'write files',
+  shell: 'run shell commands',
+  network: 'open web pages',
+};
+
 /** The tool with its rules enforced on every call, or nothing when no call could pass. */
 function allowed<Args>(tool: ExecutionTool<Args>, access: ToolAccess): ToolSpec[] {
   const { name, description, inputSchema } = tool;
@@ -45,10 +57,7 @@ function allowed<Args>(tool: ExecutionTool<Args>, access: ToolAccess): ToolSpec[
   const execute = async (args: Args, options: ToolCallOptions = {}): Promise<unknown> => {
     const capability = tool.capabilityFor(args);
     if (isRefused(capability)) {
-      return {
-        success: false,
-        error: `Your role is not allowed to use ${name} for this. It needs the ${capability} permission.`,
-      };
+      return { success: false, error: notAllowedMessage(CAPABILITY_ACTIONS[capability]) };
     }
     try {
       return await tool.execute(args, options);

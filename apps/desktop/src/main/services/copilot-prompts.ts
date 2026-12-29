@@ -7,6 +7,8 @@ import type { CopilotCategory, DashboardEvent } from '@team-x/shared-types';
 
 import type { CopilotInsightRow } from '../db/repos/copilot-insights.js';
 
+import { suggestedActionGuide } from './copilot-drafts.js';
+
 const MAX_EVENT_SUMMARY_CHARS = 2000;
 
 /**
@@ -70,8 +72,10 @@ Each draft MUST have:
   - title: ≤200 chars, specific and scannable
   - body: ≤2000 chars, grounded in the events, citing numbers
   - expiresInHours: optional integer in [1, 168]; defaults to 24
-  - actionSuggestion: optional short string
-  - actionIntent: optional NLU intent name for a one-click action
+  - actionSuggestion: optional, ≤200 chars, what the CEO could do about it
+  - actionIntent: optional, turns actionSuggestion into a button. Use it only with an action from this list, and only when you can write every required text:
+${suggestedActionGuide()}
+  - actionEntities: optional object with the texts of that action, e.g. {"title": "Renew the certificate"}. Never put an id in it.
 
 Do not propose insights that duplicate the "already-active" list. Be terse — quality over quantity. Return [] if nothing new is worth surfacing. Output MUST be valid JSON starting with [ and ending with ].`;
   const user = `Company: ${args.companyContext.name}

@@ -6,6 +6,8 @@
 
 ## Executive Summary
 
+> Ticket numbers such as #1 are labels for this story. Team-X itself does not number tickets.
+
 This scenario demonstrates diagnosing and resolving runtime failures in Team-X. Despite robust governance, failures occur: providers disconnect, external runtimes crash, routines stall, and data pipelines clog. This playbook shows how to identify root causes, execute recovery procedures, and implement preventive measures.
 
 **Scenario Context:** A workspace running 12 employees experiences cascading failures during a heavy workload period. Multiple agentic loops stall, routines stop creating work, and Copilot surfaces critical operational insights.
@@ -262,7 +264,7 @@ Done:
 - 2 loops auto-recovered (OpenAI responding again)
 - 1 loop still stuck: stop and retry
 
-**Action:** Click **Stop** in the palette where the run is open, then ask again. A run also ends by itself at **Seconds per run** (Settings → Agents → Run limits).
+**Action:** Click **Stop** in the palette, or in the Copilot's conversation in Chat, then ask again. A run also ends by itself at **Seconds per run** (Settings → Agents → Run limits).
 
 **Result:** All stuck loops cleared. System recovered.
 
@@ -303,7 +305,8 @@ The routine exceeded budget due to retry storms during the MCP failure. This is 
 
 **Operator schedules:** 
 ```
-Ctrl+K → "Call a meeting: Incident post-mortem for cascading failures"
+Meetings → Call Meeting
+Agenda: Incident post-mortem for cascading failures
 ```
 
 **Participants:** All team members plus operator

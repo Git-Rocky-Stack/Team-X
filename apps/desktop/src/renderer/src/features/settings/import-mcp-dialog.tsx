@@ -16,6 +16,7 @@ import {
   useMcpTemplates,
   useTestMcpConnection,
 } from '@/hooks/use-extensions.js';
+import { useExtensionsSettings } from '@/hooks/use-settings.js';
 import { errorMessage } from '@/lib/errors.js';
 import { plural } from '@/lib/format.js';
 
@@ -38,6 +39,7 @@ const EMPTY_FORM = {
 
 export function ImportMcpDialog({ open, onOpenChange, companyId }: ImportMcpDialogProps) {
   const templatesQuery = useMcpTemplates(companyId);
+  const extensions = useExtensionsSettings();
   const addServer = useAddMcpServer(companyId);
   const installTemplate = useInstallMcpTemplate(companyId);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -85,7 +87,11 @@ export function ImportMcpDialog({ open, onOpenChange, companyId }: ImportMcpDial
       open={open}
       onOpenChange={handleOpenChange}
       title="Add MCP server"
-      description="Gives employees in this workspace the tools the server offers."
+      description={`Gives employees in this workspace the tools the server offers. ${
+        extensions.data?.autonomyMode === 'autonomous'
+          ? 'It starts at once, because New extensions is set to Autonomous.'
+          : 'It stays off until you switch it on.'
+      }`}
       submitLabel="Add server"
       pendingLabel="Adding…"
       pending={addServer.isPending || installTemplate.isPending}

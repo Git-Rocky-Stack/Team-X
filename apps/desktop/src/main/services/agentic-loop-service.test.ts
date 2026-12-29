@@ -13,6 +13,8 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { AppClosingError, isStop } from '../orchestrator/turn-abort.js';
+
 import { createAgenticLoopService } from './agentic-loop-service.js';
 import {
   type AgenticLoopEmployeeContext,
@@ -548,6 +550,68 @@ describe('createAgenticLoopService', () => {
     const failed = fixture.bus.emitted.find((e) => e.type === 'agentic.failed');
     expect(failed).toBeDefined();
     expect((failed?.payload as { reason: string }).reason).toBe('canceled');
+    expect(fixture.runsRepo.finished[0]?.input).toMatchObject({
+      status: 'cancelled',
+      error: 'Run canceled by user',
+    });
+  });
+
+  it('tells the provider that it was a stop, so a runtime does not count it as its failure', async () => {
+    const fixture = buildFixture();
+    let reason: unknown = null;
+    fixture.deps.resolveComplete = async () => ({
+      complete: ({ signal }) =>
+        new Promise(() => {
+          signal.addEventListener('abort', () => {
+            reason = signal.reason;
+          });
+        }),
+      provider: 'fake',
+      model: 'fake-model',
+    });
+    const service = createAgenticLoopService(fixture.deps);
+    const { runId } = await service.start({ companyId: fixture.companyId, userText: 'go' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    service.stop(runId);
+    await service.waitForRun(runId);
+    expect(isStop(reason)).toBe(true);
+  });
+
+  it('shows a provider that broke off as failed, with its reason, when nobody stopped it', async () => {
+    const fixture = buildFixture();
+    const message = 'Cannot connect to API: read ECONNABORTED';
+    fixture.deps.resolveComplete = async () => ({
+      complete: async () => {
+        throw new Error(message);
+      },
+      provider: 'fake',
+      model: 'fake-model',
+    });
+    const service = createAgenticLoopService(fixture.deps);
+    const { runId } = await service.start({ companyId: fixture.companyId, userText: 'go' });
+    await service.waitForRun(runId);
+
+    const failed = fixture.bus.emitted.find((event) => event.type === 'agentic.failed');
+    expect(failed?.payload).toMatchObject({ reason: 'provider_error', message });
+    expect(fixture.runsRepo.finished[0]?.input.status).toBe('error');
+  });
+
+  it('is stopped when the app closes before its next call to a model', async () => {
+    const fixture = buildFixture();
+    let isClosing = false;
+    fixture.deps.gate = {
+      isArchived: () => false,
+      assertOpen() {
+        if (isClosing) throw new AppClosingError();
+      },
+    };
+    const service = createAgenticLoopService(fixture.deps);
+    const { runId } = await service.start({ companyId: fixture.companyId, userText: 'go' });
+    isClosing = true;
+    await service.waitForRun(runId);
+
+    const failed = fixture.bus.emitted.find((event) => event.type === 'agentic.failed');
+    expect(failed?.payload).toMatchObject({ reason: 'canceled' });
     expect(fixture.runsRepo.finished[0]?.input.status).toBe('cancelled');
   });
 
@@ -682,10 +746,12 @@ describe('createAgenticLoopService', () => {
 
     await service.stopAll();
 
-    expect(hanging.runsRepo.finished.map(({ input }) => input.status)).toEqual([
-      'cancelled',
-      'cancelled',
-    ]);
+    // Nobody pressed Stop, so its history must not say so.
+    const closed = {
+      status: 'cancelled',
+      error: 'The app closed before this reply was finished.',
+    };
+    expect(hanging.runsRepo.finished.map(({ input }) => input)).toMatchObject([closed, closed]);
     await expect(service.start(request)).rejects.toThrow(/app closed/);
   });
 

@@ -85,17 +85,19 @@ export function createEmployeesHandlers(ctx: HandlerContext): EmployeesHandlers 
       }));
     },
 
-    async employeesList({ companyId, includeFired }) {
+    async employeesList({ companyId, includeFired, includeCopilot }) {
       if (typeof companyId !== 'string' || companyId.length === 0) {
         throw new Error('[ipc] employees.list: companyId is required');
       }
-      // Hide framework-internal pseudo-employees (e.g., `system-agent`) from
-      // every renderer surface. `listVisibleByCompany` applies the
-      // `is_system = 0` predicate — see repos/employees.ts + migration 0010.
-      const rows = employeesRepo.listVisibleByCompany(companyId, {
-        includeFired: includeFired === true,
-      });
-      return rows.map(rowToEmployee);
+      const options = { includeFired: includeFired === true };
+      // The Copilot works as two employees that nobody hired. No list to choose someone from
+      // shows them, but what they did needs a name, and the app calls both of them Copilot.
+      if (includeCopilot !== true) {
+        return employeesRepo.listVisibleByCompany(companyId, options).map(rowToEmployee);
+      }
+      return employeesRepo
+        .listByCompany(companyId, options)
+        .map((row) => ({ ...rowToEmployee(row), ...(row.isSystem ? { name: 'Copilot' } : {}) }));
     },
 
     async employeesCreate({ companyId, roleId, name, managerId: requestedManager }) {

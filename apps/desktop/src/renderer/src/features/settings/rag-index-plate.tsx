@@ -31,7 +31,8 @@ export function RagIndexPlate() {
   const statsQuery = useRagStats(companyId);
   const rebuildIndex = useRebuildRag(companyId);
   const deleteIndex = useDeleteRag(companyId);
-  const running = statsQuery.data?.enabled;
+  const index = statsQuery.data;
+  const running = index?.enabled && !index.problem;
 
   return (
     <Plate
@@ -51,13 +52,14 @@ export function RagIndexPlate() {
                 <Readout label="Passages" value={stats.embeddingCount.toLocaleString()} />
                 <Readout label="Last indexed" value={formatRelative(stats.lastIndexedAt)} />
               </div>
+              <FormError error={stats.problem} />
               <SettingRows>
                 <SettingRow
                   label="Rebuild"
                   hint={
                     rebuildIndex.data
                       ? rebuildOutcome(rebuildIndex.data)
-                      : 'Reads every source again. Search keeps using the old passages until the new ones are in.'
+                      : 'Reads every source again, also what was written while the provider was off. Search keeps using the old passages until the new ones are in.'
                   }
                 >
                   <Button

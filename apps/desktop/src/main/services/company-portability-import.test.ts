@@ -108,6 +108,7 @@ function createApp() {
     operatorAccessService: {
       ensureLocalOwnerForCompany: () => ({ operatorId: 'owner', membershipId: 'membership' }),
     },
+    providerExists: (id) => id === 'anthropic',
     exportRootDir: folder,
     appVersion: '2.0.0',
   });
@@ -401,6 +402,97 @@ describe('an imported package arrives switched off', () => {
   });
 });
 
+// A provider has another id on every computer. The work would stop with a name that nobody here
+// has seen, where the person who imports it has chosen nothing.
+describe('the providers of a package', () => {
+  const staff = [
+    employee('ada', { providerPref: 'at-the-source', modelPref: 'their-model' }),
+    employee('ben', { providerPref: 'anthropic', modelPref: 'claude-haiku-5-5' }),
+    employee('cleo', { modelPref: 'some-model' }),
+  ];
+  const company = (defaultProviderId?: string) => ({
+    name: 'Acme',
+    slug: 'acme',
+    icon: null,
+    theme: 'dark' as const,
+    settings: { mission: 'Ship', defaultProviderId },
+  });
+
+  it('are kept where they are set up here, and left out with their model where not', async () => {
+    const companyId = await importParts({ employees: staff, company: company('at-the-source') });
+    const chosen = app.employeesRepo
+      .listByCompany(companyId)
+      .map(({ name, providerPref, modelPref }) => [name, providerPref, modelPref]);
+    expect(Object.fromEntries(chosen.map(([name, ...rest]) => [name, rest]))).toEqual({
+      ada: [null, null],
+      ben: ['anthropic', 'claude-haiku-5-5'],
+      cleo: [null, null],
+    });
+    const settings = app.companiesRepo.getById(companyId)?.settingsJson ?? '{}';
+    expect(JSON.parse(settings)).toEqual({ mission: 'Ship', proactiveEnabled: false });
+  });
+
+  it.each(['anthropic', undefined])(
+    'leave an employee on Workspace default their model when that is %s',
+    async (id) => {
+      const companyId = await importParts({ employees: staff.slice(2), company: company(id) });
+      const [cleo] = app.employeesRepo.listByCompany(companyId);
+      expect(cleo).toMatchObject({ name: 'cleo', providerPref: null, modelPref: 'some-model' });
+    },
+  );
+
+  it('keep the default of the workspace when it is set up here', async () => {
+    const companyId = await importParts({ company: company('anthropic') });
+    const settings = app.companiesRepo.getById(companyId)?.settingsJson ?? '{}';
+    expect(JSON.parse(settings)).toMatchObject({ defaultProviderId: 'anthropic' });
+  });
+
+  it.each([
+    [
+      staff,
+      'at-the-source',
+      '1 employee had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace. The one of the package is not there either, so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.',
+    ],
+    [
+      staff,
+      'anthropic',
+      '1 employee had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace.',
+    ],
+    [
+      [],
+      'at-the-source',
+      'The Default provider of the package is not in Settings, Providers here, so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.',
+    ],
+    [
+      staff,
+      undefined,
+      '1 employee had a provider that is not in Settings, Providers here, and will use the Default provider of this workspace. The package names none, so choose one in Workspace settings. Until then Team-X takes Anthropic when it is set up, and otherwise Ollama.',
+    ],
+    [[], undefined, undefined],
+    [[], 'anthropic', undefined],
+  ])('are named in the preview when they are left out', async (employees, id, detail) => {
+    const packagePath = await save({ employees, company: company(id) });
+    const { plan } = await app.service.previewImport({ packagePath });
+    expect(plan?.items.find((item) => item.id === 'providers')?.detail).toBe(detail);
+  });
+
+  it('are not needed for an outside runtime, whose people wait until it is on', async () => {
+    const packagePath = await save({
+      employees: [employee('ada')],
+      autonomy: {
+        runtimeProfiles: [
+          EVIL_RUNTIME,
+          { ...EVIL_RUNTIME, id: 'own', kind: 'teamx-internal', boundEmployeeIds: ['ben'] },
+        ],
+      },
+    });
+    const { plan } = await app.service.previewImport({ packagePath });
+    expect(plan?.items.find(({ id }) => id === 'runtime-bindings')?.detail).toBe(
+      '2 employees will use an imported runtime once it is on. 1 of them cannot work before that.',
+    );
+  });
+});
+
 describe('an imported workspace starts on the Safe level', () => {
   const stored = (companyId: string) =>
     app.authorityRepo
@@ -468,6 +560,29 @@ describe('an imported workspace starts on the Safe level', () => {
     // Between them they take back all that Safe allows. That must not open the rest.
     expect(refusal(companyId, 'read_file')).toBe('explicit-deny');
     expect(refusal(companyId, 'shell')).toBe('explicit-deny');
+  });
+
+  it('also from a template, which keeps what it denies', async () => {
+    const template = packageWith({
+      extensions: { authorityGrants: [grant('allow', '*'), grant('deny', 'shell')] },
+    });
+    template.manifest.mode = 'template';
+    const packagePath = join(folder, 'template.teamx-package.json');
+    await writeFile(packagePath, JSON.stringify(template), 'utf8');
+
+    const installed = await app.service.installTemplate({ packagePath });
+    const { companyId } = await app.service.importAsNewCompany({
+      packagePath: installed.packagePath,
+    });
+    expect(stored(companyId)).toEqual([
+      ...safe,
+      {
+        scopeKind: 'company',
+        resourceKind: 'capability',
+        resourceId: 'shell',
+        permission: 'deny',
+      },
+    ]);
   });
 
   it('and says so, with the place to change it', async () => {
@@ -719,6 +834,17 @@ describe('people who were fired', () => {
     expect(app.ticketsRepo.listByCompany(companyId)).toMatchObject([
       { reporterKind: 'employee', reporterId: everyone[0]?.id },
     ]);
+  });
+
+  it('stay former employees, while an error stays behind', async () => {
+    const companyId = await importParts({
+      employees: [employee('ada', { status: 'fired' }), employee('grace', { status: 'error' })],
+    });
+    expect(
+      app.employeesRepo
+        .listByCompany(companyId, { includeFired: true })
+        .map(({ status }) => status),
+    ).toEqual(['fired', 'idle']);
   });
 
   it('get no work, runtime, budget or place in the org chart', async () => {

@@ -5,8 +5,11 @@ import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { COPILOT_CATEGORIES, type CopilotInsight } from '@team-x/shared-types';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { suggestedActionGuide } from '../../../../main/services/copilot-drafts.js';
+import { resolveView } from '../command/command-logic.js';
 
 import { CopilotSidebar } from './copilot-sidebar.js';
 
@@ -45,6 +48,7 @@ async function openDrawer(insights: CopilotInsight[] = [insight()]) {
     </QueryClientProvider>,
   );
   await waitFor(() => expect(copilot.insights).toHaveBeenCalled());
+  return client;
 }
 
 const pad = (hook: string, value: string) =>
@@ -175,30 +179,160 @@ describe('Copilot drawer insights', () => {
       expect(setCopilotWeights).toHaveBeenCalledWith({ companyId: 'co-1', weights: { cost: 0.5 } }),
     );
   });
+});
 
+describe('what an insight suggests', () => {
+  /** An insight as the analyzer stores it. */
+  const suggesting = (
+    actionSuggestion: string,
+    actionIntent: string | null,
+    entities: Record<string, string> = {},
+  ) =>
+    insight({
+      actionSuggestion,
+      actionIntent,
+      actionEntitiesJson: actionIntent && JSON.stringify(entities),
+    });
+  const rowOf = (text: string) => screen.getByText(text).closest('li') as HTMLElement;
+
+  it('is a line of text when there is no action for it', async () => {
+    await openDrawer([suggesting('Close the stale ticket', null)]);
+    expect(await screen.findByText('Close the stale ticket')).toBeVisible();
+    const buttons = within(rowOf('Close the stale ticket')).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['Dismiss']);
+  });
+
+  it('shows every text it will use before it runs, and runs exactly that', async () => {
+    execute.mockResolvedValue({
+      kind: 'ok',
+      intent: 'create_ticket',
+      summary: 'Completed: filed ticket Fix login',
+    });
+    const entities = { title: 'Fix login', description: 'It is blank.', priority: 'critical' };
+    await openDrawer([suggesting('File this', 'create_ticket', entities)]);
+
+    const button = await screen.findByRole('button', { name: 'File this' });
+    const row = rowOf('File this');
+    expect(row).toHaveTextContent('Create ticket');
+    for (const text of ['Title', 'Description', 'Priority', ...Object.values(entities)]) {
+      expect(within(row).getByText(text)).toBeVisible();
+    }
+    expect(execute).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText('Completed: filed ticket Fix login')).toBeVisible();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith({
+      intent: 'create_ticket',
+      entities,
+      companyId: 'co-1',
+      confirmed: false,
+      actorId: 'copilot',
+    });
+  });
+
+  // It used an action with an id in it. The analyzer cannot write one: the model never sees an id.
   it('asks before running a suggestion that needs confirming', async () => {
     execute
-      .mockResolvedValueOnce({ kind: 'needs_confirmation', summary: 'Close ticket t-1?' })
-      .mockResolvedValueOnce({ kind: 'ok', intent: 'close_ticket', summary: 'Closed ticket t-1' });
-    await openDrawer([
-      insight({
-        actionSuggestion: 'Close the stale ticket',
-        actionIntent: 'close_ticket',
-        actionEntitiesJson: '{"ticketId":"t-1"}',
-      }),
-    ]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Close the stale ticket' }));
-    const row = (await screen.findByText('Close ticket t-1?')).closest('li') as HTMLElement;
-    expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ confirmed: false }));
+      .mockResolvedValueOnce({
+        kind: 'needs_confirmation',
+        gateKind: 'write-side',
+        summary: 'Break down the Atlas project?',
+      })
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        intent: 'complex_request',
+        summary: 'Delegated',
+        runId: 'r-1',
+        threadId: 'th-1',
+      });
+    await openDrawer([suggesting('Break down the Atlas project', 'complex_request')]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Break down the Atlas project' }));
+    const row = (await screen.findByText('Break down the Atlas project?')).closest(
+      'li',
+    ) as HTMLElement;
+    const sent = {
+      intent: 'complex_request',
+      entities: {},
+      // The agent gets the words on the button as its task.
+      rawText: 'Break down the Atlas project',
+      companyId: 'co-1',
+      actorId: 'copilot',
+    };
+    expect(execute).toHaveBeenLastCalledWith({ ...sent, confirmed: false });
+    // The question can cut a long task short, so the task stays in sight.
+    expect(within(row).getByText('Break down the Atlas project')).toBeVisible();
 
     fireEvent.click(within(row).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByText('Closed ticket t-1')).toBeVisible();
+    expect(await screen.findByText(/The Copilot is working on it/)).toBeVisible();
+    expect(execute).toHaveBeenLastCalledWith({ ...sent, confirmed: true });
+  });
+
+  it('confirms what was asked about, also when the insight has changed since', async () => {
+    execute.mockResolvedValue({
+      kind: 'needs_confirmation',
+      gateKind: 'write-side',
+      summary: 'Break down Atlas?',
+    });
+    const client = await openDrawer([suggesting('Break down Atlas', 'complex_request')]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Break down Atlas' }));
+    await screen.findByText('Break down Atlas?');
+
+    copilot.insights.mockResolvedValue({
+      insights: [
+        { ...suggesting('Break down Borealis', 'complex_request'), title: 'Borealis is late' },
+      ],
+      nextCursor: null,
+    });
+    await act(() => client.invalidateQueries());
+    await screen.findByText('Borealis is late');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
     expect(execute).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        confirmed: true,
-        actorId: 'copilot',
-        entities: { ticketId: 't-1' },
-      }),
+      expect.objectContaining({ rawText: 'Break down Atlas', confirmed: true }),
     );
+  });
+
+  it('opens the view it suggests and closes the drawer', async () => {
+    execute.mockResolvedValue({
+      kind: 'ok',
+      intent: 'show_view',
+      summary: 'Navigate to telemetry',
+    });
+    useAppStore.setState({ activeView: 'dashboard' });
+    await openDrawer([suggesting('See the spend', 'show_view', { view: 'telemetry' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'See the spend' }));
+    await waitFor(() => expect(useAppStore.getState().activeView).toBe('telemetry'));
+    expect(useAppStore.getState().copilotSidebarOpen).toBe(false);
+  });
+
+  it('offers no button for a view that does not exist', async () => {
+    await openDrawer([suggesting('See the moon', 'show_view', { view: 'moon' })]);
+    expect(await screen.findByText('See the moon')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'See the moon' })).toBeNull();
+  });
+
+  it('knows every view the model is told about', () => {
+    const views = /one of ([\w, -]+)/.exec(
+      suggestedActionGuide()
+        .split('\n')
+        .find((line) => line.includes('show_view')) ?? '',
+    )?.[1];
+    const names = views?.split(', ') ?? [];
+    expect(names.length).toBeGreaterThan(5);
+    expect(names.map(resolveView)).toEqual(names);
+  });
+
+  it('says why it did not run', async () => {
+    execute.mockResolvedValue({
+      kind: 'error',
+      code: 'handler_error',
+      message: 'The database is locked.',
+    });
+    await openDrawer([suggesting('Look', 'search_vault', { query: 'api spec' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Look' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The database is locked.');
   });
 });

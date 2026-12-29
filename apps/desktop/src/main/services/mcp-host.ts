@@ -41,7 +41,12 @@ import {
   scrubEnv,
   validateExecutable,
 } from './mcp-security.js';
-import { type ToolRefusal, pathArguments, toolRefusal } from './tool-permissions.js';
+import {
+  type ToolRefusal,
+  notAllowedMessage,
+  pathArguments,
+  toolRefusal,
+} from './tool-permissions.js';
 
 export type McpTransportType = 'stdio' | 'sse';
 
@@ -477,9 +482,7 @@ export function createMcpHost(deps: McpHostDeps) {
       return refuse(
         refusal,
         { resourceKind: 'capability', resourceId: args.toolName },
-        refusal === 'explicit-deny'
-          ? `Tool '${args.toolName}' is denied for your role`
-          : `Tool '${args.toolName}' is not allowed for your role. Allowed: ${args.toolsAllowed.join(', ')}`,
+        notAllowedMessage(`use the tool '${args.toolName}'`),
       );
     }
 

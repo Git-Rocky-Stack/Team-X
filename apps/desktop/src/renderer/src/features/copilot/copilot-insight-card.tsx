@@ -2,19 +2,24 @@ import type {
   CopilotFeedbackSuggestion,
   CopilotInsight,
   CopilotSeverity,
+  IpcExecuteRequest,
   IpcIntentName,
 } from '@team-x/shared-types';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { COPILOT_CATEGORY_LABEL, parseActionEntities } from './copilot-helpers.js';
 
 import { Lamp, type LampTone } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { FormError } from '@/components/ui/form-error.js';
+import { resolveView } from '@/features/command/command-logic.js';
+import { INTENT_LABELS } from '@/features/command/intent-labels.js';
 import { useCommandExecute } from '@/hooks/use-command.js';
 import { useDismissCopilotInsight } from '@/hooks/use-copilot.js';
 import { errorMessage } from '@/lib/errors.js';
+import { humanize } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';
+import { useAppStore } from '@/store/app-store.js';
 
 const SEVERITY_LAMP: Record<CopilotSeverity, { label: string; tone: LampTone }> = {
   critical: { label: 'Critical', tone: 'fault' },
@@ -73,12 +78,8 @@ export function CopilotInsightCard({
         <p className={cn('mt-1 text-caption text-muted-foreground', isDashboard && 'line-clamp-2')}>
           {insight.detail}
         </p>
-        {insight.actionSuggestion && insight.actionIntent && !isDashboard ? (
-          <InsightAction
-            insight={insight}
-            intent={insight.actionIntent as IpcIntentName}
-            label={insight.actionSuggestion}
-          />
+        {insight.actionSuggestion && !isDashboard ? (
+          <Suggestion insight={insight} text={insight.actionSuggestion} />
         ) : null}
       </div>
       <Button
@@ -94,46 +95,95 @@ export function CopilotInsightCard({
   );
 }
 
-/** Runs what the Copilot suggests. Main refuses risky commands until a person confirms them here. */
-function InsightAction({
-  insight,
-  intent,
-  label,
-}: {
-  insight: CopilotInsight;
-  intent: IpcIntentName;
-  label: string;
-}) {
+/** What the Copilot suggests: a button when it can run, otherwise a line of text. */
+function Suggestion({ insight, text }: { insight: CopilotInsight; text: string }) {
+  const intent = insight.actionIntent as IpcIntentName | null;
+  const entities = parseActionEntities(insight.actionEntitiesJson);
+  const isDeadEnd = intent === 'show_view' && resolveView(entities.view ?? '') === null;
+  if (intent === null || isDeadEnd) return <p className="mt-3 text-body-sm">{text}</p>;
+  return (
+    <InsightAction
+      label={text}
+      request={{
+        intent,
+        entities,
+        companyId: insight.companyId,
+        // Audit tells the Copilot's suggestions apart from typed commands by this.
+        actorId: 'copilot',
+        // Here the words on the button are the task.
+        ...(intent === 'complex_request' ? { rawText: text } : {}),
+      }}
+    />
+  );
+}
+
+/**
+ * Runs what the Copilot suggests. A model wrote it, so every text it will use is on the card before
+ * anyone presses the button. Main refuses risky commands until a person confirms them here.
+ */
+function InsightAction({ label, request }: { label: string; request: IpcExecuteRequest }) {
+  const setActiveView = useAppStore((s) => s.setActiveView);
+  const setCopilotSidebarOpen = useAppStore((s) => s.setCopilotSidebarOpen);
   const execute = useCommandExecute();
-  const [question, setQuestion] = useState<{ text: string; destructive: boolean } | null>(null);
+  // Set at once, so that a double click does not run it twice.
+  const isRunning = useRef(false);
+  // The insight can be replaced by a newer one meanwhile. Confirm runs what was asked about.
+  const [question, setQuestion] = useState<{
+    text: string;
+    destructive: boolean;
+    label: string;
+    about: IpcExecuteRequest;
+  } | null>(null);
+  const texts = Object.entries(request.entities);
   const outcome = execute.data;
   const error = execute.error ?? (outcome?.kind === 'error' ? outcome.message : null);
 
-  function run(confirmed: boolean) {
+  function run(command: IpcExecuteRequest, confirmed: boolean) {
+    if (isRunning.current) return;
+    isRunning.current = true;
     execute.mutate(
+      { ...command, confirmed },
       {
-        intent,
-        entities: parseActionEntities(insight.actionEntitiesJson),
-        companyId: insight.companyId,
-        confirmed,
-        // Audit tells the Copilot's suggestions apart from typed commands by this.
-        actorId: 'copilot',
-      },
-      {
-        onSuccess: (result) =>
+        onSuccess: (result) => {
           setQuestion(
             result.kind === 'needs_confirmation'
-              ? { text: result.summary, destructive: result.gateKind !== 'write-side' }
+              ? {
+                  text: result.summary,
+                  destructive: result.gateKind !== 'write-side',
+                  label,
+                  about: command,
+                }
               : null,
-          ),
+          );
+          const view = command.intent === 'show_view' && resolveView(command.entities.view ?? '');
+          if (result.kind === 'ok' && view) {
+            setActiveView(view);
+            setCopilotSidebarOpen(false);
+          }
+        },
+        onSettled: () => {
+          isRunning.current = false;
+        },
       },
     );
   }
 
   return (
     <div className="mt-3 space-y-2">
+      <p className="text-silk text-muted-foreground">{INTENT_LABELS[request.intent]}</p>
+      {texts.length > 0 ? (
+        <dl>
+          {texts.map(([key, value]) => (
+            <div key={key} className="flex gap-3 py-0.5">
+              <dt className="w-24 shrink-0 text-caption text-muted-foreground">{humanize(key)}</dt>
+              <dd className="min-w-0 whitespace-pre-wrap break-words text-body-sm">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {question ? (
         <>
+          <p className="text-body-sm">{question.label}</p>
           <p className="text-body-sm text-hold">{question.text}</p>
           <div className="flex gap-1">
             <Button size="xs" variant="outline" onClick={() => setQuestion(null)}>
@@ -143,7 +193,7 @@ function InsightAction({
               size="xs"
               variant={question.destructive ? 'destructive' : 'default'}
               disabled={execute.isPending}
-              onClick={() => run(true)}
+              onClick={() => run(question.about, true)}
             >
               {execute.isPending ? 'Running…' : 'Confirm'}
             </Button>
@@ -155,7 +205,7 @@ function InsightAction({
           variant="outline"
           className="h-auto min-h-8 whitespace-normal py-1 text-left"
           disabled={execute.isPending}
-          onClick={() => run(false)}
+          onClick={() => run(request, false)}
         >
           {label}
         </Button>

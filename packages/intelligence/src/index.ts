@@ -44,10 +44,18 @@ export {
   type NluContext,
 } from './nlu/intent-classifier.js';
 export { createEntityResolver, type ResolvedEntity } from './nlu/entity-resolver.js';
-export { createSlotFiller, REQUIRED_SLOTS, type SlotFiller } from './nlu/slot-filler.js';
+export {
+  createSlotFiller,
+  extractEntityId,
+  optionsFor,
+  REQUIRED_SLOTS,
+  tellApart,
+  type SlotFiller,
+  withDetail,
+} from './nlu/slot-filler.js';
 
 // The agentic loop
-export { createAgenticLoop } from './loop/loop.js';
+export { createAgenticLoop, HIDDEN_CHARACTERS } from './loop/loop.js';
 export {
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_MAX_STEPS,

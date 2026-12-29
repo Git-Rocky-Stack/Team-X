@@ -14,7 +14,7 @@ import { findStaff } from '../services/staff.js';
 import type { Orchestrator, OrchestratorEmployeesRepo } from './contracts.js';
 import type { EventBus } from './event-bus.js';
 import { buildTranscript, clipTranscript } from './meeting-transcript.js';
-import { AppClosingError } from './turn-abort.js';
+import { AppClosingError, isUserCancelledTurnError } from './turn-abort.js';
 import { isWorkFailureReported } from './work-failure-reports.js';
 
 export interface MeetingRoundsDeps {
@@ -100,7 +100,7 @@ export function createMeetingRounds(deps: MeetingRoundsDeps): MeetingRounds {
       // The database closes next, so the rounds after this one must not start either.
       if (err instanceof AppClosingError) rounds.stopped = true;
       if (rounds.stopped) return false;
-      const wasStopped = isStoppedByPerson(err);
+      const wasStopped = isUserCancelledTurnError(err);
       // A run that failed says so in its own reply, and the others can still speak.
       // So they can when somebody has left just before their turn.
       const hasLeft = findStaff(employeesRepo, speaker.id) === null;
@@ -166,13 +166,6 @@ export function createMeetingRounds(deps: MeetingRoundsDeps): MeetingRounds {
       await roundsByMeeting.get(meetingId)?.last;
     },
   };
-}
-
-/** A running turn ends with the abort itself, a queued one with this message. */
-function isStoppedByPerson(err: unknown): boolean {
-  return (
-    err instanceof Error && (err.name === 'AbortError' || err.message === 'Run canceled by user')
-  );
 }
 
 function describeTurn(turn: {

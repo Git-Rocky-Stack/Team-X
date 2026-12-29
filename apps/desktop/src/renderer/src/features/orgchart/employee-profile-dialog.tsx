@@ -15,6 +15,7 @@ import { FormError } from '@/components/ui/form-error.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { RoleOptions } from '@/features/hire/role-options.js';
+import { useProviderOptions } from '@/features/settings/use-provider-options.js';
 import { useRoles } from '@/hooks/use-roles.js';
 import { useBindEmployeeRuntimeProfile, useRuntimeProfiles } from '@/hooks/use-runtime-profiles.js';
 import { employeeLevelLabel } from '@/lib/employee-labels.js';
@@ -48,6 +49,8 @@ export function EmployeeProfileDialog({ employee, open, ...props }: EmployeeProf
 
 const textOrNull = (value: string) => value.trim() || null;
 
+const WORKSPACE_DEFAULT = { value: '', label: 'Workspace default' };
+
 function ProfileForm({
   companyId,
   employee,
@@ -67,6 +70,7 @@ function ProfileForm({
   const [managerId, setManagerId] = useState(currentManagerId ?? '');
   const [modelPref, setModelPref] = useState(employee.modelPref ?? '');
   const [providerPref, setProviderPref] = useState(employee.providerPref ?? '');
+  const providerOptions = useProviderOptions(employee.providerPref ?? '', WORKSPACE_DEFAULT);
   const [avatar, setAvatar] = useState(employee.avatar ?? '');
   /** Undefined until someone changes it: the current binding arrives after the dialog opens. */
   const [chosenRuntimeId, setChosenRuntimeId] = useState<string>();
@@ -83,6 +87,12 @@ function ProfileForm({
     const nextRole = roles.find((option) => option.id === nextRoleId);
     // Follow the role until someone writes a title of their own.
     if (nextRole && [employee.title, role?.name].includes(title.trim())) setTitle(nextRole.name);
+  }
+
+  function changeProvider(next: string) {
+    setProviderPref(next);
+    // The name of a model means nothing to another provider.
+    setModelPref(next === (employee.providerPref ?? '') ? (employee.modelPref ?? '') : '');
   }
 
   async function submit(event: FormEvent) {
@@ -182,16 +192,20 @@ function ProfileForm({
             <Field
               label="Provider"
               htmlFor="profile-provider"
-              hint="Empty follows the workspace default."
+              hint="If it cannot be used, the work stops and says why."
             >
-              <Input
+              <NativeSelect
                 id="profile-provider"
                 value={providerPref}
-                onChange={(event) => setProviderPref(event.target.value)}
-                maxLength={120}
-                placeholder="Default"
+                onChange={(event) => changeProvider(event.target.value)}
                 data-employee-profile-provider=""
-              />
+              >
+                {providerOptions.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect>
             </Field>
             <Field label="Model" htmlFor="profile-model" hint="Empty follows the provider default.">
               <Input
@@ -213,7 +227,7 @@ function ProfileForm({
                 <option value="">None</option>
                 {runtimeProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
-                    {profile.name}, {profile.kind}
+                    {`${profile.name}, ${profile.kind}${profile.enabled ? '' : ' (off)'}`}
                   </option>
                 ))}
               </NativeSelect>

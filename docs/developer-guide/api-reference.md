@@ -136,7 +136,7 @@ console.error('my-mcp-server up'); // stderr only: stdout is the JSON-RPC channe
 
 ### Registering with Team-X
 
-Open **Settings → Extensions → MCP servers → Add server**. The **Command** is the full path of a program, such as `C:\Program Files\nodejs\node.exe`, and the first argument the full path of your `dist/index.js`. A bare name such as `node` or `npx` is refused, and so is a program that is not listed in `mcp-allowlist.json` (see [Allow a program](../user-guide/comprehensive-user-guide.md#mcp-servers)). Per-employee tool allow/deny lists live on the role spec (`tools_allowed` / `tools_denied`).
+Open **Settings → Extensions → MCP servers → Add server**. The **Command** is the full path of a program, such as `C:\Program Files\nodejs\node.exe`, and the first argument the full path of your `dist/index.js`. A bare name such as `node` or `npx` is refused, and so is a program that is not listed in `mcp-allowlist.json` (see [Allow a program](../user-guide/comprehensive-user-guide.md#mcp-servers)). Then switch the server on: it does not start before that, unless **New extensions** is set to **Autonomous**. Per-employee tool allow/deny lists live on the role spec (`tools_allowed` / `tools_denied`).
 
 ### MCP best practices
 

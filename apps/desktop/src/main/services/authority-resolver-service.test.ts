@@ -547,6 +547,157 @@ describe('createAuthorityResolverService', () => {
     expect(result.toolsDenied).toEqual(['*', 'shell']);
   });
 
+  describe('what an extension was allowed', () => {
+    type Rule = Parameters<typeof makeGrant>[0];
+    const byExtension = (resourceId: string, rest: Rule = {}): Rule => ({
+      scopeKind: 'extension',
+      scopeId: 'ext-1',
+      resourceId,
+      ...rest,
+    });
+    const byEmployee = (resourceId: string, rest: Rule = {}): Rule => ({
+      scopeKind: 'employee',
+      scopeId: 'employee-1',
+      resourceId,
+      ...rest,
+    });
+    const folder = { resourceKind: 'path' as const };
+
+    function access(
+      rules: Rule[],
+      employee: Parameters<typeof makeEmployee>[0] = {},
+      deps: { hardDeniedPaths?: string[]; followLinks?: (path: string) => Promise<string> } = {},
+    ) {
+      const service = createAuthorityResolverService({
+        employeesRepo: { getById: () => makeEmployee(employee) },
+        authorityRepo: { listForEmployee: () => rules.map(makeGrant) },
+        followLinks: async (path) => path,
+        ...deps,
+      });
+      const { toolsAllowed, toolsDenied } = service.resolveEmployee('company-1', 'employee-1');
+      return {
+        may: (toolName: string) =>
+          toolRefusal({ toolName }, { allowed: toolsAllowed, denied: toolsDenied }) === null,
+        opens: (path: string) => service.isPathAllowed('company-1', 'employee-1', path),
+      };
+    }
+
+    it('closes no other tool', () => {
+      const { may } = access([byExtension('shell')]);
+      for (const tool of ['shell', 'browse', 'read_file', 'write_file', 'search_docs']) {
+        expect(may(tool)).toBe(true);
+      }
+    });
+
+    it.each([
+      ['a level', [{ resourceId: 'filesystem.read' }], {}],
+      ['the employee', [byEmployee('filesystem.read')], {}],
+      ['the role', [], { toolsAllowedJson: '["filesystem.read"]' }],
+    ] as const)('comes on top of a limit that %s sets', (_name, rules, employee) => {
+      const { may } = access([...rules, byExtension('browse')], employee);
+      expect(may('read_file')).toBe(true);
+      expect(may('browse')).toBe(true);
+      expect(may('shell')).toBe(false);
+    });
+
+    it('keeps the limit when everything else on the list was denied', () => {
+      const { may } = access([
+        { resourceId: 'browse' },
+        byEmployee('browse', { permission: 'deny' }),
+        byExtension('vault.search'),
+      ]);
+      expect(may('vault.search')).toBe(true);
+      expect(may('browse')).toBe(false);
+      expect(may('shell')).toBe(false);
+    });
+
+    it.each(['shell', 'Shell', '*', 'run_command', 'bash'])(
+      'lifts nothing that the role denies: %s',
+      (resourceId) => {
+        const { may } = access([byExtension(resourceId)], { toolsDeniedJson: '["shell"]' });
+        expect(may('run_command')).toBe(false);
+        expect(may('bash')).toBe(false);
+      },
+    );
+
+    it('does not let the CEO write files', () => {
+      const { may } = access([byExtension('filesystem.write')], {
+        roleId: CEO_ROLE_ID,
+        toolsDeniedJson: '["filesystem.write"]',
+      });
+      expect(may('write_file')).toBe(false);
+    });
+
+    it.each(['deny', 'prompt'] as const)(
+      'still takes away what a role allows: %s',
+      (permission) => {
+        const { may } = access([byExtension('browse', { permission })], {
+          toolsAllowedJson: '["browse","vault.search"]',
+        });
+        expect(may('browse')).toBe(false);
+        expect(may('vault.search')).toBe(true);
+      },
+    );
+
+    it('loses against what another extension must not do', () => {
+      const allow = byExtension('shell');
+      const deny = byExtension('shell', { scopeId: 'ext-2', permission: 'deny' });
+      expect(access([allow, deny]).may('shell')).toBe(false);
+      expect(access([deny, allow]).may('shell')).toBe(false);
+    });
+
+    it('closes no other folder', async () => {
+      const { opens } = access([byExtension('C:/Reports', folder)]);
+      expect(await opens('C:/Reports/may.md')).toBe(true);
+      expect(await opens('D:/anything.txt')).toBe(true);
+      expect(await opens('\\\\server\\team\\plan.md')).toBe(true);
+      expect(await opens('notes.md')).toBe(true);
+    });
+
+    it('comes on top of a folder that somebody allowed', async () => {
+      const { opens } = access([
+        { resourceId: 'C:/Work', ...folder },
+        byExtension('C:/Reports', folder),
+      ]);
+      expect(await opens('C:/Work/plan.md')).toBe(true);
+      expect(await opens('C:/Reports/may.md')).toBe(true);
+      expect(await opens('C:/Private/diary.md')).toBe(false);
+      expect(await opens('../Private/diary.md')).toBe(false);
+    });
+
+    it.each<[string, Rule]>([
+      ['the workspace', { resourceId: 'C:/Secret', permission: 'deny', ...folder }],
+      ['an employee', byEmployee('C:/Secret', { permission: 'deny', ...folder })],
+      ['a rule to ask first', { resourceId: 'C:/Secret', permission: 'prompt', ...folder }],
+      ['another extension', byExtension('C:/Secret', { permission: 'deny', ...folder })],
+    ])('opens nothing inside a folder closed by %s', async (_name, closed) => {
+      const { opens } = access([closed, byExtension('C:/Secret/project', folder)]);
+      expect(await opens('C:/Secret/project/key.txt')).toBe(false);
+      expect(await opens('C:/Work/plan.md')).toBe(true);
+    });
+
+    it('opens nothing inside a folder that the platform closes', async () => {
+      const { opens } = access(
+        [byExtension('C:/System/tools', folder)],
+        {},
+        { hardDeniedPaths: ['C:/System'] },
+      );
+      expect(await opens('C:/System/tools/x')).toBe(false);
+    });
+
+    it('opens a folder, not what a link in its place leads to', async () => {
+      const followLinks = async (path: string) => path.replace(/^\/skill\/data/, '/home/ada');
+      const { opens } = access(
+        [{ resourceId: '/work', ...folder }, byExtension('/skill/data', folder)],
+        {},
+        { followLinks },
+      );
+      expect(await opens('/home/ada/.ssh/id_rsa')).toBe(false);
+      expect(await opens('/skill/data/.ssh/id_rsa')).toBe(false);
+      expect(await opens('/work/plan.md')).toBe(true);
+    });
+  });
+
   it('enforces hard platform denies last', () => {
     const service = createAuthorityResolverService({
       employeesRepo: {

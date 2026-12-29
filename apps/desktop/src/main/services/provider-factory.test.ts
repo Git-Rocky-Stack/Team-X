@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import { ChosenProviderUnusableError } from './chosen-provider.js';
+import { PrivacyTierViolationError } from './privacy-guard.js';
 import {
-  PrivacyTierViolationError,
   type ProviderFactoryCompaniesRepo,
   type SecretsReader,
   buildEmbedAdapter,
@@ -142,8 +143,9 @@ class FakeProvidersService implements ProvidersService {
     throw new Error('the factory only reads providers');
   }
 
-  remove(): never {
-    throw new Error('the factory only reads providers');
+  /** For a test that takes one away. The factory only reads providers. */
+  async remove(id: string): Promise<void> {
+    this.rows.delete(id);
   }
 }
 
@@ -306,9 +308,19 @@ describe('createProviderFactory', () => {
       await expect(factory.create({ providerId: 'office' })).rejects.toThrow(reason);
     });
 
+    // What v3.5.0 saved without an address has no default model either.
+    it('asks for the address first when a custom server lacks both', async () => {
+      providers.set({ ...CUSTOM_ROW, baseUrl: undefined });
+      secrets.set('office', 'sk-office');
+      await expect(factory.create({ providerId: 'office' })).rejects.toThrow(/no server address/);
+      await expect(
+        factory.resolveForEmployee(makeEmployee({ providerPref: 'office' })),
+      ).rejects.toThrow(/no server address/);
+    });
+
     it('rejects when the provider id does not exist', async () => {
       await expect(factory.create({ providerId: 'nonexistent', model: 'm' })).rejects.toThrow(
-        /not found/i,
+        'The provider "nonexistent" is not in Settings, Providers',
       );
     });
 
@@ -316,14 +328,14 @@ describe('createProviderFactory', () => {
       providers.set({ ...ANTHROPIC_ROW, enabled: false }, false);
       await expect(
         factory.create({ providerId: 'anthropic', model: 'claude-haiku-4-5' }),
-      ).rejects.toThrow(/disabled/i);
+      ).rejects.toThrow('Anthropic is switched off');
     });
 
     it('rejects when an Anthropic provider has no key in the keychain', async () => {
       providers.set(ANTHROPIC_ROW, false);
       await expect(
         factory.create({ providerId: 'anthropic', model: 'claude-haiku-4-5' }),
-      ).rejects.toThrow(/configured/i);
+      ).rejects.toThrow('Anthropic has no API key');
     });
   });
 
@@ -378,14 +390,17 @@ describe('createProviderFactory', () => {
       expect(calls.makeAnthropic).toHaveLength(0);
     });
 
-    it('falls back to ollama-local when the preferred provider is not configured', async () => {
+    // It used to fall back to Ollama, and with Ollama chosen to Anthropic: the work went to a
+    // provider that nobody had chosen for it (chosen-provider.test.ts has every way).
+    it('stops when the preferred provider is not configured, although Ollama is', async () => {
       providers.set(OLLAMA_ROW);
       providers.set(ANTHROPIC_ROW, false);
 
       const employee = makeEmployee({ providerPref: 'anthropic' });
-      const resolved = await factory.resolveForEmployee(employee);
-
-      expect(resolved.providerName).toBe('ollama-local');
+      await expect(factory.resolveForEmployee(employee)).rejects.toThrow(
+        'Anthropic has no API key',
+      );
+      expect(calls.makeOllama).toEqual([]);
     });
 
     it('honors employee.modelPref over the per-kind default', async () => {
@@ -400,6 +415,20 @@ describe('createProviderFactory', () => {
 
       expect(resolved.model).toBe('claude-opus-4-6');
       expect(calls.makeAnthropic[0]?.model).toBe('claude-opus-4-6');
+    });
+
+    it('asks for no other model when it is given one', async () => {
+      providers.set(CUSTOM_ROW);
+      secrets.set('office', 'sk-office');
+      const employee = makeEmployee({ providerPref: 'office', modelPref: null });
+
+      const resolved = await factory.resolveForEmployee(employee, {
+        model: 'qwen3-32b',
+        modelSetting: 'Helper model',
+      });
+
+      expect(resolved).toMatchObject({ providerName: 'office', model: 'qwen3-32b' });
+      expect(calls.makeCompat[0]?.model).toBe('qwen3-32b');
     });
 
     it('uses the per-kind default model when employee.modelPref is null', async () => {
@@ -452,8 +481,9 @@ describe('createProviderFactory', () => {
       providers.set(ANTHROPIC_ROW, false);
       // No ollama row at all
 
-      const employee = makeEmployee({ providerPref: 'anthropic' });
-      await expect(factory.resolveForEmployee(employee)).rejects.toThrow(/no configured provider/i);
+      await expect(factory.resolveForEmployee(makeEmployee())).rejects.toThrow(
+        'No provider is ready, so this request was not sent. In Settings, Providers, switch one on, or add one and switch it on. Then choose it as Default provider in Workspace settings.',
+      );
     });
   });
 });
@@ -707,12 +737,14 @@ describe('privacy-tier enforcement', () => {
       const attempt = adapter?.embed(['confidential board memo']);
       await expect(attempt).rejects.toBeInstanceOf(PrivacyTierViolationError);
       await expect(attempt).rejects.toThrow(
-        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Retrieval, or raise the privacy tier.',
+        'Embedding provider "OpenAI (text-embedding-3-small)" is Proprietary Cloud-tier, but Settings, Privacy allows Local Only. Choose a local provider (Ollama) in Settings, Providers, under Retrieval, and restart Team-X, or raise the privacy tier.',
       );
       expect(calls.embedded).toEqual([]);
     });
 
     it('embeds through a local provider under Local Only', async () => {
+      const here = Response.json({ details: { family: 'nomic-bert' } });
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(here);
       const adapter = await build('ollama-local');
 
       await expect(adapter?.embed(['hello'])).resolves.toHaveLength(1);
@@ -735,6 +767,36 @@ describe('privacy-tier enforcement', () => {
       await expect(adapter?.embed(['b'])).rejects.toBeInstanceOf(PrivacyTierViolationError);
       expect(calls.embedded).toEqual([{ adapter: 'openai', texts: ['a'] }]);
     });
+
+    it.each([true, false])(
+      'stops at once when its provider is switched off or removed (with a tier getter: %s)',
+      async (withGetter) => {
+        maxTier = 'proprietary-cloud';
+        const adapter = await build('openai', withGetter);
+        const switchedOff =
+          'OpenAI is switched off, so nothing is looked up by meaning. Switch it on in Settings, Providers, or choose another provider as Embedding provider in Settings, Providers, under Retrieval. After you choose another one, restart Team-X. Either way, then press Rebuild to add what was written in between.';
+        const missing =
+          'The provider "openai" is not in Settings, Providers, so nothing is looked up by meaning. Choose another provider as Embedding provider in Settings, Providers, under Retrieval. If you add this one again, switch it on and choose it there too. Then restart Team-X, and press Rebuild to add what is missing.';
+
+        providers.set({ ...OPENAI_ROW, enabled: false });
+        await expect(adapter.embed(['a'])).rejects.toThrow(
+          new ChosenProviderUnusableError(switchedOff),
+        );
+        expect(adapter.refusal()).toBe(switchedOff);
+
+        // Switched on again it works without a restart.
+        providers.set(OPENAI_ROW);
+        expect(adapter.refusal()).toBeNull();
+        await expect(adapter.embed(['b'])).resolves.toHaveLength(1);
+
+        await providers.remove('openai');
+        await expect(adapter.embed(['c'])).rejects.toThrow(
+          new ChosenProviderUnusableError(missing),
+        );
+        expect(adapter.refusal()).toBe(missing);
+        expect(calls.embedded).toEqual([{ adapter: 'openai', texts: ['b'] }]);
+      },
+    );
 
     it('keeps today’s behaviour when no tier getter is passed', async () => {
       const adapter = await build('openai', false);

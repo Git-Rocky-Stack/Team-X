@@ -206,7 +206,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           'Add a provider in Settings, Providers. Ollama runs on this machine and needs no key. A cloud provider needs its key, which is kept in your system keychain. Test the connection before you rely on it.',
           'Hire an employee. Press Hire at the top of the team list on the right, choose a role and type a name.',
-          'Create a ticket and assign it. The employee starts as soon as the ticket is filed.',
+          'Create a ticket and assign it. The employee starts as soon as the ticket is filed. A new workspace is on Safe: for files or commands, first choose Standard in Settings, Extensions.',
           'Watch Mission Control. It shows who is working, what is waiting and what is blocked.',
         ],
       },
@@ -302,7 +302,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'A provider is a service that runs models: Ollama on this machine, or a cloud service such as Anthropic, OpenAI, Google AI, Groq or OpenRouter. An employee uses the provider in their own profile first, then the workspace default, then the built-in ones.',
+        text: 'A provider is a service that runs models: Ollama on this machine, or a cloud service such as Anthropic, OpenAI, Google AI, Groq or OpenRouter. An employee uses the provider in their own profile, or else the workspace default. If that one cannot be used, the work stops and says why: no other provider takes its place.',
       },
       {
         kind: 'paragraph',
@@ -311,7 +311,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'terms',
         items: [
-          { term: 'Local Only', text: 'Models on this machine. Nothing leaves it.' },
+          { term: 'Local Only', text: "Local-tier providers, but not Ollama's cloud models." },
           {
             term: 'Open-Source Cloud',
             text: 'Local models, and cloud services that run open models.',
@@ -381,11 +381,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Retrieval looks up related messages, tickets, meetings and files for each run and adds the best matches to the prompt. It needs a provider that can make embeddings. Switch it on in Settings, Providers, then restart Team-X.',
+        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not, and also of a .env file. Restart Team-X also after you choose another one: until then the old one still gets them. When you switch that one off or remove it, it gets nothing more. Once you use one again, press Rebuild in Settings, Providers, under Search index: it adds what was written in between.',
       },
       {
         kind: 'paragraph',
-        text: 'Enhanced AI builds on retrieval and does nothing while it is off. Its switches apply to every workspace.',
+        text: 'Enhanced AI builds on retrieval and does nothing until that runs. Its switches apply to every workspace.',
       },
       {
         kind: 'terms',
@@ -519,7 +519,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Queue',
-            text: 'The pad at the top of the window collects messages from employees, blocked tickets and review requests.',
+            text: 'The pad at the top of the window collects messages from employees, blocked tickets, review requests and reminders of the workspace that is open.',
           },
         ],
       },
@@ -600,7 +600,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Press Ctrl K and type what you need, such as “hire a senior backend engineer” or “assign the login bug to Priya”. The palette shows how it read the command before anything happens. Enter runs it, and Escape closes the palette.',
+        text: 'Press Ctrl K and type what you need, such as “hire a senior backend engineer” or “assign the login bug to Priya”, then Enter. The palette shows how it read the command, and Enter again runs it. The text goes to your model provider when you press Enter, never while you type. Escape closes the palette.',
       },
       {
         kind: 'terms',
@@ -655,7 +655,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'callout',
         title: 'Give them the material',
-        text: 'Attach files from the vault so employees work from the real document and not from a description of it.',
+        text: 'Attach files from the vault so employees work from the real text. Their provider or runtime gets the last four text files, about 1,200 tokens in all. They cannot read PDF, Word, Excel or images, and of a .env file they get only the name, unless Retrieval is set up. A model can be fooled by orders inside a file: keep files from strangers away from employees who may open web pages or run commands.',
       },
     ],
     taskIds: ['ticket-queue-reviewed'],
@@ -687,7 +687,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. If you assign it, the employee is woken at the start time and reads the entry as it is then. Open an entry to edit it, mark it done or delete it. The last two also call off its work, if that has not started.',
+        text: 'Use Schedule Work to add a task, deadline, milestone or reminder of your own. Give it a reminder date, and it shows in your Queue at that time. The Queue shows reminders of the workspace that is open. If you assign it, the employee is woken at the start time and reads the entry as it is then. Open an entry to edit it, mark it done or delete it. The last two also call off its work, if that has not started.',
       },
       {
         kind: 'callout',
@@ -711,7 +711,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'Employees can write text, Markdown, CSV, JSON, HTML, Word, Excel and PowerPoint files. A request for an older Office format gives you the current one.',
+        text: 'When the workspace is on Standard or Advanced, employees can write text, Markdown, CSV, JSON, HTML, Word, Excel and PowerPoint files. A request for an older Office format gives you the current one.',
       },
       {
         kind: 'terms',
@@ -748,22 +748,22 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           {
             term: 'Skill',
-            text: 'A way of working, written down once. Install one from a folder, GitHub or a web address.',
+            text: 'A way of working, written down once. Install one from a folder, GitHub or a web address. When it says Needs review, read what it asks for, then switch it on.',
           },
           {
             term: 'MCP server',
-            text: 'A program that offers tools, such as access to files or a database. Test it before you add it.',
+            text: 'A program that offers tools, such as access to files or a database. It stays off until you switch it on, unless New extensions is set to Autonomous.',
           },
         ],
       },
       {
         kind: 'paragraph',
-        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace.',
+        text: 'An extension asks for the folders and capabilities it wants. Those requests wait for you in Settings, Extensions and in Autonomy, Approvals. A preset sets the limits for the whole workspace, and what you approve comes on top. A new workspace starts on Safe.',
       },
       {
         kind: 'terms',
         items: [
-          { term: 'Safe', text: 'Reads Documents and searches the vault. No shell, no writing.' },
+          { term: 'Safe', text: 'May read Documents. No shell, no writing.' },
           {
             term: 'Standard',
             text: 'Reads and writes in Documents, Desktop and Downloads, and runs shell commands.',
@@ -773,7 +773,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: 'paragraph',
-        text: 'The CEO can run shell commands and git on Standard, on Advanced, and before you choose a preset. Turn off "CEO may run shell commands" to keep both from them. Nobody else is affected.',
+        text: 'The CEO can run shell commands and git on Standard, on Advanced, and in an older workspace without a preset. Turn off "CEO may run shell commands" to keep both from them. Nobody else is affected.',
       },
       {
         kind: 'callout',
@@ -867,7 +867,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Spending has no limit until you set one. A budget covers one month and applies to the company, an employee, a runtime or a routine.',
+        text: 'Spending has no limit until you set one. A budget covers one month and applies to the company, an employee, a runtime or a routine. Work without a known price is not counted, so it cannot reach the cap.',
       },
       {
         kind: 'terms',
@@ -1020,7 +1020,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Extension does nothing',
-            text: 'A permission it needs was never approved. Look in Settings, Extensions.',
+            text: 'It is off, or a permission it needs was never approved. Look in Settings, Extensions.',
           },
           {
             term: 'Routine did not run',
@@ -1032,7 +1032,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           },
           {
             term: 'Search misses things',
-            text: 'Retrieval is off, too strict, or the index needs a rebuild.',
+            text: 'Retrieval has no provider or model, is off or too strict, or the index needs a rebuild.',
           },
           {
             term: 'Copilot is silent',

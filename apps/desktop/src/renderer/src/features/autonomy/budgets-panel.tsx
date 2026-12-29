@@ -38,7 +38,6 @@ function PolicyRow({
   onOpen,
 }: { policy: BudgetPolicySummary; name: string; onOpen: () => void }) {
   const alert = budgetAlert(policy);
-  const quiet = policy.enabled && policy.alertLevel === 'ok';
   return (
     <button
       type="button"
@@ -55,7 +54,7 @@ function PolicyRow({
             : null}
         </span>
       </span>
-      {quiet ? null : <Lamp label={alert.label} tone={alert.tone} />}
+      {alert.tone === 'go' ? null : <Lamp label={alert.label} tone={alert.tone} />}
       <Meter className="w-40 shrink-0" label="Budget used" value={budgetUsed(policy)} />
       <span className="w-40 shrink-0 text-right text-code tabular-nums">
         {formatUsd(policy.currentSpendUsd)} of {formatUsd(policy.hardCapUsd)}

@@ -36,3 +36,9 @@ describe('steps about a ticket', () => {
     expect(container).not.toHaveTextContent(TICKET_ID.slice(0, 8));
   });
 });
+
+it('the last step of a run that failed says why, in red', () => {
+  show('error', { reason: 'provider_error', message: 'The model is out of order.' });
+  expect(screen.getByText('Error')).toHaveAttribute('data-lamp', 'fault');
+  expect(screen.getByText('The model is out of order.')).toBeVisible();
+});

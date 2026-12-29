@@ -13,6 +13,7 @@ exports[`@team-x/intelligence public API > exports exactly these names 1`] = `
   "DESTRUCTIVE_INTENTS",
   "EntityContext",
   "ExtractedFact",
+  "HIDDEN_CHARACTERS",
   "INTENT_NAMES",
   "IntentClassifier",
   "IntentName",
@@ -52,5 +53,9 @@ exports[`@team-x/intelligence public API > exports exactly these names 1`] = `
   "createRagService",
   "createRerankerService",
   "createSlotFiller",
+  "extractEntityId",
+  "optionsFor",
+  "tellApart",
+  "withDetail",
 ]
 `;

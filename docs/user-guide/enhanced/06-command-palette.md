@@ -27,20 +27,21 @@
 ├─────────────────────────────────────────────────────────────────────┤
 │ 2. TYPE YOUR REQUEST                                                 │
 │    Plain English: "File a ticket for the login crash"               │
+│    Nothing is sent while you type. Enter sends it to your model     │
 ├─────────────────────────────────────────────────────────────────────┤
 │ 3. CLASSIFICATION & ENTITY RESOLUTION                                │
 │    Intent: create_ticket                                            │
 │    Entities: { title: "login crash", priority: null, assignee: null }│
 ├─────────────────────────────────────────────────────────────────────┤
 │ 4. CONFIRMATION & EXECUTION                                         │
-│    Show the reading → Enter (or Confirm) → Execute → Result         │
+│    Show the reading → Enter again (or Confirm) → Execute → Result   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Under the Hood
 
 **Intent Classification:**
-- Your input is analyzed by a natural language classifier
+- When you press `Enter`, your input is analyzed by a natural language classifier
 - 15 structured intents + `complex_request` fallback
 - Confidence score determines routing
 - Low confidence (< 0.5) routes to `complex_request` instead of failing
@@ -54,7 +55,7 @@
 **Confirmation Gates:**
 - **Write-side gate:** Agentic runs that create or assign work (decompose, delegate, review)
 - **Destructive gate:** Fire, close ticket, end meeting, promote. The **Confirm** button is red
-- **No gate:** Read-only operations, non-destructive writes. `Enter` runs them
+- **No gate:** Read-only operations, non-destructive writes. The second `Enter` runs them
 
 ---
 
@@ -136,9 +137,9 @@
 
 **Entities extracted:**
 - Title (required): "login crash" → becomes ticket title
-- Priority (optional): "high priority" → sets priority field
+- Priority (optional): "high priority" → sets priority field. "P0", "urgent" and "blocker" count as Critical, "P1" as High, "P2" as Medium, "P3" as Low, and any other word as Medium
 - Assignee (optional): "for Sarah" → sets assignee
-- Project (optional): "for Q2 Launch" → links ticket
+- Description (optional): details beyond the title → sets description
 
 **Flow:**
 1. Intent classified as `create_ticket`
@@ -209,12 +210,12 @@
 **Examples:**
 - "Start a project called Onboarding Redesign"
 - "New project for Q2 launch"
-- "Create project: Website Redesign, led by Mike"
+- "Create project: Website Redesign, to replace the old site"
 
 **Entities extracted:**
 - Name (required): "Onboarding Redesign"
-- Lead (optional): "led by Mike" → sets project lead
-- Target date (optional): "by March 30" → sets target date
+- Description (optional): "to replace the old site" → sets description
+- A lead, a goal and a target date are not kept. When you name a lead or a goal, the palette says that it is not set here. To set them, create the project in **Projects**
 
 **Flow:**
 1. Intent classified as `create_project`
@@ -224,7 +225,7 @@
 
 #### `create_goal`
 
-**Purpose:** Create a measurable goal with target value and date
+**Purpose:** Create a goal for the company
 
 **Examples:**
 - "Add a goal: ship MVP by end of quarter"
@@ -232,9 +233,9 @@
 - "Goal: complete 50 tickets this month"
 
 **Entities extracted:**
-- Name (required): "ship MVP"
-- Target value (optional): "50 tickets" → numeric goal
-- Target date (optional): "by end of quarter" → deadline
+- Title (required): "ship MVP by end of quarter"
+- Description (optional): details beyond the title → sets description
+- A target date is not kept, and the palette says so when you name one. To set one, create the goal in **Projects**
 
 **Flow:**
 1. Intent classified as `create_goal`
@@ -248,21 +249,21 @@
 
 #### `call_meeting`
 
-**Purpose:** Start a live meeting with multiple employee participants
+**Purpose:** Start a live meeting
 
 **Examples:**
-- "All-hands with the engineering team"
-- "Call a meeting with Sarah and Mike"
+- "Call a meeting about the launch"
+- "All-hands about the Q3 roadmap"
 - "Meeting: design review for the dashboard"
 
 **Entities extracted:**
-- Participants (required): "engineering team" → resolves to multiple employees
-- Agenda (optional): "design review" → sets meeting agenda
+- Agenda (required): "design review" → sets meeting agenda
+- Participants are not read. The meeting starts with the first active employee alone, who also chairs it. The palette names them before you run it, and says that all other work waits until you end the meeting. To choose who attends, call it from **Meetings**
 
 **Flow:**
 1. Intent classified as `call_meeting`
-2. Participants resolved (ambiguous = prompt to select)
-3. Meeting started, all participants notified
+2. Agenda extracted (missing = prompt to add it)
+3. Meeting started with that employee
 4. The **Meetings** lamp at the bottom of the window turns blue
 
 #### `end_meeting`
@@ -404,23 +405,26 @@
 
 ### Write-Side Agentic Runs
 
-**Triggered by:** `complex_request` with write-side keywords (decompose, delegate, create tickets, assign owners, review, approve)
+**Triggered by:** `complex_request` with one of the phrases below, or any task that the Copilot suggested
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │ Confirm write-side agentic run                       Needs you   │
 │                                                                  │
-│ Decompose the frontend redesign into tickets                     │
+│ This request may ask for new tickets and work for the team,      │
+│ which you approve in Autonomy, or reopen a finished ticket.      │
+│ The task: "decompose the frontend redesign into tickets"         │
 │                                                                  │
 │ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-**Why it exists:** Write-side actions modify company state. Explicit confirmation prevents accidental ticket creation or delegation.
+**Why it exists:** Such a run can fill your approval inbox and reopen a finished ticket.
 
-**Write-side keywords detected:**
-- decompose / delegate / create tickets / assign owners / review / approve
+**Phrases that ask first:**
+- decompose / delegate / break down / split into / create ticket / file ticket / assign ticket / plan task / review deliverable
+- The words must stand next to each other: "create a ticket" does not ask. A subtask the run delegates waits in **Autonomy > Approvals** in every case
 
 **See also:** [Task Planner documentation](../task-planner.md) for write-side tool details.
 
@@ -446,7 +450,7 @@
 **Resolution:**
 1. The palette shows a **Needs detail** lamp and lists the candidates
 2. Use the arrow keys to navigate, or click one
-3. Press Enter to put the choice into the command, then Enter again to run it
+3. Press Enter to put the choice into the command. The palette reads it again at once, and the next Enter runs it
 4. Or type more specific name ("Sarah Chen") to narrow
 
 ### Fuzzy Matching
@@ -484,14 +488,15 @@ The palette forgives typos and partial names:
 │ Hire a senior backend engineer                                   │
 │ Show me the team's status                                        │
 │                                                                  │
-│ Enter runs. Up and Down recall earlier commands.                 │
+│ Enter reads it, Enter again runs it. Up and Down recall earlier  │
+│ commands. /show opens a view.                                    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Re-running Commands
 
 1. Select a previous command from history
-2. Press `Enter` to execute again
+2. Press `Enter` to have it read, and `Enter` again to run it
 3. Entities re-resolved (employee still exists? ticket still open?)
 
 **Use cases:**
@@ -675,7 +680,7 @@ Instead of typing "Assign #X to Sarah" each time:
 1. Run it once
 2. Next time, press `Ctrl+K` → `ArrowUp`
 3. Edit ticket number, keep Sarah
-4. Press Enter
+4. Press Enter to have it read, and Enter again to run it
 
 ### 6. Natural Language is Forgiving
 

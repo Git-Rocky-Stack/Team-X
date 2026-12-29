@@ -43,7 +43,7 @@ export interface RequestUsage {
   cachedInputTokens?: number;
   /** Input written to the provider's cache. Absent when it reports none. */
   cacheWriteTokens?: number;
-  /** What the provider says it charged, in USD; 0 is a charge too. Only OpenRouter reports it. */
+  /** What the provider or runtime says it charged, in USD; 0 is a charge too. Most report none. */
   costUsd?: number;
 }
 

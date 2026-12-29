@@ -200,7 +200,7 @@ Motion shows that something happened. It never plays on its own.
 | A lamp comes on | Strikes and settles, 1.1s, once |
 | Unacknowledged | Blinks once a second until acknowledged |
 | Key pressed | Travels 1px, at once |
-| Hover | Brightens, 120ms |
+| Hover | Brightens, 120ms. The blue and the red key glow wider instead, so their white text keeps a contrast of 4.5 or more. With forced colours they get a 2px line |
 | Dialog or menu | Rises 8px and fades in, 160ms. The command palette opens at once, because a shortcut opens it all day |
 | Drawer | Slides 32px and fades in, 200ms |
 
@@ -247,3 +247,4 @@ Everything eases out. With reduced motion on, nothing animates, and every state 
 | 2026-12-23 | Capital legends stay at 11px | Raising them to 12px made keys and columns wider without making them easier to read. All sentence text is 12px or more. |
 | 2026-12-23 | Drawers for objects | Tickets, projects, goals, files and approvals opened in four different ways. Now the list stays put and one panel grammar covers them all. |
 | 2026-12-23 | The website mirror is lifted | The earlier system required the Team-X website to copy the app exactly. The website still uses the previous look; moving it is a separate decision. |
+| 2026-12-28 | Lit and armed keys glow wider on hover | Brightening took the white text on them down to a contrast of 3.8. Rocky chose the wider glow from a sample page, for both keys. |

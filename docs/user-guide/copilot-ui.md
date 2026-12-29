@@ -41,9 +41,10 @@ Each active insight is one row in a list. Anatomy:
 - **Title**: single-line summary of the finding.
 - **Detail**: 2-3 sentences of context. On Mission Control the
   detail is cut to two lines; the drawer shows the full text.
-- **Action button** *(optional)*: when the underlying insight has an
-  `actionIntent` + `actionEntities` pair, a button
-  appears in the drawer with the suggested action text.
+- **Suggestion** *(optional)*: what you could do about it. In the drawer it is a
+  button when Team-X can run it. Above the button are the action and every text it
+  will use, such as the title and the priority of a ticket. A suggestion that
+  Team-X cannot run is a line of text.
 - **Dismiss**: at the right of every insight. Clicking it marks
   the insight as dismissed (records `dismissedAt`) and removes it from
   the active feed. Repeated dismissals in the same category can surface
@@ -94,16 +95,22 @@ past insights, or change any write-side permission.
 
 ## Acting on an insight
 
-When you click an insight's action button the renderer fires a
-standard `command.execute` call through the M30 pipeline. **Every
-safety gate fires normally:**
+The Copilot can suggest seven actions: file a ticket, start a project, set a
+goal, search Files, open a view, check the team's status, or hand a task to the
+agent. There is no button to hire, fire, promote, assign, close, reopen or end
+anything, and none to call a meeting, because a meeting holds up all other work.
 
-- **Destructive intents** (fire, close, end, promote) and **write-side
-  agentic intents** (decompose a project, delegate, review) show the
-  question in the insight itself, with **Cancel** and a red **Confirm**.
-  Nothing happens until you confirm.
-- **Non-destructive actions** run immediately, and the insight says what
-  was done.
+- **A task for the agent** always asks first, in the insight itself, with
+  **Cancel** and **Confirm**. A model wrote the task, and the agent that gets it
+  can reopen a finished ticket. New tickets and work for the team it can only ask
+  for, in **Autonomy > Approvals**. Nothing happens until you confirm.
+- **The other actions** run when you press the button, and the insight says what
+  was done. A suggested view opens, and the drawer closes.
+
+A suggested ticket is filed without an assignee. The button goes away, and the
+suggestion stays as text, when one of its texts is too long (more than 1,000
+characters for a description, 200 for anything else) or has characters in it that
+the insight cannot show. Some emoji are made with such characters too.
 
 Copilot-dispatched actions are tagged `actorId: 'copilot'` in the audit
 log so you can distinguish them from direct palette commands.
@@ -129,7 +136,8 @@ On submit:
    palette-driven complex requests.
 
 While the loop runs you'll see the streaming `plan → tool_call →
-tool_result → answer` step log inside the drawer. The answer is
+tool_result → answer` step log inside the drawer, and **Stop** below it
+ends the run. The answer is
 persisted to the thread so you can revisit it later without
 re-running the loop.
 
@@ -162,7 +170,7 @@ re-running the loop.
 ## Related Surfaces
 
 - Copilot Service produces the insights this UI renders.
-- Command Palette is the action-dispatch path for suggested actions.
+- Command Palette runs suggested actions the same way as typed commands.
 - Task Planner is the write-side gate for `decompose_project`, `delegate_subtask`, and `review_deliverable`.
 - Keyboard Shortcuts includes `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Phase 6 capability evidence covers feedback, filters, telemetry, and export.

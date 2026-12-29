@@ -4,11 +4,12 @@
  * adapters from the provider router, so the enabled switch, the stored key and
  * the privacy tier are checked in one place.
  *
- * An employee without a provider that is ready gets the workspace's default,
- * then Anthropic, then the local Ollama: a fresh install without a key runs
- * locally. The model is the employee's, else the provider's, else the one in
- * `DEFAULT_MODEL_BY_KIND`. What a role file prefers is not read here; the
- * system prompt is built where role files are parsed.
+ * An employee gets the provider that was chosen for them, else the workspace's
+ * default. One of these that cannot be used stops the work (`chosen-provider.ts`).
+ * Only where nobody chose, Anthropic serves, then the local Ollama: a fresh
+ * install without a key runs locally. The model is the employee's, else the
+ * provider's, else the one in `DEFAULT_MODEL_BY_KIND`. What a role file prefers
+ * is not read here; the system prompt is built where role files are parsed.
  */
 
 import {
@@ -27,18 +28,32 @@ import {
   makeOpenRouterStream,
   makeTogetherStream,
 } from '@team-x/provider-router';
-import {
-  PRIVACY_TIER_PROVIDER_LABEL,
-  PRIVACY_TIER_RANK,
-  type PrivacyTier,
-  type ProviderConfig,
-  type ProviderKind,
-  exceedsPrivacyTier as exceedsTier,
-} from '@team-x/shared-types';
+import type { PrivacyTier, ProviderConfig, ProviderKind } from '@team-x/shared-types';
 
 import { parseCompanySettings } from '../db/json-columns.js';
 import type { EmployeeRow } from '../db/repos/employees.js';
 
+import {
+  AS_WORKSPACE_DEFAULT,
+  type ChosenPlace,
+  THEN_CHOOSE_FOR_INDEX,
+  missingProvider,
+  noProviderReady,
+  providerWithoutAddress,
+  providerWithoutKey,
+  providerWithoutModel,
+  switchedOffProvider,
+  thenChoose,
+  unfitProvider,
+} from './chosen-provider.js';
+import {
+  type ModelUse,
+  assertTierAllows,
+  exceedsPrivacyTier,
+  guardedFetch,
+  guardedFetchForSdk,
+  toldBy,
+} from './privacy-guard.js';
 import {
   DEFAULT_ANTHROPIC_ID,
   DEFAULT_OLLAMA_LOCAL_ID,
@@ -64,10 +79,16 @@ export const DEFAULT_MODEL_BY_KIND: Partial<Record<ProviderKind, string>> = {
   // because the target endpoint's model catalog is unknown.
 };
 
+const DEFAULT_MODEL_SETTING = 'default model in Settings, Providers';
+
+const hasNoServer = ({ kind, baseUrl }: ProviderConfig) =>
+  kind === 'custom-openai' && !baseUrl?.trim();
+
 type KeyedStreamMaker = (options: {
   apiKey: string;
   model: string;
   baseURL?: string;
+  fetch?: typeof fetch;
 }) => ProviderStreamFn;
 
 /** Every kind that is reached with an API key. */
@@ -82,92 +103,6 @@ const KEYED_STREAMS: Partial<Record<ProviderKind, KeyedStreamMaker>> = {
   'custom-openai': ({ baseURL = '', ...options }) =>
     makeOpenAICompatStream({ ...options, baseURL }),
 };
-
-// -----------------------------------------------------------------------------
-// Privacy-tier enforcement
-// -----------------------------------------------------------------------------
-
-/** Max-tier names — mirror the Settings → Privacy option labels verbatim. */
-const MAX_TIER_LABEL: Record<PrivacyTier, string> = {
-  local: 'Local Only',
-  'open-source-cloud': 'Open-Source Cloud',
-  'proprietary-cloud': 'All Providers',
-};
-
-/** What the user can switch to instead, per max tier. */
-const ALLOWED_ALTERNATIVE: Record<PrivacyTier, string> = {
-  local: 'a local provider (Ollama)',
-  'open-source-cloud': 'a local or open-source cloud provider',
-  'proprietary-cloud': 'a provider with a recognised privacy tier',
-};
-
-function isPrivacyTier(value: string): value is PrivacyTier {
-  return Object.hasOwn(PRIVACY_TIER_RANK, value);
-}
-
-/**
- * Thrown when Settings → Privacy's max tier forbids the provider a run (or an
- * embedding call) resolved to. The message is user-facing — it reaches the
- * dashboard verbatim through the orchestrator's `work.failed` path — so it
- * names the provider, both tiers, and the two ways out. The structured fields
- * let callers branch without parsing the message.
- */
-export class PrivacyTierViolationError extends Error {
-  readonly providerId: string;
-  readonly providerName: string;
-  readonly providerTier: string;
-  readonly maxTier: string;
-
-  constructor(args: {
-    /** The refused provider — or, for an external runtime profile, its stand-in. */
-    provider: Pick<ProviderConfig, 'id' | 'name' | 'privacyTier'>;
-    model: string;
-    maxTier: string;
-    /** Where the user fixes it — the employee (runs) or Settings → Retrieval (embeddings). */
-    remedyScope: 'none' | 'employee' | 'retrieval';
-    purpose: 'run' | 'embedding' | 'runtime';
-    /** Why the provider ranks where it does, when that is not self-evident. */
-    reason?: string;
-  }) {
-    const { provider, model, maxTier } = args;
-    const providerTierName = isPrivacyTier(provider.privacyTier)
-      ? PRIVACY_TIER_PROVIDER_LABEL[provider.privacyTier]
-      : 'Unclassified';
-    const maxLabel = isPrivacyTier(maxTier) ? MAX_TIER_LABEL[maxTier] : MAX_TIER_LABEL.local;
-    const alternative = isPrivacyTier(maxTier)
-      ? ALLOWED_ALTERNATIVE[maxTier]
-      : ALLOWED_ALTERNATIVE.local;
-    const scope =
-      args.remedyScope === 'employee'
-        ? ' for this employee'
-        : args.remedyScope === 'retrieval'
-          ? ' in Settings, Retrieval,'
-          : '';
-    const subject =
-      args.purpose === 'embedding'
-        ? 'Embedding provider'
-        : args.purpose === 'runtime'
-          ? 'Runtime profile'
-          : 'Provider';
-    const reason = args.reason ? ` ${args.reason}` : '';
-    super(
-      `${subject} "${provider.name} (${model})" is ${providerTierName}-tier, but Settings, Privacy allows ${maxLabel}.${reason} Choose ${alternative}${scope} or raise the privacy tier.`,
-    );
-    this.name = 'PrivacyTierViolationError';
-    this.providerId = provider.id;
-    this.providerName = provider.name;
-    this.providerTier = provider.privacyTier;
-    this.maxTier = maxTier;
-  }
-}
-
-/** `true` when `provider` sits above `maxTier` — the shared, fail-closed rule. */
-export function exceedsPrivacyTier(
-  provider: Pick<ProviderConfig, 'privacyTier'>,
-  maxTier: string,
-): boolean {
-  return exceedsTier(provider.privacyTier, maxTier);
-}
 
 /**
  * Resolved provider binding returned to the orchestrator. The shape
@@ -216,180 +151,194 @@ export interface ProviderFactoryDeps {
   getMaxPrivacyTier?: () => PrivacyTier;
 }
 
+/**
+ * The model that a runtime profile or Enhanced AI puts in the place of the employee's own. It goes
+ * to whoever resolves, because the privacy limit judges the model that will run, and no other.
+ */
+export interface ModelInstead {
+  model: string;
+  /** Where it was chosen: it completes "choose another ...". */
+  modelSetting: string;
+}
+
 export interface ProviderFactory {
   /**
-   * Construct a `ResolvedProvider` for an explicit (`providerId`,
-   * `model`) pair, for a caller that names the provider: "Test connection"
-   * in the settings and Enhanced AI. Throws if:
-   *
-   *   - the provider id does not exist in the registry,
-   *   - the provider is disabled,
-   *   - the provider is unconfigured (cloud + no key in keychain),
-   *   - the provider kind has no adapter,
-   *   - the provider's privacy tier exceeds `getMaxPrivacyTier()`
-   *     (`PrivacyTierViolationError`).
+   * The provider that the caller names: "Test connection" in the settings,
+   * Enhanced AI, and a runtime profile. Rejects as `resolveForEmployee` does.
    */
-  create(args: { providerId: string; model?: string }): Promise<ResolvedProvider>;
+  create(args: {
+    providerId: string;
+    model?: string;
+    /** Where the provider was chosen: it completes "choose another provider ...". */
+    chosenAt?: string;
+    /** Where `model` was chosen: it completes "choose another ...". */
+    modelSetting?: string;
+  }): Promise<ResolvedProvider>;
 
   /**
-   * Resolve the best provider + model for the given employee. Honors
-   * `employee.providerPref` first, then falls back through the
-   * default order. Implements the `ResolveProvider` contract from
-   * `orchestrator/index.ts` so it can be passed straight to
-   * `buildOrchestrator`. The privacy tier is checked against the RESOLVED
-   * provider — a disallowed pick is refused, never silently re-routed, so
-   * the user learns why their employee did not run.
+   * The provider and model for an employee. The one that was chosen for them, or
+   * else for the workspace, is used or the work stops: with a
+   * `PrivacyTierViolationError` above the limit, and with a
+   * `ChosenProviderUnusableError` when it is gone, off, or not set up. Without a
+   * choice, the first built-in one that is ready and allowed serves. Fits
+   * `ResolveProvider` of `orchestrator/index.ts`.
    */
-  resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider>;
+  resolveForEmployee(employee: EmployeeRow, instead?: ModelInstead): Promise<ResolvedProvider>;
 }
 
 export function createProviderFactory(deps: ProviderFactoryDeps): ProviderFactory {
   const { providersService, secretsStore, companiesRepo, getMaxPrivacyTier } = deps;
 
   /**
-   * Refuse `provider` when it sits above Settings → Privacy's max tier.
-   * Runs after selection and BEFORE `buildStream`, so a refused provider
-   * never has its API key read or an SDK client constructed.
+   * The stream of `provider`, unless it or the model sits above Settings → Privacy's
+   * max tier. That is checked BEFORE `buildStream`, so a refused provider
+   * never has its API key read or an SDK client constructed, and again with
+   * every request, because the limit and what a name stands for can change.
    */
-  function assertPrivacyTierAllows(
+  async function buildAllowedStream(
     provider: ProviderConfig,
     model: string,
-    remedyScope: 'none' | 'employee',
-  ): void {
-    if (getMaxPrivacyTier === undefined) return;
-    const maxTier = getMaxPrivacyTier();
-    if (exceedsPrivacyTier(provider, maxTier)) {
-      throw new PrivacyTierViolationError({
-        provider,
-        model,
-        maxTier,
-        remedyScope,
-        purpose: 'run',
-      });
-    }
+    remedy: Pick<ModelUse, 'remedyScope' | 'modelSetting' | 'chosenAt'>,
+  ): Promise<ProviderStreamFn> {
+    if (getMaxPrivacyTier === undefined) return buildStream(provider, model, remedy);
+    const use = (): ModelUse => ({
+      provider,
+      model,
+      maxTier: getMaxPrivacyTier(),
+      ...remedy,
+      purpose: 'run',
+    });
+    // The limit comes first: nobody should switch on a provider that it forbids.
+    assertTierAllows(use());
+    const stream = await buildStream(provider, model, remedy, use);
+    return async function* (args) {
+      try {
+        yield* stream(args);
+      } catch (err) {
+        throw toldBy(err) ?? err;
+      }
+    };
   }
 
   /**
-   * The bound stream of a provider. The key is read here, and nowhere earlier, so
-   * it never reaches the `ResolvedProvider` that telemetry logs.
+   * The bound stream of a provider that is switched on and set up. The key is read
+   * here, and nowhere earlier, so it never reaches the `ResolvedProvider` that
+   * telemetry logs.
    */
-  async function buildStream(provider: ProviderConfig, model: string): Promise<ProviderStreamFn> {
-    const { baseUrl: baseURL, kind } = provider;
-    if (kind === 'ollama') return makeOllamaStream({ model, ...(baseURL ? { baseURL } : {}) });
+  async function buildStream(
+    provider: ProviderConfig,
+    model: string,
+    place: ChosenPlace,
+    use?: () => ModelUse,
+  ): Promise<ProviderStreamFn> {
+    const { baseUrl: baseURL, kind, name } = provider;
+    if (!provider.enabled) throw switchedOffProvider(name, place);
+    const optionsWith = (apiKey?: string) => ({
+      model,
+      ...(baseURL ? { baseURL } : {}),
+      ...(use ? { fetch: guardedFetchForSdk(use, apiKey) } : {}),
+    });
+    if (kind === 'ollama') return makeOllamaStream(optionsWith());
 
     const makeStream = KEYED_STREAMS[kind];
-    if (!makeStream) throw new Error(`[provider-factory] ${provider.name} is not supported.`);
-    const apiKey = await secretsStore.getApiKey(provider.id);
-    if (!apiKey) throw new Error(`[provider-factory] ${provider.name} has no API key.`);
-    if (kind === 'custom-openai' && !baseURL?.trim()) {
-      throw new Error(`[provider-factory] ${provider.name} has no server address.`);
+    if (!makeStream) {
+      throw unfitProvider(`Team-X does not know this kind of provider: ${name}`, place);
     }
-    return makeStream({ apiKey, model, ...(baseURL ? { baseURL } : {}) });
+    const apiKey = await secretsStore.getApiKey(provider.id);
+    if (!apiKey) throw providerWithoutKey(name, place);
+    return makeStream({ apiKey, ...optionsWith(apiKey) });
+  }
+
+  /** The provider that was chosen for an employee, or for their workspace, and where. */
+  function choiceFor(employee: EmployeeRow): { providerId: string; chosenAt: string } | null {
+    if (employee.providerPref) {
+      return {
+        providerId: employee.providerPref,
+        chosenAt: `for ${employee.name} in Org, under Details`,
+      };
+    }
+    const company = companiesRepo.getById(employee.companyId);
+    const { defaultProviderId } = parseCompanySettings(company?.settingsJson);
+    return defaultProviderId
+      ? { providerId: defaultProviderId, chosenAt: AS_WORKSPACE_DEFAULT }
+      : null;
+  }
+
+  function findChosen(providerId: string, place: ChosenPlace): ProviderConfig {
+    const provider = providersService.get(providerId);
+    if (!provider) throw missingProvider(providerId, place);
+    return provider;
   }
 
   /**
-   * Walk the candidate list and return the first provider that
-   * exists AND passes `isConfigured()`. Dedupes the list so the same
-   * id never gets checked twice when the employee's preferred id
-   * happens to coincide with one of the defaults.
-   *
-   * Resolution order:
-   *   1. employee.providerPref (explicit employee override)
-   *   2. company.settings.defaultProviderId (company default)
-   *   3. DEFAULT_ANTHROPIC_ID (hardcoded Anthropic fallback)
-   *   4. DEFAULT_OLLAMA_LOCAL_ID (hardcoded Ollama fallback)
+   * The first built-in provider that is ready, for whom nobody chose one. One above
+   * the limit is skipped, so that an allowed one can serve.
    */
-  async function pickConfigured(
-    preferredId: string | null | undefined,
-    companyId?: string,
-  ): Promise<ProviderConfig> {
-    const candidates: string[] = [];
-    if (typeof preferredId === 'string' && preferredId.length > 0) {
-      candidates.push(preferredId);
-    }
-    // Check company default provider if companyId is provided
-    if (typeof companyId === 'string') {
-      const company = companiesRepo.getById(companyId);
-      const { defaultProviderId } = parseCompanySettings(company?.settingsJson);
-      if (typeof defaultProviderId === 'string' && defaultProviderId.length > 0) {
-        candidates.push(defaultProviderId);
-      }
-    }
-    // Explicit choices (employee, company default) are returned even when the
-    // privacy tier forbids them, so the caller refuses them by name rather
-    // than silently swapping them. The built-in defaults are nobody's choice:
-    // one the tier forbids is skipped so an allowed one can serve.
-    const explicitCount = candidates.length;
-    candidates.push(DEFAULT_ANTHROPIC_ID, DEFAULT_OLLAMA_LOCAL_ID);
+  async function pickBuiltIn(): Promise<ProviderConfig> {
+    const builtIn = [DEFAULT_ANTHROPIC_ID, DEFAULT_OLLAMA_LOCAL_ID];
     const maxTier = getMaxPrivacyTier?.();
     let skippedForTier: ProviderConfig | null = null;
-
-    const seen = new Set<string>();
-    for (const [i, candidateId] of candidates.entries()) {
-      if (seen.has(candidateId)) continue;
-      seen.add(candidateId);
-
-      const candidate = providersService.get(candidateId);
-      if (!candidate) continue;
-      if (!candidate.enabled) continue;
-      if (!(await providersService.isConfigured(candidateId))) continue;
-      if (i >= explicitCount && maxTier !== undefined && exceedsPrivacyTier(candidate, maxTier)) {
-        skippedForTier ??= candidate;
-        continue;
-      }
-      return candidate;
+    for (const id of builtIn) {
+      const candidate = providersService.get(id);
+      if (!candidate?.enabled || !(await providersService.isConfigured(id))) continue;
+      if (maxTier === undefined || !exceedsPrivacyTier(candidate, maxTier)) return candidate;
+      skippedForTier ??= candidate;
     }
     // Nothing allowed is configured: name the default the tier refused,
-    // which says more than "no configured provider".
+    // which says more than that none is ready.
     if (skippedForTier) return skippedForTier;
 
-    throw new Error(
-      `[provider-factory] no configured provider found (checked: ${[...seen].join(', ')})`,
-    );
+    throw noProviderReady();
   }
 
   /**
    * The model to run: the one asked for, else the provider's own default, else
    * the default of its kind. A custom server has no default of its kind.
    */
-  function defaultModelFor(provider: ProviderConfig, override?: string | null): string {
-    if (typeof override === 'string' && override.length > 0) return override;
-    if (typeof provider.defaultModel === 'string' && provider.defaultModel.length > 0) {
-      return provider.defaultModel;
+  function modelFor(
+    provider: ProviderConfig,
+    override: string | null | undefined,
+    place: ChosenPlace,
+  ): string {
+    // First, since what v3.5.0 saved without an address has no default model either.
+    if (hasNoServer(provider)) {
+      throw providerWithoutAddress(provider.name, thenChoose(place.chosenAt));
     }
-    const fallback = DEFAULT_MODEL_BY_KIND[provider.kind];
-    if (fallback === undefined) {
-      throw new Error(
-        `[provider-factory] ${provider.name} has no default model. Name one in its settings.`,
-      );
-    }
-    return fallback;
+    const model = override || provider.defaultModel || DEFAULT_MODEL_BY_KIND[provider.kind];
+    if (!model) throw providerWithoutModel(provider.name, place);
+    return model;
   }
 
-  async function create(args: { providerId: string; model?: string }): Promise<ResolvedProvider> {
-    const provider = providersService.get(args.providerId);
-    if (!provider) {
-      throw new Error(`[provider-factory] provider not found: ${args.providerId}`);
-    }
-    if (!provider.enabled) {
-      throw new Error(`[provider-factory] provider "${args.providerId}" is disabled`);
-    }
-    if (!(await providersService.isConfigured(args.providerId))) {
-      throw new Error(
-        `[provider-factory] provider "${args.providerId}" is not configured (no API key in keychain)`,
-      );
-    }
-    const model = defaultModelFor(provider, args.model);
-    assertPrivacyTierAllows(provider, model, 'none');
-    const stream = await buildStream(provider, model);
+  const create: ProviderFactory['create'] = async (args) => {
+    const { providerId, chosenAt } = args;
+    const provider = findChosen(providerId, { chosenAt });
+    const model = modelFor(provider, args.model, { chosenAt });
+    const stream = await buildAllowedStream(provider, model, {
+      remedyScope: 'none',
+      modelSetting: args.model ? (args.modelSetting ?? 'model') : DEFAULT_MODEL_SETTING,
+      chosenAt,
+    });
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
-  }
+  };
 
-  async function resolveForEmployee(employee: EmployeeRow): Promise<ResolvedProvider> {
-    const provider = await pickConfigured(employee.providerPref, employee.companyId);
-    const model = defaultModelFor(provider, employee.modelPref);
-    assertPrivacyTierAllows(provider, model, 'employee');
-    const stream = await buildStream(provider, model);
+  async function resolveForEmployee(
+    employee: EmployeeRow,
+    instead?: ModelInstead,
+  ): Promise<ResolvedProvider> {
+    const choice = choiceFor(employee);
+    // A built-in provider that is added again gets another id, so somebody has to choose it.
+    const chosenAt = choice?.chosenAt ?? AS_WORKSPACE_DEFAULT;
+    const provider = choice ? findChosen(choice.providerId, choice) : await pickBuiltIn();
+    if (instead) return create({ providerId: provider.id, chosenAt, ...instead });
+    const model = modelFor(provider, employee.modelPref, { chosenAt });
+    // Nobody sees or changes an employee of the app itself, such as the one behind Copilot.
+    const stream = await buildAllowedStream(provider, model, {
+      remedyScope: employee.isSystem ? 'none' : 'employee',
+      modelSetting: employee.modelPref
+        ? `model for ${employee.name} in Org, under Details`
+        : DEFAULT_MODEL_SETTING,
+      chosenAt,
+    });
     return { providerName: provider.id, providerKind: provider.kind, model, stream };
   }
 
@@ -565,29 +514,52 @@ export interface EmbedProvidersReader {
   get(id: string): ProviderConfig | null;
 }
 
+/** The adapter is built once, when Team-X starts. */
+const FOR_RETRIEVAL: ChosenPlace = {
+  chosenAt: 'as Embedding provider in Settings, Providers, under Retrieval',
+  outcome: 'nothing is looked up',
+  afterwards: 'Then restart Team-X, and press Rebuild to add what is missing.',
+};
+
+/** Once Team-X runs, tickets, goals, projects and file names are still matched by their words. */
+const GONE_SINCE: ChosenPlace = { ...FOR_RETRIEVAL, outcome: 'nothing is looked up by meaning' };
+
+/**
+ * What was on at the start needs no restart when it is switched on again. What was written
+ * meanwhile went to nobody, and only Rebuild reads it.
+ */
+const OFF_SINCE: ChosenPlace = {
+  ...GONE_SINCE,
+  afterwards:
+    'After you choose another one, restart Team-X. Either way, then press Rebuild to add what was written in between.',
+};
+
+/** An adapter that knows its provider and the privacy limit as they are now. */
+export interface LimitedEmbedAdapter extends EmbedAdapter {
+  /** Why it may not be used right now, or null. It asks no server. */
+  refusal(): string | null;
+}
+
 /**
  * Resolve a provider registry name (e.g. `"ollama-local"`,
  * `"openai"`) to a bound `EmbedAdapter` that the RAG service can drive.
  *
- * Returns `null` when the named provider is missing, disabled, of a
- * non-embedding-capable kind, or when a cloud provider's API key is
- * absent from the keychain. All of these cases mean "RAG cannot run in
- * this configuration" — the caller surfaces that as a no-op and lets
- * the app fall through to its pre-M29 behaviour (invariant #7: zero
- * regression when RAG is off).
+ * Rejects with a `ChosenProviderUnusableError` when the named provider is
+ * missing, disabled, of a kind without embeddings, or without its address or API key.
+ * All of these mean that nothing can be looked up: the caller leaves Retrieval off,
+ * and shows the message where the search index is.
  *
  * Only `ollama`, `openai`, and `custom-openai` kinds support embeddings
  * via the Phase 5 adapter surface. Cloud providers require a key; local
  * Ollama does not.
  *
- * Privacy tier: embedding sends the indexed / queried text to the provider,
- * so the same Settings → Privacy rule as `ProviderFactory` applies. When
- * `getMaxPrivacyTier` is passed, the returned adapter re-reads it on EVERY
- * `embed()` call and rejects with `PrivacyTierViolationError` before any
- * text reaches a provider above the tier. Checked per call rather than at
- * build time because the RAG composition root builds the adapter once at
- * boot and keeps it — a build-time check would neither honour a later tier
- * change nor surface a refusal (it would only switch RAG off silently).
+ * The RAG composition root builds the adapter once at boot and keeps it, so
+ * what can change meanwhile is read on EVERY `embed()` call, before any text
+ * leaves: whether the provider is still there and switched on, and, when
+ * `getMaxPrivacyTier` is passed, the privacy limit, because embedding sends the
+ * indexed / queried text to the provider. `refusal()` says what the next call
+ * would be told. The address, the key, the model and the choice of another
+ * provider are those of the start.
  */
 export async function buildEmbedAdapter(args: {
   provider: string;
@@ -596,29 +568,47 @@ export async function buildEmbedAdapter(args: {
   providersService: EmbedProvidersReader;
   secretsStore: EmbedSecretsReader;
   getMaxPrivacyTier?: () => PrivacyTier;
-}): Promise<EmbedAdapter | null> {
+}): Promise<LimitedEmbedAdapter> {
   const config = args.providersService.get(args.provider);
-  if (!config || !config.enabled) return null;
+  if (!config) throw missingProvider(args.provider, FOR_RETRIEVAL);
+  if (!config.enabled) throw switchedOffProvider(config.name, FOR_RETRIEVAL);
 
-  const adapter = await buildRawEmbedAdapter(config, args);
-  const getMaxPrivacyTier = args.getMaxPrivacyTier;
-  if (adapter === null || getMaxPrivacyTier === undefined) return adapter;
+  const assertStillThere = (): void => {
+    const now = args.providersService.get(args.provider);
+    if (!now) throw missingProvider(args.provider, GONE_SINCE);
+    if (!now.enabled) throw switchedOffProvider(now.name, OFF_SINCE);
+  };
 
+  const { getMaxPrivacyTier } = args;
+  const use =
+    getMaxPrivacyTier &&
+    ((): ModelUse => {
+      assertStillThere();
+      return {
+        provider: config,
+        model: args.model,
+        maxTier: getMaxPrivacyTier(),
+        remedyScope: 'retrieval',
+        purpose: 'embedding',
+        modelSetting: 'embedding model in Settings, Providers, under Retrieval, and restart Team-X',
+      };
+    });
+  const assertUsable = use ? () => assertTierAllows(use()) : assertStillThere;
+
+  const adapter = await buildRawEmbedAdapter(config, args, use);
   return {
-    model: adapter.model,
-    dimension: adapter.dimension,
-    embed: async (texts: string[]): Promise<number[][]> => {
-      const maxTier = getMaxPrivacyTier();
-      if (exceedsPrivacyTier(config, maxTier)) {
-        throw new PrivacyTierViolationError({
-          provider: config,
-          model: args.model,
-          maxTier,
-          remedyScope: 'retrieval',
-          purpose: 'embedding',
-        });
-      }
+    ...adapter,
+    embed: async (texts) => {
+      assertUsable();
       return adapter.embed(texts);
+    },
+    refusal: () => {
+      try {
+        assertUsable();
+        return null;
+      } catch (err) {
+        return (err as Error).message;
+      }
     },
   };
 }
@@ -627,29 +617,25 @@ export async function buildEmbedAdapter(args: {
 async function buildRawEmbedAdapter(
   config: ProviderConfig,
   args: { model: string; dimension: number; secretsStore: EmbedSecretsReader },
-): Promise<EmbedAdapter | null> {
-  if (config.kind === 'ollama') {
-    const opts: { baseURL?: string; model: string; dimension: number } = {
-      model: args.model,
-      dimension: args.dimension,
-    };
-    if (config.baseUrl !== undefined) opts.baseURL = config.baseUrl;
-    return makeOllamaEmbedAdapter(opts);
-  }
+  use?: () => ModelUse,
+): Promise<EmbedAdapter> {
+  const optionsWith = (apiKey?: string) => ({
+    model: args.model,
+    dimension: args.dimension,
+    ...(config.baseUrl ? { baseURL: config.baseUrl } : {}),
+    ...(use ? { fetchImpl: guardedFetch(use, apiKey) } : {}),
+  });
+  if (config.kind === 'ollama') return makeOllamaEmbedAdapter(optionsWith());
 
   if (config.kind === 'openai' || config.kind === 'custom-openai') {
+    // First: it has to be added again, so its key would be entered in vain.
+    if (hasNoServer(config)) throw providerWithoutAddress(config.name, THEN_CHOOSE_FOR_INDEX);
     const apiKey = await args.secretsStore.getApiKey(config.id);
-    if (apiKey === null || apiKey.length === 0) return null;
-    const opts: { apiKey: string; model: string; dimension: number; baseURL?: string } = {
-      apiKey,
-      model: args.model,
-      dimension: args.dimension,
-    };
-    if (config.baseUrl !== undefined) opts.baseURL = config.baseUrl;
-    return makeOpenAIEmbedAdapter(opts);
+    if (!apiKey) throw providerWithoutKey(config.name, FOR_RETRIEVAL);
+    return makeOpenAIEmbedAdapter({ apiKey, ...optionsWith(apiKey) });
   }
 
-  return null;
+  throw unfitProvider(`${config.name} makes no embeddings`, FOR_RETRIEVAL);
 }
 
 /**

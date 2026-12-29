@@ -102,7 +102,7 @@ Shows recent agentic loop executions with live status updates.
 | Field | Meaning | Why It Matters |
 |-------|---------|----------------|
 | **Label** | Short description of what the run is doing | Quick identification without opening threads |
-| **Status** | A lamp reading Running, Done or Failed | Know at a glance if intervention is needed |
+| **Status** | A lamp reading Running, Done, Failed or Stopped | Know at a glance if intervention is needed |
 | **Step Count** | Number of ReAct loops executed (plan → tool → observe) | Progress indicator; high counts may need budget tuning |
 | **Tokens** | Cumulative prompt + completion tokens used | Cost attribution; sudden spikes indicate problems |
 | **Cost** | Estimated spend for this run (based on provider pricing) | Budget monitoring; catch expensive queries early |
@@ -122,9 +122,11 @@ Shows recent agentic loop executions with live status updates.
 - Common reasons:
   - **Reached the limit of steps per run**, or of tokens: raise it in Settings → Agents → Run limits
   - **Reached the time limit per run**: check how fast the provider answers, or raise the limit
-  - **Stopped before it finished**: somebody pressed Stop, or Team-X was closed
   - `provider_error`: API failure → test connection in Settings → Providers
   - `tool_error`: Repo or tool implementation issue → check console, file bug
+
+**Stopped (unlit lamp)**
+- Somebody pressed **Stop**, or Team-X was closed. Nothing went wrong
 
 #### Click Behavior
 
@@ -173,9 +175,11 @@ A lamp with a word beside it shows live activity. The same words are used in the
 | Lamp | State | Typical Cause | Action |
 |------|-------|---------------|--------|
 | **Working** (blue) | Live | Employee is thinking, streaming, or calling a tool | None (work in progress) |
-| **Blocked** (amber) | Waiting for a person | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
-| **Error** (red) | Fault | Run failed, provider disconnected, or runtime error | Open the employee's chat and review recent runs; check provider connection |
+| **Blocked** (amber) | Waiting for a person | A ticket assigned to the employee is blocked | Open the ticket and see what it waits for. The lamp goes when none of their tickets is blocked |
+| **Error** (red) | Fault | The last turn failed: the provider is missing, has no key or did not answer, or a run broke off | Read the reason in the conversation or the Audit view, and fix it. The lamp goes when the employee's next turn starts, and stays until then, also after a restart |
 | **Idle** (unlit; left out of lists) | Resting | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
+
+When several are true, the lamp shows the first of these: Working, Error, Blocked. A turn that you stopped is no error, and neither is one that a pause or a budget holds back.
 
 #### Quick Actions
 
@@ -292,7 +296,7 @@ Live output from every working employee, side by side. Each pane shows the end o
 Everyone in the workspace, grouped by seniority. Each desk shows:
 
 - Name and title
-- A status lamp with its word: Working, Meeting, Blocked, Error or Idle
+- A status lamp with its word: Working, Error, Blocked or Idle
 
 Click a desk to open that employee's chat.
 

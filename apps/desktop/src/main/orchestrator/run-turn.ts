@@ -331,11 +331,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): RunTurn {
       return 'ran';
     } catch (err) {
       threadsRepo.updateLastMessageAt(task.threadId, now());
-      const failure = classifyCheckpointFailure(
-        err,
-        signal.aborted,
-        executionContext.packedContext?.resumeOrigin,
-      );
+      const failure = classifyCheckpointFailure(err, executionContext.packedContext?.resumeOrigin);
       // Nothing goes on from a request that no longer stands.
       if (failure && !isWithdrawn) {
         memory.recordRunCheckpoint({

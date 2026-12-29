@@ -17,6 +17,7 @@ import { toolRefusal } from '../services/tool-permissions.js';
 
 import { startCompanyPauses } from './company-pauses.js';
 import { calcCost } from './cost.js';
+import { recordEmployeeErrors } from './employee-errors.js';
 import type { GovernanceServices } from './governance-services.js';
 import { resolveRolePacksRoot } from './paths.js';
 import type { PlatformServices } from './platform-services.js';
@@ -251,6 +252,7 @@ export function bootOrchestrator(deps: OrchestratorDeps): Orchestrator {
     providerCaps: initialProviderCaps,
     userDataDir: userDataDir(),
   });
+  recordEmployeeErrors({ bus, employeesRepo });
   // Before any turn is queued, so a paused workspace holds what is recovered.
   runtime.companyPausesInstance = startCompanyPauses({
     companiesRepo,

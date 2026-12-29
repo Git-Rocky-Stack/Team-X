@@ -188,6 +188,40 @@ describe('createProvidersService', () => {
     });
   });
 
+  describe('a saved row that says Local', () => {
+    const save = (kind: string) =>
+      ctx.db
+        .insert(providersTable)
+        .values({
+          id: kind,
+          name: kind,
+          kind,
+          configJson: '{"baseUrl":"https://models.example.com/v1"}',
+          privacyTier: 'local',
+          enabled: true,
+        })
+        .run();
+
+    it.each([
+      ['openai', 'proprietary-cloud'],
+      ['anthropic', 'proprietary-cloud'],
+      ['groq', 'open-source-cloud'],
+    ])('is read as what it is: %s', async (kind, tier) => {
+      save(kind);
+      expect(service.get(kind)?.privacyTier).toBe(tier);
+      expect(service.list().map(({ privacyTier }) => privacyTier)).toEqual([tier]);
+      expect(await service.isConfigured(kind)).toBe(false);
+      await secrets.setApiKey(kind, 'sk-test');
+      expect(await service.isConfigured(kind)).toBe(true);
+    });
+
+    it('stays Local for an OpenAI-compatible provider, also at the address of a company', async () => {
+      save('custom-openai');
+      expect(service.get('custom-openai')?.privacyTier).toBe('local');
+      expect(await service.isConfigured('custom-openai')).toBe(true);
+    });
+  });
+
   describe('isConfigured', () => {
     it('returns false for a provider that does not exist', async () => {
       expect(await service.isConfigured('missing-provider')).toBe(false);

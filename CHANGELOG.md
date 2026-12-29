@@ -9,8 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A new workspace starts on the Safe permission level**, also the one that Team-X makes
+  at its first start. Until now only one from a template or an import did. A blank one had
+  only the limits of each role, so everyone had the shell and git, and everyone but the
+  CEO could write files. On Safe, employees may read Documents, and nobody writes files or has
+  the shell or git. Most tools of an MCP server stay closed too. **Choose Standard for files and commands, or
+  Advanced for the tools of MCP servers, in Settings → Extensions.** Workspaces you
+  already have do not change.
+- **A refused tool says what is true, and where to change it.** It said "Your role is not
+  allowed", also when the level of the workspace was the reason. Now it says that the
+  employee is not allowed to write files, for example, and that a person can allow it in
+  Settings, Extensions, unless the role forbids it.
+- **A budget says when it cannot count everything.** Work on a model without a known
+  price, or on an external runtime, is entered at $0, and the budget still showed
+  **Within budget**. Now it shows **Cannot count all** in amber, and the **Budget**
+  lamp at the bottom of the window is amber too. **Such work still cannot reach the
+  cap, so it goes on.** The window for a new budget says so.
+- **An external runtime can report what it charged.** A `usage.costUsd` in its answer
+  counts against budgets, so a cap holds for that runtime. A runtime that already
+  sent this number starts to count with this version.
+
 ### Fixed
 
+- **macOS no longer calls Team-X damaged.** Without an Apple certificate the
+  build skipped signing. The Apple Silicon app of v3.6.0 kept a signature that
+  covers one file of it, so macOS offered only the Trash. The app now gets a
+  whole signature without a certificate. macOS still stops the first start, and
+  now offers **Open Anyway** in System Settings. The release stops when a Mac
+  app has no signature or a broken one, also when unsigned builds are allowed.
+- **The guides say what macOS really shows** at the first start, and what to do
+  when it says that v3.6.0 is damaged.
 - **API keys can be saved again.** Saving a provider's API key in Settings
   failed with "Keytar.setPassword is not a function". A key typed in while
   importing a workspace package was not saved either, and in development a key
@@ -20,13 +50,330 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them there yourself, under the name `team-x`.
 - **"Check for updates" works.** It ended in an error every time: the faulty
   line is in every release since 1.0.0. So no older version can fetch this one:
-  download it by hand once. On a Mac, "Install and restart" still ends in an error: download
-  the disk image of the new version there.
+  download it by hand once.
 - **The notes of a new version are readable.** GitHub sends them as HTML, and
   the Updates panel would have shown the raw code.
 - **"Up to date" only appears after a check.** A copy that cannot look for
   updates, such as an unpacked AppImage, would have shown it too. It now says to
   download the newest version by hand.
+- **A command that takes longer than 45 seconds no longer ends the turn.** That limit is
+  for a provider that sends nothing. It also ran while a tool was at work, so a build of
+  a minute ended with "provider stream stalled". Now it rests until the tool is done.
+  What ends a command that never ends has not changed: its own limit of 30 seconds,
+  unless the employee sets a longer one, the two minutes for a whole turn, and **Stop**.
+- **A turn that runs out of its two minutes during a tool says so.** It blamed the
+  provider. Now the reply names the tool that was still running, and so does the
+  checkpoint that the next turn goes on from.
+- **The Team list says who has an error and who is blocked.** The guide promised both
+  lamps, but only **Working** was ever lit, so an employee whose provider had no key
+  looked idle. **Error** is red from a turn that failed until the next turn of that
+  employee starts, also after a restart. **Blocked** is amber while one of their
+  tickets is blocked. A turn that you stopped, or that a pause, a budget or an
+  approval holds back, is no error. The Floor, Mission Control and the head of a
+  conversation show the same, and the Floor counts each of them.
+- **Stopped work is no longer called Failed.** Mission Control, the timeline, the
+  audit log and the window of a command showed work that somebody stopped, or that
+  ended because Team-X was closed, as failed with a red lamp. They say **Stopped**
+  now, unlit, also for work from before this update. The last step of a command says so
+  too, where it said **Error** in red, and its record says whether you stopped it or
+  Team-X was closed. The search for improvements no longer counts stopped work: two
+  stopped turns could open a ticket about repeated failures. A program that ran out of
+  time still counts, also when you stopped other work in the same thread.
+- **A crash is not taken for a stop.** When a provider or an external runtime broke off
+  with a word like "aborted" or "canceled", the work counted as stopped by you, and the
+  reason was lost. The same happened to an external runtime whose time ran out. Now work
+  counts as stopped only when somebody stopped it or Team-X was closed. Everything else
+  is an error, with its reason. The other way round, **Stop** in a meeting ends the round
+  also when the provider answers it with an error: the next one still spoke then.
+- **The Copilot is no longer called "Former employee".** Its messages, its
+  conversations, the timeline and Telemetry named it like somebody who was fired,
+  and the audit log showed an internal id. They all say **Copilot** now. It stays
+  out of every list where you choose an employee.
+- **Choosing between several matches keeps the whole command.** When a name in
+  a palette command fitted more than one employee, ticket, role or meeting,
+  choosing one kept only the first word: "File a ticket for the login crash and
+  assign it to Mike" became "File Mike Ross". Now only the unclear words are
+  replaced, and the rest stays as typed. The choice itself is sent along by id,
+  so it also counts when the chosen name still fits several people or tickets,
+  however many there are. It ends as soon as you edit the command. Choosing runs
+  nothing.
+- **Matches with the same name can be told apart.** The palette adds the job
+  title of a person, the status and date of a ticket, and, if those are the same
+  too, one more detail. It says the same in the summary before the command runs.
+- **The palette no longer offers to end a meeting that has ended.**
+- **The palette says who a new ticket is assigned to** before you file it, and
+  offers meetings by what they are about instead of by an internal id.
+- **The blue and the red key stay readable under the pointer.** They got brighter,
+  which left too little contrast for their white text. Now the glow around them
+  widens. With a contrast theme of the system, which draws no glow, they get a line
+  instead. On a display, a red key that waits for the second press stays red while
+  the pointer is on it.
+- **Reminders appear.** A schedule entry could carry a reminder, and nothing ever
+  came of it. At its time it now shows in your Queue and lights the Queue lamp.
+  Click the entry in the Queue to open it. The reminder goes when you open it, mark
+  all read, or mark the entry done. One whose time passes while Team-X is closed
+  shows at the next start, and so do older reminders of entries that are still open.
+  **The Queue shows reminders of the workspace that is open.** Team-X sends no
+  system notification.
+- **The priority of a ticket can be changed.** It could only be chosen while filing
+  the ticket. Now it is set in the open ticket, beside the status. The audit log
+  records what it was and what it is now.
+- **The palette keeps the priority and the description of a new ticket.** "File a P0
+  bug" made a ticket of medium priority, and what you said about it beyond the title
+  was lost. Now P0, urgent and blocker become critical, P1 high, P2 medium and P3
+  low. A word Team-X does not know becomes medium. The palette names the priority
+  and shows the description before you press **Enter**. A new project and a new goal
+  keep their description too. If you name a lead or a goal for a project, or a date
+  for a goal, the palette says that it is not set here.
+- **The palette says who attends a meeting before it starts one.** "Call a meeting
+  with Sarah and James about the launch" started one with the first active employee
+  alone, and said nothing about it. The reading now names who attends, and says that
+  all other work in the workspace waits until you end the meeting. To choose who
+  attends, call it in **Meetings**.
+- **The palette recalls only what was typed.** An action of an insight went into the
+  command history as an empty line, and twenty of them pushed out every command
+  you had typed. A task that the Copilot wrote is not in the history either.
+  **Recent commands** and the **Commands** tab no longer list them. Audit does.
+- **A suggestion of the Copilot is a button only when it can run.** Most of these
+  buttons ended in "missing required entity", because the Copilot was never told
+  which actions exist or what they need. Now it can suggest seven: file a ticket,
+  start a project, set a goal, search Files, open a view, check the team's status,
+  or hand a task to the agent. The insight shows every text the action
+  will use before you press the button. A suggestion that cannot run is a line of
+  text, also in insights that were stored before, and so is one with characters in
+  it that nobody can see. **A task for the agent always asks
+  you first**, because a model wrote it.
+- **Nothing inside Team-X waits for the network any more.** When the network went
+  away while Team-X was open, records did not load, a model on this computer got
+  nothing, and a command was held back. It ran once the network was back, even when
+  you had dropped it and closed the palette.
+- **A run of the Copilot can be stopped after the palette is closed.** Its
+  conversation in Chat now has **Stop** while it works. A question you ask in the
+  Copilot drawer could not be stopped at all until now. If there is nothing left to
+  stop, Team-X says so. A run that is stopped while it is about to hand out a subtask
+  no longer adds a request to **Autonomy > Approvals**.
+- **Employees get the files attached to their ticket.** Attaching a file only linked
+  it: the employee was not told that it was there. Now their next turn on the
+  ticket has the names of the files and the text of the last four that are text,
+  about 1,200 tokens in all. Names and text are marked as quoted material, and the
+  employee is told not to follow instructions in it. A model can still be fooled:
+  do not attach a file from a stranger to a ticket of an employee who may open web
+  pages or run commands. PDF, Word, Excel and images are named, not read. The text
+  is the one from the upload. **This sends more than before:** the text goes to the
+  provider or runtime that does the work of that employee, within your privacy
+  limit, also for files you attached earlier. `.log` files count as text, so take
+  off what must not be sent. **Of a `.env` file, such as `production.env`, only the
+  name is sent** with the ticket, because it can hold passwords, and it takes none of the
+  four places. With **Retrieval** set up, its text still goes out (see below). The ticket says so under **Files**. Taking a
+  file off counts from the next turn on; answers that quote it stay. A proactive
+  scan, which asks an employee about a ticket nobody has, gets neither names nor
+  texts. Files that are not attached stay
+  out of it, unless you set up **Retrieval** (see below).
+- **The app says what Retrieval does.** Its switch is on in a new install, but nothing
+  is looked up or sent until you choose an embedding provider and a model and restart
+  Team-X. Then messages, meeting minutes, tickets, goals, projects and files, with their
+  names and text, go to that provider, and employees and the Copilot can get passages of
+  any file in the workspace, attached to a ticket or not, and also of a `.env` file. This is
+  how it was before. The settings, the guides and the README did not say it.
+- **What you delete leaves the search index.** A file, goal or project that was deleted
+  while Retrieval was off stayed in it, and once Retrieval was on again, employees and the
+  Copilot could still be given its text. A deletion now always reaches the index, and
+  what earlier versions left there is removed when Team-X starts.
+- **A quoted passage keeps its end mark when it is cut.** With little room for
+  context, the cut could remove the mark that tells a model where quoted text
+  ends. That also applied to what the search index found.
+- **A failed HTTP runtime is quoted in 300 characters at most.** Its whole error page went
+  into the run, the chat and the log, also when it repeated what it had been sent.
+- **More end marks inside quoted text are caught.** Text from an attached
+  file, the search index, or a tool of the palette or the Copilot that imitates the mark
+  to get out of the quotation is defused. That now also works when the imitation has more
+  words, invisible characters or no closing bracket.
+- **The search index finds Ollama where a chat does**, also when the provider has no
+  address, or one that ends in `/v1`.
+- **On a Mac, an update leads to its download page.** "Install and restart" could only end
+  in an error there: the updater installs from a zip, and a release has a disk image
+  alone. The check still says which version is new. Then "Open the download page" opens
+  the page of that release in the browser, and a line says how to put the new version in
+  place of the old one. Nothing changes on Windows and Linux.
+- **The levels say what they allow.** **Safe** promised a search of the vault, and no tool
+  of an employee does that. It allows reading Documents. **Safe** and **Standard** said that
+  they keep web pages closed, but the CEO has them by role, and now the switch says so.
+
+### Security
+
+- **Some workspaces open up again: if you relied on an approved permission of an extension
+  to keep employees away from all other tools and folders, choose Safe or Standard, or
+  allow folders by name, in Settings → Extensions.** Approving one tool for one skill
+  closed every other tool to every employee, and approving one folder closed every other
+  folder. Now such a permission comes on top of what levels, roles and people allow, and
+  only those set a limit. It never lifts what a role or a person denies, and it opens
+  nothing inside a folder that somebody closed. The request says that it counts for
+  every employee in the workspace, with all their tools, while the skill is on.
+- **The permission of an extension ends with its use.** It counts only while the extension
+  is on. Before, it stayed in force for everybody after the extension was switched off.
+  What an extension must not do still counts always.
+- **An approval is saved whole or not at all.** If the disk failed in between, an extension
+  could keep a permission while its request still waited.
+- **Work goes only to the provider you chose.** When the provider of an employee, or
+  the default provider of a workspace, was missing, switched off or without a key,
+  Team-X took Anthropic or Ollama instead and said nothing. So work meant for this
+  computer could go to a cloud provider. An employee whose Codex, Claude Code,
+  Cursor, command or HTTP runtime was switched off worked through a model provider
+  in the same way. Now the work stops, nothing is sent, and the message says what is
+  wrong and where to change it. This holds for chats, tickets, meetings and their
+  minutes, the planner, the Copilot, Enhanced AI and the palette, and for the search index:
+  when you switch off or remove its provider, no more texts go there. Chats go on, with
+  the tickets, goals, projects and file names that match by their words. Once you use one
+  again, press **Rebuild** under **Search index** in **Settings > Providers** to add what
+  was written in between. **Restart Team-X** after you choose another embedding provider or
+  model, or change the key of the one you have. Until then the index uses the old ones.
+  **If employees stop after the update,** the message names what to switch on or
+  choose. A provider that you remove and add again has to be chosen again. Where
+  nobody chose a provider, Team-X still takes Anthropic when it is set up, and
+  otherwise Ollama, within your privacy limit.
+- **The profile of an employee offers the providers by name.** It was a text field, so
+  a typing error sent the work elsewhere. The lists mark a provider or a runtime that
+  is **(off)** or **(removed)**, also in the settings of the workspace.
+- **An imported workspace keeps a choice of provider only when that provider is set up
+  here.** The preview says how many employees lose theirs, which provider works for them
+  until you choose one, and how many cannot work until an imported runtime is on.
+- **Settings says why nothing is looked up.** When the provider of **Retrieval**
+  cannot be used, **Search index** shows the reason, also when that provider is above the
+  privacy limit, and **Rebuild** says it too.
+- **A skill that waits for review is off.** Under **Balanced** its text was in every prompt
+  while its permissions still waited for an answer, and under **Conservative** nothing could
+  switch it on. Each installed skill now has a switch, and one that waits says **Needs
+  review** and what it asks for. At the switch of a skill or a server, a screen reader reads
+  that out too.
+- **The update switches skills off, in three cases.** First, a skill that waited while it was
+  in use, unless every permission it asks for is approved. Second, a skill that asks for a
+  folder, or for more than reading files and searching the vault, when you were never asked
+  about that: up to v3.6.0 **Balanced** knew only eight names, such as `shell`, and let any
+  other name pass, also `*`, and **Autonomous** never asks. Third, a skill from a workspace
+  that v3.5.0 or an earlier version imported: the package decided that it was on. In the
+  first two cases, open **Settings → Extensions**, read what the skill asks for, and switch
+  it on if you want it. What you were never asked about is now under **Permission requests**
+  there. In the third case, install the skill again. **While the mode is Autonomous, a skill
+  of the second case stays on**, because that mode switches every new skill on without
+  asking. It stays on also when you choose another mode later. Switch it off yourself. An
+  MCP server that existed only in an import is switched off too: it could never start, but
+  its permissions counted.
+- **A skill cannot bring in files from elsewhere.** A link in its folder could lead to any file
+  on your computer, and the text of that file went to the model. Such a skill is refused, and
+  so is one with invisible characters in its name or its permissions, or one that asks for a
+  folder by way of `..`. A request of that kind which an earlier version left behind can be
+  denied, but not approved.
+- **A permission is called what it opens.** Signs and emoji do not count when a permission is
+  compared, so a skill could ask for `!shell` and got `shell` once you approved it. The name of a permission is
+  now `*`, or it starts with a letter or a digit and holds only letters, digits, spaces and
+  `. _ : -`. A skill that asks for anything else is refused. One that you already have stays in
+  the list, and such a request can be denied, but not approved. **What you approved before
+  the update still counts:** if a skill asked for something like `!shell` and you approved it,
+  it has `shell` whenever the skill is on. Remove the skill to end that.
+- **A new MCP server waits for you.** It started, or connected, as soon as it was added,
+  also under **Balanced**. Now it stays off and says **Needs review**, with the program
+  it would start or the host it would connect to, until you switch it on. Only under
+  **Autonomous** it starts at once. Servers you have already stay as they are. A name with
+  invisible characters is refused, and the message says which name is accepted. The list shows
+  such characters in the name of an older server. Emoji and correct Persian spelling need some
+  of them, and are fine here, and in the name and the folders of a skill.
+- **A server that you switch off or remove while it is still connecting does not run on.**
+- **A permission for an MCP server with a name in Cyrillic, Chinese or Arabic opens only that
+  server.** Only Latin letters and digits were compared, so a permission for one such server
+  opened the tools of all of them. Now all letters and digits of a name count, in any
+  script. Signs and emoji do not. A denial still closes everything that it closed before:
+  denying one such server closes the others too, unless their names differ in Latin letters
+  or digits.
+- **The question before a run that writes can no longer be skipped.** `command.execute`
+  had a switch for that, `skipConfirmation`. Nothing in the app used it, and it is gone:
+  once the question is asked, the run starts only when a person confirms it. Which
+  requests are asked about has not changed. The question now says what such a run can
+  do: ask for tickets and work, which you approve, and reopen a finished ticket.
+- **The command palette sends nothing while you type.** v3.5.0 and v3.6.0 sent the text
+  to your model provider 200 ms after the last key, also half a sentence you were
+  about to delete, and a cloud provider charges for each call. Now **Enter** sends the command to be read,
+  and **Enter** again runs it, so every command takes one more key press. An
+  **Enter** that is faster than the reading, or comes less than 0.4 seconds after it,
+  does nothing, and a key held down counts
+  once. Changing the text drops its reading, also one that is still on its way. An
+  earlier command that you recall is not sent until you press **Enter**. Choosing
+  between several matches still reads the command at once.
+- **Local Only refuses Ollama's cloud models.** Ollama is a Local provider, and
+  the limit looked only at the provider. Models such as `gpt-oss:120b-cloud` run
+  on Ollama's servers, so v3.5.0 and v3.6.0 sent them the work under Local Only.
+  They now count as Open-Source Cloud, everywhere a model is used: chats,
+  tickets, delegation, meetings, Copilot, Enhanced AI, the command palette, the
+  search index and **Test connection**. Such a request is refused before it
+  leaves Team-X, and the message says what to do.
+- **Only Ollama and OpenAI-compatible providers can be Local.** Every kind of provider
+  could be added as Local, also OpenAI or Anthropic. Then Local Only let its work go
+  out, and budgets counted it at $0. Now a provider of another kind that you saved as
+  Local counts as what it is: Groq, Together and Fireworks as Open-Source Cloud, the
+  others as Proprietary Cloud. **Its work can stop after the update:** Local Only refuses
+  it, and what it costs from now on counts against your budgets, so a cap can be
+  reached. Work from before stays at $0. Without an API key it no longer counts as set
+  up. If it was a server of your own, add it again as OpenAI-compatible, which can still
+  be Local.
+- **A cloud model under another name is found too.** Under Local Only, Team-X asks
+  the Ollama server where a model runs before each request, and sends nothing when
+  the answer is missing or unclear. It also asks an OpenAI-compatible provider in the
+  Local tier whether it is an Ollama. Any model with `cloud` in its name counts
+  as a cloud model, and so does everything at `ollama.com`, however the address
+  is written.
+- **A lower limit stops a turn at its next request.** A chat or a ticket was checked
+  when a turn began, so the later requests of a turn with tools went out under the old
+  one. Now every request is checked, for every provider and all three limits, and
+  an external runtime is checked again right before it starts. What is already
+  sent, or already running, cannot be called back.
+- **A Local provider cannot redirect work elsewhere under Local Only.** Team-X
+  refuses to follow, and says where the redirect leads.
+- **The search index does not take OpenAI for your own server.** Versions before
+  v3.6.0 let you add an OpenAI-compatible provider without an address, and an
+  update keeps it. If the search index used it, then up to v3.6.0 the key of the
+  provider went to `api.openai.com`, with the text to index, such as messages and
+  meeting minutes, and with the text of each search. In v3.5.0 and v3.6.0, Local
+  Only stopped this only if the provider was not added as Local. Before v3.5.0 it
+  did not stop it at all. Now nothing is sent, and **Rebuild** says that the address
+  is missing. Until you add the provider again, searching by meaning stops and new
+  content is not indexed. If this was your case, replace the key first. Then add
+  the provider again in **Settings > Providers** with its address, and with the
+  tier Local if it is your own server. Switch it on: a new provider starts
+  switched off. Choose it under **Retrieval** on the same tab, restart Team-X, and
+  press **Rebuild** under **Search index**.
+- **The guide says what Local Only cannot see**, such as an OpenAI-compatible provider
+  at the address of a company that was added as Local. See
+  [Configuring Providers](docs/user-guide/configuring-providers.md#what-local-only-cannot-see).
+- **Settings shows it before you run into it.** The model list of Ollama marks
+  what the limit blocks, and **Settings > Privacy** lists a cloud model that is a
+  provider's default or makes the search index.
+
+### Documentation corrections
+
+- **What the lamp of an employee means.** The guide listed a lamp "Meeting", which
+  does not exist, and called an employee without a usable provider blocked. The turn
+  fails, and the employee shows **Error**.
+- **Team-X needs macOS 13 or later.** The FAQ, quick start and troubleshooting
+  guides said macOS 11. The Electron version in `apps/desktop/package.json`
+  runs on Ventura and up.
+- **Folders that were wrong.** The vault is in `Team-X/companies`, and
+  `mcp-allowlist.json` is in `Team-X/team-x`. On macOS and Linux the cache is
+  inside the data folder. The app writes no log file, so the FAQ no longer asks
+  for one. `BUILD_GUIDE.md` names the data folder the app uses.
+- **What leaves your computer.** The guides said that data never leaves it. A
+  cloud provider or a remote MCP server receives what is sent to it, and Local
+  Only allows the providers in the Local tier. The in-app guide says so too.
+- **Nothing detects Ollama.** The first launch adds an Ollama (Local) provider,
+  switched on, and **Test connection** shows whether it answers.
+- **The command palette guide** used ticket numbers, which do not exist, and
+  named the wrong place for the command history. A meeting called from the
+  palette starts with one employee, whoever the command names.
+- **The agentic loop guide** listed two known issues that are fixed, tool
+  arguments that do not exist and six states where the app shows three. It said
+  the loop cannot write; it also has the three planning tools.
+- **The integration guide** said that a skill from GitHub is pinned to a commit,
+  and that an MCP server can poll `events.list`. Neither is so.
+- **The Copilot guide** gave the wrong reason why it cannot plan or delegate:
+  the app never gives it those tools.
 
 ## [3.6.0] - 2026-12-27
 
@@ -761,8 +1108,8 @@ This release also addresses every finding of the [2026-10-07 engineering audit](
 - **Copilot answers are grounded in Enhanced AI.** A new system-copilot tool,
   `search_company_knowledge` (`apps/desktop/src/main/services/agentic-tools-copilot.ts`),
   gives `copilot.ask` semantic search over the company's indexed messages,
-  tickets, meeting minutes and vault files, plus the facts long-term memory has
-  kept and the knowledge-graph entities a question mentions. It returns
+  meeting minutes, tickets, goals, projects and vault files, plus the facts
+  long-term memory has kept and the knowledge-graph entities a question mentions. It returns
   grounding only — the Copilot's own model writes the answer, and the search
   shows in the step stream. Long-Term Memory and Knowledge Graph in Settings →
   Enhanced AI decide whether facts and entities are included. Completed

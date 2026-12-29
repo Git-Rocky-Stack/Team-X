@@ -152,6 +152,14 @@ describe('buildTeamXApi', () => {
       ]);
     });
 
+    it('asks for the people who were fired and for the Copilot only when it is told to', async () => {
+      fake.setNextInvokeResult([]);
+      await api.employees.list('co-1', { includeFired: true, includeCopilot: true });
+      expect(fake.invokeCalls[0]?.args).toEqual([
+        { companyId: 'co-1', includeFired: true, includeCopilot: true },
+      ]);
+    });
+
     it('passes through the resolved array of employees from invoke', async () => {
       const stub = [{ id: 'e1' }, { id: 'e2' }];
       fake.setNextInvokeResult(stub);

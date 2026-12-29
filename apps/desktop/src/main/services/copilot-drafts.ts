@@ -1,8 +1,9 @@
 /**
  * Turns the analyzer's model reply into insights worth keeping: parse, rank by the person's
- * weights, cap.
+ * weights, cap, and keep an action only when it can run.
  */
 
+import { HIDDEN_CHARACTERS, type IntentName } from '@team-x/intelligence';
 import type {
   CopilotCategory,
   CopilotCategoryWeights,
@@ -11,6 +12,8 @@ import type {
 import { z } from 'zod';
 
 import { COPILOT_CATEGORIES, COPILOT_SEVERITIES } from '../db/repos/copilot-insights.js';
+
+import { missingRequiredEntity, ticketPriority } from './command-dispatch.js';
 
 const DRAFT_CATEGORY_ENUM = z.enum(
   COPILOT_CATEGORIES as readonly [CopilotCategory, ...CopilotCategory[]],
@@ -25,23 +28,98 @@ export const InsightDraftSchema = z.object({
   severity: DRAFT_SEVERITY_ENUM,
   title: z.string().min(1).max(200),
   body: z.string().min(1).max(2000),
-  relatedEntities: z
-    .object({
-      employeeIds: z.array(z.string()).optional(),
-      ticketIds: z.array(z.string()).optional(),
-      projectIds: z.array(z.string()).optional(),
-      goalIds: z.array(z.string()).optional(),
-      meetingIds: z.array(z.string()).optional(),
-    })
-    .optional(),
   expiresInHours: z.number().optional(),
-  actionSuggestion: z.string().optional(),
-  actionIntent: z.string().optional(),
+  // An insight is worth keeping when its action makes no sense, so these never fail the reply.
+  actionSuggestion: z.string().nullish().catch(null),
+  actionIntent: z.string().nullish().catch(null),
+  actionEntities: z.record(z.string(), z.unknown()).nullish().catch(null),
 });
 
 const InsightDraftsSchema = z.array(InsightDraftSchema);
 
 export type InsightDraft = z.infer<typeof InsightDraftSchema>;
+
+/** What fits on one line of a card. In `complex_request` the suggestion is the task, so it counts there too. */
+const MAX_LINE_CHARS = 200;
+const MAX_DESCRIPTION_CHARS = 1000;
+
+/**
+ * What a suggestion may start, with the texts it may fill in, as the model is told about them.
+ * Nothing here needs an id, and nothing here ends, removes or holds up anything.
+ */
+const SUGGESTED_ACTIONS: ReadonlyMap<string, Record<string, string>> = new Map(
+  Object.entries<Record<string, string>>({
+    create_ticket: {
+      title: 'required',
+      description: 'optional',
+      priority: 'optional, low, medium, high or critical',
+    },
+    create_project: { name: 'required', description: 'optional' },
+    create_goal: { title: 'required', description: 'optional' },
+    search_vault: { query: 'required, the words to look for' },
+    show_view: {
+      view: 'required, one of dashboard, org, projects, tickets, meetings, chat, files, telemetry, audit, autonomy, models, settings',
+    },
+    check_status: {},
+    complex_request: {},
+  } satisfies Partial<Record<IntentName, Record<string, string>>>),
+);
+
+/** The list of actions in the analyzer's prompt, one per line. */
+export function suggestedActionGuide(): string {
+  const lines = [...SUGGESTED_ACTIONS].map(([intent, fields]) => {
+    const texts = Object.entries(fields).map(([field, rule]) => `${field} (${rule})`);
+    return `      - ${intent}: ${texts.join('; ') || 'no texts'}`;
+  });
+  return `${lines.join('\n')}
+    complex_request hands actionSuggestion to an agent as its task, word for word.
+    A description has at most ${MAX_DESCRIPTION_CHARS} characters, every other text at most ${MAX_LINE_CHARS}.`;
+}
+
+const HIDDEN = new RegExp(`[${HIDDEN_CHARACTERS}]`, 'u');
+
+/** A person confirms what the card shows, so a text with more in it than that cannot be confirmed. */
+function hidesSomething(text: string): boolean {
+  return HIDDEN.test(text.replace(/[\r\n\t]/g, ''));
+}
+
+export interface RunnableAction {
+  intent: IntentName;
+  entities: Record<string, string>;
+}
+
+/**
+ * The action of an insight, or null when it could not run. What the model wrote is outside text: it
+ * fills in only the texts listed above, whatever else it names is dropped, and a text that is too
+ * long, or holds what the card cannot show, takes the action with it.
+ */
+export function runnableAction(draft: {
+  actionSuggestion?: string | null;
+  actionIntent?: string | null;
+  actionEntities?: unknown;
+}): RunnableAction | null {
+  const suggestion = draft.actionSuggestion?.trim() ?? '';
+  if (hidesSomething(draft.actionSuggestion ?? '')) return null;
+  const fields = SUGGESTED_ACTIONS.get(draft.actionIntent ?? '');
+  if (suggestion.length === 0 || fields === undefined) return null;
+  const intent = draft.actionIntent as IntentName;
+  if (intent === 'complex_request' && suggestion.length > MAX_LINE_CHARS) return null;
+
+  const written = new Map(Object.entries(draft.actionEntities ?? {}));
+  const entities: Record<string, string> = {};
+  for (const field of Object.keys(fields)) {
+    const value: unknown = written.get(field);
+    if (typeof value !== 'string') continue;
+    if (hidesSomething(value)) return null;
+    if (value.trim().length === 0) continue;
+    const isDescription = field === 'description';
+    // The card shows a line without its line breaks, so that is how it is used.
+    const text = isDescription ? value.trim() : value.trim().replace(/\s+/g, ' ');
+    if (text.length > (isDescription ? MAX_DESCRIPTION_CHARS : MAX_LINE_CHARS)) return null;
+    entities[field] = field === 'priority' ? ticketPriority(text) : text;
+  }
+  return missingRequiredEntity(intent, entities) === null ? { intent, entities } : null;
+}
 
 const MAX_EXPIRES_IN_HOURS = 168;
 

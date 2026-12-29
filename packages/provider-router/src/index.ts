@@ -14,7 +14,7 @@ export {
 } from './stream.js';
 export { buildProviderTools, type ToolSpec } from './tools.js';
 export { makeAnthropicStream, type AnthropicAdapterOptions } from './adapters/anthropic.js';
-export { makeOllamaStream, type OllamaAdapterOptions } from './adapters/ollama.js';
+export { makeOllamaStream, ollamaServer, type OllamaAdapterOptions } from './adapters/ollama.js';
 export { makeOpenAIStream, type OpenAIAdapterOptions } from './adapters/openai.js';
 export { makeGoogleStream, type GoogleAdapterOptions } from './adapters/google.js';
 export { makeGroqStream, type GroqAdapterOptions } from './adapters/groq.js';
@@ -31,6 +31,7 @@ export {
   type EmbedAdapter,
   type EmbedTextFn,
 } from './embed.js';
+export { withoutTrailingSlashes } from './adapters/embed-request.js';
 export {
   makeOllamaEmbedAdapter,
   type OllamaEmbedAdapterOptions,

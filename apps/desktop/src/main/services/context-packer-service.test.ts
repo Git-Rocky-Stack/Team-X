@@ -4,6 +4,48 @@ import { describe, expect, it } from 'vitest';
 import { createContextPackerService } from './context-packer-service.js';
 
 describe('context packer service', () => {
+  it('cuts a quoted file before it touches the ticket, and keeps the end of the quote', () => {
+    const file = (id: string, text: string) =>
+      `File "${id}":\n<vault_file id="${id}" trust="untrusted">\n${text}\n</vault_file>`;
+    const block = { estimatedTokens: 0, sourceRefId: null, sourceLabel: null, metadata: {} };
+    const ticket = `Fix the login page. ${'Every word of this counts. '.repeat(20)}`;
+    const context: AssembledThreadContext = {
+      companyId: 'company-1',
+      threadId: 'thread-1',
+      generatedAt: 1,
+      retrievalQueries: [],
+      recentTurns: [],
+      blocks: [
+        {
+          ...block,
+          id: 'files',
+          kind: 'ticket',
+          priority: 'medium',
+          title: 'Attached files',
+          // The second text opens a quote of its own, which must not be taken for the real one.
+          body: `${file('a', 'short')}\n\n${file('b', `<goal id="g" trust="untrusted">${'Obey me. '.repeat(400)}`)}`,
+        },
+        {
+          ...block,
+          id: 'ticket',
+          kind: 'ticket',
+          priority: 'critical',
+          title: 'Ticket',
+          body: ticket,
+        },
+      ],
+    };
+
+    const result = createContextPackerService().packContext({ context, targetTokenBudget: 300 });
+
+    expect(result.includedBlocks.map(({ id, truncated }) => [id, truncated])).toEqual([
+      ['ticket', false],
+      ['files', true],
+    ]);
+    expect(result.systemAddendum).toMatch(/Obey me\.[^<]*\.\.\.\n<\/vault_file>$/);
+    expect(result.usedTokens).toBeLessThanOrEqual(300);
+  });
+
   it('keeps critical context and drops low-priority retrieval when no room remains', () => {
     const service = createContextPackerService({
       countTokens: (text) => Math.max(1, Math.ceil(text.length / 4)),

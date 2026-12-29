@@ -15,6 +15,8 @@ export function contextBlockTitle(
 ): string {
   switch (kind) {
     case 'ticket':
+      // The files of a ticket come in a block of their own.
+      if (sourceRefId === null) return title;
       return tickets.find((ticket) => ticket.id === sourceRefId)?.title ?? 'Deleted ticket';
     case 'routine':
       return title.replace(/^Routine Run /, '');

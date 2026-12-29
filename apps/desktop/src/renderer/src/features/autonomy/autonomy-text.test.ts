@@ -48,12 +48,24 @@ describe('approval text', () => {
   });
 
   it('names the extension that asks for authority', () => {
-    const { title, reason } = approval({
+    const { title, reason, facts } = approval({
       kind: 'authority-request',
       payload: { extensionId: 'ext1', resourceKind: 'path', resourceId: 'C:/x', reason: 'Builds.' },
     });
     expect(title).toBe('Repository tools asks to use a folder or file');
     expect(reason).toBe('Builds.');
+    expect(facts).toContainEqual({
+      label: 'Counts for',
+      value: 'Every employee in this workspace, with all their tools, while the skill is on',
+    });
+  });
+
+  it('says so when an extension asks for everything', () => {
+    const { title } = approval({
+      kind: 'authority-request',
+      payload: { extensionId: 'ext1', resourceKind: 'capability', resourceId: '*' },
+    });
+    expect(title).toBe('Repository tools asks for every capability');
   });
 });
 
@@ -117,6 +129,7 @@ describe('context block titles', () => {
   };
   it.each([
     ['ticket', 'Ticket t1', 't1', 'Fix the installer'],
+    ['ticket', 'Attached files', null, 'Attached files'],
     ['routine', 'Routine Run Morning triage', 'run9', 'Morning triage'],
     ['approval', 'Approval authority-request', 'a1', 'Authority request'],
     ['project', 'Project Onboarding', 'p1', 'Onboarding'],

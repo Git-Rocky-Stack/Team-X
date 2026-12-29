@@ -14,6 +14,9 @@ export function describeHold(reason: WorkHoldReason, employeeName: string): stri
   }
 }
 
+/** Why a pause, a budget or an archived workspace refused a turn. Its employee failed at nothing. */
+export class HeldBackError extends Error {}
+
 /** What the person reads once the workspace is back. */
 export const DROPPED_BY_ARCHIVE_MESSAGE =
   'Not answered, because the workspace was archived. Send it again to get an answer.';

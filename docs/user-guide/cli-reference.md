@@ -1,6 +1,6 @@
 # Command Reference
 
-Team-X has one command surface: the **Command Palette**, opened with `Ctrl+K` (Windows, Linux) or `Cmd+K` (macOS). You type what you want in plain words. There is no separate command-line tool.
+Team-X has one command surface: the **Command Palette**, opened with `Ctrl+K` (Windows, Linux) or `Cmd+K` (macOS). You type what you want in plain words and press `Enter` to have it read. `Enter` again runs it. There is no separate command-line tool.
 
 The [Command Palette guide](./command-palette.md) explains how commands are understood, confirmed and undone. This page is the short list.
 
@@ -21,7 +21,7 @@ These fourteen commands run directly. The words in brackets are yours to fill in
 | Reopen a ticket | "Reopen [ticket]" | |
 | Create a project | "Start a project called [name]" | |
 | Create a goal | "Add a goal: [title]" | |
-| Call a meeting | "Call a meeting with [employees] about [topic]" | |
+| Call a meeting (only the first active employee attends) | "Call a meeting about [topic]" | |
 | End a meeting | "End the meeting" | Yes |
 | Check on someone or something | "What is [employee] working on?" | |
 | Open a view | "Open the audit log" | |
@@ -31,7 +31,7 @@ One command does one thing. "Create a ticket and assign it to Alex" is not two c
 
 ## Everything else
 
-Anything that is not one of the fourteen goes to an agent. It can look up employees, tickets, projects, meetings, files and events, and it can break a project into tickets, hand work to an employee and review a deliverable. A request that looks like it will change something asks for confirmation first.
+Anything that is not one of the fourteen goes to an agent. It can look up employees, tickets, projects, meetings, files and events, and it can propose how to split a project, ask to hand work to an employee and review a deliverable, which can reopen a finished ticket. Work it wants to hand out waits in **Autonomy > Approvals**. Some requests ask for confirmation first: the phrases are listed in [Task Planner](task-planner.md#write-side-gate).
 
 It cannot change settings, budgets, runtimes, routines or approvals. Use **Autonomy** and **Settings** for those.
 

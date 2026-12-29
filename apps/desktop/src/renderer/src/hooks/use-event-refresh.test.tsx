@@ -97,7 +97,7 @@ const EXPECTED: readonly [name: string, key: QueryKey, types: readonly EventType
   ],
   ['the open ticket', ['ticket-detail'], [...TICKET_LIST, 'employee.fired']],
   ['threads', ['threads', 'co-1'], [...LIVE_EVENTS, 'ticket.closed', 'agentic.completed']],
-  ['employees', ['employees', 'co-1'], PEOPLE],
+  ['employees', ['employees', 'co-1'], [...PEOPLE, 'work.started', 'work.failed']],
   ['the names of past employees', ['employee-names', 'co-1'], PEOPLE],
   ['the org chart', ['orgchart', 'co-1'], PEOPLE],
   ['meetings', ['meetings', 'co-1'], MEETINGS],

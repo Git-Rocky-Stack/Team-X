@@ -14,6 +14,7 @@ const send = vi.fn();
 const stop = vi.fn();
 const listMessages = vi.fn();
 const listThreads = vi.fn();
+const listTickets = vi.fn();
 let bridge: ReturnType<typeof installBridge>;
 
 beforeEach(() => {
@@ -21,6 +22,7 @@ beforeEach(() => {
   stop.mockReset().mockResolvedValue({ stopped: true });
   listMessages.mockReset().mockResolvedValue([message()]);
   listThreads.mockReset().mockResolvedValue([thread()]);
+  listTickets.mockReset().mockResolvedValue([ticket({ threadId: 'thread-ticket' })]);
   bridge = installBridge({
     chat: {
       send,
@@ -30,7 +32,7 @@ beforeEach(() => {
       listThreads,
       resolveThread: async () => ({ threadId: 'thread-1' }),
     },
-    tickets: { list: async () => [ticket({ threadId: 'thread-ticket' })] },
+    tickets: { list: listTickets },
   });
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
@@ -62,6 +64,12 @@ describe('direct chat', () => {
       content: 'Ship it',
     });
     await waitFor(() => expect(field).toHaveValue(''));
+  });
+
+  it('says what the employee is doing now, as the team list does', async () => {
+    listTickets.mockResolvedValue([ticket({ status: 'blocked' })]);
+    await openDirect();
+    expect(await screen.findByText('Blocked')).toBeVisible();
   });
 
   it('adds the conversation it starts to the lists', async () => {
@@ -135,6 +143,19 @@ describe('direct chat', () => {
     );
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('says beside the name that the last turn failed', async () => {
+    useAppStore.setState({
+      companyId: 'co-1',
+      // What a turn that has ended leaves behind.
+      employeeLive: {
+        'emp-ada': { status: 'idle', currentStream: '', lastThreadId: null, lastMessageId: null },
+      },
+    });
+    useAppStore.getState().setSelectedEmployee('emp-ada');
+    renderView(<ChatDrawer employees={[employee({ status: 'error' })]} />);
+    expect(await screen.findByText('Error')).toHaveAttribute('data-lamp', 'fault');
   });
 });
 

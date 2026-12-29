@@ -70,6 +70,9 @@ export function useRecentRuns(req: TelemetryRecentRunsRequest | null) {
     queryFn:
       req !== null && req.companyId.length > 0 ? () => ipc.telemetry.recentRuns(req) : skipToken,
     staleTime: 15_000,
+    // A question to the Copilot sends no event before its first step, so a list from a moment ago
+    // may not have its run yet.
+    refetchOnMount: 'always',
   });
 }
 

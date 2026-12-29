@@ -51,6 +51,10 @@ describe('authority.change', () => {
       authorityRepo: repo,
       bus,
     } as unknown as IpcHandlerDeps);
+    // These workspaces hold only what the tests give them, not the Safe level of a new one.
+    for (const id of [companyId, otherId]) {
+      repo.changeGrants({ remove: repo.listByCompany(id).map((grant) => grant.id), add: [] });
+    }
     for (const resourceId of OLD) give(resourceId);
     repo.createGrant({ scopeKind: 'employee', scopeId: employeeId, ...allow('shell') });
   });

@@ -186,6 +186,129 @@ describe('approval inbox service', () => {
     expect(result.item.latestDecision?.rationale).toBe('Approved for this workspace.');
     expect(result.item.latestDecision?.decidedByOperatorId).toBe('operator-7');
   });
+
+  describe('one request for a permission', () => {
+    function ask(resourceId = 'shell', resourceKind: 'capability' | 'path' = 'capability') {
+      const extensionsRepo = createExtensionsRepo(ctx.db);
+      const authorityRepo = createAuthorityRepo(ctx.db);
+      const service = createApprovalInboxService({
+        budgetsRepo: createBudgetsRepo(ctx.db),
+        authorityRepo,
+      });
+      const extensionId = extensionsRepo.create({
+        companyId: 'company-1',
+        kind: 'skill',
+        name: 'Workspace Skill',
+        slug: 'workspace-skill',
+        sourceKind: 'local',
+        sourceRef: 'C:/Skills/workspace-skill',
+      });
+      const requestId = authorityRepo.createRequest({
+        extensionId,
+        resourceKind,
+        resourceId,
+        requestedPermission: 'allow',
+      });
+      return {
+        status: () => authorityRepo.getRequestById(requestId)?.status,
+        permissions: () => authorityRepo.listByCompany('company-1').length,
+        decide: (decision: 'approved' | 'denied') =>
+          service.reviewItem({
+            companyId: 'company-1',
+            itemId: requestId,
+            kind: 'authority-request',
+            decision,
+            operatorId: 'operator-7',
+          }),
+      };
+    }
+
+    it('is approved once, however often it is pressed', async () => {
+      const { decide, permissions } = ask();
+      const both = await Promise.allSettled([decide('approved'), decide('approved')]);
+      expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(permissions()).toBe(1);
+    });
+
+    it('keeps the first of two different answers', async () => {
+      const { decide, permissions, status } = ask();
+      await Promise.allSettled([decide('denied'), decide('approved')]);
+      expect(status()).toBe('denied');
+      expect(permissions()).toBe(0);
+    });
+
+    it.each([
+      ['the answer', 'BEFORE UPDATE ON authority_requests'],
+      ['the permission', 'BEFORE INSERT ON authority_grants'],
+    ])('still waits, and gives nothing, when %s cannot be saved', async (_name, moment) => {
+      const { decide, permissions, status } = ask();
+      ctx.raw.run(`CREATE TRIGGER full ${moment} BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+      await expect(decide('approved')).rejects.toThrow('disk full');
+      ctx.raw.run('DROP TRIGGER full');
+      expect(status()).toBe('pending');
+      expect(permissions()).toBe(0);
+    });
+
+    // Up to v3.6.0 a skill with such a wish could be installed, and its requests still wait.
+    it.each([
+      [
+        'a folder that leads out of itself',
+        'C:/Projects/Alpha/../..',
+        'path',
+        'This request asks for "C:/Projects/Alpha/../..", and ".." leads out of that folder',
+      ],
+      [
+        'a folder that says ".." with a space behind it',
+        'C:\\Projects\\Alpha\\.. ',
+        'path',
+        'This request asks for "C:\\Projects\\Alpha\\.. ", and ".." leads out of that folder',
+      ],
+      [
+        'a folder with a character that turns the letters around',
+        'C:/Projects/\u202Eahpla',
+        'path',
+        'This request asks for "C:/Projects/\\u{202e}ahpla", with characters that nobody sees',
+      ],
+      [
+        'a capability with a character that nobody sees',
+        'shell\u200B',
+        'capability',
+        'This request asks for "shell\\u{200b}", with characters that nobody sees',
+      ],
+      [
+        'a capability that reads like its opposite',
+        '\u{1F6AB} shell',
+        'capability',
+        'This request asks for "\u{1F6AB} shell", a name that can be misread',
+      ],
+      [
+        'a capability with a sign in front',
+        '!shell',
+        'capability',
+        'This request asks for "!shell", a name that can be misread',
+      ],
+    ] as const)('is not approved for %s, and can be denied', async (_name, wish, kind, problem) => {
+      const { decide, permissions, status } = ask(wish, kind);
+      await expect(decide('approved')).rejects.toThrow(
+        `[approvals] ${problem}. Deny it, or remove the skill in Settings, Extensions.`,
+      );
+      expect([status(), permissions()]).toEqual(['pending', 0]);
+      await decide('denied');
+      expect([status(), permissions()]).toEqual(['denied', 0]);
+    });
+
+    // A capability named "../not-a-folder" stood here too. A sign in front is refused now.
+    it.each([
+      ['C:/Projects/Alpha..Beta/..cache', 'path'],
+      ['C:/!Projects/\u{1F4C1} Alpha', 'path'],
+      ['not-a-folder:..', 'capability'],
+      ['*', 'capability'],
+    ] as const)('is approved for %s, which only looks a little like that', async (wish, kind) => {
+      const { decide, permissions } = ask(wish, kind);
+      await decide('approved');
+      expect(permissions()).toBe(1);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

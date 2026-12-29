@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,6 +16,7 @@ import {
   slashView,
   stepHistory,
   undoableTicketId,
+  withChoice,
 } from './command-logic.js';
 import { PaletteReadout, type ReadoutState } from './palette-readout.js';
 import { StepLog } from './step-log.js';
@@ -52,7 +54,11 @@ const SHOW_VIEW_LITERALS: readonly ActiveView[] = [
   'user-guide',
 ];
 
-const PARSE_DELAY_MS = 200;
+/**
+ * How long an answer has to be on the screen before Enter counts again. A fast model answers between
+ * the two presses of a double Enter, and the second one would run a reading nobody has seen.
+ */
+const TIME_TO_SEE_MS = 400;
 
 /** What a command did, told by a `Notice` once the palette has closed. */
 type Outcome = Pick<ComponentProps<typeof Notice>, 'message' | 'failed' | 'onUndo'>;
@@ -82,7 +88,8 @@ export function CommandPalette({ open, onOpenChange, companyId }: CommandPalette
         >
           <DialogTitle className="sr-only">Command palette</DialogTitle>
           <DialogDescription className="sr-only">
-            Type what you want done. The palette shows how it reads the command before it runs.
+            Type what you want done and press Enter. The palette shows how it reads the command, and
+            Enter again runs it.
           </DialogDescription>
           {/* Radix unmounts the content on close, so every opening starts clean. */}
           <PaletteSession
@@ -107,11 +114,17 @@ interface PaletteSessionProps {
 
 function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSessionProps) {
   const [text, setText] = useState('');
-  /** Kept with the text it answers: a result for older text must never run. */
-  const [parsed, setParsed] = useState<{ text: string; result: IpcParseResult } | null>(null);
+  const [reading, setReading] = useState(false);
+  /** Kept with what it answers: a reading of other text, or for another workspace, must never run. */
+  const [parsed, setParsed] = useState<{
+    text: string;
+    companyId: string;
+    result: IpcParseResult;
+  } | null>(null);
   const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
-  const [attempt, setAttempt] = useState(0);
   const [selectedOption, setSelectedOption] = useState(0);
+  /** The options picked for this text, until it changes. `unseen` are those the text does not show. */
+  const [choice, setChoice] = useState<{ ids: string[]; unseen: string[] } | null>(null);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [run, setRun] = useState<{ runId: string; threadId: string } | null>(null);
 
@@ -129,48 +142,62 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
   const setActiveView = useAppStore((s) => s.setActiveView);
   const openThread = useAppStore((s) => s.openThread);
 
-  // `mutate` keeps its identity between renders, so the parse effect can depend on it.
-  const { mutate: parse } = useCommandParse();
+  const { mutate: parse, reset: dropAnswer } = useCommandParse();
   const { mutate: execute, isPending: executing } = execution;
   const { data: history = [] } = useCommandHistory(companyId);
 
   const command = text.trim();
   const isSlash = command.startsWith('/');
-  const result = parsed?.text === command ? parsed.result : null;
+  const result = parsed?.text === command && parsed.companyId === companyId ? parsed.result : null;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is how Retry asks again
-  useEffect(() => {
+  /** When the reading or the error on the screen appeared. */
+  const answeredAt = useRef(Number.NEGATIVE_INFINITY);
+  useLayoutEffect(() => {
+    if (result || failure) answeredAt.current = performance.now();
+  }, [result, failure]);
+
+  /**
+   * Sends a command to the model to be read. Only Enter, Retry and a picked option come here:
+   * nothing is sent while someone types.
+   */
+  function read(words: string, chosenIds?: string[]) {
+    if (!companyId || words.length === 0) return;
     setFailure(null);
-    if (!companyId || command.length === 0 || isSlash) return;
-    let stale = false;
-    const timer = window.setTimeout(() => {
-      parse(
-        { text: command, companyId, currentView: activeView },
-        {
-          onSuccess: (next) => {
-            if (stale) return;
-            setParsed({ text: command, result: next });
-            setSelectedOption(0);
-          },
-          onError: (error) => {
-            if (stale) return;
-            setFailure({
-              title: 'Not understood',
-              message: errorMessage(error, 'The command could not be read.'),
-            });
-          },
+    setParsed(null);
+    setReading(true);
+    parse(
+      { text: words, companyId, currentView: activeView, chosenIds },
+      {
+        onSuccess: (next) => {
+          setParsed({ text: words, companyId, result: next });
+          setSelectedOption(0);
         },
-      );
-    }, PARSE_DELAY_MS);
-    return () => {
-      stale = true;
-      window.clearTimeout(timer);
-    };
-  }, [command, isSlash, companyId, activeView, parse, attempt]);
+        onError: (error) =>
+          setFailure({
+            title: 'Not understood',
+            message: errorMessage(error, 'The command could not be read.'),
+          }),
+        onSettled: () => setReading(false),
+      },
+    );
+  }
+
+  /**
+   * Every change of the text goes through here. What was read, chosen or failed belongs to the old
+   * text and ends with it, and so does an answer that is still on its way.
+   */
+  function edit(next: string, recalled: number | null = null) {
+    dropAnswer();
+    setReading(false);
+    setParsed(null);
+    setFailure(null);
+    setChoice(null);
+    setText(next);
+    setHistoryIndex(recalled);
+  }
 
   function replaceText(next: string) {
-    setText(next);
-    setHistoryIndex(null);
+    edit(next);
     inputRef.current?.focus();
   }
 
@@ -233,6 +260,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
           } else if (outcome.kind === 'needs_confirmation') {
             setParsed({
               text: command,
+              companyId,
               result: {
                 kind: 'needs_confirmation',
                 intent,
@@ -256,13 +284,27 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
     );
   }
 
-  /** Puts the choice back into the sentence, so `command.parse` stays the only reader of commands. */
-  function pickOption(option: string) {
+  /** Puts the choice into the command and has it read again. Nothing runs until Enter. */
+  function pickOption(index: number) {
     if (result?.kind !== 'needs_clarification') return;
-    const verb = result.pending.rawText.split(/\s+/)[0] ?? '';
-    replaceText(`${verb} ${option}`.trim());
+    const option = result.options?.[index];
+    if (option === undefined) return;
+    const id = result.optionIds?.[index];
+    const detail = result.optionDetails?.[index];
+    const next = withChoice(result, option);
+    const ids = [...(choice?.ids ?? []), ...(id === undefined ? [] : [id])];
+    replaceText(next);
+    setChoice({
+      ids,
+      unseen: [
+        ...(choice?.unseen ?? []),
+        ...(next === command || detail ? [detail ? `${option}, ${detail}` : option] : []),
+      ],
+    });
+    read(next, ids);
   }
 
+  /** What Enter does next: read the command, choose, move to Confirm, or run. */
   function submit() {
     if (isSlash) {
       const view = slashView(command);
@@ -270,15 +312,24 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       else fail('No such view', 'Type /show and the name of a view.');
       return;
     }
-    switch (result?.kind) {
+    // Nobody runs a reading they have not seen, so an Enter that comes before it counts for nothing.
+    if (reading) return;
+    if (result === null) {
+      read(command, choice?.ids);
+      return;
+    }
+    if (failure) {
+      // The run failed, not the reading. It comes back into view before it can run again.
+      setFailure(null);
+      return;
+    }
+    switch (result.kind) {
       case 'ready':
         runCommand(result.intent, result.entities, false);
         break;
-      case 'needs_clarification': {
-        const option = result.options?.[selectedOption];
-        if (option) pickOption(option);
+      case 'needs_clarification':
+        pickOption(selectedOption);
         break;
-      }
       case 'needs_confirmation':
         // Focus never moves here by itself: someone still typing would press Confirm by accident.
         confirmRef.current?.focus();
@@ -287,15 +338,20 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // Enter and the arrows belong to the keyboard while it composes a word, as for Japanese.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      submit();
+      const isUnseen =
+        (result || failure) && performance.now() - answeredAt.current < TIME_TO_SEE_MS;
+      // A key held down would read and run in one press.
+      if (!event.repeat && !isUnseen) submit();
       return;
     }
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 
     const options = result?.kind === 'needs_clarification' ? (result.options ?? []) : [];
-    if (historyIndex === null && options.length > 0) {
+    if (options.length > 0) {
       event.preventDefault();
       setSelectedOption((index) =>
         event.key === 'ArrowDown'
@@ -311,8 +367,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       event.key === 'ArrowUp' ? 'older' : 'newer',
       history.length,
     );
-    setHistoryIndex(next);
-    setText(next === null ? '' : (history[next]?.text ?? ''));
+    edit(next === null ? '' : (history[next]?.text ?? ''), next);
   }
 
   function readoutState(): ReadoutState {
@@ -320,7 +375,12 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       return {
         kind: 'failed',
         ...failure,
-        onRetry: isSlash ? undefined : () => setAttempt((count) => count + 1),
+        onRetry: isSlash
+          ? undefined
+          : () => {
+              inputRef.current?.focus();
+              submit();
+            },
       };
     }
     if (isSlash) {
@@ -337,7 +397,8 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
     if (command.length === 0) {
       return { kind: 'history', entries: history };
     }
-    return result ? { kind: 'parsed', result, selectedOption } : { kind: 'reading' };
+    if (reading) return { kind: 'reading' };
+    return result ? { kind: 'parsed', result, selectedOption } : { kind: 'typed' };
   }
 
   if (run) {
@@ -364,10 +425,7 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       <Input
         ref={inputRef}
         value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setHistoryIndex(null);
-        }}
+        onChange={(event) => edit(event.target.value)}
         onKeyDown={handleKeyDown}
         placeholder="Type a command, such as hire a senior backend engineer"
         aria-label="Command input"
@@ -377,6 +435,10 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
       />
 
       <Glass className="h-72 overflow-y-auto">
+        {/* Always here, so that a screen reader hears it when a choice leaves the text as it was. */}
+        <output className="block break-words px-4 text-body-sm [&:not(:empty)]:pt-3">
+          {choice && choice.unseen.length > 0 ? `Chosen: ${choice.unseen.join('; ')}` : null}
+        </output>
         <PaletteReadout
           state={readoutState()}
           onPickText={replaceText}
@@ -400,6 +462,10 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
                 size="sm"
                 variant={result.gateKind === 'write-side' ? 'default' : 'destructive'}
                 disabled={executing}
+                onKeyDown={(event) => {
+                  // The press that moved the focus here must not also confirm when it is held down.
+                  if (event.repeat) event.preventDefault();
+                }}
                 onClick={() => runCommand(parsedIntent(result), parsedEntities(result), true)}
               >
                 {executing ? 'Running…' : 'Confirm'}
@@ -410,8 +476,8 @@ function PaletteSession({ companyId, execution, onClose, onNotice }: PaletteSess
           <>
             <p className="text-caption text-muted-foreground">
               {historyIndex === null
-                ? 'Enter runs. Up and Down recall earlier commands. /show opens a view.'
-                : `Earlier command ${historyIndex + 1} of ${history.length}. Enter runs it again.`}
+                ? 'Enter reads it, Enter again runs it. Up and Down recall earlier commands. /show opens a view.'
+                : `Earlier command ${historyIndex + 1} of ${history.length}. Enter reads it, Enter again runs it.`}
             </p>
             <DialogClose asChild>
               <Button size="xs" variant="ghost">

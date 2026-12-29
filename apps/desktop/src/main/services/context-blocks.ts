@@ -40,6 +40,11 @@ export function shouldIncludeTurn(row: MessageRow): boolean {
   return true;
 }
 
+/** The first `length` characters, without half of a character at the end. */
+export function cutText(text: string, length: number): string {
+  return text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /**
  * The conversation with the message that a turn answers at the end, which is
  * where a model looks for its task. Others may have written since it was asked.
@@ -91,6 +96,7 @@ export function formatRosterBlock(employees: EmployeeRow[]): string {
 export function formatTicketBlock(
   ticket: TicketRow,
   employeesRepo?: ContextAssemblerEmployeesRepo,
+  files?: string,
 ): string {
   const lines = [
     `Title: ${ticket.title}`,
@@ -106,6 +112,8 @@ export function formatTicketBlock(
     lines.push('Description:');
     lines.push(ticket.description.trim());
   }
+  // Last, because a small budget cuts from the end.
+  if (files) lines.push(files);
   return lines.join('\n');
 }
 

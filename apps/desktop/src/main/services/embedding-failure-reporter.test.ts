@@ -2,7 +2,7 @@ import { createEmbedText } from '@team-x/provider-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createEmbeddingFailureReporter } from './embedding-failure-reporter.js';
-import { PrivacyTierViolationError } from './provider-factory.js';
+import { PrivacyTierViolationError } from './privacy-guard.js';
 
 const privacyRefusal = new PrivacyTierViolationError({
   provider: { id: 'openai', name: 'OpenAI', privacyTier: 'proprietary-cloud' },
@@ -35,6 +35,7 @@ describe('createEmbeddingFailureReporter', () => {
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls[0]?.[0]).toMatch(/Embedding provider "OpenAI/);
     expect(warn.mock.calls[0]?.[0]).toMatch(/without semantic search/);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/Rebuild, in Settings, Providers, under Search index,/);
   });
 
   it('accepts an unreachable provider, and reports again when the reason changes', async () => {

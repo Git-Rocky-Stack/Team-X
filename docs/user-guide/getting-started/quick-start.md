@@ -26,8 +26,8 @@ Team-X is your AI-powered workforce desktop application. Hire AI employees with 
 1. Visit [github.com/Git-Rocky-Stack/Team-X/releases](https://github.com/Git-Rocky-Stack/Team-X/releases)
 2. Select your operating system:
    - **Windows 10/11:** Download `Team-X-<version>-Setup-x64.exe`
-   - **macOS 11+ (Intel):** Download `Team-X-<version>-x64.dmg`
-   - **macOS 11+ (Apple Silicon):** Download `Team-X-<version>-arm64.dmg`
+   - **macOS 13+ (Intel):** Download `Team-X-<version>-x64.dmg`
+   - **macOS 13+ (Apple Silicon):** Download `Team-X-<version>-arm64.dmg`
    - **Linux:** Download `Team-X-<version>-x86_64.AppImage` (or `Team-X-<version>-amd64.deb`)
 
 ### Install
@@ -42,8 +42,10 @@ Double-click Team-X-<version>-Setup-x64.exe
 ```
 Double-click Team-X-<version>-x64.dmg (Intel) or Team-X-<version>-arm64.dmg (Apple Silicon)
 → Drag Team-X to Applications folder
-→ Open Launchpad → Click Team-X
+→ Open the Applications folder → Double-click Team-X
 ```
+
+> **macOS stops the first start**, because Team-X has no Apple certificate yet. Do not move it to the Trash. [macOS does not open Team-X](../troubleshooting.md#macos-does-not-open-team-x) has the steps, also for "Team-X" is damaged.
 
 **Linux (AppImage):**
 ```
@@ -109,6 +111,10 @@ Employees are AI agents with curated roles. Each employee has specialized skills
 
 Alex appears in the Team rail. An idle employee has no lamp; one who is busy shows a blue **Working** lamp. Click the name to open a chat.
 
+### Decide What Employees May Do
+
+A new workspace starts on the **Safe** permission level: employees may read Documents, but not write files or run commands. Alex can still answer with the code in the ticket. To get files, and tests that were really run, choose **Standard** in **Settings → Extensions → Extension permissions** first.
+
 ---
 
 ## Step 4: Create Your First Ticket (3 minutes)
@@ -151,7 +157,7 @@ There is nothing to start. An assigned employee begins work as soon as the ticke
 
 ### Review the Work
 
-1. Read the answer in the ticket. Files Alex created are in **Files** and in **Autonomy → Artifacts**
+1. Read the answer in the ticket. On **Standard**, files Alex created are in **Files** and in **Autonomy → Artifacts**
 2. To ask for changes, write in **Add a comment** and press `Ctrl+Enter` / `Cmd+Enter`
 3. When you are happy, change **Status** to **Done**
 
@@ -216,7 +222,7 @@ Try multi-step tasks:
 
 ### 3. Use the Command Palette
 
-Press `Ctrl+K` / `Cmd+K` and type natural language commands:
+Press `Ctrl+K` / `Cmd+K` and type a command in plain words. `Enter` has it read, and `Enter` again runs it:
 
 ```
 "Create a ticket for fixing the login bug"

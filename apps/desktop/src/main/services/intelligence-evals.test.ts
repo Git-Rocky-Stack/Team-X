@@ -544,7 +544,7 @@ describe('intelligence eval harness - execution fixtures', () => {
       kind: 'needs_confirmation',
       gateKind: 'write-side',
       summary:
-        'This request may create tickets, delegate tasks, or modify project state. The agentic loop will run write-side tools to fulfill: "Decompose the frontend redesign into tickets."',
+        'This request may ask for new tickets and work for the team, which you approve in Autonomy, or reopen a finished ticket. The task: "Decompose the frontend redesign into tickets."',
     });
     expect(handlers.agenticLoopStart).not.toHaveBeenCalled();
   });

@@ -9,7 +9,7 @@ This guide walks you through installing Team-X and having your first conversatio
 Download the installer for your platform from the Team-X releases page:
 
 - **Windows**: Run the `.exe` installer (NSIS). Follow the prompts.
-- **macOS**: Open the `.dmg` and drag Team-X to Applications.
+- **macOS**: Open the `.dmg` and drag Team-X to Applications. macOS stops the first start: see [macOS does not open Team-X](./troubleshooting.md#macos-does-not-open-team-x).
 - **Linux**: Run the `.AppImage` directly, or install the `.deb` package.
 
 ### From Source
@@ -49,9 +49,9 @@ Team-X is designed to work fully offline with local models. The recommended setu
    ```bash
    ollama pull llama3.1:8b
    ```
-4. In Team-X, open **Settings > Providers** and switch Ollama **on**
+4. In Team-X, open **Settings > Providers** and check that **Ollama (Local)** is switched **on**
 
-Team-X auto-detects Ollama at `http://127.0.0.1:11434`.
+Team-X adds that provider at `http://localhost:11434` on first launch, already switched on. It does not search for Ollama: press **Test connection** to see whether it answers.
 
 ## Your First Conversation
 
@@ -85,7 +85,7 @@ From left to right:
 - **Today**: today's spend; click it to open Telemetry (hidden in narrow windows)
 - **Command**: opens the command palette
 - **Copilot**: opens the Copilot drawer
-- **Queue**: messages and tickets waiting for you, with a count of what is new
+- **Queue**: messages, tickets and reminders of the workspace that is open, with a count of what is new
 - **Light**: switches the finish
 
 ### Left Rail
@@ -130,7 +130,9 @@ The Dashboard has 5 views, one per tab:
 
 ## Your First Generated File
 
-Once providers are configured and an employee has execution tools enabled, you can ask that employee to create a concrete file deliverable from chat or a ticket. Team-X supports:
+A new workspace starts on the **Safe** permission level, where employees write no files. First choose **Standard** in **Settings → Extensions → Extension permissions**.
+
+Once a provider is set up too, you can ask an employee to create a concrete file deliverable from chat or a ticket. Team-X supports:
 
 - Text deliverables: `.txt`, `.md`, `.csv`, `.json`, `.html`
 - Office deliverables: `.docx`, `.xlsx`, `.pptx`

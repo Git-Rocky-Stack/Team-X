@@ -39,7 +39,7 @@ function BindingRow({
         <option value="">Workspace default</option>
         {profiles.map((profile) => (
           <option key={profile.id} value={profile.id}>
-            {profile.name}
+            {profile.enabled ? profile.name : `${profile.name} (off)`}
           </option>
         ))}
       </NativeSelect>

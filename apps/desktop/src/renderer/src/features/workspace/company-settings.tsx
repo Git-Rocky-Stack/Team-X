@@ -24,11 +24,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet.js';
-import { useProviders } from '@/hooks/use-providers.js';
+import { useProviderOptions } from '@/features/settings/use-provider-options.js';
 import { changeCachedCompany } from '@/hooks/use-update-company.js';
 import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
 import { useAppStore } from '@/store/app-store.js';
+
+const APP_DEFAULT = { value: '', label: 'Use the app default' };
 
 interface CompanySettingsProps {
   open: boolean;
@@ -66,7 +68,7 @@ export function CompanySettings({ open, onOpenChange, company }: CompanySettings
 
 function GeneralForm({ company }: { company: Company }) {
   const queryClient = useQueryClient();
-  const { data: providers = [] } = useProviders();
+  const providerOptions = useProviderOptions(company.settings.defaultProviderId ?? '', APP_DEFAULT);
   const update = useMutation({
     mutationFn: (req: CompaniesUpdateRequest) => ipc.companies.update(req),
   });
@@ -144,7 +146,7 @@ function GeneralForm({ company }: { company: Company }) {
       <Field
         label="Default provider"
         htmlFor="company-settings-provider"
-        hint="Runs everyone who has no provider in their own profile."
+        hint="Runs everyone who has no provider in their own profile. If it cannot be used, their work stops and says why."
       >
         <NativeSelect
           id="company-settings-provider"
@@ -152,10 +154,9 @@ function GeneralForm({ company }: { company: Company }) {
           onChange={(event) => edit(setProviderId)(event.target.value)}
           data-company-settings-field="defaultProviderId"
         >
-          <option value="">Use the app default</option>
-          {providers.map((provider) => (
-            <option key={provider.id} value={provider.id}>
-              {provider.name}, {provider.kind}
+          {providerOptions.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </NativeSelect>

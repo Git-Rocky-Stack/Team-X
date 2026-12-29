@@ -8,8 +8,8 @@ import type { RuntimeProfile } from '@team-x/shared-types';
 
 import type { EmployeeRow } from '../db/repos/employees.js';
 import type { TicketCheckoutsRepo } from '../db/repos/ticket-checkouts.js';
+import { isStop } from '../orchestrator/turn-abort.js';
 
-import { MayStillRunError } from './kill-process-tree.js';
 import type {
   RuntimeAuditContext,
   RuntimeAuditNormalizer,
@@ -30,7 +30,8 @@ interface ActiveRuntimeLifecycle {
   heartbeat(input: { message: string; usage?: StreamUsage }): Promise<void>;
   recordOutput(input: { text: string; usage: StreamUsage }): void;
   complete(input: { usage: StreamUsage }): Promise<void>;
-  fail(input: { error: unknown }): void;
+  /** `signal` is the one the runtime worked under: only it says that someone stopped it. */
+  fail(input: { error: unknown; signal: AbortSignal | undefined }): void;
 }
 
 export interface RuntimeBudgetAdmissionGate {
@@ -53,14 +54,6 @@ export interface RuntimeBudgetAdmissionGate {
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return String(error);
-}
-
-function isAbortLike(error: unknown): boolean {
-  if (error instanceof MayStillRunError) return isAbortLike(error.cause);
-  if (error instanceof DOMException) return error.name === 'AbortError';
-  if (error instanceof Error)
-    return error.name === 'AbortError' || /aborted|canceled/i.test(error.message);
-  return false;
 }
 
 function usageDeltaJson(usage: StreamUsage | undefined): string {
@@ -331,14 +324,17 @@ export function startRuntimeLifecycle(args: {
         });
       }
     },
-    fail(input) {
+    fail({ error, signal }) {
       if (terminal) return;
-      const message = errorMessage(input.error);
+      const message = errorMessage(error);
+      // Time that ran out ends a runtime too, and that is a failure.
+      const wasStopped = signal?.aborted === true && isStop(signal.reason);
+      const status = wasStopped ? 'ended' : 'failed';
       const timestamp = args.deps.now();
       if (service && session) {
         service.heartbeat({
           sessionId: session.id,
-          status: isAbortLike(input.error) ? 'ended' : 'failed',
+          status,
           currentRunId,
           currentTicketId,
           leaseExpiresAt: null,
@@ -349,7 +345,7 @@ export function startRuntimeLifecycle(args: {
       runtimeAudit?.emit({
         ...auditContext(),
         type: 'runtime.execution.failed',
-        status: isAbortLike(input.error) ? 'ended' : 'failed',
+        status,
         message,
       });
       if (checkoutId && checkoutsRepo && !checkoutReleased) {
@@ -363,8 +359,8 @@ export function startRuntimeLifecycle(args: {
       }
       if (service && session) {
         service.end(session.id, {
-          status: isAbortLike(input.error) ? 'ended' : 'failed',
-          failureReason: isAbortLike(input.error) ? null : message,
+          status,
+          failureReason: wasStopped ? null : message,
           now: timestamp,
         });
       }

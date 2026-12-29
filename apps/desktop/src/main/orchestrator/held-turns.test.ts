@@ -4,6 +4,7 @@ import type { ProviderStreamFn } from '@team-x/provider-router';
 import type { WorkFailedPayload, WorkQueuedPayload } from '@team-x/shared-types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { recordEmployeeErrors } from '../boot/employee-errors.js';
 import { createCompaniesRepo } from '../db/repos/companies.js';
 import { createEmployeesRepo } from '../db/repos/employees.js';
 import { createEventsRepo } from '../db/repos/events.js';
@@ -61,6 +62,7 @@ describe('turns that cannot run now', () => {
       name: 'Iris',
       title: 'CEO',
     });
+    recordEmployeeErrors({ bus, employeesRepo });
   });
 
   afterEach(() => ctx.close());
@@ -98,6 +100,9 @@ describe('turns that cannot run now', () => {
     );
     return { threadId, userMessageId, outcome };
   }
+
+  /** What the Team list shows once nobody is at work: only a real failure is red. */
+  const storedStatus = () => employeesRepo.getById(employeeId)?.status;
 
   const payloadsOf = <T>(type: string) =>
     bus
@@ -181,6 +186,66 @@ describe('turns that cannot run now', () => {
     expect(payloadsOf<WorkFailedPayload>('work.failed').map((payload) => payload.error)).toEqual([
       'Budget cap reached.',
     ]);
+    expect(storedStatus()).toBe('idle');
+  });
+
+  it('reports a turn in a meeting that is refused by a budget, a pause or an archive, but blames nobody', async () => {
+    const approvalItem = { id: 'approval-1', status: 'pending' };
+    const orchestrator = build({
+      budgetGovernance: {
+        assertExecutionAllowed: async () =>
+          ({ allowed: false, policy: null, reason: 'Needs approval.', approvalItem }) as never,
+        recordRunSpend: async () => undefined,
+      },
+    });
+    const speak = () => {
+      const threadId = threadsRepo.create({ companyId, kind: 'meeting', createdBy: employeeId });
+      return orchestrator
+        .runMeetingTurn({ threadId, employeeId, messageId: 'agenda', prompt: 'Speak.' })
+        .catch((err: Error) => err.message);
+    };
+    expect(await speak()).toBe('Needs approval.');
+    await orchestrator.pauseCompany(companyId, 'person');
+    expect(await speak()).toMatch(/paused/i);
+    companiesRepo.archive(companyId);
+    expect(await speak()).toBe('This workspace is archived.');
+
+    expect(payloadsOf('work.failed')).toHaveLength(3);
+    expect(storedStatus()).toBe('idle');
+  });
+
+  it('leaves somebody who only waits for an approval as they are', async () => {
+    const approvalItem = { id: 'approval-1', status: 'pending' };
+    const orchestrator = build({
+      budgetGovernance: {
+        assertExecutionAllowed: async () =>
+          ({ allowed: false, policy: null, reason: 'Needs approval.', approvalItem }) as never,
+        recordRunSpend: async () => undefined,
+      },
+    });
+    ask(orchestrator);
+    await nextCycle();
+    await nextCycle();
+    expect(payloadsOf<WorkQueuedPayload>('work.queued')).toMatchObject([
+      { employeeId, holdReason: 'budget-approval' },
+    ]);
+    expect(storedStatus()).toBe('idle');
+  });
+
+  it('shows the error of a provider that cannot be used, until the next turn starts', async () => {
+    let key: string | null = null;
+    const orchestrator = build({
+      resolveProvider: async () => {
+        if (!key) throw new Error('OpenAI has no key.');
+        return { providerName: 'p', model: 'm', stream: reply };
+      },
+    });
+    expect(await ask(orchestrator).outcome).toBe('OpenAI has no key.');
+    expect(storedStatus()).toBe('error');
+
+    key = 'sk-test';
+    expect(await ask(orchestrator).outcome).toBe('answered');
+    expect(storedStatus()).toBe('idle');
   });
 
   it('reports a turn that fails before its run starts', async () => {
@@ -193,6 +258,7 @@ describe('turns that cannot run now', () => {
     expect(payloadsOf<WorkFailedPayload>('work.failed').map((payload) => payload.error)).toEqual([
       'The role file is damaged.',
     ]);
+    expect(storedStatus()).toBe('error');
   });
 
   it('refuses only the turn whose provider failed when another one is stopped meanwhile', async () => {
@@ -278,8 +344,10 @@ describe('turns that cannot run now', () => {
         employeeId,
         messageId: userMessageId,
         error: 'Not answered, because the workspace was archived. Send it again to get an answer.',
+        heldBack: true,
       },
     ]);
+    expect(storedStatus()).toBe('idle');
   });
 
   it('ends a long answer when the app closes', async () => {
@@ -294,5 +362,6 @@ describe('turns that cannot run now', () => {
 
     expect(await outcome).toMatch(/app closed/);
     expect(runsRepo.listByEmployee(employeeId)[0]?.status).toBe('cancelled');
+    expect(storedStatus()).toBe('idle');
   });
 });

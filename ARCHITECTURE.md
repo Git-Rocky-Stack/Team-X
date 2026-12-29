@@ -334,7 +334,7 @@ Team-X can launch external agent runtimes (Bash, HTTP, Codex, Cursor):
 ### UI
 - **TanStack Query**: Cached data, background refetch
 - **Virtual scrolling**: For long lists (tickets, events)
-- **Debouncing**: Command palette, insight deduplication
+- **Debouncing**: Insight deduplication (the command palette sends only on Enter)
 
 ## Testing Strategy
 

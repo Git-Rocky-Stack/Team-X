@@ -55,17 +55,14 @@ export function createRagIndexer(deps: RagIndexerDeps): RagIndexer {
   const logger = deps.logger ?? { error: (m, e) => console.error('[rag-indexer]', m, e) };
 
   const handle = (event: DashboardEvent): void => {
-    if (!deps.isEnabled()) return;
-
     void (async () => {
       try {
+        // Also while Retrieval is off: what is deleted must not be found when it is on again.
+        const deletedId = readDeletedId(event);
+        if (deletedId) deps.service.deleteBySource(deletedId);
+        if (!deps.isEnabled()) return;
         const job = toIndexJob(event, deps);
-        if (!job) return;
-        if (job.kind === 'delete') {
-          deps.service.deleteBySource(job.sourceId);
-          return;
-        }
-        await deps.service.indexSource(job);
+        if (job) await deps.service.indexSource(job);
       } catch (err) {
         logger.error('indexSource failed', err);
       }
@@ -87,21 +84,25 @@ export function createRagIndexer(deps: RagIndexerDeps): RagIndexer {
 }
 
 interface IndexJob {
-  kind: 'upsert';
   companyId: string;
   sourceType: EmbeddingSourceType;
   sourceId: string;
   content: string;
 }
 
-interface DeleteJob {
-  kind: 'delete';
-  sourceId: string;
+/** Which part of the payload names what was deleted. */
+const DELETED_ID: Partial<Record<DashboardEvent['type'], string>> = {
+  'goal.deleted': 'goalId',
+  'project.deleted': 'projectId',
+  'vault.file_deleted': 'fileId',
+};
+
+function readDeletedId(event: DashboardEvent): string | undefined {
+  const key = DELETED_ID[event.type];
+  return key && (event.payload as Record<string, string | undefined> | null)?.[key];
 }
 
-type RagJob = IndexJob | DeleteJob;
-
-function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null {
+function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): IndexJob | null {
   if (event.type === 'work.completed') {
     const payload = event.payload as { messageId?: string; threadId?: string } | null;
     if (!payload?.messageId || !payload.threadId) return null;
@@ -110,7 +111,6 @@ function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null 
     const companyId = event.companyId ?? deps.getCompanyIdForThread(payload.threadId);
     if (!companyId) return null;
     return {
-      kind: 'upsert',
       companyId,
       sourceType: 'message',
       sourceId: msg.id,
@@ -124,7 +124,6 @@ function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null 
     const minutes = deps.getMeetingMinutes(payload.meetingId);
     if (!minutes || !minutes.minutesText.trim()) return null;
     return {
-      kind: 'upsert',
       companyId: event.companyId,
       sourceType: 'meeting_minutes',
       sourceId: minutes.id,
@@ -147,7 +146,6 @@ function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null 
     const content = formatTicketEmbeddingContent(ticket);
     if (!content.trim()) return null;
     return {
-      kind: 'upsert',
       companyId: event.companyId,
       sourceType: 'ticket',
       sourceId: ticket.id,
@@ -163,17 +161,11 @@ function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null 
     const content = formatGoalEmbeddingContent(goal);
     if (!content.trim()) return null;
     return {
-      kind: 'upsert',
       companyId: event.companyId,
       sourceType: 'goal',
       sourceId: goal.id,
       content,
     };
-  }
-
-  if (event.type === 'goal.deleted') {
-    const payload = event.payload as { goalId?: string } | null;
-    return payload?.goalId ? { kind: 'delete', sourceId: payload.goalId } : null;
   }
 
   if ((event.type === 'project.created' || event.type === 'project.updated') && deps.getProject) {
@@ -184,17 +176,11 @@ function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null 
     const content = formatProjectEmbeddingContent(project);
     if (!content.trim()) return null;
     return {
-      kind: 'upsert',
       companyId: event.companyId,
       sourceType: 'project',
       sourceId: project.id,
       content,
     };
-  }
-
-  if (event.type === 'project.deleted') {
-    const payload = event.payload as { projectId?: string } | null;
-    return payload?.projectId ? { kind: 'delete', sourceId: payload.projectId } : null;
   }
 
   if (event.type === 'vault.file_created' && deps.getVaultFile) {
@@ -205,17 +191,11 @@ function toIndexJob(event: DashboardEvent, deps: RagIndexerDeps): RagJob | null 
     const content = formatVaultFileEmbeddingContent(file);
     if (!content.trim()) return null;
     return {
-      kind: 'upsert',
       companyId: event.companyId,
       sourceType: 'vault_file',
       sourceId: file.id,
       content,
     };
-  }
-
-  if (event.type === 'vault.file_deleted') {
-    const payload = event.payload as { fileId?: string } | null;
-    return payload?.fileId ? { kind: 'delete', sourceId: payload.fileId } : null;
   }
 
   return null;

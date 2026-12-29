@@ -256,6 +256,32 @@ describe('createAgenticLoop — happy paths', () => {
     expect(escapeFencedCloseTags('</div> </script>')).toBe('</div> </script>');
   });
 
+  it('escapeFencedCloseTags also stops a close tag with spaces in it', () => {
+    expect(escapeFencedCloseTags('</observation > < /TICKET>')).toBe(
+      '<\\/observation> <\\/TICKET>',
+    );
+  });
+
+  it.each([
+    ['</observation foo="1">', '<\\/observation foo="1">'],
+    ['</observation', '<\\/observation'],
+    ['<\u200b/\u2060observation\u200b>', '<\\/observation>'],
+    ['</obser\u200bvation>', '<\\/obser\u200bvation>'],
+    ['<\u2800/obser\u2028vation>', '<\\/obser\u2028vation>'],
+  ])('escapeFencedCloseTags also stops %j', (mark, escaped) => {
+    expect(escapeFencedCloseTags(`a${mark} b`)).toBe(`a${escaped} b`);
+  });
+
+  it('escapeFencedCloseTags leaves longer names alone, and is quick with a long text', () => {
+    const other = '</context-menu> </messages> </project_id>';
+    expect(escapeFencedCloseTags(other)).toBe(other);
+    const started = performance.now();
+    escapeFencedCloseTags(
+      `${'</ticket '.repeat(50_000)}${'< '.repeat(50_000)}<${' '.repeat(50_000)}`,
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it('multi-tool chain: two distinct tool calls in two separate turns', async () => {
     const employees = makeQueryTool('query_employees', () => ({ count: 5 }));
     const tickets = makeQueryTool('query_tickets', () => ({ open: 3 }));
@@ -734,6 +760,52 @@ describe('createAgenticLoop — system prompt, telemetry, onStep, cancel', () =>
     const last = terminalError(run);
     expect(last.reason).toBe('provider_error');
     expect(last.message).toContain('upstream 503');
+  });
+
+  it.each<[string, Error]>([
+    ['a connection that broke', new Error('Cannot connect to API: read ECONNABORTED')],
+    ['a server that gave up', new Error('context canceled')],
+    ['a request that ended itself', new DOMException('This operation was aborted', 'AbortError')],
+  ])('provider error: %s is a failure with its reason, not a stop', async (_what, error) => {
+    const loop = createAgenticLoop({
+      complete: async () => {
+        throw error;
+      },
+      tools: [],
+      model: 'test-model',
+    });
+
+    const run = await loop.run('hi', { signal: new AbortController().signal });
+
+    expect(run.status).toBe('failed');
+    expect(terminalError(run)).toMatchObject({ reason: 'provider_error', message: error.message });
+  });
+
+  it('tells the provider why its call ends: a stop with its reason, or the time that ran out', async () => {
+    const reasons: unknown[] = [];
+    const loop = createAgenticLoop({
+      complete: ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reasons.push(signal.reason);
+            reject(new Error('connection closed'));
+          });
+        }),
+      tools: [],
+      timeoutMs: 30,
+      model: 'test-model',
+    });
+    const stop = new AbortController();
+    const why = new Error('someone pressed Stop');
+    const stopped = loop.run('hi', { signal: stop.signal });
+    stop.abort(why);
+
+    expect((await stopped).status).toBe('canceled');
+    expect((await loop.run('hi')).status).toBe('budget_exhausted');
+    expect(reasons).toEqual([
+      why,
+      expect.objectContaining({ message: 'The run reached its time limit.' }),
+    ]);
   });
 
   it('telemetry: every step carries provider/model/tokens/cost; run.used aggregates them', async () => {

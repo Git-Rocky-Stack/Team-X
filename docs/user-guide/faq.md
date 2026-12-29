@@ -30,7 +30,7 @@ Team-X is a desktop application that provides an AI-powered workforce. You hire 
 **System Requirements:**
 
 - **Windows:** Windows 10/11 (64-bit)
-- **macOS:** macOS 11+ (Big Sur or later)
+- **macOS:** macOS 13+ (Ventura or later)
 - **Linux:** Ubuntu 20.04+, Debian 11+, or comparable distributions
 - **RAM:** 8GB minimum, 16GB recommended
 - **Disk Space:** 500MB for application, additional space for workspace data
@@ -90,7 +90,7 @@ Token counts dominate cost more than the choice of model: a 200-message thread o
 
 Team-X has **budget governance** built in:
 
-1. **Monthly budget caps**: Autonomy → Budgets → **Create Budget**. A cap can apply to the company, an employee, a runtime, or a routine.
+1. **Monthly budget caps**: Autonomy → Budgets → **Create Budget**. A cap can apply to the company, an employee, a runtime, or a routine. Work without a known price is not counted, so it cannot reach the cap; the budget then says **Cannot count all**.
 2. **Warnings and approvals**: Each budget can warn you at a percentage of the cap and ask for approval above an amount.
 3. **Confirmation on write-side runs**: Task Planner decompositions and role promotions ask you to confirm in the Command Palette first.
 4. **Provider/model selection**: Filter agents by privacy tier (Local / Open-Source Cloud / Proprietary Cloud) to keep cost classes consistent.
@@ -121,13 +121,13 @@ Team-X is local-first. There is no Team-X server and no Team-X staff with access
 - **Privacy-tier filtering:** the provider router lets you restrict which provider tiers (Local, Open-Source Cloud, Proprietary Cloud) your agents may use, so sensitive work can be pinned to local models.
 - **Append-only audit log:** every action is recorded in a local, filterable audit log you can review and export.
 
-What leaves your machine is exactly what you send to whichever LLM provider you configure, governed by that provider's own data policy. Run local Ollama models to keep everything on-device.
+What leaves your machine is what your employees and the other AI features send to the LLM providers and runtimes you configure, governed by their own data policies. For a ticket that includes [the text of files attached to it](./using-the-vault.md#what-employees-get-of-them). Run local Ollama models to keep everything on-device.
 
 ### Where is my data stored?
 
 - **On your device:** workspace data, tickets, configurations, and deliverables are stored locally, metadata in a SQLite database and files as blobs in a filesystem vault.
 - **Backups are local archives:** the built-in backup copies the database and the vault files into a dated folder on this machine. Team-X hosts no remote backup and syncs nothing to any server, because there is no Team-X server to sync to.
-- **LLM providers:** only the conversation context needed for a given turn is sent to whichever provider you have configured. Team-X itself stores nothing off your machine.
+- **LLM providers:** only the conversation context needed for a given turn is sent to whichever provider you have configured. Once **Retrieval** is set up, all messages, meeting minutes, tickets, goals, projects and files, with their names and text, also go to its embedding provider. Team-X itself stores nothing off your machine.
 
 ### Can I use Team-X offline?
 
@@ -189,7 +189,7 @@ Yes, at two levels:
 
 ### Can the CEO run shell commands?
 
-Yes, unless you turn it off. The CEO has the shell and git with no permission level chosen, and on **Standard** and **Advanced**. On **Safe** nobody has them.
+Not in a new workspace. It starts on the **Safe** permission level, where nobody has the shell or git. On **Standard** and **Advanced** the CEO has both, and also in an older workspace with no level chosen.
 
 To take them away, open **Settings → Extensions → Extension permissions** and turn off **CEO may run shell commands**. It applies to this workspace, from the CEO's next turn, and no other permission brings the shell back until you turn it on again. Everyone else keeps what they have.
 
@@ -212,7 +212,7 @@ Yes! Employees can:
 
 1. **Approval workflows:** Write-side operations require your confirmation
 2. **Audit trail:** Review all actions in Audit Trail
-3. **Version control:** Employees work with git, so mistakes are revertible
+3. **Version control:** On **Standard** and **Advanced** employees can work with git, so mistakes are revertible
 4. **Corrective feedback:** Tell employees what went wrong, they learn
 
 **If something breaks:**
@@ -266,19 +266,19 @@ The Task Planner is an AI-powered tool that **decomposes large projects into tic
 You: "Build a React dashboard with user authentication"
 
 Task Planner proposes, and each ticket is created when you approve it:
-├── #1: Design dashboard mockups (Designer)
-├── #2: Set up React project (Full Stack Engineer)
-├── #3: Implement authentication (Backend Engineer)
-├── #4: Build dashboard components (Frontend Developer)
-├── #5: Write tests (QA Engineer)
-└── #6: Deploy to production (DevOps Engineer)
+├── Design dashboard mockups (Designer)
+├── Set up React project (Full Stack Engineer)
+├── Implement authentication (Backend Engineer)
+├── Build dashboard components (Frontend Developer)
+├── Write tests (QA Engineer)
+└── Deploy to production (DevOps Engineer)
 ```
 
 ### Can I cancel a running agent?
 
 Yes, in two places:
 
-- **A command palette run:** Click **Stop** in the palette
+- **A command palette run or a question to the Copilot:** Click **Stop** in the palette, or in the Copilot's conversation in Chat
 - **An employee's reply:** Click **Stop** in the chat with that employee. The next message you sent then gets its turn. When nothing is being written, **Stop** gives up the messages that wait. They stay in the chat, and are not sent along with your next message
 
 **Partial work is preserved:** Artifacts created before cancellation remain.
@@ -289,11 +289,11 @@ Yes, in two places:
 
 ### What providers does Team-X support?
 
-Nine, spanning all three privacy tiers. The tier shown is each provider's default; you can change it per provider in Settings.
+Nine, spanning all three privacy tiers. The tier shown is each provider's default. You can choose another one when you add a provider, but only Ollama and OpenAI-compatible ones can be Local.
 
 | Provider | Default privacy tier | Notes |
 |----------|----------------------|-------|
-| **Ollama** | Local | On-device models; no bill, nothing leaves your machine |
+| **Ollama** | Local | On-device models: no bill, nothing leaves your machine. [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models) run on its servers |
 | **Anthropic** | Proprietary Cloud | Frontier reasoning and code |
 | **OpenAI** | Proprietary Cloud | Balanced speed and quality |
 | **Google Gemini** | Proprietary Cloud | Gemini model family |
@@ -314,7 +314,7 @@ You pick the specific model per employee inside each provider; Team-X does not p
 | Complex architecture, code review | A frontier proprietary-cloud model (Anthropic, OpenAI, or Google top tier) | Strongest reasoning |
 | Standard development tasks | A balanced mid-tier cloud model | Good quality-to-cost ratio |
 | Simple, high-volume tasks | A fast, efficient cloud model, or a local Ollama model | Low latency and low cost |
-| Sensitive data | Ollama local | Nothing leaves your device |
+| Sensitive data | A model that Ollama runs on your computer | Nothing leaves your device |
 | Cost-sensitive projects | Ollama local | No provider bill at all |
 
 The privacy tier matters as much as the model: pin sensitive work to Local, and let routine or public work reach Open-Source or Proprietary Cloud as your budget allows.
@@ -333,11 +333,11 @@ Team-X does not silently fail over between providers mid-run. If the provider a 
 
 To stay resilient, keep more than one provider configured:
 
-1. When Team-X dispatches autonomous work, its provider router picks among your **enabled** providers by policy order and privacy tier.
-2. If the chosen provider is down, the run reports the error rather than continuing on a different one.
-3. Retry the run, or switch that employee to another configured provider, and it proceeds normally.
+1. An employee uses the provider in their profile, or else the **Default provider** of the workspace.
+2. If that provider is down, switched off, or without a key, the run stops and says so rather than continuing on a different one. See [When a provider you chose cannot be used](./configuring-providers.md#when-a-provider-you-chose-cannot-be-used).
+3. Retry the run, or switch that employee to another provider, and it proceeds normally.
 
-Configure and enable your providers in **Settings > Providers**; a local Ollama provider makes a good always-available backstop.
+Set up and switch on your providers in **Settings > Providers**. With a local Ollama among them you always have one to switch to.
 
 ---
 
@@ -406,14 +406,11 @@ The defaults are produced by `membershipCapabilitiesForRole()` in `operator-acce
 
 **Troubleshooting steps:**
 
-1. **Check system requirements:** Windows 10+, macOS 11+, or supported Linux
+1. **Check system requirements:** Windows 10+, macOS 13+, or supported Linux
 2. **Restart the application:** Close and reopen Team-X
 3. **Reinstall:** Download the latest installer from the [releases page](https://github.com/Git-Rocky-Stack/Team-X/releases)
 
-**Still not working?** Contact support with logs:
-- Windows: `%APPDATA%/Team-X/logs`
-- macOS: `~/Library/Application Support/Team-X/logs`
-- Linux: `~/.config/Team-X/logs`
+**Still not working?** Open an issue at [github.com/Git-Rocky-Stack/Team-X/issues](https://github.com/Git-Rocky-Stack/Team-X/issues) with your operating system, the Team-X version, what you did, and any error text you see. Team-X does not write a log file.
 
 ### My Linux AppImage won't start. What do I do?
 
@@ -461,7 +458,7 @@ terminal output and your `lsb_release -a`.
 
 1. **Wait:** Some tasks legitimately take time (large code generation, data analysis)
 2. **Check provider status:** Anthropic/OpenAI status pages
-3. **Stop the run:** Click **Stop** in the palette, or in the employee's chat
+3. **Stop the run:** Click **Stop** in the palette, in the Copilot's conversation in Chat, or in the employee's chat
 4. **Review logs:** Agent run log shows where it got stuck
 5. **Retry with different provider:** Sometimes provider-specific issues
 
@@ -588,9 +585,9 @@ Yes, backups are the primary path because they round-trip cleanly, but you can a
    - **macOS:** Drag Team-X from Applications to Trash
    - **Linux:** Use your distro's package manager, or remove the AppImage / .deb you installed
 3. Optionally remove local data:
-   - **Windows:** `%APPDATA%\Team-X` and `%LOCALAPPDATA%\Team-X`
+   - **Windows:** `%APPDATA%\Team-X`
    - **macOS:** `~/Library/Application Support/Team-X`
-   - **Linux:** `~/.config/Team-X` and `~/.local/share/Team-X`
+   - **Linux:** `~/.config/Team-X`
 4. Provider API keys persist in your OS keychain (keytar). To remove them: Windows Credential Manager → search "Team-X"; macOS Keychain Access → search "Team-X"; Linux Secret Service / `secret-tool`.
 
 There is no remote data to delete; Team-X never had any.

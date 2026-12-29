@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml/badge.svg)](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-6%2C227%20passing-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-7%2C571%20passing-brightgreen.svg)](#testing)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
 
 Open-source, privacy-first, local-first desktop app for running AI-agent organizations. You don't manage prompts or pipelines; you run a **company**: hire employees from a curated role library, build an org chart with real hierarchy, set goals, break them into projects, file tickets, schedule future work, watch the team work in real-time, chat with anyone on demand, and pull everyone into an all-hands meeting with one click.
@@ -96,7 +96,7 @@ A full operator console for governed autonomous work (the **Autonomy** tab, 10 s
 
 ### Intelligence Layer
 
-- **RAG-grounded agent turns**: every agent prompt is augmented with retrieved context from messages and vault files via the `@team-x/intelligence` package (embeddings stored as BLOBs in SQLite and ranked in-process by cosine similarity: an exact per-company scan, or an IVF approximate index once a company holds 4,096 or more vectors; token-aware chunking with overlap, cosine-threshold gating, SHA256-dedup attribution blocks)
+- **RAG-grounded agent turns**: once you choose an embedding provider and model and restart Team-X, agent prompts are augmented with retrieved context from messages, meeting minutes, tickets, goals, projects and vault files via the `@team-x/intelligence` package. Until then nothing is looked up. From then on all of this goes to that provider, files with their names and text, and employees and the Copilot can get passages of any file in the workspace (embeddings stored as BLOBs in SQLite and ranked in-process by cosine similarity: an exact per-company scan, or an IVF approximate index once a company holds 4,096 or more vectors; token-aware chunking with overlap, cosine-threshold gating, SHA256-dedup attribution blocks)
 - **Enhanced AI subsystem**: semantic chunking for the RAG index (splits on headings, paragraphs and code fences instead of a blind character window), query expansion, long-term memory with LLM fact extraction and a cross-thread knowledge graph (both persisted in SQLite). It is active whenever RAG is enabled with an embedding provider, grounds Copilot answers through the `search_company_knowledge` tool, and remembers completed Copilot exchanges. Each is a toggle in Settings → Enhanced AI; the Copilot's own model writes the answer from that grounding and cites its sources
 - **Natural-language command palette** (`Cmd+K`): 14 structured intents (hire / fire / promote / assign / create / close / reopen / project / goal / meeting / status / navigation / vault search) plus a `complex_request` fallback that hands off to the agentic loop. LLM-backed classifier with JSON-output retry, fuzzy entity resolution, FTS5 ticket lookup, destructive-action confirmation gate, last-20 command history
 - **Agentic loop for complex questions**: ask free-form questions like *"why is the frontend team behind schedule?"* and get a grounded multi-paragraph answer citing specific tickets, employees, and events. Runs a ReAct-style loop on a hidden `system-agent` pseudo-employee, dispatches six read-only query tools, and terminates under hard step / token / wall-clock budgets (defaults 8 / 8000 / 120s, configurable in Settings → Agentic Loop)
@@ -133,7 +133,7 @@ Grab the latest release for your platform from [GitHub Releases](https://github.
 
 > **Linux AppImage note:** v3.5.0 and later embed AppImage's static runtime, so the AppImage starts on a stock Ubuntu 22.04 / 24.04 desktop with no extra packages (#16). **v3.4.0 and earlier** need **FUSE 2** (`libfuse2`; `libfuse2t64` on Ubuntu 24.04; `fuse-libs` on Fedora); if one of those won't start, install that package or run `./Team-X-x.x.x-x86_64.AppImage --appimage-extract-and-run`. The `.deb` never needs FUSE and resolves its own dependencies (`sudo apt install ./Team-X-x.x.x-amd64.deb`).
 
-> **Signing:** the Windows installers are code-signed from v3.6.0. Windows may still ask before the first run of a new release. The macOS builds are not signed yet, so macOS warns before the first run. Check a download against the release's `SHA256SUMS.txt`; from v3.5.0 you can also verify its build provenance with `gh attestation verify <file> --repo Git-Rocky-Stack/Team-X`.
+> **Signing:** the Windows installers are code-signed from v3.6.0. Windows may still ask before the first run of a new release. The macOS apps have no Apple certificate yet, so macOS stops the first start: see [macOS does not open Team-X](docs/user-guide/troubleshooting.md#macos-does-not-open-team-x), also when it says that v3.6.0 is damaged. Check a download against the release's `SHA256SUMS.txt`; from v3.5.0 you can also verify its build provenance with `gh attestation verify <file> --repo Git-Rocky-Stack/Team-X`.
 
 ### From Source
 
@@ -160,7 +160,7 @@ The context length matters. On most computers Ollama gives a model 4,096 tokens 
 
 ### Cloud Providers
 
-Add any supported provider in **Settings > AI Providers**: enter your API key, test the connection, and toggle it on. Your keys are stored in the OS keychain (never in config files).
+Add any supported provider in **Settings > Providers**: enter your API key, test the connection, and toggle it on. Your keys are stored in the OS keychain (never in config files).
 
 ---
 
@@ -170,7 +170,7 @@ Add any supported provider in **Settings > AI Providers**: enter your API key, t
 Team-X/
   apps/desktop/             Electron app
     src/main/               Main process (Node.js + TypeScript)
-      db/                   SQLite + Drizzle ORM (47 migrations)
+      db/                   SQLite + Drizzle ORM (48 migrations)
       ipc/                  Typed IPC handlers (237 channels, all open to the renderer)
       orchestrator/         Agent scheduler + event bus
       services/             Vault, backup, MCP host, providers, updater,
@@ -234,12 +234,12 @@ Team-X/
 | Agent framework | Custom orchestrator (not LangChain/CrewAI) |
 | MCP | @modelcontextprotocol/sdk |
 | Local models | Ollama as the local agent provider; native GGUF via `@team-x/local-gguf-runtime` (llama.cpp `b9371`) and the Models tab |
-| Database | better-sqlite3 + Drizzle ORM (47 migrations) |
+| Database | better-sqlite3 + Drizzle ORM (48 migrations) |
 | Full-text search | SQLite FTS5 |
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (6,227 tests / 472 files) |
+| Unit tests | Vitest (7,571 tests / 495 files) |
 | E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
@@ -336,7 +336,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **6,227 unit tests** across 472 files and **20 Playwright E2E specs** (30 cases):
+Team-X ships with **7,571 unit tests** across 495 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|
@@ -377,7 +377,7 @@ Team-X is built with a privacy-first posture:
 - **Local-first by default.** Runs entirely on local models (Ollama) with no cloud dependency.
 - **Zero phone-home.** No analytics, no telemetry, no crash reporting, no auto-update checks.
 - **OS keychain for secrets.** API keys are stored in the system keychain via keytar, never in plaintext config files.
-- **Enforced privacy tiers.** Choose which provider tiers (local, open-source cloud, proprietary cloud) may be used. Every model call and external runtime is checked; a provider above the tier is refused with a reason, never silently swapped.
+- **Enforced privacy tiers.** Choose which provider tiers (local, open-source cloud, proprietary cloud) may be used. Every model call and external runtime is checked; a provider above the tier is refused with a reason, never silently swapped. After v3.6.0, Local Only also refuses the models that Ollama runs on its own servers, such as `gpt-oss:120b-cloud`; v3.6.0 does not.
 - **Your data stays yours.** All data lives in a local SQLite database and filesystem vault on your machine.
 
 ---

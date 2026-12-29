@@ -783,6 +783,22 @@ describe('delegate_subtask', () => {
     });
   }
 
+  it('files no request when the run is stopped while it looks for a provider', async () => {
+    const { deps, busCalls, pendingDelegationRows } = setup();
+    const stop = new AbortController();
+    vi.mocked(deps.orchestrator.canResolveProvider).mockImplementation(async () => {
+      stop.abort();
+      return true;
+    });
+    const filing = buildDelegateSubtaskTool(deps).execute(
+      { planId: 'p1', subtaskTitle: 'Build auth', assigneeId: 'e1' },
+      makeCtx(stop.signal),
+    );
+    await expect(filing).rejects.toThrow('canceled');
+    expect(pendingDelegationRows).toHaveLength(0);
+    expect(busCalls).toHaveLength(0);
+  });
+
   it('parks the delegation in pending_delegations and emits task.delegation_pending (C4)', async () => {
     // Pre-C4 expectation: tool inserted a ticket and emitted
     // ticket.created + ticket.assigned + task.delegated.

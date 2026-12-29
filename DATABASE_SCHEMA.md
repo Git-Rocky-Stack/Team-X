@@ -1083,9 +1083,10 @@ Knowledge-graph relationships.
 - `0044_withdrawn_messages.sql`: the `withdrawn_messages` table
 - `0045_ticket_openings.sql`: the `ticket_openings` table, filled where the message, its author or the event log proves which one it is
 - `0046_checkpoint_requests.sql`: `message_id` on `run_checkpoints`
-- **47 migrations (`0000`–`0046`), every one listed in `migrations/meta/_journal.json`**
+- `0047_skill_review.sql`: trusts skills in use whose permissions were all approved, and switches off the others that wait for review
+- **48 migrations (`0000` to `0047`), every one listed in `migrations/meta/_journal.json`**
 - Each migration is atomic and hand-authored (not `drizzle-kit generate`)
 
 ---
 
-*Last updated: 2026-12-26*
+*Last updated: 2026-12-28*

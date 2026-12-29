@@ -36,12 +36,14 @@ describe('mcp servers repo', () => {
       name: 'Workspace MCP',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'workspace-mcp' }),
+      enabled: true,
     });
     const disabledTemplateId = mcpServersRepo.create({
       companyId: null,
       name: 'Disabled Template',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'disabled-template' }),
+      enabled: true,
     });
     mcpServersRepo.updateEnabled(disabledTemplateId, false);
     const enabledGlobalId = mcpServersRepo.create({
@@ -49,6 +51,7 @@ describe('mcp servers repo', () => {
       name: 'Enabled Global',
       transport: 'sse',
       configJson: JSON.stringify({ url: 'https://example.com/sse' }),
+      enabled: true,
     });
 
     const rows = mcpServersRepo.listRuntimeByCompany('company-1');
@@ -65,6 +68,7 @@ describe('mcp servers repo', () => {
       name: 'Workspace MCP',
       transport: 'stdio',
       configJson: JSON.stringify({ command: 'workspace-mcp' }),
+      enabled: true,
     });
 
     expect(seedDefaultMcpServers(ctx.db)).toBe(1);
@@ -93,6 +97,7 @@ describe('mcp servers repo', () => {
         name,
         transport: 'stdio',
         configJson,
+        enabled: true,
       });
       mcpServersRepo.updateEnabled(id, input.on ?? false);
       return id;

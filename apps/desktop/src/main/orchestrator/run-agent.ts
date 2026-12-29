@@ -47,7 +47,7 @@
  * sub-cent values.
  */
 
-import type { ProviderStreamFn, StreamMessage } from '@team-x/provider-router';
+import type { ProviderStreamFn, StreamChunk, StreamMessage } from '@team-x/provider-router';
 import { streamAgent } from '@team-x/provider-router';
 import type {
   TokenDeltaPayload,
@@ -56,11 +56,12 @@ import type {
   WorkFailedPayload,
   WorkStartedPayload,
 } from '@team-x/shared-types';
-import { generateTraceId } from '@team-x/shared-types';
+import { STOPPED_BY_PERSON_ERROR, generateTraceId } from '@team-x/shared-types';
 
 import type { AppendMessageInput } from '../db/repos/messages.js';
 import type { FinishRunInput, StartRunInput } from '../db/repos/runs.js';
 import { MayStillRunError, withWarning } from '../services/kill-process-tree.js';
+import { PrivacyTierViolationError } from '../services/privacy-guard.js';
 
 import type { EventBus } from './event-bus.js';
 import {
@@ -69,9 +70,15 @@ import {
   getProviderRetryBackoffMs,
   isTransientFetchFailure,
 } from './transient-errors.js';
-import { AppClosingError } from './turn-abort.js';
+import { AppClosingError, TimeUpError } from './turn-abort.js';
 import { type CostCalculator, type TurnBill, createCallMeter } from './turn-bill.js';
-import { type CompletedToolResult, composeInterruptedReply, composeReply } from './turn-replies.js';
+import {
+  type CompletedToolResult,
+  composeInterruptedReply,
+  composeReply,
+  describeTimeUp,
+  describeToolsUsed,
+} from './turn-replies.js';
 
 /**
  * Minimal structural shape runAgent needs from the messages repo. The
@@ -177,7 +184,8 @@ export interface RunAgentInput {
   timeoutMs?: number;
   /**
    * Abort when the provider goes silent for too long after it has begun
-   * streaming. Defaults to 45s and resets on every stream event. The
+   * streaming. Defaults to 45s and resets on every stream event. It rests
+   * while a tool is at work, as the provider then has nothing to send. The
    * pre-first-token window is guarded by `timeoutMs`, because local model
    * cold starts can be legitimately quiet for longer than the idle window.
    */
@@ -204,20 +212,42 @@ export interface RunAgentResult {
   traceId: string;
 }
 
-function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException) {
-    return err.name === 'AbortError';
-  }
-  if (err instanceof Error) {
-    return err.name === 'AbortError' || /aborted|canceled/i.test(err.message);
-  }
-  return false;
-}
-
 const DEFAULT_RUN_TIMEOUT_MS = 120_000;
 const DEFAULT_RUN_IDLE_TIMEOUT_MS = 45_000;
 const PROVIDER_TIMED_OUT_MESSAGE = 'provider timed out before completing reply';
 const PROVIDER_STALLED_MESSAGE = 'provider stream stalled before completing reply';
+
+type ToolAtWork = Pick<Extract<StreamChunk, { kind: 'tool-call' }>, 'toolCallId' | 'toolName'>;
+
+function timeUpError(
+  limit: 'timeout' | 'idle-timeout',
+  toolsAtWork: readonly ToolAtWork[],
+): TimeUpError {
+  if (limit === 'idle-timeout') return new TimeUpError(PROVIDER_STALLED_MESSAGE);
+  if (toolsAtWork.length === 0) return new TimeUpError(PROVIDER_TIMED_OUT_MESSAGE);
+  const names = toolsAtWork.map(({ toolName }) => toolName);
+  return new TimeUpError(describeTimeUp(names), names);
+}
+
+/**
+ * The tools that are still at work after this chunk. A request is over only once all of its tools
+ * are, so its end also counts for a call that never got a result.
+ */
+function toolsAfter(chunk: StreamChunk, atWork: readonly ToolAtWork[]): readonly ToolAtWork[] {
+  switch (chunk.kind) {
+    case 'tool-call':
+      return [...atWork, chunk];
+    case 'tool-result': {
+      // One call for each result: a model can give two calls the same id.
+      const ended = atWork.findIndex(({ toolCallId }) => toolCallId === chunk.toolCallId);
+      return atWork.filter((_, index) => index !== ended);
+    }
+    case 'request':
+      return [];
+    default:
+      return atWork;
+  }
+}
 
 function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
   if (!Number.isFinite(value) || value === undefined) return fallback;
@@ -310,6 +340,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
   let toolCallsCount = 0;
   let lengthAfterLastTool = 0;
   const toolResults: CompletedToolResult[] = [];
+  let toolsAtWork: readonly ToolAtWork[] = [];
 
   // ---------------------------------------------------------------------
   // H11 (audit 2026-05-07) — batched streaming-delta DB writes.
@@ -387,7 +418,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     const abortWithKind = (kind: 'external' | 'timeout' | 'idle-timeout') => {
       if (streamController.signal.aborted) return;
       abortKind = kind;
-      streamController.abort(kind === 'external' ? input.signal?.reason : undefined);
+      streamController.abort(
+        kind === 'external' ? input.signal?.reason : timeUpError(kind, toolsAtWork),
+      );
     };
 
     const externalAbortListener = () => {
@@ -416,7 +449,9 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
     const resetIdleTimer = () => {
       if (idleTimer !== null) {
         clearTimeout(idleTimer);
+        idleTimer = null;
       }
+      if (toolsAtWork.length > 0) return;
       idleTimer = setTimeout(() => {
         abortWithKind('idle-timeout');
       }, idleTimeoutMs);
@@ -443,6 +478,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         currentTicketId: input.currentTicketId ?? null,
       })) {
         chunkSeen = true;
+        toolsAtWork = toolsAfter(chunk, toolsAtWork);
         resetIdleTimer();
         meter.add(chunk);
         if (chunk.kind === 'delta') {
@@ -503,7 +539,7 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
       lastErr = err;
       lastAbortKind = abortKind;
 
-      const isAborted = abortKind !== null || input.signal?.aborted === true || isAbortError(err);
+      const isAborted = abortKind !== null || input.signal?.aborted === true;
       const canRetry =
         !isAborted &&
         !chunkSeen &&
@@ -587,44 +623,46 @@ export async function runAgent(deps: RunAgentDeps, input: RunAgentInput): Promis
         threadId: input.threadId,
         employeeId: input.employeeId,
         messageId,
+        runId,
         error: message,
+        ...(status === 'cancelled' ? { stopped: true } : {}),
       },
       traceId,
     });
   };
 
   if (lastErr !== null) {
-    const timedOut = lastAbortKind === 'timeout' || lastAbortKind === 'idle-timeout';
-    const aborted =
-      lastAbortKind === 'external' ||
-      (!timedOut && (input.signal?.aborted === true || isAbortError(lastErr)));
-
-    if (timedOut) {
-      const stalled = lastAbortKind === 'idle-timeout';
-      const message = stalled ? PROVIDER_STALLED_MESSAGE : PROVIDER_TIMED_OUT_MESSAGE;
+    if (lastAbortKind === 'timeout' || lastAbortKind === 'idle-timeout') {
+      const timeUp = timeUpError(lastAbortKind, toolsAtWork);
+      const providerCause = lastAbortKind === 'idle-timeout' ? 'stalled' : 'timed out';
       deps.messages.updateContent(
         messageId,
-        composeInterruptedReply(buffer, stalled ? 'stalled' : 'timed out'),
+        composeInterruptedReply(buffer, timeUp.toolsAtWork.length > 0 ? timeUp : providerCause),
       );
-      reportFailure('error', message);
-      throw new Error(message);
+      reportFailure('error', timeUp.message);
+      throw timeUp;
     }
-    if (aborted) {
-      const closing = input.signal?.reason instanceof AppClosingError ? input.signal.reason : null;
+    // Only the signal says that it was stopped. An error can use the same words for a crash.
+    if (input.signal?.aborted) {
+      const closing = input.signal.reason instanceof AppClosingError ? input.signal.reason : null;
       if (closing) {
         deps.messages.updateContent(messageId, composeInterruptedReply(buffer, 'app closed'));
       }
-      reportFailure('cancelled', closing?.message ?? 'Run canceled by user');
+      reportFailure('cancelled', closing?.message ?? STOPPED_BY_PERSON_ERROR);
       if (!closing && buffer.trim().length === 0 && toolCallsCount === 0) {
         input.onStoppedUnanswered?.();
       }
-      throw closing ?? lastErr;
+      throw input.signal.reason;
     }
     if (!chunkSeen && isTransientFetchFailure(lastErr)) {
       reportFailure('error', PROVIDER_CONNECTION_DROPPED_MESSAGE);
       throw new Error(PROVIDER_CONNECTION_DROPPED_MESSAGE, { cause: lastErr });
     }
-    reportFailure('error', lastErr instanceof Error ? lastErr.message : String(lastErr));
+    const reason = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    // The limit can be lowered in the middle of a turn. What its tools did by then stays done.
+    const done =
+      lastErr instanceof PrivacyTierViolationError ? describeToolsUsed(toolResults) : null;
+    reportFailure('error', done ? `${reason} ${done}` : reason);
     throw lastErr;
   }
 

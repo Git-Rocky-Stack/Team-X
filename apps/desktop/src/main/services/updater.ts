@@ -15,6 +15,10 @@
  *      triggers `quitAndInstall()` to restart the app with the new
  *      version. The renderer shows a progress bar during download.
  *
+ * On macOS only the check works. There electron-updater installs from a zip, and
+ * the release has a disk image alone (`electron-builder.yml`), so the person gets
+ * the page of the release and puts the new version in place by hand.
+ *
  * In dev mode and in test mode, all methods return safe no-ops so
  * the E2E suite and `pnpm dev` never hit the network.
  */
@@ -33,6 +37,19 @@ export interface UpdaterServiceDeps {
   isDev: boolean;
   /** Whether we're in test mode (E2E — skip everything). */
   isTestMode: boolean;
+  /** OS platform; defaults to `process.platform`. */
+  platform?: NodeJS.Platform;
+}
+
+const RELEASES = 'https://github.com/Git-Rocky-Stack/Team-X/releases';
+
+/** Workspaces and settings are not part of the app that is replaced (`app-user-data.ts`). */
+const MAC_STEPS =
+  'Team-X cannot install an update by itself on a Mac. Download the disk image for this Mac (arm64 for Apple Silicon, x64 for Intel). Quit Team-X, open the image, and put Team-X into Applications in place of the old one. Your workspaces and settings stay.';
+
+/** The version comes from a file on the network, so nothing else gets into the address. */
+function releasePage(version: string): string {
+  return /^\d+\.\d+\.\d+$/.test(version) ? `${RELEASES}/tag/v${version}` : `${RELEASES}/latest`;
 }
 
 /**
@@ -65,6 +82,8 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   if (deps.isDev || deps.isTestMode) {
     return createNoopUpdater();
   }
+
+  const installsByHand = (deps.platform ?? process.platform) === 'darwin';
 
   // Lazy-import electron-updater to avoid loading it in dev/test where
   // the module may not be rebuilt for the Electron ABI.
@@ -114,6 +133,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
           version: info.version,
           releaseNotes,
           releaseDate: info.releaseDate,
+          ...(installsByHand
+            ? { byHand: { page: releasePage(info.version), steps: MAC_STEPS } }
+            : {}),
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -123,6 +145,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     },
 
     async downloadAndInstall(): Promise<UpdateInstallResult> {
+      if (installsByHand) return { initiated: false, error: MAC_STEPS };
       try {
         await ensureAutoUpdater();
         const autoUpdater = await loadAutoUpdater();

@@ -56,3 +56,15 @@ it('looks again at what waits once work of its own is switched off everywhere', 
   await userEvent.click(await screen.findByRole('switch'));
   await waitFor(() => expect(getPending).toHaveBeenCalledTimes(2));
 });
+
+it('promises no permission under Autonomous', async () => {
+  const settings = { enabled: false, autonomyMode: 'autonomous' };
+  renderWithBridge(<AutonomyPlate companyId="co-1" />, {
+    settings: { getExtensions: async () => settings, getProactive: async () => settings },
+  });
+  expect(
+    await screen.findByText(
+      'Extensions switch on at once. What they may do is still limited by the level and by roles.',
+    ),
+  ).toBeVisible();
+});

@@ -179,6 +179,7 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       const status = optionalChoice(req.status, TICKET_STATUSES, 'tickets.update', 'status');
       const wasDone = ticket.status === 'done';
       const isDone = (status ?? ticket.status) === 'done';
+      const from = ticket.priority;
       ticketsRepo.update(req.ticketId, {
         ...readTicketFields(req, 'tickets.update'),
         title: optionalTitle(req.title, 'tickets.update', 'title'),
@@ -193,10 +194,12 @@ export function createTicketsHandlers(ctx: HandlerContext): TicketsHandlers {
       const { ticketId } = req;
       const { companyId } = ticket;
       if (!turned || patchedKeys.length > 0) {
+        const to = ticketsRepo.getById(ticketId)?.priority ?? from;
         emitUserAuditEvent('ticket.updated', companyId, {
           ticketId,
           companyId,
           patchedKeys,
+          ...(to !== from ? { priorityChange: { from, to } } : {}),
           updatedAt: Date.now(),
         });
       }

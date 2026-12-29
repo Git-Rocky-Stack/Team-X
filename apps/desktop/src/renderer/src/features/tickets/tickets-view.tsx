@@ -8,7 +8,7 @@ import { TicketDetailPanel } from './ticket-detail.js';
 import { Board, Notice, ViewHeader, ViewState } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { DetailSheet } from '@/components/ui/detail-sheet.js';
-import { useTickets, useUpdateTicketStatus } from '@/hooks/use-tickets.js';
+import { useTickets, useUpdateTicket } from '@/hooks/use-tickets.js';
 import { errorMessage } from '@/lib/errors.js';
 import { plural } from '@/lib/format.js';
 import { TICKET_STATUSES } from '@/lib/work-labels.js';
@@ -34,7 +34,7 @@ export function describeTickets(tickets: Ticket[]): string {
 
 export function TicketsView({ companyId, employees }: TicketsViewProps) {
   const { data: tickets = [], isLoading, isError, refetch } = useTickets(companyId);
-  const updateStatus = useUpdateTicketStatus();
+  const updateStatus = useUpdateTicket();
   const activeTicketId = useAppStore((s) => s.activeTicketId);
   const setActiveTicketId = useAppStore((s) => s.setActiveTicketId);
   const [createOpen, setCreateOpen] = useState(false);

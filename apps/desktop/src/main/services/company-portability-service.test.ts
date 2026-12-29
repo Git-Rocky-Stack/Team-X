@@ -444,6 +444,7 @@ function createService(overrides: Partial<CompanyPortabilityServiceDeps> = {}) {
     },
     ensureSystemForCompany,
     exportRootDir,
+    providerExists: () => true,
     appVersion: '2.0.0',
     roleLookup: { getSpec: () => null },
     // sql.js cannot nest transactions. company-portability-import.test.ts uses the real driver.

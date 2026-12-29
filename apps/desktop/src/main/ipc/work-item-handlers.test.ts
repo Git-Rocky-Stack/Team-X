@@ -239,4 +239,28 @@ describe('goal, project and ticket handlers', () => {
       await expect(api.employeesFire({ employeeId })).rejects.toThrow('no longer works here');
     });
   });
+
+  it('names the Copilot only where past work is named', async () => {
+    const { companyId } = acme;
+    const system = { companyId, rolePackId: 'strategia-official', roleMdSha: 'x', level: 'ic' };
+    const copilots = ['Team-X Copilot', 'Team-X Copilot (analyzer)'].map((name) =>
+      employees.create({
+        ...system,
+        roleId: name === 'Team-X Copilot' ? 'system-agent' : 'system-copilot',
+        name,
+        title: name,
+        isSystem: true,
+      }),
+    );
+    const listed = async (options: { includeFired?: boolean; includeCopilot?: boolean }) =>
+      (await api.employeesList({ companyId, ...options })).map(({ id, name }) => ({ id, name }));
+
+    const people = [{ id: acme.employeeId, name: 'Ada' }];
+    expect(await listed({})).toEqual(people);
+    expect(await listed({ includeFired: true })).toEqual(people);
+    expect(await listed({ includeFired: true, includeCopilot: true })).toEqual([
+      ...people,
+      ...copilots.map((id) => ({ id, name: 'Copilot' })),
+    ]);
+  });
 });

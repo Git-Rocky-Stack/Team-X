@@ -121,8 +121,8 @@ Use this instead of managing durable tasking only from chat. If Iris, Carolyn, o
 ### Ticket Detail Panel
 
 Click a ticket to open it in a drawer on the right:
-- Description, priority and due date
-- **Status** and **Assignee**, which you can change here
+- Description and due date
+- **Status**, **Priority** and **Assignee**, which you can change here
 - **People**: owner and collaborators
 - **Files** attached from the vault
 - **Discussion** (messages from you and the agents)
@@ -130,7 +130,7 @@ Click a ticket to open it in a drawer on the right:
 
 ### File Deliverables
 
-Agents can create files as part of ticket work when execution tools are enabled. Supported outputs include text files (`.txt`, `.md`, `.csv`, `.json`, `.html`) and Office files (`.docx`, `.xlsx`, `.pptx`). If you ask for legacy `.doc`, `.xls`, or `.ppt`, Team-X creates the modern Office equivalent.
+Agents can create files as part of ticket work when the workspace is on **Standard** or **Advanced**. A new one starts on **Safe**, where they write no files: choose another level in **Settings → Extensions** first. Supported outputs include text files (`.txt`, `.md`, `.csv`, `.json`, `.html`) and Office files (`.docx`, `.xlsx`, `.pptx`). If you ask for legacy `.doc`, `.xls`, or `.ppt`, Team-X creates the modern Office equivalent.
 
 When vault storage is available, generated files are copied into **Files**, tagged `agent-created`, and surfaced in **Autonomy > Artifacts** with the creating employee as provenance. Attach the generated vault file back to the ticket when it should remain part of the ticket record.
 

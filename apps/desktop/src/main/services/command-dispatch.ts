@@ -1,6 +1,7 @@
 /** Runs one confirmed command by calling the same IPC handler the screens call. */
 
 import { type IntentName, REQUIRED_SLOTS } from '@team-x/intelligence';
+import type { TicketPriority } from '@team-x/shared-types';
 import { nanoid } from 'nanoid';
 
 import { type CommandNames, doneSummary } from './command-summaries.js';
@@ -18,6 +19,29 @@ export function missingRequiredEntity(
     }
   }
   return null;
+}
+
+/** How people name a priority, and the word a ticket has for it. */
+const PRIORITY_WORDS: ReadonlyMap<string, TicketPriority> = new Map([
+  ['critical', 'critical'],
+  ['p0', 'critical'],
+  ['urgent', 'critical'],
+  ['blocker', 'critical'],
+  ['high', 'high'],
+  ['p1', 'high'],
+  ['medium', 'medium'],
+  ['p2', 'medium'],
+  ['low', 'low'],
+  ['p3', 'low'],
+]);
+
+/** The priority a ticket gets for a word. An unknown word is medium; the summary names it before Enter. */
+export function ticketPriority(word: string): TicketPriority {
+  const plain = word
+    .toLowerCase()
+    .replace('priority', '')
+    .replace(/[^a-z0-9]/g, '');
+  return PRIORITY_WORDS.get(plain) ?? 'medium';
 }
 
 interface DispatchOutcome {
@@ -154,13 +178,11 @@ export async function dispatch(
     }
 
     case 'call_meeting': {
-      // meetings.call requires chairId + attendeeIds — the palette flow
-      // only captures an agenda string in M30, so we default the chair
-      // to the first employee and attendees to that same one.
-      // The Meetings UI in T6 can override via an attendee picker.
+      // The palette reads no attendees. Its reading names the chair, who comes alone, and
+      // hands over the id. Meetings has the choice of who attends.
       const agenda = need('agenda');
       const employees = await h.employeesList({ companyId: req.companyId });
-      const firstActive = employees.find(isEmployed);
+      const firstActive = meetingChair(employees);
       if (!firstActive) {
         throw new Error('There are no active employees. Hire someone before calling a meeting.');
       }
@@ -259,6 +281,13 @@ export async function dispatch(
 /** `status` says what someone is doing now; only these two mean they are not on the team. */
 function isEmployed(employee: { status?: string }): boolean {
   return employee.status !== 'fired' && employee.status !== 'archived';
+}
+
+/** Who chairs a meeting when nobody was chosen: the first active employee. */
+export function meetingChair<E extends { status?: string }>(
+  employees: readonly E[],
+): E | undefined {
+  return employees.find(isEmployed);
 }
 
 /**

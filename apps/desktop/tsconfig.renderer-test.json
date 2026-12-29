@@ -3,7 +3,7 @@
   "compilerOptions": {
     "composite": false,
     "noEmit": true,
-    "rootDir": "./src/renderer",
+    "rootDir": "./src",
     "types": ["vite/client", "node"],
     "tsBuildInfoFile": "./out/tsconfig.renderer-test.tsbuildinfo"
   },

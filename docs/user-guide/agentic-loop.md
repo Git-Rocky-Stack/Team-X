@@ -19,15 +19,15 @@ Use this page for the core command-palette loop. Task Planner, Copilot Service, 
 - **ReAct scheduling**: the loop plans, acts (calls a tool), observes the result, and iterates. You see each step stream in live as a labeled row in the palette
 - **Hard budgets**: every run terminates deterministically: either it hits a grounded answer or it exhausts step / token / wall-clock budgets (defaults 8 steps / 8000 tokens / 120 seconds, all configurable)
 - **Persisted thread**: every run writes to a dedicated thread on a hidden `system-agent` pseudo-employee. Threads are listed under **Copilot** in Chat. You can close the palette and come back to the transcript later
-- **Cancellable**: the palette's **Stop** button aborts an in-flight run via `AbortController`; the terminal step is recorded as `canceled` and the audit log captures the abort
-- **Local-first**: the loop runs on whatever provider your company has configured. With Ollama at the Local privacy tier, nothing leaves your machine. Invariant #7 stands
+- **Cancellable**: **Stop**, in the palette or in the Copilot's conversation in Chat, aborts an in-flight run via `AbortController`; the terminal step is recorded as `canceled` and the audit log captures the abort
+- **Local-first**: the loop runs on whatever provider your company has configured. With a model that Ollama runs on this computer, nothing leaves it. Invariant #7 stands
 
 ## When the Loop Triggers
 
 The classifier routes to the agentic loop on two paths:
 
 1. **`complex_request` intent**: anything that isn't one of the 14 structured intents (`hire_employee`, `fire_employee`, `assign_ticket`, etc.). Multi-hop questions, free-form analysis, anything with "why" / "how" / "summarize" / "compare" / "explain"
-2. **Low-confidence fallback**: if any classification lands below the 0.5 confidence threshold, the palette falls back to `complex_request` instead of surfacing an "I don't understand" error
+2. **Low-confidence fallback**: if any classification lands below the confidence threshold (0.5, or 0.8 for the four destructive intents), the palette falls back to `complex_request` instead of surfacing an "I don't understand" error
 
 | Example Prompt | Route |
 |----------------|-------|
@@ -42,7 +42,7 @@ The classifier routes to the agentic loop on two paths:
 | "Find blockers across all projects" | Agentic loop |
 | "Which role should I hire next, given current tickets and team composition?" | Agentic loop |
 
-The palette shows the classified intent and confidence before dispatching. If the agentic loop isn't what you wanted, press `Esc` and rephrase with a structured verb (`hire`, `fire`, `assign`, `create`, `close`, `call`, `end`, `show`, `find`).
+When you press `Enter`, the palette shows the classified intent and its details. `Enter` again starts the run. If the agentic loop isn't what you wanted, press `Esc` and rephrase with a structured verb (`hire`, `fire`, `assign`, `create`, `close`, `call`, `end`, `show`, `find`).
 
 ## Reading the Step Log
 
@@ -51,8 +51,8 @@ When the loop starts, the palette switches from classification view to **step-lo
 | Step kind | Meaning | Card content |
 |-----------|---------|--------------|
 | `plan` | The agent's reasoning about what to do next | Free-form text: the agent's internal monologue |
-| `tool_call` | The agent is calling one of the 6 read-only query tools | Tool name (`query_employees`, `query_tickets`, etc.) + arguments JSON |
-| `tool_result` | The tool returned data from the repo | `{rows, truncated}` envelope: rows are row previews with a 200-char summary cap per row; `truncated: true` means the result hit the 50-row cap |
+| `tool_call` | The agent is calling one of its tools | Tool name (`query_employees`, `query_tickets`, etc.) + arguments JSON |
+| `tool_result` | The tool returned data from the repo | `{rows, truncated}` envelope: `truncated: true` means the result hit the 50-row cap |
 | `answer` | The final grounded answer | Multi-paragraph markdown, rendered inline |
 | `error` | Something went wrong (budget, timeout, provider error, tool error) | A sentence such as "Reached the limit of steps per run", and the detail |
 
@@ -60,16 +60,14 @@ The palette's footer shows the steps, tokens, and cost of the run so far. The se
 
 ### Palette States
 
-The step-log panel has six states. Only one is active at a time.
+The lamp at the top of the step log shows one of four states.
 
-| State | Trigger | What you see |
-|-------|---------|--------------|
-| `idle` | Palette just opened on `complex_request` | Spinner + "Thinking…" placeholder |
-| `streaming` | Loop is mid-run | Blue **Working** lamp + steps appearing in sequence + **Stop** |
-| `complete` | `agentic.completed` event fired | Green **Done** lamp + all steps + **Open thread** + **Close** |
-| `canceled` | User clicked **Stop** | Red **Stopped** lamp + steps up to that point + **Open thread** |
-| `error` | `agentic.failed` with reason other than `canceled` | Steps + red **Run failed** lamp with the reason + **Open thread** |
-| `stopped` | Unexpected termination (provider disconnect mid-stream) | Red **Stopped** lamp + partial steps + **Open thread** |
+| Lamp | Trigger | What you see |
+|------|---------|--------------|
+| Blue **Working** | The loop is running | "Waiting for the first step.", then steps appearing in sequence + **Stop** |
+| Green **Done** | `agentic.completed` event fired | All steps + **Open thread** + **Close** |
+| Red **Failed** | `agentic.failed` event fired: a limit was reached, or something went wrong | Steps up to that point + red **Run failed** lamp with the reason + **Open thread** + **Close** |
+| Unlit **Stopped** | `agentic.failed` event fired with the reason `canceled`: you clicked **Stop** | Steps up to that point + "Stopped before it finished." + **Open thread** + **Close** |
 
 In every terminal state you can click **Open thread** to jump to the persisted transcript, useful when you want to copy-paste the grounded answer, dig into a specific tool result, or reference the run later.
 
@@ -84,26 +82,26 @@ The agentic loop runs on a hidden pseudo-employee called the **system-agent**. I
 
 Thread rows under **Copilot** show the first line of the prompt. Opening one shows the full step transcript followed by the grounded answer. Older threads accumulate. Use the audit log to find a specific run.
 
-The system-agent uses its own role card at `role-packs/strategia-official/roles/system/system-agent.md`. Like every other role, it supports user customization: override the frontmatter or extend the body prompt for your own voice. The system-agent's `level` is purely internal bookkeeping; it has no effect on org chart or delegation math (it is filtered out of both).
+The system-agent uses its own role card at `role-packs/strategia-official/roles/system/system-agent.md`. Like every other role, it is part of the signed role pack. An installed app refuses a changed pack, so changing the card needs a build from source: see [Adding a role](../developer-guide/api-reference.md#adding-a-role). The system-agent's `level` is purely internal bookkeeping; it has no effect on org chart or delegation math (it is filtered out of both).
 
 ## The Six Read-Only Tools
 
-The agentic loop gets access to six read-only query tools, each wrapping an existing main-process repo with a JSON-safe projection. No writes. No deletes. No tickets created, no employees hired, no meetings called: that's M32 (Task Planner), not M31.
+The agentic loop gets access to six read-only query tools, each wrapping an existing main-process repo with a JSON-safe projection. These six only read. The system-agent also has the three planning tools described in [Task Planner](task-planner.md): `decompose_project`, `delegate_subtask`, and `review_deliverable`.
 
 | Tool | Reads | Typical use |
 |------|-------|-------------|
 | `query_employees` | Active employees (with `is_system = 0` filter) | "Who is on the engineering team?", "What's the CEO's background?" |
 | `query_tickets` | Tickets filtered by status, priority, assignee, project | "Which tickets are blocked?", "What's Sarah working on?" |
-| `query_projects` | Projects with linked ticket counts and lead assignments | "Status of the Q2 launch project", "Which projects have no lead?" |
-| `query_meetings` | Past and active meetings with summaries and action items | "What did we decide in last week's all-hands?", "Any meetings still open?" |
+| `query_projects` | Projects with status, linked ticket counts, and progress | "Status of the Q2 launch project", "Which projects are still in planning?" |
+| `query_meetings` | Past and active meetings with agenda, number of attendees, and start and end times | "Which meetings did we hold last week?", "Any meetings still open?" |
 | `query_vault` | Vault files (FTS5 search when available) | "Find the API spec", "Is there documentation on onboarding?" |
 | `query_events` | Append-only event log (chat, ticket changes, meetings, commands, runs) | "What happened overnight?", "Recent agent activity by provider" |
 
-Every tool returns a `{rows, truncated}` envelope. The loop caps results at 50 rows per call; if `truncated: true`, the agent typically re-queries with narrower filters on the next step. Per-row payloads are summarized to 200 characters with ellipsis, so a single tool call can't flood the token budget.
+Every tool returns a `{rows, truncated}` envelope. The loop caps results at 50 rows per call; if `truncated: true`, the agent typically re-queries with narrower filters on the next step. `query_events` also shortens each event payload to 200 characters.
 
 ## Employee File Creation
 
-The command-palette agentic loop above is read-only unless it routes into the Task Planner. Regular employee turns are different: when an employee has execution tools enabled, Team-X gives that employee workspace file tools, including `create_document`.
+The command-palette agentic loop above is read-only unless it routes into the Task Planner. Regular employee turns are different: when the workspace is on **Standard** or **Advanced**, Team-X gives employees workspace file tools, including `create_document`. A new workspace starts on **Safe**, where they write no files: choose another level in **Settings → Extensions** first.
 
 Use employee chat or a ticket when you want an actual file deliverable. The supported output set is:
 
@@ -152,17 +150,17 @@ All three are clamped server-side on write; the UI surfaces inline validation er
 
 ## Stopping a Run
 
-The palette's **Stop** button (visible in the `streaming` state) fires the `command.stop` IPC channel, which aborts the run's `AbortController`. The next loop step, whether mid-provider-call or mid-tool-call, emits `{ kind: 'error', reason: 'canceled' }` and the run terminates with status `canceled`.
+The **Stop** button fires the `command.stop` IPC channel, which aborts the run's `AbortController`. The next loop step, whether mid-provider-call or mid-tool-call, emits `{ kind: 'error', reason: 'canceled' }` and the run terminates with status `canceled`. The button is in the palette and in the Copilot's conversation in Chat, both only while the run is going.
 
 The `agentic.failed` bus event fires with `reason: 'canceled'`. The audit log records the abort. The persisted thread retains every step up to the abort point. You can re-ask by pressing `Cmd+K` again; there's no re-use of the previous state.
 
-You can also close the palette with `Esc` while a run is streaming. The loop continues running in the background; the persisted thread is created regardless. Open its thread under **Copilot** in Chat to see the full transcript when it finishes.
+You can also close the palette with `Esc` while a run is streaming. The loop continues running in the background; the persisted thread is created regardless. Open its thread under **Copilot** in Chat to follow it, to stop it, or to read the full transcript when it finishes.
 
 ## Privacy and Runtime
 
 The loop honors every invariant the rest of Team-X does:
 
-- **Provider router is the only LLM touch-point**: the loop calls `providerRouter.complete` exclusively. Privacy tier filtering, per-provider concurrency caps, and cost tracking all apply, unchanged. If your max privacy tier is `local`, the loop runs on Ollama and nothing leaves your machine
+- **Provider router is the only LLM touch-point**: the loop calls `providerRouter.complete` exclusively. Privacy tier filtering, per-provider concurrency caps, and cost tracking all apply, unchanged. If your max privacy tier is `local`, the loop uses only providers in the Local tier
 - **Orchestrator is the only scheduler**: if you call a meeting mid-run, the loop's pause-aware wrapper observes `orchestrator.isCompanyPaused(companyId)` on every provider call (poll 250ms) and blocks until the meeting ends. Your step log shows a single plan card and idles; it does not fight the meeting for scheduling slots
 - **Monthly budgets apply before every model call**: what the run's finished calls cost counts at once. If a budget is used up or has reached **Ask me above**, the run stops before its next call and says why. Decide in **Autonomy → Approvals**, then ask again
 - **Append-only event stream**: every step emits an `agent.step` event; the terminal state emits `agentic.completed` or `agentic.failed`. These are audit-loggable, replayable, and visible in the audit log with intent-summary labels
@@ -174,14 +172,14 @@ Input: *"Why is the frontend team behind schedule?"*
 
 Step-by-step (a typical 5-step run):
 
-1. **plan**: "I should check open tickets for the frontend team, then cross-reference with recent events to see if there's a pattern."
-2. **tool_call**: `query_tickets({ team: "frontend", status: "open", limit: 50 })`
-3. **tool_result**: `{ rows: [12 tickets with blocked status, assignee, priority], truncated: false }`
-4. **tool_call**: `query_events({ kind: "ticket.blocked", since: "7d", limit: 50 })`
-5. **tool_result**: `{ rows: [8 block events, 4 attributed to dependency wait on the backend auth rewrite], truncated: false }`
-6. **answer**: "The frontend team has 12 open tickets, 8 of which entered `blocked` status in the last 7 days. Four are waiting on the backend auth rewrite (owned by Sarah Chen), three on a third-party SDK upgrade, and one on design sign-off. The schedule slip is concentrated in the auth dependency; unblocking Sarah's ticket (#127) would clear half the queue. [12 tickets, 8 blocks, 4 auth dep]"
+1. **plan**: "I should check which tickets are blocked, then look up who they are assigned to."
+2. **tool_call**: `query_tickets({ status: "blocked", limit: 50 })`
+3. **tool_result**: `{ rows: [8 tickets with title, status, priority, and assigneeId], truncated: false }`
+4. **tool_call**: `query_employees({ limit: 50 })`
+5. **tool_result**: `{ rows: [14 employees with name, title, and level], truncated: false }`
+6. **answer**: "Eight tickets are blocked, and five of them are assigned to frontend engineers. Four of those five mention the auth rewrite in their title. That ticket is blocked too, and it is assigned to Sarah Chen. Start there. [8 blocked tickets, 5 frontend, 4 auth]"
 
-Every claim is grounded in a tool result. The final answer's bracketed citation reflects the counts the loop actually observed. No hallucination. No made-up employees.
+In this run every claim comes from a tool result. The model writes the answer, so check a claim against the tool results before you act on it.
 
 ## Troubleshooting
 
@@ -189,15 +187,11 @@ Every claim is grounded in a tool result. The final answer's bracketed citation 
 
 **"It canceled itself with `reason: 'timeout'` but hadn't finished."** Wall-clock budget exceeded. Bump `agentic_timeout_ms` to 300000 (5 minutes) for deep investigations, or switch to a faster provider. Cloud providers typically complete in 30-60 seconds; local Ollama on modest hardware can take 2-5 minutes for 8-step runs.
 
-**"The step log only shows the answer card, not the intermediate steps."** Known issue when running against very fast providers or the canned test seam: the loop can complete before the palette's React Query subscription attaches to the bus. The persisted thread gets all steps correctly; click **Open thread** after the run ends to see the full transcript. (Tracked as F1 in Phase 5 follow-ups; target fix is `getSteps(runId)` backfill on mount.)
-
-**"I looked under Copilot in Chat and my thread isn't there."** Known issue when the section was already open before the run completed: the thread list doesn't invalidate on `agentic.completed` yet. Refresh by switching to another chat thread and back, or click **Open thread** in the palette. (Tracked as F2.)
-
 **"The loop says `tool_error` in one of the cards."** The tool registry wraps every tool call with error capture; a `tool_error` step is surfaced, not swallowed, and the loop typically recovers by trying a different tool on the next step. If you see repeated `tool_error` with the same tool, check the main-process console for the underlying repo exception; it's usually a migration drift (nuke the DB with `%APPDATA%/Team-X/team-x/team-x.sqlite` on Windows to reseed from scratch).
 
 **"I got a run with `provider_error`."** Provider disconnected mid-stream. For Ollama, confirm `ollama serve` is running and the model is pulled. For cloud providers, check that your API key is stored: Settings → Providers → **Configure** → **Check setup**. The loop does not auto-retry; re-ask the same question via `Cmd+K`.
 
-**"The agent answered in a weird voice."** The system-agent has its own role card at `role-packs/strategia-official/roles/system/system-agent.md`. Edit the body prompt section for tone adjustments. Changes take effect on the next run; in-flight runs use the snapshot at `start()` time.
+**"The agent answered in a weird voice."** The system-agent has its own role card at `role-packs/strategia-official/roles/system/system-agent.md`. It is part of the signed role pack, so changing its tone needs a build from source.
 
 **"Can I see every run from the past?"** Yes. The **Copilot** group in Chat is the primary surface; every run is a thread. For audit-log filtering, open **Audit**, filter by event type, and click a row to see the payload (runId, finalAnswer, stepCount, tokensUsed, durationMs, or reason on failure).
 
@@ -207,6 +201,6 @@ Every claim is grounded in a tool result. The final answer's bracketed citation 
 
 Everything the agentic loop touches is already in your Team-X database. The six query tools read local repos (employees, tickets, projects, meetings, vault files, events), none of which leave your machine except via LLM provider calls, which are bounded by your privacy tier.
 
-If your max privacy tier is `local`, the entire loop runs on Ollama. Zero network traffic, zero cloud dependencies, zero phone-home. If you allow `proprietary-cloud`, the loop may use Anthropic / OpenAI / Google depending on your configured providers, in which case the prompt text, tool results, and final answer transit their APIs. Your company's data never leaves the provider-router boundary, and the provider-router enforces the privacy filter at call time.
+If your max privacy tier is `local`, the entire loop uses only providers in the Local tier. With a model that Ollama runs on this computer, nothing leaves it. A model that runs on Ollama's servers is refused; that is [new after v3.6.0](./configuring-providers.md#ollamas-cloud-models). If you allow `proprietary-cloud`, the loop may use Anthropic / OpenAI / Google depending on your configured providers, in which case the prompt text, tool results, and final answer transit their APIs. Your company's data never leaves the provider-router boundary, and the provider-router enforces the privacy filter at call time.
 
 The audit log persists every run's prompt, every step, and every grounded answer. If you need to purge a sensitive run, delete the thread row; the `events` table is append-only, but the thread-level surface is editable. Note: audit-log events persist independently of the thread; true forensic purging requires a database-level operation outside the UI.

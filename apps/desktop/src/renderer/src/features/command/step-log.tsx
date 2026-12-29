@@ -1,13 +1,13 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { StepCard } from './step-card.js';
+import { StopRunButton } from './stop-run-button.js';
 
 import { Lamp } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { FormError } from '@/components/ui/form-error.js';
 import { useAgentStepStream } from '@/hooks/use-agent-step-stream.js';
 import { formatUsd, plural } from '@/lib/format.js';
-import { ipc } from '@/lib/ipc.js';
 import { runEndReason } from '@/lib/run-end-reason.js';
 
 interface StepLogProps {
@@ -17,14 +17,22 @@ interface StepLogProps {
   onDismiss: () => void;
 }
 
+/** Someone stops a run on purpose, so that is not a fault. */
+const LAMP = {
+  running: { label: 'Working', tone: 'live' },
+  completed: { label: 'Done', tone: 'go' },
+  failed: { label: 'Failed', tone: 'fault' },
+  stopped: { label: 'Stopped', tone: 'off' },
+} as const;
+
 /** Watch an agent run step by step, and stop it. Replaces the palette's input while a run is open. */
 export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogProps) {
   // The run id lets the hook fetch steps that finished before it subscribed.
   const { steps, result } = useAgentStepStream(threadId, runId);
   const listRef = useRef<HTMLUListElement>(null);
-  const [stopping, setStopping] = useState(false);
-  const [stopError, setStopError] = useState<unknown>(null);
+  const [stopError, setStopError] = useState<Error | null>(null);
   const running = result === null;
+  const wasStopped = result?.kind === 'failed' && result.payload.reason === 'canceled';
 
   // Follow new steps while the run is going; leave the reader alone once it has ended.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new step is the trigger, not an input
@@ -59,27 +67,13 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
     cards[next]?.focus();
   }
 
-  async function stop() {
-    setStopping(true);
-    setStopError(null);
-    try {
-      // The run's own closing event, not this call, is what ends the transcript.
-      await ipc.command.stop({ runId });
-    } catch (error) {
-      setStopError(error);
-    } finally {
-      setStopping(false);
-    }
-  }
-
   return (
     <>
       <header className="flex items-center gap-3">
         <h2 className="text-engrave">Copilot run</h2>
         <Lamp
           className="ml-auto"
-          label={running ? 'Working' : result.kind === 'completed' ? 'Done' : 'Stopped'}
-          tone={running ? 'live' : result.kind === 'completed' ? 'go' : 'fault'}
+          {...LAMP[running ? 'running' : wasStopped ? 'stopped' : result.kind]}
         />
       </header>
 
@@ -103,7 +97,10 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
             <StepCard step={step} />
           </li>
         ))}
-        {result?.kind === 'failed' ? (
+        {wasStopped ? (
+          <li className="px-4 py-3 text-body-sm">{runEndReason(result.payload.reason)}.</li>
+        ) : null}
+        {result?.kind === 'failed' && !wasStopped ? (
           <li role="alert" className="space-y-1 px-4 py-3">
             <Lamp label="Run failed" tone="fault" />
             <p className="text-body-sm">{runEndReason(result.payload.reason)}.</p>
@@ -112,7 +109,7 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
         ) : null}
       </ul>
 
-      <FormError error={stopError} />
+      {running ? <FormError error={stopError} /> : null}
 
       <footer className="flex items-center justify-between gap-4">
         <p className="text-caption tabular-nums text-muted-foreground">
@@ -122,15 +119,7 @@ export function StepLog({ runId, threadId, onOpenThread, onDismiss }: StepLogPro
         </p>
         <div className="flex gap-2">
           {running ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={stop}
-              disabled={stopping}
-              aria-label="Stop agentic run"
-            >
-              {stopping ? 'Stopping' : 'Stop'}
-            </Button>
+            <StopRunButton runId={runId} onError={setStopError} />
           ) : (
             <>
               <Button size="sm" variant="outline" onClick={onDismiss}>

@@ -56,8 +56,8 @@ You'll immediately see the Dashboard, with both employees in the **Team** rail o
 
 1. Click **Settings** in the left rail; it opens on the **Providers** tab
 2. Switch **Ollama** on (if you have Ollama installed locally)
-   - Team-X auto-detects Ollama at `http://127.0.0.1:11434`
-   - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider
+   - Team-X adds **Ollama (Local)** at `http://localhost:11434` on first launch, already switched on. It does not search for Ollama: press **Test connection** to see whether it answers
+   - Or click **Add provider** for **Anthropic**, **OpenAI**, **Google**, **Groq**, or another cloud provider, and switch it on
 3. Click **Configure**, then **Test connection**
 4. Your API key is stored in your OS keychain, never in plain text
 
@@ -74,8 +74,8 @@ You'll immediately see the Dashboard, with both employees in the **Team** rail o
 
 1. Press **Ctrl+K** (or **Cmd+K** on Mac) to open the Command Palette
 2. Type: *"File a ticket to document the user authentication system"*
-3. The palette shows what it understood, with a **Ready** lamp
-4. Press **Enter** to run it
+3. Press **Enter**. The palette shows what it understood, with a **Ready** lamp
+4. Press **Enter** again to run it
 5. Once the ticket is assigned, the employee picks it up and begins work
 
 That's it! You now have:
@@ -106,7 +106,7 @@ Team-X treats AI agents like **employees**, not chatbots. Each employee:
 | One-off prompts | Durable tickets and projects |
 | No organization | Full org chart with hierarchy |
 | What happens in the chat | Everything is audited |
-| Cloud-only | Local-first, your data never leaves |
+| Cloud-only | Local-first: your data is stored on your computer, and a cloud provider you choose receives the prompts and context sent to it |
 | Generic assistants | Role-specialized experts |
 
 ### The Architecture
@@ -164,6 +164,8 @@ A **workspace** holds one company. It is an isolated operational environment. Ea
    - **Finish**: Dark or Light (blank workspaces only)
 4. Click **Create workspace**
 
+A new workspace starts on the **Safe** permission level. Employees may read Documents, but nobody writes files or has the shell or git. When their work needs that, choose **Standard** in **Settings → Extensions → Extension permissions**. See [Authority Grants](#authority-grants).
+
 Team-X automatically bootstraps two system agents in each workspace:
 - **system-agent**: Handles complex reasoning questions
 - **system-copilot**: Provides proactive insights
@@ -186,7 +188,7 @@ Open them from the workspace switcher: click **Workspace settings**.
 Configure:
 - Name and slug
 - Icon, and the dark or light finish
-- Default provider
+- Default provider: runs everyone who has no provider in their own profile. If it cannot be used, their work stops and says why. See [When a provider you chose cannot be used](./configuring-providers.md#when-a-provider-you-chose-cannot-be-used)
 
 ---
 
@@ -268,7 +270,7 @@ Open **Org** in the left rail to see the full hierarchy:
 Each employee has:
 - **Name and Title**: Their identity in the org
 - **Role Specification**: The system prompt that guides their behavior
-- **Status**: Idle, Working, Meeting, Blocked, or Error
+- **Status**: Idle, Working, Blocked, or Error
 - **Live Activity**: What they're working on right now
 - **Telemetry**: Tokens used, cost incurred, latency
 
@@ -378,7 +380,7 @@ Shows recent agentic loop executions with live status updates.
 | Field | Meaning | Why It Matters |
 |-------|---------|----------------|
 | **Label** | Short description of what the run is doing | Quick identification without opening threads |
-| **Status** | A lamp reading Running, Done or Failed | Know at a glance if intervention is needed |
+| **Status** | A lamp reading Running, Done, Failed or Stopped | Know at a glance if intervention is needed |
 | **Step Count** | Number of ReAct loops executed (plan → tool → observe) | Progress indicator; high counts may need budget tuning |
 | **Tokens** | Cumulative prompt + completion tokens used | Cost attribution; sudden spikes indicate problems |
 | **Cost** | Estimated spend for this run (based on provider pricing) | Budget monitoring; catch expensive queries early |
@@ -398,9 +400,11 @@ Shows recent agentic loop executions with live status updates.
 - Common reasons:
   - **Reached the limit of steps per run**, or of tokens: raise it in Settings → Agents → Run limits
   - **Reached the time limit per run**: check how fast the provider answers, or raise the limit
-  - **Stopped before it finished**: somebody pressed Stop, or Team-X was closed
   - `provider_error`: API failure → test connection in Settings → Providers
   - `tool_error`: Repo or tool implementation issue → check console, file bug
+
+**Stopped (unlit lamp)**
+- Somebody pressed **Stop**, or Team-X was closed. Nothing went wrong
 
 #### Click Behavior
 
@@ -449,9 +453,11 @@ A lamp with a word beside it shows live activity. The same words are used in the
 | Lamp | State | Typical Cause | Action |
 |------|-------|---------------|--------|
 | **Working** (blue) | Live | Employee is thinking, streaming, or calling a tool | None (work in progress) |
-| **Blocked** (amber) | Waiting for a person | Ticket assigned to employee is blocked, or employee has no viable provider | Check ticket detail for block reason; verify provider configuration |
-| **Error** (red) | Fault | Run failed, provider disconnected, or runtime error | Open the employee's chat and review recent runs; check provider connection |
+| **Blocked** (amber) | Waiting for a person | A ticket assigned to the employee is blocked | Open the ticket and see what it waits for. The lamp goes when none of their tickets is blocked |
+| **Error** (red) | Fault | The last turn failed: the provider is missing, has no key or did not answer, or a run broke off | Read the reason in the conversation or the Audit view, and fix it. The lamp goes when the employee's next turn starts, and stays until then, also after a restart |
 | **Idle** (unlit; left out of lists) | Resting | No active work, provider available, queue may be empty or employee unassigned | Normal if queue empty; assign tickets if employee should be working |
+
+When several are true, the lamp shows the first of these: Working, Error, Blocked. A turn that you stopped is no error, and neither is one that a pause or a budget holds back.
 
 #### Quick Actions
 
@@ -568,7 +574,7 @@ Live output from every working employee, side by side. Each pane shows the end o
 Everyone in the workspace, grouped by seniority. Each desk shows:
 
 - Name and title
-- A status lamp with its word: Working, Meeting, Blocked, Error or Idle
+- A status lamp with its word: Working, Error, Blocked or Idle
 
 Click a desk to open that employee's chat.
 
@@ -793,20 +799,21 @@ When troubleshooting, use multiple subviews together:
 ├─────────────────────────────────────────────────────────────────────┤
 │ 2. TYPE YOUR REQUEST                                                 │
 │    Plain English: "File a ticket for the login crash"               │
+│    Nothing is sent while you type. Enter sends it to your model     │
 ├─────────────────────────────────────────────────────────────────────┤
 │ 3. CLASSIFICATION & ENTITY RESOLUTION                                │
 │    Intent: create_ticket                                            │
 │    Entities: { title: "login crash", priority: null, assignee: null }│
 ├─────────────────────────────────────────────────────────────────────┤
 │ 4. CONFIRMATION & EXECUTION                                         │
-│    Show the reading → Enter (or Confirm) → Execute → Result         │
+│    Show the reading → Enter again (or Confirm) → Execute → Result   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Under the Hood
 
 **Intent Classification:**
-- Your input is analyzed by a natural language classifier
+- When you press `Enter`, your input is analyzed by a natural language classifier
 - 15 structured intents + `complex_request` fallback
 - Confidence score determines routing
 - Low confidence (< 0.5) routes to `complex_request` instead of failing
@@ -820,7 +827,7 @@ When troubleshooting, use multiple subviews together:
 **Confirmation Gates:**
 - **Write-side gate:** Agentic runs that create or assign work (decompose, delegate, review)
 - **Destructive gate:** Fire, close ticket, end meeting, promote. The **Confirm** button is red
-- **No gate:** Read-only operations, non-destructive writes. `Enter` runs them
+- **No gate:** Read-only operations, non-destructive writes. The second `Enter` runs them
 
 ---
 
@@ -902,9 +909,9 @@ When troubleshooting, use multiple subviews together:
 
 **Entities extracted:**
 - Title (required): "login crash" → becomes ticket title
-- Priority (optional): "high priority" → sets priority field
+- Priority (optional): "high priority" → sets priority field. "P0", "urgent" and "blocker" count as Critical, "P1" as High, "P2" as Medium, "P3" as Low, and any other word as Medium
 - Assignee (optional): "for Sarah" → sets assignee
-- Project (optional): "for Q2 Launch" → links ticket
+- Description (optional): details beyond the title → sets description
 
 **Flow:**
 1. Intent classified as `create_ticket`
@@ -975,12 +982,12 @@ When troubleshooting, use multiple subviews together:
 **Examples:**
 - "Start a project called Onboarding Redesign"
 - "New project for Q2 launch"
-- "Create project: Website Redesign, led by Mike"
+- "Create project: Website Redesign, to replace the old site"
 
 **Entities extracted:**
 - Name (required): "Onboarding Redesign"
-- Lead (optional): "led by Mike" → sets project lead
-- Target date (optional): "by March 30" → sets target date
+- Description (optional): "to replace the old site" → sets description
+- A lead, a goal and a target date are not kept. When you name a lead or a goal, the palette says that it is not set here. To set them, create the project in **Projects**
 
 **Flow:**
 1. Intent classified as `create_project`
@@ -990,7 +997,7 @@ When troubleshooting, use multiple subviews together:
 
 #### `create_goal`
 
-**Purpose:** Create a measurable goal with target value and date
+**Purpose:** Create a goal for the company
 
 **Examples:**
 - "Add a goal: ship MVP by end of quarter"
@@ -998,9 +1005,9 @@ When troubleshooting, use multiple subviews together:
 - "Goal: complete 50 tickets this month"
 
 **Entities extracted:**
-- Name (required): "ship MVP"
-- Target value (optional): "50 tickets" → numeric goal
-- Target date (optional): "by end of quarter" → deadline
+- Title (required): "ship MVP by end of quarter"
+- Description (optional): details beyond the title → sets description
+- A target date is not kept, and the palette says so when you name one. To set one, create the goal in **Projects**
 
 **Flow:**
 1. Intent classified as `create_goal`
@@ -1014,21 +1021,21 @@ When troubleshooting, use multiple subviews together:
 
 #### `call_meeting`
 
-**Purpose:** Start a live meeting with multiple employee participants
+**Purpose:** Start a live meeting
 
 **Examples:**
-- "All-hands with the engineering team"
-- "Call a meeting with Sarah and Mike"
+- "Call a meeting about the launch"
+- "All-hands about the Q3 roadmap"
 - "Meeting: design review for the dashboard"
 
 **Entities extracted:**
-- Participants (required): "engineering team" → resolves to multiple employees
-- Agenda (optional): "design review" → sets meeting agenda
+- Agenda (required): "design review" → sets meeting agenda
+- Participants are not read. The meeting starts with the first active employee alone, who also chairs it. The palette names them before you run it, and says that all other work waits until you end the meeting. To choose who attends, call it from **Meetings**
 
 **Flow:**
 1. Intent classified as `call_meeting`
-2. Participants resolved (ambiguous = prompt to select)
-3. Meeting started, all participants notified
+2. Agenda extracted (missing = prompt to add it)
+3. Meeting started with that employee
 4. The **Meetings** lamp at the bottom of the window turns blue
 
 #### `end_meeting`
@@ -1170,23 +1177,26 @@ When troubleshooting, use multiple subviews together:
 
 ### Write-Side Agentic Runs
 
-**Triggered by:** `complex_request` with write-side keywords (decompose, delegate, create tickets, assign owners, review, approve)
+**Triggered by:** `complex_request` with one of the phrases below, or any task that the Copilot suggested
 
 **Visual:**
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │ Confirm write-side agentic run                       Needs you   │
 │                                                                  │
-│ Decompose the frontend redesign into tickets                     │
+│ This request may ask for new tickets and work for the team,      │
+│ which you approve in Autonomy, or reopen a finished ticket.      │
+│ The task: "decompose the frontend redesign into tickets"         │
 │                                                                  │
 │ Enter moves to Confirm. Enter again runs it. [Cancel] [Confirm]  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-**Why it exists:** Write-side actions modify company state. Explicit confirmation prevents accidental ticket creation or delegation.
+**Why it exists:** Such a run can fill your approval inbox and reopen a finished ticket.
 
-**Write-side keywords detected:**
-- decompose / delegate / create tickets / assign owners / review / approve
+**Phrases that ask first:**
+- decompose / delegate / break down / split into / create ticket / file ticket / assign ticket / plan task / review deliverable
+- The words must stand next to each other: "create a ticket" does not ask. A subtask the run delegates waits in **Autonomy > Approvals** in every case
 
 **See also:** [Task Planner documentation](task-planner.md) for write-side tool details.
 
@@ -1212,7 +1222,7 @@ When troubleshooting, use multiple subviews together:
 **Resolution:**
 1. The palette shows a **Needs detail** lamp and lists the candidates
 2. Use the arrow keys to navigate, or click one
-3. Press Enter to put the choice into the command, then Enter again to run it
+3. Press Enter to put the choice into the command. The palette reads it again at once, and the next Enter runs it
 4. Or type more specific name ("Sarah Chen") to narrow
 
 ### Fuzzy Matching
@@ -1250,14 +1260,15 @@ The palette forgives typos and partial names:
 │ Hire a senior backend engineer                                   │
 │ Show me the team's status                                        │
 │                                                                  │
-│ Enter runs. Up and Down recall earlier commands.                 │
+│ Enter reads it, Enter again runs it. Up and Down recall earlier  │
+│ commands. /show opens a view.                                    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Re-running Commands
 
 1. Select a previous command from history
-2. Press `Enter` to execute again
+2. Press `Enter` to have it read, and `Enter` again to run it
 3. Entities re-resolved (employee still exists? ticket still open?)
 
 **Use cases:**
@@ -1441,7 +1452,7 @@ Instead of typing "Assign #X to Sarah" each time:
 1. Run it once
 2. Next time, press `Ctrl+K` → `ArrowUp`
 3. Edit ticket number, keep Sarah
-4. Press Enter
+4. Press Enter to have it read, and Enter again to run it
 
 ### 6. Natural Language is Forgiving
 
@@ -1592,12 +1603,12 @@ Press Ctrl+K / Cmd+K → "File a ticket to implement user authentication"
 The classifier extracts:
 - Intent: `create_ticket`
 - Title: Auto-generated from your description
-- Details: Prompts for assignee, priority, due date if needed
+- Details: Priority, assignee and description, when you name them. It does not ask for them and takes no due date. Priority and assignee can be changed in the open ticket
 
 **Examples:**
 - "Create a critical ticket: database migration is blocking deployment"
 - "File a ticket for Sarah: redesign the onboarding flow"
-- "New ticket high priority: fix the login crash by Friday"
+- "New ticket high priority: fix the login crash"
 
 ### Method 2: Tickets Tab (Full Control)
 
@@ -1688,7 +1699,7 @@ top to bottom.
 
 The header shows the ticket title, a status lamp with its word, and the
 priority, due date and labels. **Close** closes the drawer. Below it you can
-change **Status** and **Assignee**. Status also changes when you drag the card
+change **Status**, **Priority** and **Assignee**. Status also changes when you drag the card
 between board lanes or use the command palette. An assigned ticket can change
 hands but cannot go back to unassigned.
 
@@ -1710,6 +1721,11 @@ who Team-X wakes when a human comments.
 
 Vault files linked to this ticket: source material in, agent-created
 deliverables out. Pick a file from **Attach a file from the vault** to link it.
+
+The next time an employee works on the ticket, their provider or runtime gets the
+names and the text of the last four text files, about 1,200 tokens in all. PDF,
+Word, Excel and images cannot be read. Of a `.env` file only the name is sent, unless Retrieval is set up. See
+[What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 
 ### Discussion Thread
 
@@ -1832,8 +1848,8 @@ Configure default memory behavior in **Settings → Memory**:
 
 ```
 1. CREATE
-   - You: Press Ctrl+K → "File a critical ticket: login crashes on Safari"
-   - System: Classifies intent, prompts for priority (you select Critical)
+   - You: Press Ctrl+K → "File a critical ticket for Mike: login crashes on Safari"
+   - System: Shows what it read, with critical priority and Mike. You press Enter to file it
    - Result: the ticket is created in Open, assigned to Mike (SWE)
 
 2. ASSIGN & START
@@ -1952,14 +1968,14 @@ Press Ctrl+K → "Mark the auth bug as blocked"
 **From vault:**
 1. Open the ticket → **Files**
 2. Pick a file from **Attach a file from the vault**
-3. File appears in ticket, visible to all participants
+3. File appears in ticket. Employees get its name, and its text if it is one of the last four text files, the next time they work on the ticket. Of a `.env` file they get only the name, unless Retrieval is set up
 
 **Agent-created files:**
 When an employee creates a deliverable (code, doc, design):
 1. File saved to employee workspace
 2. If vault enabled, copied to company vault
 3. Tagged as `agent-created`
-4. Automatically attached to ticket
+4. Attach it to the ticket yourself
 
 **Use cases:**
 - Requirements documents
@@ -2206,7 +2222,7 @@ The **Schedule** tab in Projects shows one week at a time, with overdue entries 
    - **Title** and **Type**
    - **Start date** and time
    - **End date** and time (optional)
-   - **Reminder date** and time (optional)
+   - **Reminder date** and time (optional; the entry shows in your Queue at that time)
    - **Priority**
    - **Assignee** (optional; the employee is woken at the start time)
    - **Linked to** a ticket, project or goal (optional)
@@ -2220,6 +2236,7 @@ The **Schedule** tab in Projects shows one week at a time, with overdue entries 
 - Marking an entry done, deleting it, moving it or giving it to someone else calls off work that has not started
 - Entries you scheduled can be deleted, after a confirmation
 - Assigned employee wakes automatically at scheduled time
+- A reminder shows in your **Queue** at its time and lights the Queue lamp. The Queue shows reminders of the workspace that is open. The reminder goes when you open it, mark all read, or mark the entry done. If Team-X is closed at that time, it shows at the next start
 
 ### Using Projects, Goals, and Schedule Together
 
@@ -2311,8 +2328,9 @@ Team-X includes Chromium spelling in editable text areas:
 
 **Via Command Palette:**
 ```
-Ctrl+K → "Call an all-hands with the engineering team"
+Ctrl+K → "Call a meeting about the launch"
 ```
+This starts a meeting with the first active employee alone, and the palette names them before you run it. To choose who attends, use the Meetings tab.
 
 **Via Meetings Tab:**
 1. Click **Meetings** in the left rail
@@ -2407,7 +2425,7 @@ Open it with **Files** in the left rail.
 
 ### Agent-Generated Deliverables
 
-Employees can create files during work:
+When the workspace is on **Standard** or **Advanced**, employees can create files during work. A new workspace starts on **Safe**, where they write no files: choose another level in **Settings → Extensions** first.
 
 **Ask in chat or on a ticket:**
 - "Create a Markdown brief documenting the API"
@@ -2511,7 +2529,7 @@ Each insight card has consistent structure for quick scanning.
 | **Category** | Beside the lamp | Operational, Cost, Org, Workflow, or Anomaly |
 | **Title** | Below the lamp | One-line summary of the finding |
 | **Detail** | 2-3 sentences | Context, evidence, what was observed |
-| **Action button** | Optional | Runs the suggested next step; risky actions ask you to confirm |
+| **Suggestion** | Optional | What you could do about it. It is a button when Team-X can run it, with every text it will use above it. A task for the agent asks you to confirm |
 | **Dismiss** | Right | Remove this insight from the panel |
 
 ### Reading an Insight Card
@@ -3176,7 +3194,7 @@ The **Improve** subview runs the Agent Self-Improvement Loop, which turns operat
 
 | Signal | Source | Threshold | What It Means |
 |--------|--------|-----------|---------------|
-| **Repeated work.failed** | Event log | 2+ failures | Repeated execution failures |
+| **Repeated work.failed** | Event log | 2+ failures. Work that somebody stopped does not count | Repeated execution failures |
 | **Runtime execution failed** | Runtime events | Any runtime failure | External runtime crashed or errored |
 | **Runtime session stale** | Runtime events | Any stale session | Runtime disconnected or hung |
 | **Blocked tickets** | Ticket status | Any ticket in Blocked state | Work waiting on dependency |
@@ -3255,13 +3273,15 @@ The loop prevents duplicate tickets for the same signal:
 4. Click **Create Runtime**
 5. The runtime appears under **Profiles**
 
-Click a runtime to edit it, run its health check with **Check Now**, take it out of use, or delete it.
+Click a runtime to edit it, run its health check with **Check Now**, take it out of use, or delete it. When you delete it, its employees work with their own provider from the next turn on, within your privacy limit, so choose that provider first.
 
 ### Binding Employees to Profiles
 
 In **Autonomy → Runtimes**, find the employee under **Assignments** and choose a runtime.
 
 **Effect:** Employee uses the chosen runtime for all future work.
+
+**When a runtime is off:** An employee assigned to a runtime outside Team-X (every kind but **Built-in**) stops when that runtime is switched off or has no command or address. The message names the runtime. Nothing takes its place, because the employee's own provider would send the work somewhere else. Switch the runtime on, or choose another one or **None**. A **Built-in** runtime that is off leaves the employee their own provider.
 
 ### Viewing Runtime Posture
 
@@ -3349,7 +3369,7 @@ Routines integrate with the Autonomy governance system:
 |-------|----------------|-------------|
 | **Company** | Total workspace spend | Overall monthly cap |
 | **Employee** | Individual employee spend | Per-employee allowances |
-| **Runtime** | External runtime spend | Cap Bash/HTTP runtime costs |
+| **Runtime** | External runtime spend, as far as the runtime reports its cost | Cap a runtime that is paid per call |
 | **Routine** | Recurring operation spend | Limit routine token consumption |
 
 ### Budget Policy Structure
@@ -3381,10 +3401,15 @@ Routines integrate with the Autonomy governance system:
 | State | Meaning | Effect |
 |-------|---------|--------|
 | **Within budget** (green) | Spend < warning threshold | No action needed |
+| **Cannot count all** (amber) | The spend Team-X knows is below the warning threshold, but some runs this month had no known price | Work continues. Look at the bill of the provider or runtime |
 | **Near the cap** (amber) | Warning threshold ≤ spend < cap | Alert shown, work continues |
 | **Needs approval** (amber) | Spend is past the approval line | Work waits for your decision |
 | **Cap reached** (red) | Spend ≥ cap | A company budget pauses the whole company; any other stops the work charged to it |
 | **Off** (unlit) | The budget is not enforced | None |
+
+**Work without a known price is not counted, so it never reaches a cap by itself.** It stops only when other work has reached the cap or the approval line. That is work on a model that is not in the price table of Team-X, unless the provider reports the cost, and work on an external runtime that does not report its cost. A runtime can [report it with each answer](../developer-guide/integration-guide.md#answering-as-an-external-runtime). The states below **Cannot count all** come first when they apply.
+
+**With a flat subscription the budget stays amber for the whole month.** Work through a Codex or Claude Code subscription has no price for a single run, and as long as the runtime reports none, each run counts as one without a known price. A runtime of your own can send `"costUsd": 0` with each answer: then the work counts, as $0, and the budget is not amber because of it.
 
 A pause ends by itself when its reason does: you raise or remove the budget, approve the spend, or a new month begins. If the budget changes or its cap is reached while a request waits, a new request takes its place. A reply that is already being written when a cap is reached is allowed to finish. A palette command or a Copilot analysis asks the budgets again before each model call: if one says no, it stops there and says why. What its finished calls cost counts at once.
 
@@ -3708,8 +3733,29 @@ Access via **Settings → Extensions**.
    - **A folder**: choose or type a folder path
    - **A web address**: paste a public GitHub repository, folder or file, or a direct link to the manifest
    - Then click **Install skill**
-4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X snapshots the manifest and its referenced prompt files into workspace app data and applies the current autonomy policy
-5. Review what the skill asks for under **Permission requests** and approve or deny it
+4. The source must contain a `teamx-skill.json` or `team-x-skill.json` manifest. Team-X keeps its own copy of the manifest and the files it names, so later changes in the folder or at the address do not count. A file that a link brings in from outside the folder is refused, and so is a skill that asks for a permission with a sign or an emoji in its name, such as `!shell`
+5. Read what it asks for, then switch it on. Until then its row says **Needs review**, and nothing of it reaches an employee
+6. Approve or deny each permission it asks for under **Permission requests**. Switching a skill on approves none of them
+
+Installing from a web address is not held against the privacy limit: Team-X asks that address for the files, and sends nothing of yours with the request.
+
+**Which skills wait for you** depends on **New extensions**:
+
+| | Waits for the switch |
+|---|---|
+| **Conservative** | Every skill |
+| **Balanced** | Every skill that asks for a folder, or for more than reading files and searching the vault |
+| **Autonomous** | None |
+
+Under **Autonomous** a new skill or server is on at once, and Team-X writes no permission request for it. What it may do is still limited by the level and by roles.
+
+After v3.6.0 a skill that waits is really off. Before that, under **Balanced**, its text was in use while its permissions still waited. The update switches a skill off in three cases:
+
+- It waited while it was in use, and not every permission it asks for is approved.
+- It asks for a folder, or for more than reading files and searching the vault, and Team-X never asked you about it. Up to v3.6.0 **Balanced** asked about folders and eight names only, and **Autonomous** never asks. What was never asked is now under **Permission requests**. While the mode is **Autonomous**, such a skill stays on. It stays on also when you choose another mode later. Switch it off yourself.
+- It came with a workspace that v3.5.0 or an earlier version imported. Install it again.
+
+A skill that came with an imported workspace has no files. Its row says so: install it again to use it.
 
 **Skills Provide:**
 - Custom behaviors for specific roles
@@ -3727,12 +3773,15 @@ Access via **Settings → Extensions**.
 2. Under **MCP servers**, click **Add server**
 3. Choose **Start from**: a template, or your own settings. Enter the **Name**, how it **Runs**, then a **Command**, **Arguments** and **Environment** for a local server, or an **Address** for a remote one
 4. Click **Add server**
+5. Switch it on. Until then the row says **Needs review** and names the program it would start or the host it would connect to, and nothing starts or connects
+
+The switch is your approval. A server that is on is on for every employee of the workspace, also after a restart. On the **Safe** and **Standard** levels employees get only those of its tools that do what the level allows, such as reading a file. For its other tools the workspace needs **Advanced**, unless the role of an employee names the server, as the role of the CEO does with Context7. Only when **New extensions** is set to **Autonomous** does a new server start at once. **Test connection** starts or reaches the server once and ends it again, also before you have added it. This is new after v3.6.0, which started every new server at once.
 
 **Allow a program (local servers only):**
 
 Team-X starts only programs you have listed, by full path. A bare name such as `npx` is refused, because it could resolve to someone else's program.
 
-1. Open `mcp-allowlist.json` in the Team-X data folder (`%APPDATA%\Team-X` on Windows)
+1. Open `mcp-allowlist.json` in the Team-X data folder (`%APPDATA%\Team-X\team-x` on Windows, `~/Library/Application Support/Team-X/team-x` on macOS, `~/.config/Team-X/team-x` on Linux)
 2. Add the program:
 
 ```json
@@ -3748,12 +3797,10 @@ The list is read each time a server starts, so Team-X does not need a restart.
 
 Add a `sha256` to an entry to accept only that exact file. The server is then refused after the program updates, until you change the value.
 
-**Authority Review:**
-After adding it, review what the server can access:
-- Filesystem paths
-- Network endpoints
-- Tool capabilities
-- Data access
+**Before you switch it on:**
+- Know who made the program, or who runs the server. A local server is a program with your own rights on this computer: Team-X cannot limit what it does by itself
+- A remote server receives what employees send to its tools
+- What employees may do with its tools is set under [Authority Grants](#authority-grants)
 
 ### Authority Grants
 
@@ -3764,15 +3811,17 @@ After adding it, review what the server can access:
 2. Review each pending request
 3. **Approve** or **Deny** it
 
+A skill from an earlier version may ask for a folder by way of `..`, which leads somewhere else, or with characters that nobody sees, or for a permission with a sign or an emoji in its name. Such a request can only be denied.
+
 **Extension permissions** sets what employees may do in the workspace, with the tools of extensions and with Team-X's own:
 
 | Level | Allows |
 |-------|--------|
-| **Safe** | Read Documents, search the vault |
-| **Standard** | Read and write in Documents, Desktop and Downloads, run shell commands, search the vault |
+| **Safe** | Read Documents |
+| **Standard** | Read and write in Documents, Desktop and Downloads, run shell commands |
 | **Advanced** | Everything, in any folder until you allow one |
 
-Safe and Standard keep web pages closed. **Open web pages** allows them. With no level chosen, employees have what their role gives them.
+Safe and Standard keep web pages closed, except for the CEO, whose role allows them. **Open web pages** opens them to everyone. A new workspace starts on **Safe**. One from before keeps what it has, which can be no level at all: then employees have what their role gives them.
 
 **CEO may run shell commands** is on in every workspace. It decides whether the CEO has the shell and git, so they can check a build or read a log for themselves:
 
@@ -3782,6 +3831,16 @@ Safe and Standard keep web pages closed. **Open web pages** allows them. With no
 | **Off** | No | No | No | No |
 
 Off wins over everything else, including a permission given to the CEO by name, and it affects nobody but the CEO. Turn it off when the CEO should only plan, decide and delegate. A change counts from the CEO's next turn, and is written to the audit log. The CEO still cannot write files with the file tools: their role hands that work to the team. Commands can change files, so leave the switch off if the CEO must not change anything.
+
+**What ends a command that never ends:** its own limit, which is 30 seconds unless the employee sets a longer one. A whole turn may take two minutes, so a command that needs more ends with the turn, and the reply names the tool that was still running: shell or git. **Stop** ends both at once.
+
+**What you approve for an extension** comes on top of the level, and closes nothing else:
+
+- It counts for every employee in this workspace, with all their tools, while the extension is on: a skill that may use the shell gives the shell to everybody
+- It never lifts what a role denies or what you denied, and opens nothing inside a folder you closed
+- It opens the folder the request names. If that folder is a link, it does not open what the link leads to
+
+Only a level, a role, or a permission you set by hand is a limit. After v3.6.0 this is new: before, one approved tool or folder closed all others to every employee. If you relied on that, choose **Safe** or **Standard**, or allow folders by name.
 
 **Permissions in force** lists what has been granted, and **Remove** takes a permission away.
 
@@ -3822,7 +3881,8 @@ Open **Settings** in the left rail. It has six tabs:
 Open **Settings → App → Updates**:
 - Click **Check for updates**; Team-X only looks when you press this button
 - Read the release notes
-- Click **Install and restart**
+- Windows and Linux: click **Install and restart**
+- macOS: Team-X cannot install an update by itself. Click **Open the download page** and download the disk image for your Mac: `arm64` for Apple Silicon, `x64` for Intel. Quit Team-X, open the image, and put Team-X into Applications in place of the old one. Your workspaces and settings stay: they are kept in `~/Library/Application Support/Team-X`, not in the app
 
 ### Runtime
 
@@ -3843,8 +3903,8 @@ Open **Settings → App → Performance**:
 
 | Tier | Data Location | Example Providers |
 |------|--------------|-------------------|
-| **Local Only** | Your machine only | Ollama |
-| **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks |
+| **Local Only** | Where your Local-tier providers run, normally your machine | Ollama |
+| **Open-Source Cloud** | Third-party servers, open models | Groq, Together, Fireworks, Ollama's cloud models |
 | **All Providers** | No limit, including proprietary models | Anthropic, OpenAI, Google |
 
 **Set Privacy Maximum:**
@@ -3852,13 +3912,19 @@ Open **Settings → App → Performance**:
 2. Every model call (runs, Copilot, Enhanced AI, minutes, the palette, retrieval embeddings, external runtimes) is checked at call time
 3. A refused provider is not swapped for another: the run fails with a reason naming the provider and the fix, shown in the chat and on the timeline
 4. Under **Local Only**, employees cannot open web pages, and an MCP server with a web address works only when it is on your network. After you raise the tier, switch such a server off and on to connect it again. A local MCP server is a program you allowed yourself: Team-X cannot see where it sends data
+5. Under **Local Only**, models that run on Ollama's servers are refused, such as `gpt-oss:120b-cloud`. This is new after v3.6.0, which sends work to them. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models)
 
 ### RAG Configuration
 
-**RAG** (Retrieval-Augmented Generation) improves agent responses with your vault data.
+**RAG** (Retrieval-Augmented Generation) looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too.
+
+**It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not, and also of a `.env` file. Your privacy limit applies to the embedding provider too.
+
+**Restart Team-X after you choose another embedding provider or model, or change the key of the one you have.** The search index takes those when Team-X starts, and uses the old ones until then. When you switch that provider off or remove it, it gets no more texts from then on. Chats go on: tickets, goals, projects and file names are still matched by their words, but nothing is looked up by meaning. What is written in that time stays out of the index: once you use a provider again, press **Rebuild** in **Settings → Providers**, under **Search index**, to add it.
 
 **Settings → Providers → Retrieval:**
-- **Add context to prompts**: Turns retrieval on or off
+- **Add context to prompts**: Turns retrieval on or off, after a restart
+- **Embedding provider** and **Embedding model**: What makes the index. While one of them is automatic, nothing is looked up
 - **Matches per run**: How many passages to look up
 - **Match strictness**: How close a passage must be to count
 - **Context size**: Tokens the added passages may use
@@ -3890,13 +3956,13 @@ Open **Settings → App → Performance**:
 
 ### Permissions
 
-**Permissions** control what extensions may do in this workspace.
+**Permissions** control what employees may do in this workspace, with the tools of extensions and with Team-X's own.
 
 **Set Permissions:**
 1. Open **Settings → Extensions → Extension permissions**
 2. Choose **Safe**, **Standard** or **Advanced**
 3. Decide whether the **CEO may run shell commands**. This is on until you turn it off
-4. Use **Allow another folder** to let extensions use a folder
+4. Use **Allow another folder** to let employees use a folder. The first folder you allow closes all others
 
 What each level allows is in [Authority Grants](#authority-grants).
 
@@ -3972,6 +4038,8 @@ What each operator may approve or manage is in **Autonomy → Access**.
 **After an import:**
 - Everything that could act on its own is switched off: runtimes, routines, extensions and proactive mode. The preview lists each with what it would do, and you turn on what you want
 - The workspace starts on the **Safe** permission level, whatever the package allows
+- An employee assigned to a runtime outside Team-X cannot work until you switch that runtime on or choose **None** for them
+- A provider that is not in **Settings → Providers** here is left out, with its model. The preview says how many employees had one
 - MCP servers have to be set up again, because their commands and addresses are left out of packages
 
 ### Copilot Settings
@@ -4098,7 +4166,7 @@ Open **Audit** in the left rail.
 
 **Work Events:**
 - Work completed
-- Work failed
+- Work failed, or stopped
 
 **Copilot Events:**
 - Analysis run
@@ -4171,9 +4239,9 @@ Verify:
 **"Extension appears installed but doesn't work"**
 
 Review:
-1. Authority requests - were they granted?
-2. Trust state - is the extension trusted?
-3. Configuration - is it set up correctly?
+1. Is it switched on in **Settings → Extensions**? **Needs review** means that it waits for you
+2. Were its permission requests approved?
+3. Is it set up correctly?
 
 **"Workspace feels empty"**
 
@@ -4307,7 +4375,7 @@ If issues persist:
 - Revoke unused authority
 
 **Use Privacy Tiers:**
-- Local Only: Maximum privacy, models on this machine only
+- Local Only: Maximum privacy, only providers in the Local tier, and (new after v3.6.0) none of Ollama's cloud models
 - Open-Source Cloud: Community models, third-party servers
 - All Providers: Includes proprietary models; data leaves your machine
 

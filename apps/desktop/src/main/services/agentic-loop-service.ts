@@ -74,7 +74,7 @@ import {
   generateTraceId,
 } from '@team-x/shared-types';
 
-import { AppClosingError } from '../orchestrator/turn-abort.js';
+import { AppClosingError, TurnStoppedError } from '../orchestrator/turn-abort.js';
 
 import {
   LOOP_STATUS_TO_PUBLIC,
@@ -369,7 +369,15 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
     const loop: AgenticLoop = createAgenticLoop({
       complete: resolved.complete,
       // Before every provider call, not just the first: a pause holds a running loop too.
-      waitForTurn: (signal) => waitForModelCall(deps, caller, signal),
+      waitForTurn: async (signal) => {
+        try {
+          await waitForModelCall(deps, caller, signal);
+        } catch (err) {
+          // The app closes the calls to models before it gets to the runs.
+          if (err instanceof AppClosingError) controller.abort(err);
+          throw err;
+        }
+      },
       tools,
       model: resolved.model,
       // Optional in `AgenticLoopBudgets` (callers may pass legacy 3-field
@@ -480,9 +488,8 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       if (controller.signal.aborted && state.status !== 'completed') {
         state.status = 'canceled';
         state.errorReason = 'canceled';
-        if (state.errorMessage === null) {
-          state.errorMessage = cancelMessage(controller.signal);
-        }
+        // The loop does not know who ended it.
+        state.errorMessage = cancelMessage(controller.signal);
       }
       state.endedAt = now();
       finishRun(state);
@@ -504,7 +511,7 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
     const entry = runs.get(runId);
     if (!entry) return;
     if (entry.state.endedAt !== null) return;
-    entry.controller.abort();
+    entry.controller.abort(new TurnStoppedError());
   }
 
   async function stopAll(): Promise<void> {

@@ -16,6 +16,7 @@ import type {
   ResolvedEntity,
   SlotFiller,
 } from '@team-x/intelligence';
+import { createSlotFiller } from '@team-x/intelligence';
 import type { CommandExecutedPayload, DashboardEvent } from '@team-x/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -774,6 +775,26 @@ describe('what the palette says', () => {
     expect(await run(intent, entities, true)).toBe(report);
   });
 
+  it('says which of two people with the same name it was', async () => {
+    const employeesList = async () => [
+      { id: 'other', name: 'Ada Byron', title: 'Designer' },
+      { id: EMPLOYEE_ID, name: 'Ada Byron', title: 'Engineer' },
+    ];
+    const { svc } = buildService({
+      handlers: { ...handlers(), employeesList },
+      resolver: resolver(),
+    });
+    const command = {
+      intent: 'fire_employee',
+      entities: { employeeId: EMPLOYEE_ID },
+      companyId: 'co-1',
+    } as const;
+    expect(await svc.execute(command)).toMatchObject({ summary: 'Fire Ada Byron (Engineer)?' });
+    expect(await svc.execute({ ...command, confirmed: true })).toMatchObject({
+      summary: 'Completed: fired Ada Byron (Engineer)',
+    });
+  });
+
   it('names the ticket and the person in an assignment and a reopening', async () => {
     const assignment = { ticketId: TICKET_ID, employeeId: EMPLOYEE_ID };
     expect(await run('assign_ticket', assignment, false)).toBe(
@@ -825,6 +846,198 @@ describe('what the palette says', () => {
     expect(await parse('reopen_ticket', { ticketQuery: 'login' }, { ticketId: TICKET_ID })).toBe(
       'Reopen ticket "Fix login"',
     );
+  });
+});
+
+describe('a ticket filed from the palette', () => {
+  /** Reads the command with the real slot filler and runs what it was read as. */
+  const file = async (heard: Record<string, string>) => {
+    const { svc, handlers } = buildService({
+      classifier: makeClassifier({ intent: 'create_ticket', entities: heard }),
+      resolver: makeResolver({
+        resolveEmployee: async () => ({
+          kind: 'unique',
+          value: { id: 'emp-mike', name: 'Mike Reyes' },
+        }),
+      }),
+      slotFiller: createSlotFiller(),
+    });
+    const read = await svc.parse('words', CTX);
+    if (read.kind !== 'ready') throw new Error(`read as ${read.kind}`);
+    const done = await svc.execute({ ...read, companyId: 'co-1' });
+    expect(done.kind).toBe('ok');
+    return { read, filed: vi.mocked(handlers.ticketsCreate).mock.calls[0]?.[0] };
+  };
+
+  it('keeps the priority and the description, and says the priority before it runs', async () => {
+    const { read, filed } = await file({
+      title: 'login page blank',
+      priority: 'p0',
+      description: 'Since this morning, in Safari.',
+      assigneeQuery: 'Mike',
+    });
+    expect(read.summary).toBe(
+      'File ticket: login page blank, critical priority, assigned to Mike Reyes',
+    );
+    // The palette lists these, so the person sees the description too.
+    expect(read.entities).toEqual({
+      title: 'login page blank',
+      priority: 'critical',
+      description: 'Since this morning, in Safari.',
+      assigneeId: 'emp-mike',
+    });
+    expect(filed).toEqual({
+      companyId: 'co-1',
+      title: 'login page blank',
+      priority: 'critical',
+      description: 'Since this morning, in Safari.',
+      assigneeId: 'emp-mike',
+    });
+  });
+
+  it.each([
+    ['P0', 'critical'],
+    ['urgent', 'critical'],
+    ['Blocker', 'critical'],
+    ['critical', 'critical'],
+    ['p1', 'high'],
+    ['High priority', 'high'],
+    ['P2', 'medium'],
+    ['medium', 'medium'],
+    ['p-3', 'low'],
+    ['LOW', 'low'],
+    // Words Team-X does not know, one of them a name every object has.
+    ['spicy', 'medium'],
+    ['constructor', 'medium'],
+  ])('takes "%s" as %s', async (word, priority) => {
+    const { read, filed } = await file({ title: 'x', priority: word });
+    expect(read.summary).toBe(`File ticket: x, ${priority} priority`);
+    expect(filed?.priority).toBe(priority);
+  });
+
+  it.each<Record<string, string>>([{}, { priority: ' ', description: ' ' }])(
+    'sends no priority when none was named: %o',
+    async (blank) => {
+      const { read, filed } = await file({ title: 'x', ...blank });
+      expect(read.summary).toBe('File ticket: x');
+      expect(read.entities).toEqual({ title: 'x' });
+      expect(filed?.priority).toBeUndefined();
+      expect(filed?.description).toBeUndefined();
+    },
+  );
+});
+
+describe('a project or goal started from the palette', () => {
+  it.each([
+    ['create_project', 'name', 'projectsCreate'],
+    ['create_goal', 'title', 'goalsCreate'],
+  ] as const)(
+    '%s keeps its description, and shows it before it runs',
+    async (intent, key, call) => {
+      const start = async (heard: Record<string, string>) => {
+        const { svc, handlers } = buildService({
+          classifier: makeClassifier({ intent, entities: { [key]: 'Atlas', ...heard } }),
+          slotFiller: createSlotFiller(),
+        });
+        const read = await svc.parse('words', CTX);
+        if (read.kind !== 'ready') throw new Error(`read as ${read.kind}`);
+        const done = await svc.execute({ ...read, companyId: 'co-1' });
+        expect(done.kind).toBe('ok');
+        return { read, made: vi.mocked(handlers[call]).mock.calls[0]?.[0] };
+      };
+
+      // The palette lists every entity, so the person sees the description too.
+      const kept = await start({ description: 'The new site.', priority: 'high' });
+      expect(kept.read.entities).toEqual({ [key]: 'Atlas', description: 'The new site.' });
+      expect(kept.made).toMatchObject({ title: 'Atlas', description: 'The new site.' });
+
+      const blank = await start({ description: ' ' });
+      expect(blank.read.entities).toEqual({ [key]: 'Atlas' });
+      expect(blank.made?.description).toBeUndefined();
+    },
+  );
+});
+
+describe('what a new project or goal does not get from the palette', () => {
+  it.each<[IntentName, Record<string, string>, string]>([
+    ['create_project', { name: 'Atlas', leadQuery: 'Sarah' }, 'The lead is not set here.'],
+    ['create_project', { name: 'Atlas', goalQuery: 'Q3' }, 'The goal is not set here.'],
+    [
+      'create_project',
+      { name: 'Atlas', leadQuery: 'Sarah', goalQuery: 'Q3' },
+      'The lead and the goal are not set here.',
+    ],
+    ['create_goal', { title: 'Ship v2', deadline: 'by Q3' }, 'The target date is not set here.'],
+    ['create_goal', { title: 'Ship v2', deadline: ' ' }, ''],
+    ['create_project', { name: 'Atlas' }, ''],
+    // Neither is asked for here, so nothing is said about it.
+    ['create_ticket', { title: 'Login', leadQuery: 'Sarah', deadline: 'Q3' }, ''],
+  ])('%s with %o', async (intent, entities, note) => {
+    const { svc } = buildService({
+      classifier: makeClassifier({ intent, entities }),
+      slotFiller: createSlotFiller(),
+    });
+    const read = await svc.parse('words', CTX);
+    if (read.kind !== 'ready') throw new Error(`read as ${read.kind}`);
+    const what = { create_project: 'Start project: Atlas', create_goal: 'Set goal: Ship v2' };
+    const said = intent in what ? what[intent as keyof typeof what] : 'File ticket: Login';
+    expect(read.summary).toBe(note ? `${said}. ${note}` : said);
+    // The words themselves go no further.
+    for (const key of ['leadQuery', 'goalQuery', 'deadline']) {
+      expect(read.entities).not.toHaveProperty(key);
+    }
+  });
+});
+
+describe('a meeting called from the palette', () => {
+  const FORMER = { id: 'emp-0', name: 'Lee Hart', title: 'CEO', status: 'fired' };
+  const ADA = { id: 'emp-1', name: 'Ada Reyes', title: 'Designer', status: 'active' };
+  const read = async (employees: { id: string; name: string; title: string; status: string }[]) => {
+    const list = vi.fn(async () => employees);
+    const { svc, handlers } = buildService({
+      classifier: makeClassifier({
+        intent: 'call_meeting',
+        entities: { agenda: 'the launch', attendeesQuery: 'Sarah and James' },
+      }),
+      slotFiller: createSlotFiller(),
+      handlers: makeHandlers({ employeesList: list }),
+    });
+    const result = await svc.parse('call a meeting with Sarah and James about the launch', CTX);
+    if (result.kind !== 'ready') throw new Error(`read as ${result.kind}`);
+    return { result, svc, handlers, list };
+  };
+
+  it('says before it runs who attends, and that other work waits', async () => {
+    const { result, svc, handlers, list } = await read([FORMER, ADA]);
+    expect(result.summary).toBe(
+      'Call meeting: the launch. Only Ada Reyes attends. All other work in this workspace waits until you end the meeting. To choose who attends, call it in Meetings.',
+    );
+
+    // Someone hired meanwhile can be first on the list. The one the person read about attends.
+    list.mockResolvedValue([{ ...ADA, id: 'emp-2', name: 'Bo Lind' }, ADA]);
+    const done = await svc.execute({ ...result, companyId: 'co-1' });
+    expect(done.kind).toBe('ok');
+    expect(handlers.meetingsCall).toHaveBeenCalledExactlyOnceWith({
+      companyId: 'co-1',
+      agenda: 'the launch',
+      chairId: 'emp-1',
+      attendeeIds: ['emp-1'],
+    });
+  });
+
+  it('tells apart two employees with the same name', async () => {
+    const { result } = await read([ADA, { ...ADA, id: 'emp-2', title: 'Engineer' }]);
+    expect(result.summary).toContain('Only Ada Reyes (Designer) attends.');
+  });
+
+  it('says that nobody can attend', async () => {
+    const { result, svc, handlers } = await read([FORMER]);
+    expect(result.summary).toBe(
+      'Call meeting: the launch. Nobody can attend, because there are no active employees.',
+    );
+    const done = await svc.execute({ ...result, companyId: 'co-1' });
+    expect(done).toMatchObject({ kind: 'error', message: expect.stringContaining('Hire someone') });
+    expect(handlers.meetingsCall).not.toHaveBeenCalled();
   });
 });
 
@@ -945,7 +1158,10 @@ describe('M32 T5 — write-side confirmation gate', () => {
     expect(result.kind).toBe('needs_confirmation');
     if (result.kind === 'needs_confirmation') {
       expect(result.gateKind).toBe('write-side');
-      expect(result.summary).toContain('write-side tools');
+      // It can only ask for tickets and work; before, this said that it creates and delegates.
+      expect(result.summary).toBe(
+        'This request may ask for new tickets and work for the team, which you approve in Autonomy, or reopen a finished ticket. The task: "decompose the onboarding project into tasks"',
+      );
     }
     expect(loopStart).not.toHaveBeenCalled();
     expect(events).toHaveLength(0);
@@ -967,7 +1183,8 @@ describe('M32 T5 — write-side confirmation gate', () => {
     expect(loopStart).toHaveBeenCalled();
   });
 
-  it('32. complex_request with write-side keyword + skipConfirmation:true bypasses gate', async () => {
+  // This asserted that the flag skipped the question. Only a person's `confirmed` may do that.
+  it('32. no field of the request but confirmed:true gets past the gate', async () => {
     const loopStart = vi.fn(async () => ({ runId: 'r-1', threadId: 'th-1' }));
     const { svc } = buildService({
       handlers: makeHandlers({ agenticLoopStart: loopStart } as Partial<CommandHandlers>),
@@ -976,11 +1193,12 @@ describe('M32 T5 — write-side confirmation gate', () => {
       baseReq({
         intent: 'complex_request',
         rawText: 'delegate tasks to the engineering team',
-        skipConfirmation: true,
+        // Typed away, but a caller in another process can still send it.
+        ...{ skipConfirmation: true },
       }),
     );
-    expect(result.kind).toBe('ok');
-    expect(loopStart).toHaveBeenCalled();
+    expect(result).toMatchObject({ kind: 'needs_confirmation', gateKind: 'write-side' });
+    expect(loopStart).not.toHaveBeenCalled();
   });
 
   it('33. complex_request without write-side keyword dispatches without gate', async () => {
@@ -1041,6 +1259,51 @@ describe('CommandService.history', () => {
     expect(hist.every((e) => e.text !== 'msg-0')).toBe(true);
     // Newest ("msg-20") must still be present.
     expect(hist[0]?.text).toBe('msg-20');
+  });
+
+  it('holds what was typed, not the presses of a button, and Audit gets both', async () => {
+    const { svc, events } = buildService();
+    await svc.execute(baseReq({ rawText: 'typed' }));
+    for (let i = 0; i < COMMAND_HISTORY_CAP; i++) {
+      await svc.execute(baseReq({ rawText: i % 2 ? ' ' : undefined }));
+    }
+    expect((await svc.history(10, 'co-1')).map((entry) => entry.text)).toEqual(['typed']);
+    expect(events.filter((e) => e.type === 'command.executed')).toHaveLength(
+      COMMAND_HISTORY_CAP + 1,
+    );
+  });
+
+  it('leaves out a task that the Copilot wrote, also a confirmed one', async () => {
+    const start = vi.fn(async () => ({ runId: 'r-1', threadId: 'th-1' }));
+    const { svc, events, historyRows } = buildService({
+      handlers: makeHandlers({ agenticLoopStart: start }),
+    });
+    const task = { intent: 'complex_request', rawText: 'Find out why Atlas is late' } as const;
+    await svc.execute(baseReq({ rawText: 'typed' }));
+    await svc.execute(baseReq({ ...task, actorId: 'copilot', confirmed: true }));
+    expect(start).toHaveBeenCalledOnce();
+    expect(historyRows.map((row) => row.text)).toEqual(['typed']);
+    expect(events.filter((e) => e.type === 'command.executed').map((e) => e.actorId)).toEqual([
+      'user',
+      'copilot',
+    ]);
+  });
+
+  it('leaves out entries that were stored before and that nobody typed', async () => {
+    const { svc, historyRepo } = buildService();
+    for (const text of ['typed first', 'typed', '', ' ', 'suggested']) {
+      historyRepo.append({
+        id: `h-${text}`,
+        companyId: 'co-1',
+        actorId: text === 'suggested' ? 'copilot' : 'user',
+        text,
+        intent: 'check_status',
+        entitiesJson: '{}',
+        executedAt: '2026-12-01T00:00:00.000Z',
+        outcome: 'ok',
+      });
+    }
+    expect((await svc.history(1, 'co-1')).map((entry) => entry.text)).toEqual(['typed']);
   });
 });
 

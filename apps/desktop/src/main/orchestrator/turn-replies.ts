@@ -83,10 +83,26 @@ function findLastingFailure(toolResults: CompletedToolResult[]): CompletedToolRe
   return null;
 }
 
+const readableToolName = (toolName: string) => toolName.replace(/[_-]+/g, ' ');
+
 function describeToolFailure({ toolName, result }: CompletedToolResult): string {
   const error = isRecord(result) && typeof result.error === 'string' ? result.error.trim() : '';
   const reason = error.length > 0 ? capToolResultString(error).text : 'It gave no reason.';
-  return `I couldn't finish this. The tool "${toolName.replace(/[_-]+/g, ' ')}" failed: ${reason}`;
+  return `I couldn't finish this. The tool "${readableToolName(toolName)}" failed: ${reason}`;
+}
+
+/** What a turn did before a limit stopped it, for a person who reads only the reason. */
+export function describeToolsUsed(toolResults: CompletedToolResult[]): string | null {
+  if (toolResults.length === 0) return null;
+  const hasWorked = new Map<string, boolean>();
+  for (const { toolName, result } of toolResults) {
+    const didFail = isRecord(result) && result.success === false;
+    hasWorked.set(toolName, hasWorked.get(toolName) || !didFail);
+  }
+  const names = [...hasWorked].map(
+    ([toolName, worked]) => `${readableToolName(toolName)}${worked ? '' : ' (failed)'}`,
+  );
+  return `Before that, this turn had used these tools, and what they did stays: ${names.join(', ')}.`;
 }
 
 const CUT_SHORT_NOTE =
@@ -130,13 +146,29 @@ export function composeReply(turn: FinishedTurn): { content: string; error: stri
   return { content: NO_TEXT, error: 'provider stream completed without assistant text' };
 }
 
+/** Why a turn ended at the limit for all of it when its tools, and not the provider, took the time. */
+export function describeTimeUp(toolsAtWork: readonly string[]): string {
+  const names = [...new Set(toolsAtWork)].map((name) => `"${readableToolName(name)}"`);
+  const running =
+    names.length === 1
+      ? `the tool ${names[0]} was still running.`
+      : `these tools were still running: ${names.join(', ')}.`;
+  return `The turn took longer than two minutes, and ${running}`;
+}
+
 /** The partial text of a reply that was broken off, and why it ends there. */
 export function composeInterruptedReply(
   text: string,
-  cause: 'stalled' | 'timed out' | 'app closed',
+  cause: 'stalled' | 'timed out' | 'app closed' | { toolsAtWork: readonly string[] },
 ): string {
   if (cause === 'app closed') {
     return withNote(text, 'The app closed before I finished this reply. Please ask again.');
+  }
+  if (typeof cause === 'object') {
+    const why = describeTimeUp(cause.toolsAtWork);
+    return text.trim().length > 0
+      ? withNote(text, `I couldn't finish that reply. ${why}`)
+      : `I couldn't complete that reply. ${why}`;
   }
   const reason = `because the provider ${cause}.`;
   return text.trim().length > 0

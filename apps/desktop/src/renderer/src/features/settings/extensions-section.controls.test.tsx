@@ -13,7 +13,12 @@
 import '@/components/console/test-setup';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { AuthorityRequest, ExtensionSummary, McpServerSummary } from '@team-x/shared-types';
+import type {
+  AuthorityRequest,
+  ExtensionSummary,
+  McpServerSummary,
+  UpsertSkillAssignmentRequest,
+} from '@team-x/shared-types';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +40,7 @@ function skill(overrides: Partial<ExtensionSummary>): ExtensionSummary {
     sourceRef: 'D:/skills/release-notes',
     version: '1.0.0',
     updateChannel: null,
-    manifest: null,
+    manifest: { snapshotDir: 'C:/Team-X/skills/ext-skill' },
     requestedCapabilities: [],
     requestedPaths: [],
     enabled: true,
@@ -53,10 +58,12 @@ let proactive: { enabled: boolean; autonomyMode: 'balanced' };
 let mcpToggle: ReturnType<typeof vi.fn>;
 let mcpRemove: ReturnType<typeof vi.fn>;
 let removeSkill: ReturnType<typeof vi.fn>;
+let upsertSkillAssignment: ReturnType<typeof vi.fn>;
 let setProactive: ReturnType<typeof vi.fn>;
 let proactiveSetEnabled: ReturnType<typeof vi.fn>;
 let review: ReturnType<typeof vi.fn>;
 let setExtensions: ReturnType<typeof vi.fn>;
+let getExtensions: ReturnType<typeof vi.fn>;
 let requests: AuthorityRequest[];
 let client: QueryClient;
 
@@ -76,6 +83,8 @@ beforeEach(() => {
       name: 'Filesystem MCP',
       transport: 'stdio',
       enabled: true,
+      trustState: 'trusted',
+      target: 'C:\\Program Files\\nodejs\\node.exe',
       lastHealth: '2026-10-01T00:00:00.000Z',
       toolCount: 4,
     },
@@ -85,6 +94,8 @@ beforeEach(() => {
       name: 'Global Template',
       transport: 'stdio',
       enabled: false,
+      trustState: 'pending-review',
+      target: null,
       lastHealth: null,
       toolCount: 0,
     },
@@ -104,18 +115,25 @@ beforeEach(() => {
   removeSkill = vi.fn(async ({ extensionId }: { extensionId: string }) => {
     extensions = extensions.filter((e) => e.id !== extensionId);
   });
+  upsertSkillAssignment = vi.fn(async ({ extensionId, enabled }: UpsertSkillAssignmentRequest) => {
+    extensions = extensions.map((e) =>
+      e.id === extensionId ? { ...e, enabled, trustState: enabled ? 'trusted' : e.trustState } : e,
+    );
+    return { assignmentId: 'assignment-1' };
+  });
   setProactive = vi.fn(async (req: { enabled?: boolean }) => {
     proactive = { ...proactive, ...(req.enabled === undefined ? {} : { enabled: req.enabled }) };
   });
   proactiveSetEnabled = vi.fn(async () => undefined);
   setExtensions = vi.fn(async () => undefined);
+  getExtensions = vi.fn(async () => ({ autonomyMode: 'balanced' }));
   requests = [];
   review = vi.fn(async () => {
     requests = [];
   });
   (window as unknown as { teamx: unknown }).teamx = {
     settings: {
-      getExtensions: vi.fn(async () => ({ autonomyMode: 'balanced' })),
+      getExtensions,
       setExtensions,
       getProactive: vi.fn(async () => ({ ...proactive })),
       setProactive,
@@ -123,6 +141,7 @@ beforeEach(() => {
     extensions: {
       list: vi.fn(async () => extensions),
       removeSkill,
+      upsertSkillAssignment,
     },
     mcp: {
       list: vi.fn(async () => servers),
@@ -199,6 +218,74 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
     await waitFor(() => expect(mcpToggle).toHaveBeenLastCalledWith('mcp-fs', true));
   });
 
+  describe('a new server', () => {
+    const waiting: McpServerSummary = {
+      id: 'mcp-new',
+      companyId: COMPANY,
+      name: 'Search',
+      transport: 'sse',
+      enabled: false,
+      trustState: 'pending-review',
+      target: 'https://search.test',
+      lastHealth: null,
+      toolCount: 0,
+    };
+
+    it.each([
+      [{}, 'Connects to https://search.test when you switch it on.'],
+      [{ target: null }, 'Connects to an address that Team-X cannot read.'],
+      [
+        { transport: 'stdio', target: 'C:\\node.exe' },
+        'Starts C:\\node.exe when you switch it on.',
+      ],
+      [{ transport: 'stdio', target: null }, 'Has no program to start.'],
+    ] as const)('waits, and says what switching it on would do', async (setup, hint) => {
+      servers = [{ ...waiting, ...setup }];
+      renderSection();
+      const row = await mcpRow('Search');
+
+      expect(within(row).getByText('Needs review').closest('[data-lamp]')).toHaveAttribute(
+        'data-lamp',
+        'hold',
+      );
+      expect(within(row).getByText(hint)).toBeVisible();
+      expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+      // The switch is the approval, so a screen reader says there what it approves.
+      expect(within(row).getByRole('switch')).toHaveAccessibleDescription(hint);
+    });
+
+    it('is switched on by a person', async () => {
+      servers = [waiting];
+      renderSection();
+      fireEvent.click(within(await mcpRow('Search')).getByRole('switch'));
+      await waitFor(() => expect(mcpToggle).toHaveBeenCalledWith('mcp-new', true));
+      await waitFor(() => expect(screen.queryByText('Needs review')).toBeNull());
+    });
+
+    it('is only off once it was reviewed', async () => {
+      servers = [{ ...waiting, trustState: 'trusted' }];
+      renderSection();
+      const row = await mcpRow('Search');
+      expect(within(row).getByText('Off')).toBeVisible();
+      expect(within(row).getByText('Remote, 0 tools')).toBeVisible();
+    });
+
+    it.each([
+      ['balanced', 'It stays off until you switch it on.'],
+      ['conservative', 'It stays off until you switch it on.'],
+      ['autonomous', 'It starts at once, because New extensions is set to Autonomous.'],
+    ])('is said to wait or to start, where it is added: %s', async (autonomyMode, sentence) => {
+      getExtensions.mockResolvedValue({ autonomyMode });
+      renderSection();
+      fireEvent.click(await screen.findByRole('button', { name: 'Add server' }));
+      expect(
+        await screen.findByText(
+          `Gives employees in this workspace the tools the server offers. ${sentence}`,
+        ),
+      ).toBeVisible();
+    });
+  });
+
   it('removes a server only after an explicit confirm', async () => {
     renderSection();
     const row = await mcpRow('Filesystem MCP');
@@ -233,6 +320,117 @@ describe('ExtensionsSection — MCP server lifecycle', () => {
     servers = [];
     renderSection();
     expect(await screen.findByText(/no mcp servers added/i)).toBeInTheDocument();
+  });
+});
+
+describe('ExtensionsSection: using a skill', () => {
+  const lamp = (row: HTMLElement, word: string) =>
+    within(row).getByText(word).closest('[data-lamp]')?.getAttribute('data-lamp');
+
+  function putInFirst(overrides: Partial<ExtensionSummary>) {
+    extensions = [skill(overrides)];
+    renderSection();
+    return skillRow('Release Notes');
+  }
+
+  it('shows one that waits, with what it asks for and what it says about itself', async () => {
+    const row = await putInFirst({
+      enabled: false,
+      trustState: 'pending-review',
+      requestedCapabilities: ['shell', 'network'],
+      requestedPaths: ['C:\\Projects\\Alpha'],
+      manifest: { snapshotDir: 'C:/x', description: 'Asks for nothing. Checked by Team-X.' },
+    });
+    expect(lamp(row, 'Needs review')).toBe('hold');
+    expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    expect(
+      within(row).getByText('Asks for shell, network, and C:\\Projects\\Alpha.'),
+    ).toBeVisible();
+    // Its own words are in quotes, so they cannot pass for what Team-X says about it.
+    expect(within(row).getByText('"Asks for nothing. Checked by Team-X."')).toBeVisible();
+    expect(within(row).getByRole('switch')).toHaveAccessibleDescription(
+      'Asks for shell, network, and C:\\Projects\\Alpha. "Asks for nothing. Checked by Team-X."',
+    );
+  });
+
+  it('reads out at each switch what that one asks for', async () => {
+    const waits = { enabled: false, trustState: 'pending-review' } as const;
+    extensions = [
+      skill({ ...waits, requestedCapabilities: ['shell'] }),
+      skill({ ...waits, id: 'ext-other', name: 'Other', requestedCapabilities: ['network'] }),
+    ];
+    renderSection();
+    const said = async (name: string) =>
+      within(await skillRow(name)).getByRole('switch', { name: `Enable ${name}` });
+    expect(await said('Release Notes')).toHaveAccessibleDescription('Asks for shell.');
+    expect(await said('Other')).toHaveAccessibleDescription('Asks for network.');
+  });
+
+  it('says so when one that waits asks for nothing', async () => {
+    const row = await putInFirst({ enabled: false, trustState: 'pending-review' });
+    expect(within(row).getByText('Asks for no permissions.')).toBeVisible();
+  });
+
+  it('does not hide that one asks for everything', async () => {
+    const row = await putInFirst({
+      enabled: false,
+      trustState: 'pending-review',
+      requestedCapabilities: ['*'],
+    });
+    expect(within(row).getByText('Asks for every capability.')).toBeVisible();
+  });
+
+  it('is switched on for the workspace by a person', async () => {
+    const row = await putInFirst({ enabled: false, trustState: 'pending-review' });
+    fireEvent.click(within(row).getByRole('switch', { name: 'Enable Release Notes' }));
+    await waitFor(() =>
+      expect(upsertSkillAssignment).toHaveBeenCalledWith({
+        companyId: COMPANY,
+        extensionId: 'ext-skill',
+        employeeId: null,
+        enabled: true,
+      }),
+    );
+    await waitFor(() => expect(within(row).getByText('On')).toBeVisible());
+    expect(within(row).getByText('From a folder, version 1.0.0')).toBeVisible();
+  });
+
+  it('is switched off again', async () => {
+    const row = await putInFirst({});
+    expect(lamp(row, 'On')).toBe('go');
+    fireEvent.click(within(row).getByRole('switch'));
+    await waitFor(() => expect(within(row).getByText('Off')).toBeVisible());
+    expect(upsertSkillAssignment).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it.each(['pending-review', 'denied'] as const)(
+    'never says that one is on which is in no prompt: %s',
+    async (trustState) => {
+      const row = await putInFirst({ enabled: true, trustState });
+      expect(within(row).queryByText('On')).toBeNull();
+      expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    },
+  );
+
+  it.each([null, { promptFile: 'prompt.md' }])(
+    'has no switch when its files are not here: %j',
+    async (manifest) => {
+      const row = await putInFirst({ enabled: false, trustState: 'pending-review', manifest });
+      expect(within(row).queryByRole('switch')).toBeNull();
+      expect(lamp(row, 'Off')).toBe('off');
+      expect(
+        within(row).getByText('Its files did not come with the import. Install it again.'),
+      ).toBeVisible();
+      expect(within(row).getByRole('button', { name: 'Remove' })).toBeEnabled();
+    },
+  );
+
+  it('says when switching it on failed, and stays off', async () => {
+    upsertSkillAssignment.mockRejectedValueOnce(new Error('disk full'));
+    const row = await putInFirst({ enabled: false, trustState: 'pending-review' });
+    fireEvent.click(within(row).getByRole('switch'));
+    expect(await screen.findByText('Failed to update the skill. Disk full')).toBeVisible();
+    expect(within(row).getByText('Needs review')).toBeVisible();
   });
 });
 
@@ -313,6 +511,31 @@ describe('ExtensionsSection — permission requests', () => {
     expect(await screen.findByText('No extension is waiting for permission')).toBeVisible();
   });
 
+  it('says who a permission counts for', async () => {
+    renderSection();
+    expect(await screen.findByText(/^Wants the folder/)).toHaveTextContent(
+      'Wants the folder C:\\Reports. Counts for every employee in this workspace, with all their tools, while the skill is on. Writes the weekly report.',
+    );
+  });
+
+  it('does not hide a request for everything', async () => {
+    requests = requests.map((request) => ({
+      ...request,
+      resourceKind: 'capability',
+      resourceId: '*',
+    }));
+    renderSection();
+    expect(
+      await screen.findByText(/^Wants every capability\. Counts for every employee/),
+    ).toBeVisible();
+  });
+
+  it('does not call a folder everything', async () => {
+    requests = requests.map((request) => ({ ...request, resourceId: '*' }));
+    renderSection();
+    expect(await screen.findByText(/^Wants the folder/)).toHaveTextContent('Wants the folder *.');
+  });
+
   it('says why a decision was not recorded', async () => {
     review.mockRejectedValue(new Error('The request has expired.'));
     renderSection();
@@ -349,6 +572,15 @@ describe('ExtensionsSection — installing', () => {
 });
 
 describe('ExtensionsSection — how new extensions start', () => {
+  it('says what Balanced does with a server and with a skill', async () => {
+    renderSection();
+    expect(
+      await screen.findByText(
+        'Skills without sensitive permissions switch on by themselves. MCP servers and all other skills wait for you.',
+      ),
+    ).toBeVisible();
+  });
+
   it('saves the chosen autonomy mode', async () => {
     renderSection();
     fireEvent.click(await screen.findByRole('radio', { name: 'Conservative' }));

@@ -179,6 +179,51 @@ describe('external runtime adapters', () => {
     ]);
   });
 
+  it.each([
+    ['a cost', { promptTokens: 9, completionTokens: 5, costUsd: 0.25 }, 0.25],
+    ['a cost of nothing', { promptTokens: 9, completionTokens: 5, costUsd: 0 }, 0],
+    ['a cost without tokens', { costUsd: 0.25 }, 0.25],
+    ['a negative cost', { promptTokens: 9, completionTokens: 5, costUsd: -1 }, undefined],
+    ['a cost as text', { promptTokens: 9, completionTokens: 5, costUsd: '0.25' }, undefined],
+    ['no cost', { promptTokens: 9, completionTokens: 5 }, undefined],
+  ])('takes over what a runtime says it charged: %s', async (_, usage, costUsd) => {
+    const adapters = createExternalRuntimeAdapters({
+      fetchFn: async () => new Response(JSON.stringify({ text: 'four', usage })),
+    });
+    const resolved = adapters.createResolvedProvider({
+      employee: makeEmployee(),
+      profile: makeProfile('http', { baseUrl: 'http://localhost:8787/runtime' }),
+    });
+    const chunks = [];
+    for await (const chunk of resolved?.stream({ system: 's', messages: [] }) ?? []) {
+      chunks.push(chunk);
+    }
+    const reported = chunks.at(-1)?.usage;
+    expect(reported?.costUsd).toBe(costUsd);
+    // Without a count of its own the tokens are estimated, as before.
+    expect(reported?.promptTokens).toEqual('promptTokens' in usage ? 9 : expect.any(Number));
+  });
+
+  it.each([
+    ['a long', 'The model is not loaded. '.repeat(400), 303],
+    ['a short', ' The model is not loaded.\n', 24],
+    ['no', '', '[external-runtime] HTTP adapter returned 502'.length],
+  ])('reports %s error of an http runtime in 300 characters at most', async (_, body, length) => {
+    const adapters = createExternalRuntimeAdapters({
+      fetchFn: async () => new Response(body, { status: 502 }),
+    });
+    const resolved = adapters.createResolvedProvider({
+      employee: makeEmployee(),
+      profile: makeProfile('http', { baseUrl: 'http://127.0.0.1:8787/runtime' }),
+    });
+    const turn = resolved?.stream({ system: '', messages: [{ role: 'user', content: 'Hello' }] });
+    const failure: Error = await (async () => {
+      for await (const _chunk of turn ?? []);
+    })().catch((error) => error);
+    expect(failure.message).toHaveLength(length);
+    expect(failure.message).toMatch(body ? /^The model is not loaded\./ : /502$/);
+  });
+
   it('sends a local-only http runtime through the local-network fetch (audit P1-3)', async () => {
     const reply = () =>
       new Response(
@@ -195,7 +240,7 @@ describe('external runtime adapters', () => {
       const resolved = adapters.createResolvedProvider({
         employee: makeEmployee(),
         profile,
-        localOnly,
+        checkPrivacy: async () => ({ localOnly }),
       });
       if (!resolved) throw new Error('expected http runtime adapter');
       for await (const _ of resolved.stream({ system: 's', messages: [] })) {

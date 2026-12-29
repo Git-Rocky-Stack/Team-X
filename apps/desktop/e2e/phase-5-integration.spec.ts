@@ -76,7 +76,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, runReading } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -316,6 +316,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     const input = dialog.getByRole('textbox', { name: 'Command input' });
     await expect(input).toBeVisible();
     await input.fill('what is my team doing right now');
+    await input.press('Enter');
     log('typed canned complex_request phrase (M31 T8 fixture)');
 
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
@@ -329,7 +330,7 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
     await expect(dialog.getByText('Confirm write-side agentic run')).not.toBeVisible();
     log('write-side gate ABSENT for read-side prompt (Step 2 guard)');
 
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).toBeVisible();
 
     const answerCard = dialog.locator('[data-step-kind="answer"]');
@@ -374,13 +375,14 @@ test.describe('Team-X Phase 5 — M35 T2 cross-milestone integration', () => {
 
     const input3 = dialog3.getByRole('textbox', { name: 'Command input' });
     await input3.fill('decompose the frontend redesign into tickets');
+    await input3.press('Enter');
     log('typed canned write-side complex_request phrase (M32 T8 fixture)');
 
     const intentChip3 = dialog3.locator('[aria-label^="Intent:"]');
     await expect(intentChip3).toBeVisible({ timeout: 10_000 });
     await expect(intentChip3).toHaveAccessibleName(/Route to agent/);
 
-    await window.keyboard.press('Enter');
+    await runReading(window);
     // Amber write-side confirmation card — the destructive-red variant
     // must be absent.
     await expect(dialog3.getByText('Confirm write-side agentic run')).toBeVisible({

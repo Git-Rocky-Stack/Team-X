@@ -179,7 +179,8 @@ function buildImportPlan(
         ? ('create' as const)
         : ('skip' as const),
       label: 'Map Paperclip agents to Team-X employees',
-      detail: 'Each Paperclip agent is recreated as a Team-X employee with local ids.',
+      detail:
+        'Each Paperclip agent is recreated as a Team-X employee with local ids. A provider that is not in Settings, Providers here is left out.',
     },
     {
       id: 'runtime-profiles',

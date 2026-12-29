@@ -16,7 +16,7 @@ import {
 } from '@team-x/shared-types';
 
 import { COPILOT_CATEGORIES } from '../db/repos/copilot-insights.js';
-import { AppClosingError } from '../orchestrator/turn-abort.js';
+import { AppClosingError, TurnStoppedError } from '../orchestrator/turn-abort.js';
 import type { TurnBill } from '../orchestrator/turn-bill.js';
 
 import type {
@@ -32,6 +32,7 @@ import {
   applyCriticalCeiling,
   clampExpiresInHours,
   parseDrafts,
+  runnableAction,
   weightInsightDrafts,
 } from './copilot-drafts.js';
 import { buildAnalysisPrompt, buildNudgePrompt } from './copilot-prompts.js';
@@ -325,6 +326,7 @@ export function createCopilotAnalyzerService(
     };
     for (const draft of weightInsightDrafts(capped.drafts, categoryWeights)) {
       const expiresAt = tick.startedAt + clampExpiresInHours(draft.expiresInHours) * HOUR_MS;
+      const action = runnableAction(draft);
       try {
         const stored = deps.copilotInsightsRepo.upsertWithDedup(
           {
@@ -334,10 +336,8 @@ export function createCopilotAnalyzerService(
             title: draft.title,
             detail: draft.body,
             actionSuggestion: draft.actionSuggestion ?? null,
-            actionIntent: draft.actionIntent ?? null,
-            actionEntitiesJson: draft.relatedEntities
-              ? JSON.stringify(draft.relatedEntities)
-              : null,
+            actionIntent: action?.intent ?? null,
+            actionEntitiesJson: action ? JSON.stringify(action.entities) : null,
             expiresAt,
             now: tick.startedAt,
           },
@@ -375,6 +375,7 @@ export function createCopilotAnalyzerService(
       ...summary,
       ...(outcome.usage ?? NO_USAGE),
       durationMs: now() - tick.startedAt,
+      errorMessage: outcome.errorMessage ?? null,
     });
     return {
       ...summary,
@@ -410,7 +411,7 @@ export function createCopilotAnalyzerService(
       clearIntervalFn(timer);
       schedules.delete(companyId);
     }
-    inflight.get(companyId)?.stop.abort();
+    inflight.get(companyId)?.stop.abort(new TurnStoppedError());
   }
 
   function restart(companyId: string): void {
@@ -425,7 +426,7 @@ export function createCopilotAnalyzerService(
     }
     schedules.clear();
     const running = [...inflight.values()];
-    for (const { stop } of running) stop.abort();
+    for (const { stop } of running) stop.abort(new AppClosingError());
     await Promise.all(running.map(({ result }) => result));
   }
 

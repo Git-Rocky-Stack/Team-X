@@ -2,7 +2,7 @@
 import '@/components/console/test-setup';
 
 import type { AuditEvent, DashboardEvent, MeetingDetail, TicketDetail } from '@team-x/shared-types';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuditView } from './audit/audit-view.js';
@@ -19,6 +19,7 @@ import { employee, installBridge, message, renderView, thread, ticket } from '@/
 
 const ada = employee();
 const iris = employee({ id: 'emp-iris', name: 'Iris Vale', title: 'Ops Lead', status: 'fired' });
+const copilot = employee({ id: 'system-agent', name: 'Copilot', title: 'Copilot' });
 const staff = [ada];
 const written = message({ id: 'm-iris', authorId: iris.id, authorKind: 'employee' });
 const withIris = thread({
@@ -40,8 +41,13 @@ beforeEach(() => {
   );
   installBridge({
     employees: {
-      list: async (_companyId: string, options?: { includeFired?: boolean }) =>
-        options?.includeFired ? [ada, iris] : staff,
+      list: async (
+        _companyId: string,
+        options?: { includeFired?: boolean; includeCopilot?: boolean },
+      ) => [
+        ...(options?.includeFired ? [ada, iris] : staff),
+        ...(options?.includeCopilot ? [copilot] : []),
+      ],
     },
     audit: {
       list: async () => [
@@ -137,5 +143,90 @@ describe('someone who was fired keeps their name in past work', () => {
     expect(await drawer.findByText(written.content)).toBeInTheDocument();
     expect(drawer.getByText(/Iris Vale was fired/)).toBeInTheDocument();
     expect(drawer.queryByRole('textbox')).toBeNull();
+  });
+});
+
+describe('the Copilot is called by its name in past work', () => {
+  const byCopilot = { actorId: copilot.id, actorKind: 'employee' };
+  const said = message({ id: 'm-copilot', authorId: copilot.id, authorKind: 'employee' });
+  const itsThread = thread({
+    id: 'thread-copilot',
+    subject: null,
+    members: [{ memberId: copilot.id, memberKind: 'employee' }],
+  } as Parameters<typeof thread>[0]);
+
+  beforeEach(() => {
+    installBridge({
+      employees: {
+        list: async (_companyId: string, options?: { includeCopilot?: boolean }) =>
+          options?.includeCopilot ? [ada, copilot] : staff,
+      },
+      audit: {
+        list: async () => [
+          {
+            id: 'a1',
+            eventType: 'ticket.created',
+            payloadJson: '{}',
+            createdAt: 1,
+            ...byCopilot,
+          } as AuditEvent,
+        ],
+        stats: async () => ({ totalEvents: 1, eventsToday: 0, topEventTypes: [] }),
+      },
+      events: {
+        list: async () => ({
+          events: [
+            {
+              id: 'e1',
+              type: 'ticket.created',
+              payload: {},
+              createdAt: 1,
+              ...byCopilot,
+            } as unknown as DashboardEvent,
+          ],
+          nextCursor: null,
+        }),
+      },
+      chat: { listThreads: async () => [itsThread], list: async () => [said] },
+      telemetry: {
+        employeeStats: async () => [
+          {
+            employeeId: copilot.id,
+            totalRuns: 1,
+            totalTokens: 1,
+            avgLatencyMs: 1,
+            costUsd: '0',
+            totalToolCalls: 0,
+          },
+        ],
+      },
+    } as Parameters<typeof installBridge>[0]);
+    useAppStore.setState({ companyId: 'co-1' });
+  });
+
+  it.each([
+    ['audit', <AuditView key="v" companyId="co-1" employees={staff} />],
+    ['timeline', <TimelineView key="v" companyId="co-1" employees={staff} />],
+    ['conversations', <ChatView key="v" companyId="co-1" employees={staff} />],
+    ['telemetry', <EmployeeTelemetry key="v" companyId="co-1" kindFilter="all" />],
+  ])('%s', async (_name, view) => {
+    renderView(view);
+    expect((await screen.findAllByText('Copilot')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/former employee/i)).toBeNull();
+    expect(screen.queryByText(copilot.id)).toBeNull();
+  });
+
+  it('and above each of its answers', async () => {
+    useAppStore.getState().openThread({
+      threadId: itsThread.id,
+      isAgentThread: false,
+      isCopilotThread: true,
+      employeeId: null,
+    });
+    renderView(<ChatDrawer employees={staff} />);
+    const answer = await screen.findByText(said.content);
+    await waitFor(() =>
+      expect(answer.parentElement?.parentElement).toHaveTextContent(`Copilot${said.content}`),
+    );
   });
 });

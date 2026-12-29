@@ -2,15 +2,50 @@
 
 Release notes for Team-X, newest first. The full technical record, including every internal fix, is in the [Changelog](../../CHANGELOG.md).
 
+- [Not released yet](#not-released-yet)
 - [v3.6.0 (2026-12-27)](#v360-2026-12-27)
 - [v3.5.0 (2026-10-08)](#v350-2026-10-08)
 - [v3.4.0 (2026-07-11)](#v340-2026-07-11)
 
 ---
 
+## Not released yet
+
+These changes are in the source code. No release has them yet.
+
+- **Local Only refuses Ollama's cloud models.** Ollama also offers models that run on its own servers, such as `gpt-oss:120b-cloud`. v3.5.0 and v3.6.0 let them through under Local Only, because Ollama is a Local provider. Now such a request is refused before it leaves Team-X, also when your Ollama server has the model under another name, and the message says what to do. See [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models), and [what Local Only cannot see](./configuring-providers.md#what-local-only-cannot-see).
+- **Only Ollama and OpenAI-compatible providers can be Local.** Any other provider that you added as Local now counts as what it is, a cloud provider. So **Local Only** stops its work, and what it costs from now on counts against your budgets. If it was a server of your own, add it again as **OpenAI-compatible**.
+- **A new workspace starts on Safe.** Employees may read Documents, but nobody writes files or has the shell or git, not even the CEO, and most tools of MCP servers stay closed. Choose **Standard** or **Advanced** in **Settings → Extensions** when the work needs more. Workspaces you already have do not change.
+- **Some workspaces open up again.** A permission you approved for an extension no longer closes all other tools and folders to everyone. If you relied on that, choose **Safe** or **Standard**, or allow folders by name, in **Settings → Extensions**. It also counts only while the extension is on. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
+- **Work goes only to the provider you chose.** When the provider of an employee or of the workspace is missing, off, without a key or above your privacy limit, the work stops and the message says what to change. Until now Team-X took another provider without a word. The search index stops at once too when you switch off or remove its provider. Once you use one again, press **Rebuild** under **Search index** to add what was written in between. After you choose another embedding provider or model, restart Team-X. A runtime that is off stops the work too.
+- **A new MCP server waits until you switch it on**, unless **New extensions** is set to **Autonomous**. Servers you already have stay as they are.
+- **A skill that waits for review is off.** Until now its text was in use while it waited. The update switches a skill off when it waited while not every permission it asks for was approved, when Team-X never asked you about one that goes beyond reading files and searching the vault (not while the mode is **Autonomous**: such a skill stays on, also when you choose another mode later, so switch it off yourself), and when it came with a workspace that v3.5.0 or an earlier version imported. Look for **Needs review** in **Settings → Extensions**.
+- **A lower privacy limit stops a turn at its next request.** v3.6.0 checks a chat or a ticket only when a turn begins. What is already sent, or already running, cannot be called back.
+- **The command palette sends nothing while you type.** v3.5.0 and v3.6.0 sent the text to your model provider whenever you paused. Now `Enter` sends it to be read, and `Enter` again runs it. That is one more key press per command. See [Opening the Palette](./command-palette.md#opening-the-palette).
+- **Choosing between several matches in the command palette keeps the whole command**, and matches with the same name can be told apart.
+- **A long command no longer ends the turn after 45 seconds.** That limit is for a provider that sends nothing, and it now rests while a tool works. A whole turn still has two minutes, and when that runs out during a command, the reply says so.
+- **The Team list shows Error and Blocked.** The guide promised both lamps, but only Working was ever lit. **Error** comes on when a turn fails and goes when that employee's next turn starts. **Blocked** is on while one of their tickets is blocked. The Floor, Mission Control and the conversation show the same.
+- **Stopped work says Stopped.** Mission Control, the timeline, the audit log and the command window called it Failed, with a red lamp. The record of a stopped run is still there.
+- **On a Mac, an update leads to its download page.** **Install and restart** could only end in an error there. Now **Settings → App → Updates** opens the page of the new version and says how to put it in place of the old one.
+- **The Copilot has its name in past work.** Conversations, the timeline, the audit log and Telemetry called it "Former employee" or showed an internal id.
+- **Employees get the files attached to their ticket.** Until now an attached file was only a link for you. Their provider or runtime gets the names and the text of the last four text files, also of files you attached before. `.log` files count as text, so remove what must not be sent. Of a `.env` file only the name is sent, unless Retrieval is set up. See [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
+- **Reminders appear.** At its time, a reminder of a schedule entry shows in your Queue. The Queue shows reminders of the workspace that is open.
+- **The priority of a ticket can be changed** in the open ticket, and the audit log records the old and the new one.
+- **The command palette keeps the priority and the description of a new ticket.** "File a P0 bug" makes a critical ticket. Until now both were dropped. A new project and a new goal keep their description too.
+- **A suggestion of the Copilot is a button only when it can run.** The insight shows every text the action will use, and a task for the agent always asks you first. Any other suggestion is a line of text.
+- **Nothing inside Team-X waits for the network any more.** Records load without one, and a command is not held back to run later.
+- **A run of the Copilot can be stopped in Chat**, also after the palette is closed, and also a question from the Copilot drawer.
+- **A budget says when it cannot count everything.** Work without a known price still cannot reach a cap, but the budget no longer calls itself within budget. An external runtime can report its cost, which then counts.
+
+If you use v3.6.0 with Local Only, choose models that run on your own computer: none with `cloud` in the name.
+
+---
+
 ## v3.6.0 (2026-12-27)
 
 > Download the installers from the [v3.6.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.6.0). The work landed in [pull request #49](https://github.com/Git-Rocky-Stack/Team-X/pull/49).
+>
+> **On a Mac with Apple Silicon**, macOS says that this version is damaged. [What to do](./troubleshooting.md#macos-does-not-open-team-x).
 
 This release has two halves: a new interface called **Solid State**, and an app that keeps its word about permissions, budgets, backups and stopped runs.
 
@@ -35,7 +70,7 @@ This release has two halves: a new interface called **Solid State**, and an app 
 
 - **They cover every tool.** Before, only a rule that named one tool exactly had any effect. Permissions, folder limits and role limits now apply to MCP servers and to Team-X's own files, shell, git, document and web tools, and a refusal says why.
 - **CEO may run shell commands** is a switch in **Settings → Extensions → Extension permissions**. It is on in every workspace. Turned off, no other permission gives the CEO the shell. See [Authority Grants](./comprehensive-user-guide.md#authority-grants).
-- **Open web pages** allows web pages on the Safe and Standard levels, which leave them closed.
+- **Open web pages** allows web pages on the Safe and Standard levels, which leave them to the CEO only.
 - **Folder limits follow links and other spellings**, so a blocked folder cannot be reached under another name. Once a workspace has folder limits, a network share opens only when a limit allows it by name.
 - **An imported workspace does nothing until you say so.** Its runtimes, routines, servers and permissions arrive switched off, and the preview lists what each part would do.
 - **Local Only covers web pages and MCP servers on the web**, apart from servers on your own network.
@@ -100,7 +135,7 @@ This release is about **trust**. Many settings and features in v3.4.0 looked liv
 
 In v3.4.0, **Settings → Privacy** drew an "allowed" badge next to each provider, but nothing checked the setting when a provider was actually used. "Local Only" did not stop a cloud call. Now:
 
-- **Every model call checks your tier at the moment it is made.** That covers employee chats, ticket work, delegation, meetings, Copilot, Enhanced AI, the command palette and retrieval embeddings. A change applies to the next call; you do not need to restart.
+- **Every model call checks your tier at the moment it is made.** That covers employee chats, ticket work, delegation, meetings, Copilot, Enhanced AI, the command palette and retrieval embeddings. A change applies to the next call; you do not need to restart. In this release the check covers the provider, not the model, so it does not stop [Ollama's cloud models](./configuring-providers.md#ollamas-cloud-models).
 - **External runtimes are covered too.** Codex, Claude Code and Cursor runtimes count as Proprietary Cloud. So does a command runtime, because Team-X cannot see where it sends data. An HTTP runtime counts as Local only when its address is on your own network.
 - **A refused provider is never silently swapped for another.** The run stops before any API key is read. The reason, naming the provider and what to change, appears under the conversation and on the Timeline.
 - **The Privacy panel shows the consequence before anything runs.** It lists every configured provider your tier refuses. If your retrieval embedding provider is one of them, the panel explains what that means: chats keep ticket, goal, project and file-vault context, but semantic search pauses until you choose an allowed embedding provider.
@@ -108,7 +143,7 @@ In v3.4.0, **Settings → Privacy** drew an "allowed" badge next to each provide
 
 ### Copilot and Enhanced AI
 
-- **Copilot is grounded in your company's knowledge.** It can search your indexed messages, tickets, meeting minutes and vault files. It also uses the facts that long-term memory has kept and the people and projects your question mentions. Ask "why is the release blocked?" and it answers from what your team actually wrote.
+- **Copilot is grounded in your company's knowledge.** It can search your indexed messages, meeting minutes, tickets, goals, projects and vault files. It also uses the facts that long-term memory has kept and the people and projects your question mentions. Ask "why is the release blocked?" and it answers from what your team actually wrote.
 - **Memory survives a restart.** Long-term memory and the knowledge graph are now saved. Each Copilot exchange adds to what Team-X remembers about your company.
 - **Every Enhanced AI switch works:**
   - **Query Expansion** now changes what retrieval finds.

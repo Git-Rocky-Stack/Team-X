@@ -1,4 +1,4 @@
-import { type EmployeeStatus, normalizeLevel } from '@team-x/shared-types';
+import { type Employee, type EmployeeStatus, normalizeLevel } from '@team-x/shared-types';
 
 import type { LampTone } from '@/components/console/index.js';
 
@@ -25,6 +25,22 @@ export function employeeStatus(status: EmployeeStatus): EmployeeStatusReadout {
     default:
       return { word: 'Idle', lamp: { label: 'Idle', tone: 'off' }, idle: true };
   }
+}
+
+/**
+ * What shows when several are true: being at work, then a last turn that failed,
+ * then a blocked ticket. Only the error is stored. The other two are read from
+ * the turn and the tickets, which know when they end.
+ */
+export function currentStatus(
+  employee: Pick<Employee, 'status'>,
+  isWorking: boolean,
+  hasBlockedTicket: boolean,
+): EmployeeStatus {
+  if (employee.status === 'fired') return 'fired';
+  if (isWorking) return 'thinking';
+  if (employee.status === 'error') return 'error';
+  return hasBlockedTicket ? 'blocked' : 'idle';
 }
 
 /** Seniority bands, most senior first. */

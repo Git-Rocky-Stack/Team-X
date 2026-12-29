@@ -66,9 +66,9 @@ pnpm -F @team-x/desktop test:e2e    # builds, then runs the Playwright E2E suite
 - Desktop shortcut and Start Menu entry created automatically
 
 **User data**
-- Windows: `C:\Users\<username>\AppData\Roaming\team-x-desktop`
-- macOS: `~/Library/Application Support/team-x-desktop`
-- Linux: `~/.config/team-x-desktop`
+- Windows: `C:\Users\<username>\AppData\Roaming\Team-X`
+- macOS: `~/Library/Application Support/Team-X`
+- Linux: `~/.config/Team-X`
 
 ## Build pipeline
 

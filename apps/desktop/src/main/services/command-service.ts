@@ -37,15 +37,24 @@ import {
   type IntentName,
   type IntentResult,
   type ResolvedEntity,
+  extractEntityId,
+  optionsFor,
+  tellApart,
 } from '@team-x/intelligence';
 import { nanoid } from 'nanoid';
 
-import { dispatch, missingRequiredEntity } from './command-dispatch.js';
-import { rowToEntry, writeHistoryAndEvent } from './command-history.js';
+import {
+  dispatch,
+  meetingChair,
+  missingRequiredEntity,
+  ticketPriority,
+} from './command-dispatch.js';
+import { recentCommands, writeHistoryAndEvent } from './command-history.js';
 import {
   confirmationSummary,
   lookUpNames,
   namesFromResolved,
+  notSetHere,
   readySummary,
   withTitle,
 } from './command-summaries.js';
@@ -89,8 +98,15 @@ export function isWriteSideRequest(rawText: string): boolean {
 
 function buildWriteSideSummary(rawText: string): string {
   const truncated = rawText.length > 120 ? `${rawText.slice(0, 120)}...` : rawText;
-  return `This request may create tickets, delegate tasks, or modify project state. The agentic loop will run write-side tools to fulfill: "${truncated}"`;
+  return `This request may ask for new tickets and work for the team, which you approve in Autonomy, or reopen a finished ticket. The task: "${truncated}"`;
 }
+
+/** Texts a command keeps although it can do without them. The slot filler returns only what is required. */
+const OPTIONAL_TEXTS: Partial<Record<IntentName, readonly string[]>> = {
+  create_ticket: ['description', 'priority'],
+  create_project: ['description'],
+  create_goal: ['description'],
+};
 
 const EMPLOYEE_QUERY_KEYS = ['employeeQuery', 'managerQuery', 'assigneeQuery'] as const;
 
@@ -159,7 +175,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
   let stopped = false;
 
   return {
-    async parse(text, context): Promise<ParseResult> {
+    async parse(text, { chosenIds = [], ...context }): Promise<ParseResult> {
       const trimmed = text.trim();
       const pendingBase = (intent: IntentName, entities: Record<string, string>): PendingParse => ({
         intent,
@@ -251,6 +267,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
         );
       }
 
+      settleChoices(resolved, chosenIds);
       const fillResult = deps.slotFiller.fill(normalizedIntentResult, resolved);
       const pending = pendingBase(
         normalizedIntentResult.intent,
@@ -266,33 +283,30 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
             resolved,
           });
           if (optionalResolution.kind === 'needs_clarification') {
-            return {
-              kind: 'needs_clarification',
-              missing: optionalResolution.missing,
-              prompt: optionalResolution.prompt,
-              options: optionalResolution.options,
-              pending,
-            };
+            return { ...optionalResolution, pending };
+          }
+          let { entities } = optionalResolution;
+          let names = namesFromResolved(resolved);
+          if (fillResult.intent === 'call_meeting') {
+            // The id goes with the command, so whoever the reading names is who attends.
+            const chair = meetingChair(await deps.handlers.employeesList({ companyId }));
+            if (chair) {
+              entities = { ...entities, chairId: chair.id };
+              const chosen = { employeeId: chair.id };
+              names = await lookUpNames(companyId, chosen, deps.handlers, deps.resolver);
+            }
           }
           return {
             kind: 'ready',
             intent: fillResult.intent,
-            entities: optionalResolution.entities,
-            summary: readySummary(
-              fillResult.intent,
-              optionalResolution.entities,
-              namesFromResolved(resolved),
-            ),
+            entities,
+            summary:
+              readySummary(fillResult.intent, entities, names) +
+              notSetHere(fillResult.intent, normalizedIntentResult.entities),
           };
         }
         case 'needs_clarification':
-          return {
-            kind: 'needs_clarification',
-            missing: fillResult.missing,
-            prompt: fillResult.prompt,
-            options: fillResult.options,
-            pending,
-          };
+          return { ...fillResult, pending };
         case 'needs_confirmation': {
           const optionalResolution = applyOptionalEntityResolutions({
             intent: fillResult.intent,
@@ -301,13 +315,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
             resolved,
           });
           if (optionalResolution.kind === 'needs_clarification') {
-            return {
-              kind: 'needs_clarification',
-              missing: optionalResolution.missing,
-              prompt: optionalResolution.prompt,
-              options: optionalResolution.options,
-              pending,
-            };
+            return { ...optionalResolution, pending };
           }
           return {
             kind: 'needs_confirmation',
@@ -355,12 +363,13 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
       // Gate 2.5 — write-side agentic runs require confirmation (M32 T5).
       // complex_request with write-side keywords (decompose, delegate,
       // create tickets, review) gets a confirmation gate before the loop
-      // dispatches. skipConfirmation is an M33 Copilot escape hatch.
+      // dispatches.
+      // A task the Copilot suggested always asks: a model wrote it, and
+      // the keywords miss "create a ticket".
       if (
         req.intent === 'complex_request' &&
         req.confirmed !== true &&
-        req.skipConfirmation !== true &&
-        isWriteSideRequest(rawText)
+        (actorId === 'copilot' || isWriteSideRequest(rawText))
       ) {
         return {
           kind: 'needs_confirmation',
@@ -458,9 +467,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     async history(limit?: number, companyId?: string): Promise<CommandHistoryEntry[]> {
       const cid = companyId ?? deps.defaultCompanyId;
       if (!cid) return [];
-      const effectiveLimit = limit ?? COMMAND_HISTORY_CAP;
-      const rows = deps.historyRepo.recent(cid, Math.min(effectiveLimit, COMMAND_HISTORY_CAP));
-      return rows.map(rowToEntry);
+      return recentCommands(deps, cid, limit ?? COMMAND_HISTORY_CAP);
     },
 
     async suggest(partial, _context): Promise<SuggestItem[]> {
@@ -492,7 +499,37 @@ function normalizeIntentEntities(
   if (intent === 'assign_ticket' && !normalized.employeeQuery && normalized.assigneeQuery) {
     normalized.employeeQuery = normalized.assigneeQuery;
   }
+  if (intent === 'create_ticket' && normalized.priority) {
+    normalized.priority = ticketPriority(normalized.priority);
+  }
   return normalized;
+}
+
+type OptionalEntityQuestion = Omit<
+  Extract<ParseResult, { kind: 'needs_clarification' }>,
+  'pending'
+>;
+
+/**
+ * Takes the option already chosen for an ambiguous name. The id has to be one of the candidates the
+ * name matches now, so a choice made for other words changes nothing.
+ */
+function settleChoices(
+  resolved: Record<string, ResolvedEntity<unknown>>,
+  chosenIds: readonly string[],
+): void {
+  for (const [key, entity] of Object.entries(resolved)) {
+    if (entity.kind !== 'ambiguous') continue;
+    const chosen = entity.candidates.findIndex((candidate) =>
+      chosenIds.includes(extractEntityId(candidate)),
+    );
+    if (chosen === -1) continue;
+    resolved[key] = {
+      kind: 'unique',
+      value: entity.candidates[chosen],
+      detail: tellApart(entity.candidates)[chosen],
+    };
+  }
 }
 
 function applyOptionalEntityResolutions(args: {
@@ -500,11 +537,14 @@ function applyOptionalEntityResolutions(args: {
   entities: Record<string, string>;
   baseEntities: Record<string, string>;
   resolved: Record<string, ResolvedEntity<unknown>>;
-}):
-  | { kind: 'ok'; entities: Record<string, string> }
-  | { kind: 'needs_clarification'; missing: string; prompt: string; options?: string[] } {
+}): { kind: 'ok'; entities: Record<string, string> } | OptionalEntityQuestion {
   const specs = OPTIONAL_ENTITY_RESOLUTIONS[args.intent] ?? [];
   const entities = { ...args.baseEntities };
+
+  for (const key of OPTIONAL_TEXTS[args.intent] ?? []) {
+    const text = args.entities[key];
+    if (text) entities[key] = text;
+  }
 
   for (const spec of specs) {
     const raw = args.entities[spec.queryKey];
@@ -523,40 +563,15 @@ function applyOptionalEntityResolutions(args: {
         kind: 'needs_clarification',
         missing: spec.entityKey,
         prompt: `Multiple matches for "${raw.trim()}". Which one?`,
-        options: resolution.candidates
-          .slice(0, 5)
-          .map((candidate) => stringifyEntityOption(candidate)),
+        ...optionsFor(resolution.candidates),
+        ambiguousWords: raw.trim(),
       };
     }
 
-    entities[spec.entityKey] = entityIdFromValue(resolution.value);
+    entities[spec.entityKey] = extractEntityId(resolution.value);
   }
 
   return { kind: 'ok', entities };
-}
-
-function stringifyEntityOption(value: unknown): string {
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (typeof record.name === 'string') return record.name;
-    if (typeof record.title === 'string') return record.title;
-    if (typeof record.id === 'string') return record.id;
-  }
-  return String(value);
-}
-
-function entityIdFromValue(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (typeof record.id === 'string') return record.id;
-    const frontmatter = record.frontmatter;
-    if (frontmatter && typeof frontmatter === 'object') {
-      const fm = frontmatter as Record<string, unknown>;
-      if (typeof fm.id === 'string') return fm.id;
-    }
-  }
-  return String(value);
 }
 
 /**
@@ -568,7 +583,7 @@ function entityIdFromValue(value: unknown): string {
 function flattenPartial(entities: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(entities)) {
-    if (typeof v === 'string' && v.length > 0) out[k] = v;
+    if (typeof v === 'string' && v.trim().length > 0) out[k] = v;
   }
   return out;
 }

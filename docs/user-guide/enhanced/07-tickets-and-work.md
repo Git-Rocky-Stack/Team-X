@@ -80,12 +80,12 @@ Press Ctrl+K / Cmd+K → "File a ticket to implement user authentication"
 The classifier extracts:
 - Intent: `create_ticket`
 - Title: Auto-generated from your description
-- Details: Prompts for assignee, priority, due date if needed
+- Details: Priority, assignee and description, when you name them. It does not ask for them and takes no due date. Priority and assignee can be changed in the open ticket
 
 **Examples:**
 - "Create a critical ticket: database migration is blocking deployment"
 - "File a ticket for Sarah: redesign the onboarding flow"
-- "New ticket high priority: fix the login crash by Friday"
+- "New ticket high priority: fix the login crash"
 
 ### Method 2: Tickets Tab (Full Control)
 
@@ -176,6 +176,7 @@ Click any ticket card to open it in a drawer over the board. The drawer holds th
 - **Title**: the ticket's headline, with a **Close** button that closes the drawer.
 - **Status lamp**: the current status in words, followed by priority, due date, closing date and labels.
 - **Status**: pick Open, In progress, Blocked or Done (see [Updating Status](#updating-status)).
+- **Priority**: pick Low, Medium, High or Critical.
 - **Assignee**: pick who owns the ticket. Work can change hands, but an assigned ticket cannot go back to unassigned.
 
 ### Description & Ticket Memory
@@ -193,6 +194,7 @@ Click any ticket card to open it in a drawer over the board. The drawer holds th
 
 - **Files** lists the vault files linked to this ticket: source material, requirements docs, reference designs.
 - Pick a file from **Attach a file from the vault**; agent-created deliverables can be attached the same way.
+- The next time an employee works on the ticket, their provider or runtime gets the names and the text of the last four text files, about 1,200 tokens in all. PDF, Word, Excel and images cannot be read. Of a `.env` file only the name is sent, unless Retrieval is set up. See [What Employees Get of Them](../using-the-vault.md#what-employees-get-of-them).
 
 ### Discussion Thread
 
@@ -322,8 +324,8 @@ Configure default memory behavior in **Settings → Memory**:
 
 ```
 1. CREATE
-   - You: Press Ctrl+K → "File a critical ticket: login crashes on Safari"
-   - System: Classifies intent, prompts for priority (you select Critical)
+   - You: Press Ctrl+K → "File a critical ticket for Mike: login crashes on Safari"
+   - System: Shows what it read, with critical priority and Mike. You press Enter to file it
    - Result: the ticket is created in Open, assigned to Mike (SWE)
 
 2. ASSIGN & START
@@ -444,14 +446,14 @@ Press Ctrl+K → "Reopen the auth bug"
 **From vault:**
 1. Open the ticket → **Files**
 2. Pick a file from **Attach a file from the vault**
-3. File appears in ticket, visible to all participants
+3. File appears in ticket. Employees get its name, and its text if it is one of the last four text files, the next time they work on the ticket. Of a `.env` file they get only the name, unless Retrieval is set up
 
 **Agent-created files:**
 When an employee creates a deliverable (code, doc, design):
 1. File saved to employee workspace
 2. If vault enabled, copied to company vault
 3. Tagged as `agent-created`
-4. Automatically attached to ticket
+4. Attach it to the ticket yourself
 
 **Use cases:**
 - Requirements documents

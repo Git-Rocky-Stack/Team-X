@@ -38,6 +38,7 @@ beforeEach(() => {
     enabled: true,
     embeddingCount: 42,
     lastIndexedAt: null,
+    problem: null,
   });
   rag.rebuildAll.mockReset().mockResolvedValue({ scheduled: 3, failed: 0, failureReason: null });
   rag.deleteForCompany.mockReset().mockResolvedValue({ deleted: 42 });
@@ -141,6 +142,27 @@ describe('switches', () => {
 });
 
 describe('Enhanced AI', () => {
+  it.each([
+    ['provider', { embeddingProvider: 'auto', embeddingModel: 'nomic-embed-text' }],
+    ['model', { embeddingProvider: 'ollama-local', embeddingModel: 'auto' }],
+  ])('says that nothing runs while retrieval has no %s', async (_, chosen) => {
+    ragConfig = { ...ragConfig, ragEnabled: true, ...chosen };
+    renderSection(<EnhancedAiSection />);
+    expect(await screen.findByText(/nothing here runs until retrieval has/i)).toBeVisible();
+  });
+
+  it('says nothing of the kind once retrieval has both', async () => {
+    ragConfig = {
+      ...ragConfig,
+      ragEnabled: true,
+      embeddingProvider: 'ollama-local',
+      embeddingModel: 'nomic-embed-text',
+    };
+    renderSection(<EnhancedAiSection />);
+    expect(await screen.findByLabelText('Query expansion')).toBeVisible();
+    expect(screen.queryByText(/nothing here runs/i)).toBeNull();
+  });
+
   it('says why nothing runs while retrieval is off, or no provider is on', async () => {
     ragConfig = { ...ragConfig, ragEnabled: false };
     const { unmount } = renderSection(<EnhancedAiSection />);
@@ -198,6 +220,29 @@ describe('the search index', () => {
     rag.rebuildAll.mockRejectedValue(new Error('No embedding provider is allowed.'));
     await rebuild();
     expect(await screen.findByRole('alert')).toHaveTextContent(/no embedding provider is allowed/i);
+  });
+
+  it.each([
+    ['since the start', false],
+    ['since a moment ago', true],
+  ])(
+    'is off, and says why, when the chosen provider cannot be used %s',
+    async (_since, enabled) => {
+      const problem = 'OpenAI is switched off, so nothing is looked up. Then restart Team-X.';
+      rag.stats.mockResolvedValue({ enabled, embeddingCount: 42, lastIndexedAt: null, problem });
+      renderSection(<RagSection />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(problem);
+      expect(screen.getByText('Off')).toBeVisible();
+      expect(screen.queryByText('Running')).toBeNull();
+    },
+  );
+
+  it('says beside Rebuild, and where the provider is chosen, what a time without one leaves out', async () => {
+    renderSection(<RagSection />);
+    expect(
+      await screen.findByText(/also what was written while the provider was off/),
+    ).toBeVisible();
+    expect(await screen.findByText(/Press Rebuild below once you use one again/)).toBeVisible();
   });
 
   it('deletes only after a second press, and reports what it did', async () => {

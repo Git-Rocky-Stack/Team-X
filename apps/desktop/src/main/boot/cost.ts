@@ -22,7 +22,7 @@ export function createPriceKnowledge(
     isFree,
     isPriceKnown: (provider, model) =>
       isFree(provider) ||
-      // An external runtime stores its profile name as the model and reports no price.
+      // An external runtime stores its profile name as the model, so the table has no price for it.
       (!provider.startsWith('runtime:') && calcCostUsd(model, 0, 0).known),
   };
 }

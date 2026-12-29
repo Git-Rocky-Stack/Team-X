@@ -929,6 +929,40 @@ describe('Invariant #11 main-side emits — Phase 5.6 M-C step f', () => {
       expect(payload.patchedKeys).toEqual(['title', 'status', 'priority']);
     });
 
+    it('records the old and the new priority, and only when it changed', async () => {
+      const { handlers, bus } = buildHarness();
+      const { ticketId } = await handlers.ticketsCreate({
+        companyId: COMPANY_ID,
+        title: 'x',
+        priority: 'low',
+      });
+      bus.emitted.length = 0;
+      await handlers.ticketsUpdate({ ticketId, priority: 'critical' });
+      await handlers.ticketsUpdate({ ticketId, priority: 'critical' });
+      await handlers.ticketsUpdate({ ticketId, title: 'y' });
+      expect(bus.emitted.map(({ payload }) => payload)).toEqual([
+        {
+          ticketId,
+          companyId: COMPANY_ID,
+          patchedKeys: ['priority'],
+          priorityChange: { from: 'low', to: 'critical' },
+          updatedAt: expect.any(Number),
+        },
+        {
+          ticketId,
+          companyId: COMPANY_ID,
+          patchedKeys: ['priority'],
+          updatedAt: expect.any(Number),
+        },
+        {
+          ticketId,
+          companyId: COMPANY_ID,
+          patchedKeys: ['title'],
+          updatedAt: expect.any(Number),
+        },
+      ]);
+    });
+
     it('says a ticket was closed or reopened when its status is what changed', async () => {
       const { handlers, bus } = buildHarness();
       const { ticketId } = await handlers.ticketsCreate({ companyId: COMPANY_ID, title: 'x' });

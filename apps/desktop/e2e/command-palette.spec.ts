@@ -7,14 +7,14 @@
  *
  *   1. Ctrl+K opens the palette (Radix Dialog with the "Command
  *      Palette" title).
- *   2. Typing "hire a senior frontend engineer" runs the canned
- *      classifier, resolves roleQuery to an existing role, the slot
+ *   2. Typing "hire a senior frontend engineer" sends nothing. Enter
+ *      runs the canned classifier, resolves roleQuery to an existing role, the slot
  *      filler returns `ready` (hire is non-destructive), the intent
  *      chip reads "Hire employee", and the role entity chip is
  *      visible.
- *   3. Pressing Enter fires `command.execute`, the palette closes,
+ *   3. Pressing Enter again fires `command.execute`, the palette closes,
  *      and the new employee appears in the sidenav Team list.
- *   4. Opening the palette again and typing `fire <name>` triggers
+ *   4. Opening the palette again and reading `fire <name>` triggers
  *      the destructive-action confirmation gate — NOT auto-execute.
  *   5. Clicking Cancel closes the palette with the employee still
  *      present.
@@ -56,7 +56,7 @@ import {
   test,
 } from '@playwright/test';
 
-import { getCiLaunchArgs } from './_launch-helpers.js';
+import { getCiLaunchArgs, runReading } from './_launch-helpers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -150,10 +150,13 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     await input.fill('hire a senior frontend engineer');
     log('typed hire input');
 
-    // --- 3. Wait for the ready state (chips + Enter-to-run hint) -----------
-    // The palette debounces parse ~200ms. Give it up to 8s to account for
+    // --- 3. Enter asks for the reading (chips + Enter-to-run hint) ---------
+    // Until then nothing is sent. Give the reading up to 10s to account for
     // cold React Query + the canned classifier + resolver + slot-filler.
     const intentChip = dialog.locator('[aria-label^="Intent:"]');
+    await expect(dialog.getByText(/^Press Enter to have it read/)).toBeVisible();
+    await expect(intentChip).not.toBeVisible();
+    await input.press('Enter');
     await expect(intentChip).toBeVisible({ timeout: 10_000 });
     await expect(intentChip).toHaveAccessibleName(/Hire employee/);
     log('intent chip = Hire employee');
@@ -173,7 +176,7 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     log('ready state hint visible');
 
     // --- 4. Enter fires execute, palette closes ---------------------------
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
     log('palette closed after Enter');
 
@@ -205,6 +208,7 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     await expect(dialog).toBeVisible({ timeout: 5_000 });
     const input2 = dialog.getByRole('textbox', { name: 'Command input' });
     await input2.fill(`fire ${hireName}`);
+    await input2.press('Enter');
     log('typed fire command');
 
     // --- 7. Destructive confirmation gate appears --------------------------
@@ -238,6 +242,7 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     await expect(dialog).toBeVisible({ timeout: 5_000 });
     const input3 = dialog.getByRole('textbox', { name: 'Command input' });
     await input3.fill(`fire ${hireName}`);
+    await input3.press('Enter');
     const confirmBtn2 = dialog.getByRole('button', { name: 'Confirm' });
     await expect(confirmBtn2).toBeVisible({ timeout: 10_000 });
     await confirmBtn2.click();
@@ -288,9 +293,10 @@ test.describe('Team-X Phase 5 — M30 command palette', () => {
     const input = dialog.getByRole('textbox', { name: 'Command input' });
     const hireText = 'hire a growth marketer';
     await input.fill(hireText);
-    // Wait for ready state so Enter dispatches rather than being absorbed.
+    await input.press('Enter');
+    // Wait for the reading: an Enter that comes before it counts for nothing.
     await expect(dialog.locator('[aria-label^="Intent:"]')).toBeVisible({ timeout: 10_000 });
-    await window.keyboard.press('Enter');
+    await runReading(window);
     await expect(dialog).not.toBeVisible({ timeout: 10_000 });
     log('first hire command executed');
 

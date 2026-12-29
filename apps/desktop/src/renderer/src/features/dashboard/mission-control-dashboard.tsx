@@ -12,7 +12,6 @@ import { EmployeeQueuesPanel } from './mission-control/employee-queues-panel.js'
 import { RecentCommandsPanel } from './mission-control/recent-commands-panel.js';
 import { RuntimeOperationsPanel } from './mission-control/runtime-operations-panel.js';
 import { TelemetrySnapshotPanel } from './mission-control/telemetry-snapshot-panel.js';
-import { useDashboardAgentRuns } from './use-dashboard-agent-runs.js';
 import { useDashboardLayoutPreferences } from './use-dashboard-layout-preferences.js';
 
 import { LatchPad, Plate, Readout, ViewHeader, ViewState } from '@/components/console/index.js';
@@ -22,6 +21,7 @@ import { CopilotDashboardWidget } from '@/features/copilot/copilot-dashboard-wid
 import { ProactiveControls } from '@/features/proactive/proactive-controls.js';
 import { useApprovals } from '@/hooks/use-approvals.js';
 import { useBudgetOverview } from '@/hooks/use-budgets.js';
+import { useDashboardAgentRuns } from '@/hooks/use-dashboard-agent-runs.js';
 import { useTickets } from '@/hooks/use-tickets.js';
 import { plural } from '@/lib/format.js';
 import { cn } from '@/lib/utils.js';

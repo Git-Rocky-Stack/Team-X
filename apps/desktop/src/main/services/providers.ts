@@ -26,7 +26,12 @@
 
 import { randomUUID } from 'node:crypto';
 
-import type { PrivacyTier, ProviderConfig, ProviderKind } from '@team-x/shared-types';
+import {
+  type PrivacyTier,
+  type ProviderConfig,
+  type ProviderKind,
+  providerPrivacyTier,
+} from '@team-x/shared-types';
 import { eq } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 
@@ -120,7 +125,7 @@ function rowToProviderConfig(row: ProviderRow): ProviderConfig {
     id: row.id,
     name: row.name,
     kind: row.kind as ProviderKind,
-    privacyTier: row.privacyTier as PrivacyTier,
+    privacyTier: providerPrivacyTier(row.kind, row.privacyTier as PrivacyTier),
     baseUrl: config.baseUrl,
     defaultModel: config.defaultModel,
     enabled: row.enabled,
@@ -273,7 +278,7 @@ export function createProvidersService<TRunResult>(
       const row = getRaw(id);
       if (!row) return false;
       if (!row.enabled) return false;
-      if ((row.privacyTier as PrivacyTier) === 'local') return true;
+      if (rowToProviderConfig(row).privacyTier === 'local') return true;
       const key = await secrets.getApiKey(id);
       return key !== null && key.length > 0;
     },

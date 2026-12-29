@@ -66,12 +66,9 @@ export interface CopilotInsight {
   detail: string;
   /** Optional human-readable suggestion rendered on the insight card action strip. */
   actionSuggestion: string | null;
-  /**
-   * Optional NLU intent name the card's primary action dispatches when
-   * the user clicks it (M34 wires this to `command.execute`).
-   */
+  /** The command the suggestion runs through `command.execute`. `null` when it could not run. */
   actionIntent: string | null;
-  /** Optional JSON-serialized entity map paired with `actionIntent`. */
+  /** The texts of that command as JSON, checked by `runnableAction`. */
   actionEntitiesJson: string | null;
   /** Epoch millis of dismissal, or `null` while the insight is active. */
   dismissedAt: number | null;

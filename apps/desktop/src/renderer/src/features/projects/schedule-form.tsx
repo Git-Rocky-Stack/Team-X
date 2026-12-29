@@ -249,7 +249,11 @@ export function ScheduleFields({
       </div>
 
       <div className="grid grid-cols-2 items-start gap-3">
-        <Field label="Reminder date" htmlFor={`${idPrefix}-reminder-date`}>
+        <Field
+          label="Reminder date"
+          htmlFor={`${idPrefix}-reminder-date`}
+          hint="It shows in your Queue at this time. The Queue shows reminders of the workspace that is open."
+        >
           <Input
             id={`${idPrefix}-reminder-date`}
             type="date"

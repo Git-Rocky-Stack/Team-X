@@ -1,9 +1,9 @@
 import { type DashboardAgentRun, formatAgentRunPhase } from '../agent-runs-projections.js';
-import type { UseDashboardAgentRunsResult } from '../use-dashboard-agent-runs.js';
 
 import { DashboardPanel, PanelLink } from './panel.js';
 
 import { Glass, Lamp, type LampTone } from '@/components/console/index.js';
+import type { UseDashboardAgentRunsResult } from '@/hooks/use-dashboard-agent-runs.js';
 import { formatCost } from '@/lib/cost.js';
 import { formatCompact, formatDuration, plural } from '@/lib/format.js';
 import { useAppStore } from '@/store/app-store.js';
@@ -12,6 +12,8 @@ const RUN_LAMP: Record<DashboardAgentRun['status'], { label: string; tone: LampT
   running: { label: 'Running', tone: 'live' },
   completed: { label: 'Done', tone: 'go' },
   failed: { label: 'Failed', tone: 'fault' },
+  // Someone did this on purpose, so it is not a fault.
+  stopped: { label: 'Stopped', tone: 'off' },
 };
 
 /** A live run at zero may still turn out to have no price, so it is not called free yet. */

@@ -92,18 +92,18 @@ function extractTextFromJson(value: unknown): string | null {
   return null;
 }
 
-function extractUsageFromJson(value: unknown): StreamUsage | null {
-  if (!value || typeof value !== 'object') return null;
-  const record = value as Record<string, unknown>;
-  const usage = record.usage;
-  if (!usage || typeof usage !== 'object') return null;
-  const usageRecord = usage as Record<string, unknown>;
-  const promptTokens = usageRecord.promptTokens;
-  const completionTokens = usageRecord.completionTokens;
-  if (typeof promptTokens !== 'number' || typeof completionTokens !== 'number') return null;
+/** What the runtime reports about its own work. A part that is missing or unusable is left out. */
+function extractUsageFromJson(value: unknown): Partial<StreamUsage> {
+  if (!value || typeof value !== 'object') return {};
+  const { usage } = value as Record<string, unknown>;
+  if (!usage || typeof usage !== 'object') return {};
+  const { promptTokens, completionTokens, costUsd } = usage as Record<string, unknown>;
   return {
-    promptTokens,
-    completionTokens,
+    ...(typeof promptTokens === 'number' && typeof completionTokens === 'number'
+      ? { promptTokens, completionTokens }
+      : {}),
+    // It counts against budgets, so nothing below zero may take spend away again.
+    ...(typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0 ? { costUsd } : {}),
   };
 }
 
@@ -124,9 +124,10 @@ export function parseRuntimeResponse(
     }
     return {
       text,
-      usage: extractUsageFromJson(parsed) ?? {
+      usage: {
         promptTokens: estimateTokens(promptText),
         completionTokens: estimateTokens(text),
+        ...extractUsageFromJson(parsed),
       },
     };
   } catch (error) {

@@ -12,6 +12,7 @@
  * The 2 event-triggered debounce tests live in copilot-event-trigger.test.ts.
  */
 
+import { type IntentName, createSlotFiller } from '@team-x/intelligence';
 import type { ProviderStreamFn } from '@team-x/provider-router';
 import type {
   ActorKind,
@@ -29,7 +30,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CopilotInsightRow } from '../db/repos/copilot-insights.js';
 import { createModelCalls } from '../orchestrator/model-calls.js';
+import { isStop } from '../orchestrator/turn-abort.js';
 
+import { createCommandService } from './command-service.js';
+import type { CommandEntityResolver, CommandHandlers } from './command-types.js';
 import { createCopilotAnalyzerService } from './copilot-analyzer-service.js';
 import type {
   CopilotAnalyzerCompaniesRepo,
@@ -49,6 +53,7 @@ import {
   MAX_CRITICAL_DRAFTS_PER_TICK,
   applyCriticalCeiling,
   parseDrafts,
+  suggestedActionGuide,
   weightInsightDrafts,
 } from './copilot-drafts.js';
 import { buildAnalysisPrompt, summarizeEventWindow } from './copilot-prompts.js';
@@ -380,6 +385,14 @@ describe('copilot-analyzer-service — weightInsightDrafts', () => {
   });
 });
 
+it('tells the model which actions it may suggest, and what each needs', async () => {
+  const { resolved, calls } = resolvedFromScripts([validDraftsJson(0)]);
+  const { deps } = baseDeps({ resolveComplete: resolved });
+  await createCopilotAnalyzerService(deps).tick('co-1');
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.system).toContain(suggestedActionGuide());
+});
+
 describe('copilot-analyzer-service — buildAnalysisPrompt determinism', () => {
   it('produces identical prompts for identical inputs', () => {
     const events: DashboardEvent[] = [
@@ -527,6 +540,17 @@ describe('copilot-analyzer-service — what an analysis costs', () => {
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect((analyzed?.payload as CopilotAnalyzedPayload).tokensOut).toBe(1003);
   });
+
+  // Nobody waits for an analysis on a schedule, so the timeline is where the reason can be read.
+  it('says on the timeline why there was no answer', async () => {
+    const reason = 'Ollama (Local) is switched off, so this request was not sent.';
+    const { deps, bus } = baseDeps({
+      resolveComplete: () => Promise.reject(new Error(reason)),
+    });
+    await createCopilotAnalyzerService(deps).tick('co-1');
+    const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
+    expect(analyzed?.payload).toMatchObject({ insightsGenerated: 0, errorMessage: reason });
+  });
 });
 
 describe('copilot-analyzer-service — pause-aware dispatch', () => {
@@ -643,6 +667,108 @@ describe('copilot-analyzer-service — dedup integration', () => {
   });
 });
 
+describe('the action of an insight', () => {
+  /** What the analyzer keeps of one insight the model wrote with this action. */
+  const keep = async (action: Record<string, unknown>) => {
+    const reply = JSON.stringify([
+      { category: 'workflow', severity: 'warning', title: 'A title', body: 'A body.', ...action },
+    ]);
+    const { deps, insightsRepo } = baseDeps({
+      resolveComplete: resolvedFromScripts([reply]).resolved,
+    });
+    await createCopilotAnalyzerService(deps).tick('co-1');
+    const [stored] = insightsRepo.upserts;
+    if (!stored) throw new Error('the insight was lost');
+    return stored;
+  };
+
+  const handlers = () => ({
+    employeesList: vi.fn(async () => [{ id: 'emp-1', name: 'Ada' }]),
+    ticketsCreate: vi.fn(async () => ({ ticketId: 't-1' })),
+    projectsCreate: vi.fn(async () => ({ projectId: 'p-1' })),
+    goalsCreate: vi.fn(async () => ({ goalId: 'g-1' })),
+    meetingsCall: vi.fn(async () => ({ meetingId: 'm-1', threadId: 'th-1' })),
+    vaultSearch: vi.fn(async () => []),
+    agenticLoopStart: vi.fn(async () => ({ runId: 'r-1', threadId: 'th-1' })),
+  });
+
+  /** Runs a stored action as the insight card does. */
+  const run = (
+    stored: Awaited<ReturnType<typeof keep>>,
+    { on = handlers(), confirmed = false } = {},
+  ) =>
+    createCommandService({
+      classifier: { classify: async () => Promise.reject(new Error('not asked')) },
+      resolver: {} as CommandEntityResolver,
+      slotFiller: createSlotFiller(),
+      handlers: on as unknown as CommandHandlers,
+      historyRepo: {
+        append: () => 'h-1',
+        recent: () => [],
+        trim: () => 0,
+        clearForCompany: () => 0,
+      },
+      bus: makeFakeBus().bus,
+      logger: { error: vi.fn(), info: vi.fn() },
+    }).execute({
+      intent: stored.actionIntent as IntentName,
+      entities: JSON.parse(stored.actionEntitiesJson ?? '{}'),
+      rawText: stored.actionSuggestion ?? '',
+      companyId: 'co-1',
+      actorId: 'copilot',
+      confirmed,
+    });
+
+  it.each([
+    ['create_ticket', { title: 'Fix login', priority: 'P0' }],
+    ['create_project', { name: 'Atlas' }],
+    ['create_goal', { title: 'Ship v4' }],
+    ['search_vault', { query: 'api spec' }],
+    ['show_view', { view: 'telemetry' }],
+    ['check_status', undefined],
+  ])('is stored so that it can run: %s', async (actionIntent, actionEntities) => {
+    const stored = await keep({ actionSuggestion: 'Look into it', actionIntent, actionEntities });
+    expect(stored.actionIntent).toBe(actionIntent);
+    expect(await run(stored)).toMatchObject({ kind: 'ok', intent: actionIntent });
+  });
+
+  it.each(['Find out why Atlas is late', 'Create a ticket for Atlas', 'Break down Atlas'])(
+    'asks before the agent gets "%s" as its task',
+    async (actionSuggestion) => {
+      const on = handlers();
+      const stored = await keep({ actionSuggestion, actionIntent: 'complex_request' });
+      const asked = await run(stored, { on });
+      expect(asked).toMatchObject({ kind: 'needs_confirmation', gateKind: 'write-side' });
+      expect(asked).toHaveProperty('summary', expect.stringContaining(actionSuggestion));
+      expect(on.agenticLoopStart).not.toHaveBeenCalled();
+
+      expect(await run(stored, { on, confirmed: true })).toMatchObject({ kind: 'ok' });
+      expect(on.agenticLoopStart).toHaveBeenCalledWith({
+        companyId: 'co-1',
+        text: actionSuggestion,
+        actorId: 'copilot',
+      });
+    },
+  );
+
+  it.each([
+    ['without what it needs', { actionIntent: 'create_ticket' }],
+    [
+      'that is not on the list',
+      { actionIntent: 'close_ticket', actionEntities: { ticketId: 't' } },
+    ],
+    ['that does not exist', { actionIntent: 'make_coffee' }],
+  ])('%s is left out, and the suggestion stays', async (_what, action) => {
+    const stored = await keep({ actionSuggestion: 'Close the stale ticket', ...action });
+    expect(stored).toMatchObject({
+      title: 'A title',
+      actionSuggestion: 'Close the stale ticket',
+      actionIntent: null,
+      actionEntitiesJson: null,
+    });
+  });
+});
+
 describe('copilot-analyzer-service — expiry cycle', () => {
   it('calls expireStale with current now and its own workspace at top of tick', async () => {
     const { resolved } = resolvedFromScripts([validDraftsJson(0)]);
@@ -715,6 +841,33 @@ describe('copilot-analyzer-service — AbortController', () => {
     const analyzed = bus.emissions.find((e) => e.type === 'copilot.analyzed');
     expect(analyzed).toBeDefined();
   });
+});
+
+describe('copilot-analyzer-service: why a call ends', () => {
+  it.each(['stop', 'stopAll'] as const)(
+    '%s() is a stop, not a failure of the runtime',
+    async (how) => {
+      let reason: unknown = null;
+      const { deps } = baseDeps({
+        resolveComplete: async () => ({
+          complete: ({ signal }) =>
+            new Promise(() => {
+              signal.addEventListener('abort', () => {
+                reason = signal.reason;
+              });
+            }),
+          provider: 'test-mode',
+          model: 'test-copilot',
+        }),
+      });
+      const service = createCopilotAnalyzerService(deps);
+      const tick = service.tick('co-1');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await service[how]('co-1');
+      await tick;
+      expect(isStop(reason)).toBe(true);
+    },
+  );
 });
 
 describe('copilot-analyzer-service — one analysis at a time', () => {

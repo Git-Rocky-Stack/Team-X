@@ -66,7 +66,7 @@ export function BudgetFormDialog({ policy, company, targets, onClose }: BudgetFo
       description={
         policy
           ? `Monthly limit for ${budgetTargetName(targets, policy.scopeKind, policy.scopeRefId)}.`
-          : 'Work charged to it stops once the monthly cap is spent.'
+          : 'Work charged to it stops once the monthly cap is spent. Work without a known price is not counted, so it cannot reach the cap.'
       }
       submitLabel={policy ? 'Save Budget' : 'Create Budget'}
       pendingLabel="Saving…"

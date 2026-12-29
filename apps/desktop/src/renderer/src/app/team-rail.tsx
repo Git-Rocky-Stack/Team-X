@@ -1,17 +1,17 @@
-import type { Employee } from '@team-x/shared-types';
+import type { Employee, EmployeeStatus } from '@team-x/shared-types';
 
 import { Lamp, Meter, PlateTitle, Screws } from '@/components/console/index.js';
 import { Button } from '@/components/ui/button.js';
 import { countThinking } from '@/features/dashboard/live-state-counts.js';
+import { useEmployeeStatus } from '@/hooks/use-employee-status.js';
 import { employeeStatus } from '@/lib/employee-labels.js';
 import { cn } from '@/lib/utils.js';
 import { useAppStore } from '@/store/app-store.js';
 
-function EmployeeRow({ employee }: { employee: Employee }) {
+function EmployeeRow({ employee, status }: { employee: Employee; status: EmployeeStatus }) {
   const selectedId = useAppStore((s) => s.selectedEmployeeId);
   const setSelected = useAppStore((s) => s.setSelectedEmployee);
-  const liveState = useAppStore((s) => s.employeeLive[employee.id]);
-  const { word, lamp, idle } = employeeStatus(liveState?.status ?? employee.status);
+  const { word, lamp, idle } = employeeStatus(status);
   const isSelected = selectedId === employee.id;
 
   // `{name}, {title}. {status}. Click to open|close chat.` gives screen readers
@@ -46,6 +46,7 @@ interface TeamRailProps {
 /** Right rail: who is on the team, who is working, and the way into their chats. */
 export function TeamRail({ employees, onHireClick }: TeamRailProps) {
   const employeeLive = useAppStore((s) => s.employeeLive);
+  const statusOf = useEmployeeStatus();
   const openThreadList = useAppStore((s) => s.openThreadList);
   const working = countThinking(employees, employeeLive);
 
@@ -77,7 +78,7 @@ export function TeamRail({ employees, onHireClick }: TeamRailProps) {
 
       <div className="glass min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
         {employees.map((employee) => (
-          <EmployeeRow key={employee.id} employee={employee} />
+          <EmployeeRow key={employee.id} employee={employee} status={statusOf(employee)} />
         ))}
         {employees.length === 0 ? (
           <p className="p-4 text-body-sm text-muted-foreground">

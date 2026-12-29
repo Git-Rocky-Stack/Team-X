@@ -83,7 +83,7 @@
  *   `NODE_ENV=test`, so they are unaffected by either tier.
  */
 
-import type { ElectronApplication } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 
 export function getCiLaunchArgs(): string[] {
   // GPU-disable is unconditional: the bootstrap-timing constraint documented
@@ -120,4 +120,10 @@ export async function recordRevealedFiles(
     return paths;
   });
   return () => revealed.jsonValue();
+}
+
+/** Runs what the palette has read. It takes no Enter in the first 400 ms of a reading. */
+export async function runReading(window: Page): Promise<void> {
+  await window.waitForTimeout(500);
+  await window.keyboard.press('Enter');
 }

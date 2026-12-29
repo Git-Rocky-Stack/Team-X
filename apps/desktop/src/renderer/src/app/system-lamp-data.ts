@@ -12,6 +12,7 @@ import {
   readQueueState,
 } from './board-queue-unread.js';
 import type { SystemLampInputs } from './system-lamp-signals.js';
+import { useDueReminders } from './use-due-reminders.js';
 
 import { summarizeRuntimeOperationsForDashboard } from '@/features/dashboard/runtime-operations-projections.js';
 import { useApprovals } from '@/hooks/use-approvals.js';
@@ -26,6 +27,7 @@ function useBoardQueueUnread(companyId: string | null): number {
   const { data: threads = [] } = useThreadList(companyId);
   const { data: tickets = [] } = useTickets(companyId);
   const [readState, setReadState] = useState<BoardQueueReadState>(() => readQueueState(companyId));
+  const { reminders } = useDueReminders(companyId, readState);
 
   useEffect(() => {
     setReadState(readQueueState(companyId));
@@ -55,9 +57,9 @@ function useBoardQueueUnread(companyId: string | null): number {
   }, [companyId]);
 
   return useMemo(() => {
-    const items = makeBoardUnreadItems(threads, tickets);
+    const items = makeBoardUnreadItems(threads, tickets, reminders);
     return items.filter((item) => isItemUnread(item, readState)).length;
-  }, [threads, tickets, readState]);
+  }, [threads, tickets, reminders, readState]);
 }
 
 function budgetPeriodKey(period: string, periodStartAt: number): string {
@@ -115,6 +117,9 @@ export function useSystemLampData(): SystemLampData {
         : (budgetOverview?.warningCount ?? 0) > 0
           ? 80
           : 0;
+    const cannotCountAll = (budgetOverview?.policySummaries ?? []).some(
+      ({ enabled, unpricedRunCount }) => enabled && unpricedRunCount > 0,
+    );
     const periodKey = budgetOverview
       ? budgetPeriodKey(budgetOverview.period, budgetOverview.periodStartAt)
       : '';
@@ -127,7 +132,7 @@ export function useSystemLampData(): SystemLampData {
         stateTone: runtimeSummary.stateTone,
         sessionCount: runtimeSummary.sessionCount,
       },
-      budget: { configured, usedPct, periodKey },
+      budget: { configured, usedPct, periodKey, cannotCountAll },
       approvalsPending: pendingApprovals.length,
       approvalsNewestId: newestPendingApprovalId(approvals),
       meetingsActive: meetings.filter((meeting) => meeting.status === 'active').length,

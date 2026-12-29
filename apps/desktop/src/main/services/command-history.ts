@@ -1,6 +1,6 @@
 /**
- * Records a command that ran: one history row and one `command.executed` event. A failure here
- * never fails the command.
+ * Records a command that ran: one `command.executed` event, and one history row when it was typed.
+ * A failure here never fails the command.
  */
 
 import type { IntentName } from '@team-x/intelligence';
@@ -37,6 +37,27 @@ interface WriteHistoryArgs {
   threadId?: string;
 }
 
+/**
+ * Whether a person typed this command and can recall it. A button press has no text, and a task that
+ * the Copilot wrote would come back as the person's own, without the question it always gets.
+ */
+function wasTyped(command: { actorId: string; text: string }): boolean {
+  return command.actorId !== 'copilot' && command.text.trim().length > 0;
+}
+
+/** The latest commands that were typed. Older versions also stored others. */
+export function recentCommands(
+  deps: CommandServiceDeps,
+  companyId: string,
+  limit: number,
+): CommandHistoryEntry[] {
+  return deps.historyRepo
+    .recent(companyId, COMMAND_HISTORY_CAP)
+    .filter(wasTyped)
+    .slice(0, limit)
+    .map(rowToEntry);
+}
+
 export async function writeHistoryAndEvent(args: WriteHistoryArgs): Promise<void> {
   const { deps, newId, now, logger } = args;
   const id = newId();
@@ -46,18 +67,21 @@ export async function writeHistoryAndEvent(args: WriteHistoryArgs): Promise<void
   // 1. Persist row (best-effort — a DB failure must not flip a
   //    successful execute into an error for the user).
   try {
-    deps.historyRepo.append({
-      id,
-      companyId: args.companyId,
-      actorId: args.actorId,
-      text: args.rawText,
-      intent: args.intent,
-      entitiesJson: JSON.stringify(args.entities ?? {}),
-      executedAt,
-      outcome: args.outcome,
-      resultId: resultIdStr,
-    });
-    deps.historyRepo.trim(args.companyId, COMMAND_HISTORY_CAP);
+    // Twenty others would push out everything that was typed.
+    if (wasTyped({ actorId: args.actorId, text: args.rawText })) {
+      deps.historyRepo.append({
+        id,
+        companyId: args.companyId,
+        actorId: args.actorId,
+        text: args.rawText,
+        intent: args.intent,
+        entitiesJson: JSON.stringify(args.entities ?? {}),
+        executedAt,
+        outcome: args.outcome,
+        resultId: resultIdStr,
+      });
+      deps.historyRepo.trim(args.companyId, COMMAND_HISTORY_CAP);
+    }
   } catch (err) {
     logger.error('history persist failed', err);
   }
@@ -93,7 +117,7 @@ export async function writeHistoryAndEvent(args: WriteHistoryArgs): Promise<void
   }
 }
 
-export function rowToEntry(row: {
+function rowToEntry(row: {
   id: string;
   companyId: string;
   actorId: string;

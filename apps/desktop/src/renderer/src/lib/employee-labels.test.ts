@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { employeeLevelLabel, employeeStatus, groupByLevel } from './employee-labels.js';
+import {
+  currentStatus,
+  employeeLevelLabel,
+  employeeStatus,
+  groupByLevel,
+} from './employee-labels.js';
 
 describe('employeeStatus', () => {
   it('names each live state and marks only the resting one idle', () => {
@@ -9,6 +14,21 @@ describe('employeeStatus', () => {
     expect(employeeStatus('error').lamp.tone).toBe('fault');
     expect(employeeStatus('idle')).toMatchObject({ word: 'Idle', idle: true });
     expect(employeeStatus('fired')).toMatchObject({ word: 'Fired', idle: false });
+  });
+});
+
+describe('currentStatus', () => {
+  it.each([
+    // stored, at work, has a blocked ticket, shown
+    ['idle', false, false, 'idle'],
+    ['idle', false, true, 'blocked'],
+    ['error', false, false, 'error'],
+    ['error', false, true, 'error'],
+    ['idle', true, true, 'thinking'],
+    ['error', true, true, 'thinking'],
+    ['fired', true, true, 'fired'],
+  ] as const)('stored %s, at work %s, blocked ticket %s: %s', (status, atWork, blocked, shown) => {
+    expect(currentStatus({ status }, atWork, blocked)).toBe(shown);
   });
 });
 

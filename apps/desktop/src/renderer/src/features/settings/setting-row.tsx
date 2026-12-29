@@ -22,11 +22,13 @@ interface SettingRowProps {
   htmlFor?: string;
   /** One plain sentence: what the setting does, and its limits. */
   hint?: ReactNode;
+  /** For `aria-describedby` of a control that has to be read out together with the hint. */
+  hintId?: string;
   children: ReactNode;
 }
 
 /** One setting on the plate: its name on the left, its control on the right. */
-export function SettingRow({ label, htmlFor, hint, children, ...props }: SettingRowProps) {
+export function SettingRow({ label, htmlFor, hint, hintId, children, ...props }: SettingRowProps) {
   return (
     <div className="flex items-center justify-between gap-6 py-3 first:pt-0 last:pb-0" {...props}>
       <div className="min-w-0">
@@ -38,7 +40,9 @@ export function SettingRow({ label, htmlFor, hint, children, ...props }: Setting
           <p className="text-body-strong">{label}</p>
         )}
         {hint ? (
-          <div className="max-w-[64ch] break-words text-caption text-muted-foreground">{hint}</div>
+          <div id={hintId} className="max-w-[64ch] break-words text-caption text-muted-foreground">
+            {hint}
+          </div>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>

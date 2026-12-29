@@ -38,7 +38,8 @@ export function ScheduleView({ companyId, ...choices }: ScheduleViewProps) {
   const { employees, tickets, projects, goals } = choices;
   const [weekStart, setWeekStart] = useState(() => startOfWeek(Date.now()));
   const [createOpen, setCreateOpen] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeId = useAppStore((s) => s.activeScheduleItemId);
+  const setActiveId = useAppStore((s) => s.setActiveScheduleItemId);
   const openLinked = useOpenLinked();
   const { data: items = [], isLoading, isError, refetch } = useScheduleItems(companyId);
 

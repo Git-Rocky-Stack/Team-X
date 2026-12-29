@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AuditEvent, PrivacyTier } from '@team-x/shared-types';
+import { type AuditEvent, type PrivacyTier, canBeLocal } from '@team-x/shared-types';
 
 import {
   serializeCopilotInsightsCsv,
@@ -95,14 +95,20 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
         throw new Error('[ipc] providers.add: kind is required');
       }
       const channel = 'providers.add';
+      const privacyTier = required(
+        optionalChoice(req.privacyTier, PRIVACY_TIERS, channel, 'privacyTier'),
+        channel,
+        'privacyTier',
+      );
+      if (privacyTier === 'local' && !canBeLocal(req.kind)) {
+        throw new Error(
+          '[ipc] providers.add: Only Ollama and OpenAI-compatible providers can be Local. For a server of your own, choose OpenAI-compatible.',
+        );
+      }
       const config = providersService.add({
         name: req.name,
         kind: req.kind,
-        privacyTier: required(
-          optionalChoice(req.privacyTier, PRIVACY_TIERS, channel, 'privacyTier'),
-          channel,
-          'privacyTier',
-        ),
+        privacyTier,
         configJson: optionalJsonObject(req.configJson, channel, 'configJson'),
       });
       if (typeof req.apiKey === 'string' && req.apiKey.trim().length > 0) {
@@ -148,7 +154,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
       if (config.kind === 'ollama') {
         try {
           // Extract host from baseURL (remove /api suffix if present)
-          const baseUrl = config.baseUrl ?? 'http://localhost:11434/api';
+          const baseUrl = config.baseUrl || 'http://localhost:11434/api';
           const healthUrl = `${baseUrl.replace(/\/api$/, '')}/api/tags`;
           const response = await fetch(healthUrl, { method: 'GET' });
           if (!response.ok) {
@@ -207,7 +213,7 @@ export function createProvidersDataHandlers(ctx: HandlerContext): ProvidersDataH
         // 'error') so the settings UI can surface a genuine server-side failure
         // (auth/5xx) instead of silently presenting the default as detected.
         // Mirrors testConnection.
-        const baseUrl = config.baseUrl ?? 'http://localhost:11434/api';
+        const baseUrl = config.baseUrl || 'http://localhost:11434/api';
         return await listOllamaModels(baseUrl, config.defaultModel);
       } catch (err) {
         // An unexpected lookup/runtime failure (e.g. a config-store read error)

@@ -166,6 +166,29 @@ describe('tools', () => {
     expect(error).toBeUndefined();
   });
 
+  // The limit for a silent provider rests until then.
+  it.each(['read_file', 'other'])(
+    'ends a request only when its tools have ended, with %s on offer',
+    async (name) => {
+      serve(ANTHROPIC_REPLIES.tool);
+      const order: string[] = [];
+      const tools = buildProviderTools([
+        {
+          name,
+          description: 'Takes a while.',
+          inputSchema: { type: 'object' },
+          execute: () => new Promise((resolve) => setTimeout(resolve, 30, 'contents')),
+        },
+      ]);
+      for await (const event of stream({ ...question, tools })) {
+        if (event.toolCall) order.push('call');
+        if (event.toolResult) order.push('result');
+        if (event.request !== undefined) order.push('request');
+      }
+      expect(order).toEqual(['call', 'result', 'request']);
+    },
+  );
+
   it('leaves a tool without execute to the caller', async () => {
     serve(ANTHROPIC_REPLIES.tool);
     const { calls, results, usage, error } = await run(stream, { tools: readFile() });

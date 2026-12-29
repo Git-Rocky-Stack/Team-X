@@ -1,15 +1,15 @@
 import type { DashboardEvent } from '@team-x/shared-types';
 import { useEffect, useState } from 'react';
 
+import { useRecentRuns } from './use-telemetry.js';
+
 import {
   type DashboardAgentRun,
   MAX_RUNS,
   mergeDashboardAgentRuns,
   projectTelemetryRecentRuns,
   reduceDashboardAgentRuns,
-} from './agent-runs-projections.js';
-
-import { useRecentRuns } from '@/hooks/use-telemetry.js';
+} from '@/features/dashboard/agent-runs-projections.js';
 import { errorMessage } from '@/lib/errors.js';
 import { ipc } from '@/lib/ipc.js';
 
