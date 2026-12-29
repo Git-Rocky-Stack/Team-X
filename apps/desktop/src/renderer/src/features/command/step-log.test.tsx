@@ -49,6 +49,37 @@ it('stops its run once, and the run itself says when it is over', async () => {
   expect(screen.getByText('Stopped before it finished.')).toBeVisible();
 });
 
+it('shows no error among the steps when someone stopped the run', () => {
+  // The loop ends each run that found no answer with a step that says why.
+  const end = { reason: 'canceled', message: 'Run canceled by caller.' };
+  bridge.emit({
+    type: 'agent.step',
+    companyId: 'co-1',
+    payload: {
+      runId: 'r-1',
+      threadId: 'th-1',
+      stepIndex: 0,
+      kind: 'error',
+      data: end,
+      tokensIn: 0,
+      tokensOut: 0,
+      costUsd: 0,
+      provider: 'ollama-local',
+      model: 'worker',
+    },
+  });
+  bridge.emit({
+    type: 'agentic.failed',
+    companyId: 'co-1',
+    payload: { runId: 'r-1', threadId: 'th-1', ...end },
+  });
+  expect(screen.getByRole('article', { name: 'Step 1: stopped' })).toHaveTextContent(
+    /^StoppedStep 1$/,
+  );
+  expect(document.querySelector('[data-lamp="fault"]')).toBeNull();
+  expect(screen.queryByText(/caller|error/i)).toBeNull();
+});
+
 it('says that a run failed when it did', () => {
   bridge.emit({
     type: 'agentic.failed',

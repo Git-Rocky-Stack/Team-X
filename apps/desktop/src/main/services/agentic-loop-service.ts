@@ -488,9 +488,8 @@ export function createAgenticLoopService(deps: AgenticLoopServiceDeps): AgenticL
       if (controller.signal.aborted && state.status !== 'completed') {
         state.status = 'canceled';
         state.errorReason = 'canceled';
-        if (state.errorMessage === null) {
-          state.errorMessage = cancelMessage(controller.signal);
-        }
+        // The loop does not know who ended it.
+        state.errorMessage = cancelMessage(controller.signal);
       }
       state.endedAt = now();
       finishRun(state);

@@ -550,7 +550,10 @@ describe('createAgenticLoopService', () => {
     const failed = fixture.bus.emitted.find((e) => e.type === 'agentic.failed');
     expect(failed).toBeDefined();
     expect((failed?.payload as { reason: string }).reason).toBe('canceled');
-    expect(fixture.runsRepo.finished[0]?.input.status).toBe('cancelled');
+    expect(fixture.runsRepo.finished[0]?.input).toMatchObject({
+      status: 'cancelled',
+      error: 'Run canceled by user',
+    });
   });
 
   it('tells the provider that it was a stop, so a runtime does not count it as its failure', async () => {
@@ -743,10 +746,12 @@ describe('createAgenticLoopService', () => {
 
     await service.stopAll();
 
-    expect(hanging.runsRepo.finished.map(({ input }) => input.status)).toEqual([
-      'cancelled',
-      'cancelled',
-    ]);
+    // Nobody pressed Stop, so its history must not say so.
+    const closed = {
+      status: 'cancelled',
+      error: 'The app closed before this reply was finished.',
+    };
+    expect(hanging.runsRepo.finished.map(({ input }) => input)).toMatchObject([closed, closed]);
     await expect(service.start(request)).rejects.toThrow(/app closed/);
   });
 

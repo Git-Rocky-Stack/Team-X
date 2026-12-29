@@ -129,6 +129,9 @@ export function StepCard({ step }: { step: AgentStepPayload }) {
 
     case 'error': {
       const { reason, message } = narrowError(step.data);
+      if (reason === 'canceled') {
+        return <StepRow step={step} title="Stopped" tone="off" spoken="stopped" />;
+      }
       return (
         <StepRow step={step} title="Error" tone="fault" spoken="error">
           <p className="text-body-sm">{message || humanize(reason)}</p>
