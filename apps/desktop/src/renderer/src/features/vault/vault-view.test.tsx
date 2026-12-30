@@ -112,7 +112,9 @@ describe('VaultView: search', () => {
     await searchFor('q4');
     expect(await screen.findByText('No files match')).toBeInTheDocument();
     expect(
-      screen.getByText(/nor into files that can hold passwords, such as \.env, credentials\.json/),
+      screen.getByText(
+        /files that can hold passwords, such as \.env, credentials\.json and secrets\.yaml, if you added them after v3\.7\.0\./,
+      ),
     ).toBeInTheDocument();
   });
 

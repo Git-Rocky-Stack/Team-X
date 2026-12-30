@@ -2418,7 +2418,7 @@ Open it with **Files** in the left rail.
 
 ### File Features
 
-- **Search**: Full-text search in names, tags and the text of text files. Of a file that can hold passwords it knows only the name and tags
+- **Search**: Full-text search in names, tags and the text of text files. Of a file that can hold passwords, added after v3.7.0, it knows only the name and tags
 - **Integrity Checks**: SHA256 verification
 - **Ticket Attachments**: Link files to specific tickets
 - **Agent-Created Tagging**: Identifies AI-generated content

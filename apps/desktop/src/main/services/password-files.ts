@@ -22,8 +22,8 @@ const COPY_ENDING = /(?:\.(?:bak|old|orig|backup)|[~.\s])+$/iu;
 export function holdsPasswords(name: string): boolean {
   const seen = withoutHidden(name);
   if (ENV_FILE.test(seen)) return true;
-  // `clientSecret.json` has the word too, once it is taken apart.
-  const words = [seen, seen.replace(/\p{Lu}\p{Ll}/gu, ' $&')];
+  // `clientSecret.json` and `secretsDB.json` have the word too, once they are taken apart.
+  const words = [seen, seen.replace(/(?<=\p{Ll})(?=\p{Lu})|(?=\p{Lu}\p{Ll})/gu, ' ')];
   return (
     words.some((text) => SECRET_WORD.test(text)) && DATA_FILE.test(seen.replace(COPY_ENDING, ''))
   );

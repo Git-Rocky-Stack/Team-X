@@ -42,6 +42,10 @@ describe('a file that can hold passwords', () => {
     'secretKeys.json',
     'AWSCredentials.csv',
     'SECRETs.yaml',
+    'secretsDB.json',
+    'clientSecretID.json',
+    'secretsV2.yaml',
+    'credentialsAWS.json',
     // Numbered.
     'secrets1.json',
     'secrets2024.yaml',
@@ -72,6 +76,7 @@ describe('a file that can hold passwords', () => {
     'secretsauce.yaml',
     'Sekretariat.md',
     'mySecretary.json',
+    'mySecretaryDB.json',
     'nosecrets.txt',
     'accredentials.csv',
     'secret\u00E9.json',

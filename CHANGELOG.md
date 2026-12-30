@@ -28,9 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the search index is given to no model any more, and you do not have to do anything.
   **Rebuild** takes it out while Retrieval is on, for the workspace you are in, and
   **Delete** always works. The search in the vault finds such a file that you add from now
-  on by its name, not by its text. What was already sent cannot be called back, and a
-  reply that already quotes such a file is a message, and stays one. So change a password
-  if you do not trust the provider that got it.
+  on by its name, not by its text. What was already sent cannot be called back. A
+  reply that already quotes such a file is a message, and stays one, and the Copilot can
+  have remembered it. So change a password if you do not trust the provider that got it.
 - **A file that you delete is out of Retrieval at once.** While it was being deleted, a
   model could still get passages of it, and until the next start when the search index
   did not hear of it.

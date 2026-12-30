@@ -127,7 +127,7 @@ Every other file is treated as usual, whatever is in it: a document such as `sec
 
 **Files from older versions:** with Retrieval set up, v3.7.0 and older versions put the text of these files into the search index, and v3.7.0 sent the text of files such as `credentials.json` with a ticket. No employee and no Copilot gets it that way any more, and you do not have to do anything. To take it out of the index, press **Rebuild** in **Settings → Providers**, under **Search index**. That works while Retrieval is on, and for the workspace you are in. **Delete**, next to it, always works, and takes out the whole index of this workspace. A search in the vault can still find a file that you added back then by a word in its text, and shows its name. To end that, delete the file from the vault, and add it again there and to its tickets.
 
-What was already sent to a provider cannot be called back. A reply that already quotes such a file is a message, and stays one: it can be found and sent like any other.
+What was already sent to a provider cannot be called back. A reply that already quotes such a file is a message, and stays one: it can be found and sent like any other. The Copilot can also have remembered it as a fact. Turn off **Long-term memory** under **Enhanced AI** in **Settings**, and no such fact goes into an answer.
 
 ### Detaching Files
 
