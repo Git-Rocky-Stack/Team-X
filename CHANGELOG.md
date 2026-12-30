@@ -17,16 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to GitHub with every check. So GitHub could tell which checks came from the same copy.
   Now every copy sends the same zeros, and no such file is made. One that v3.7.0 left is
   no longer read. It stays where it is, and you can delete it.
-- **The text of a `.env` file stays out of Retrieval.** Such a file, `production.env` for
-  example, can hold passwords, so a ticket sent only its name. With Retrieval set up, its
-  text still went to the embedding provider, and employees and the Copilot could get it.
-  Now it goes neither there nor to a model, not when you add the file and not at
-  **Rebuild**, and also when a file gets such a name later. A model gets the name alone.
-  The text that an older version put into the search index is given to no model any more.
-  You do not have to do anything, and **Rebuild** takes it out. The search in the vault
-  finds a `.env` file that you add from now on by its name, not by its text. What was
-  already sent cannot be called back, so change a password if you do not trust the
-  provider that got it.
+- **The text of a file that can hold passwords goes to no model by itself.** That is every
+  file with `.env` in its name, also `.env.example`, and every data file with the word
+  credentials or secrets in its name, such as `credentials.json`,
+  `client_secret_123.json` and `secrets.yaml.bak`. The guide
+  [Using the Vault](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords)
+  says which names count. With Retrieval set up, the text of such a file went to the
+  embedding provider, and employees and the Copilot could get it. A ticket held back only
+  `.env` files. Now a model gets the name alone. The text that an older version put into
+  the search index is given to no model any more, and you do not have to do anything.
+  **Rebuild** takes it out while Retrieval is on, for the workspace you are in, and
+  **Delete** always works. The search in the vault finds such a file that you add from now
+  on by its name, not by its text. What was already sent cannot be called back, and a
+  reply that already quotes such a file is a message, and stays one. So change a password
+  if you do not trust the provider that got it.
+- **A file that you delete is out of Retrieval at once.** While it was being deleted, a
+  model could still get passages of it, and until the next start when the search index
+  did not hear of it.
 
 ## [3.7.0] - 2026-12-29
 
