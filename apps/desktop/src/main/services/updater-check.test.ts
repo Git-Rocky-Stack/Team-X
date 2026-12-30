@@ -13,7 +13,9 @@ const { checkForUpdates, downloadUpdate, quitAndInstall } = vi.hoisted(() => ({
  * error.
  */
 vi.mock('electron-updater', () => ({
-  default: { autoUpdater: { checkForUpdates, downloadUpdate, quitAndInstall } },
+  default: {
+    autoUpdater: { checkForUpdates, downloadUpdate, quitAndInstall, stagingUserIdPromise: {} },
+  },
 }));
 
 import { isSafeExternalUrl } from '../security/renderer-boundary.js';
