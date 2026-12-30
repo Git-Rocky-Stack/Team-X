@@ -49,7 +49,8 @@ function countFiles(dir: string, ext: string): number {
 
 describe('README unit-test claims agree with each other', () => {
   it('states the same test count in the badge, the tech table and the Testing section', () => {
-    const badge = readme.match(/tests-([\d%C,]+)%20passing/)?.[1]?.replace(/%2C/g, ',');
+    // Without "passing": some tests are skipped, and how many differs by system.
+    const badge = readme.match(/badge\/tests-([\d%C]+)-/)?.[1]?.replace(/%2C/g, ',');
     const table = readme.match(/Vitest \(([\d,]+) tests \/ (\d+) files\)/);
     const prose = readme.match(/\*\*([\d,]+) unit tests\*\* across (\d+) files/);
 
