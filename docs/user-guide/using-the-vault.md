@@ -113,21 +113,21 @@ All texts together take up about 1,200 tokens. Longer ones are cut, and the empl
 
 Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off. What an employee was already given is not taken back: answers that quote the file stay in the conversations and in the search index.
 
+The text is the one from the upload. If you edit the file in the vault folder later, upload it again. Attaching a file wakes nobody: write a comment when you want an answer.
+
 ### Files That Can Hold Passwords
 
 Of these files an employee or the Copilot gets the name and never the text by itself, neither with a ticket nor from the search index. An employee who may read files can still open one on purpose. The name alone decides, in capitals or not:
 
 - **Every name with `.env` in it**: `.env`, `production.env` and `.env.local.txt`, and also `.env.example` and `process.env.md`. Not when the word goes on, as in `open.envelope.txt`
-- **Data files with the word credential, credentials, secret or secrets**: `credentials.json`, `client_secret_123.json`, `clientSecret.json` and `prod.secrets.yml`. The word must stand alone, so `secretary.json` does not count. A data file ends in `.json`, `.json5`, `.jsonc`, `.yaml`, `.yml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.config`, `.properties`, `.xml`, `.csv`, `.tsv` or `.txt`, or has no ending, like the file `credentials` of AWS
+- **Data files with the word credential, credentials, secret or secrets**: `credentials.json`, `client_secret_123.json` and `prod.secrets.yml`. The word must stand alone or be set off by capitals, as in `clientSecret.json`. `secretary.json` does not count. A data file ends in `.json`, `.json5`, `.jsonc`, `.yaml`, `.yml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.config`, `.properties`, `.xml`, `.csv`, `.tsv` or `.txt`, or has no ending, like the file `credentials` of AWS
 - **Copies of these**, which end in `.bak`, `.old`, `.orig`, `.backup` or `~`, such as `secrets.yaml.bak`
 
 Every other file is treated as usual, whatever is in it: a document such as `secrets-management.md`, code such as `secrets.ts`, and also a `settings.json` with a password. Look at what is in a file before you add it.
 
-**Files from older versions:** v3.7.0 and older versions put the text of these files into the search index, and v3.7.0 sent the text of files such as `credentials.json` with a ticket. No employee and no Copilot gets it that way any more, and you do not have to do anything. To take it out of the index, press **Rebuild** in **Settings → Providers**, under **Search index**. That works while Retrieval is on, and for the workspace you are in. **Delete**, next to it, always works, and takes out the whole index of this workspace. A search in the vault can still find a file that you added back then by a word in its text, and shows its name. To end that, delete the file from the vault, and add it again there and to its tickets.
+**Files from older versions:** with Retrieval set up, v3.7.0 and older versions put the text of these files into the search index, and v3.7.0 sent the text of files such as `credentials.json` with a ticket. No employee and no Copilot gets it that way any more, and you do not have to do anything. To take it out of the index, press **Rebuild** in **Settings → Providers**, under **Search index**. That works while Retrieval is on, and for the workspace you are in. **Delete**, next to it, always works, and takes out the whole index of this workspace. A search in the vault can still find a file that you added back then by a word in its text, and shows its name. To end that, delete the file from the vault, and add it again there and to its tickets.
 
 What was already sent to a provider cannot be called back. A reply that already quotes such a file is a message, and stays one: it can be found and sent like any other.
-
-The text is the one from the upload. If you edit the file in the vault folder later, upload it again. Attaching a file wakes nobody: write a comment when you want an answer.
 
 ### Detaching Files
 

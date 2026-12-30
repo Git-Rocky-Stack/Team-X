@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer read. It stays where it is, and you can delete it.
 - **The text of a file that can hold passwords goes to no model by itself.** That is every
   file with `.env` in its name, also `.env.example`, and every data file with the word
-  credentials or secrets in its name, such as `credentials.json`,
+  credential, credentials, secret or secrets in its name, such as `credentials.json`,
   `client_secret_123.json` and `secrets.yaml.bak`. The guide
   [Using the Vault](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords)
   says which names count. With Retrieval set up, the text of such a file went to the
