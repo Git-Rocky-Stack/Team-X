@@ -122,7 +122,7 @@ it('takes no second priority while the first is being saved', async () => {
 });
 
 const WHAT_IS_SENT =
-  'The next time an employee works on this ticket, their provider or runtime gets these names and the text of the last four text files, as it was at the upload, long ones in part. Of a .env file they get only the name.';
+  'The next time an employee works on this ticket, their provider or runtime gets these names and the text of the last four text files, as it was at the upload, long ones in part. Of a file that can hold passwords, such as .env, credentials.json or secrets.yaml, they get only the name.';
 
 function openFiles(attached: string[], listVault: () => Promise<VaultFile[]>) {
   const attachments = attached.map((fileName) => ({ id: fileName, fileId: fileName, fileName }));

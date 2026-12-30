@@ -302,21 +302,25 @@ describe('what Search index says of a provider that is on', () => {
         return context;
       }
 
-      it.each(['production.env', 'PRODUCTION.ENV', '.env.local.txt', 'app.env.json'])(
-        'sends nothing of %s when it is added, and nothing at Rebuild',
-        async (name) => {
-          await startIndexing();
-          const fileId = await upload(name, `TOKEN=${PASSWORD}`);
-          const other = await upload('notes.md', 'The blue one.');
-          await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
-          await ask('rag.rebuildAll');
+      it.each([
+        'production.env',
+        'PRODUCTION.ENV',
+        '.env.local.txt',
+        'app.env.json',
+        'credentials.json',
+        'secrets.yaml',
+      ])('sends nothing of %s when it is added, and nothing at Rebuild', async (name) => {
+        await startIndexing();
+        const fileId = await upload(name, `TOKEN=${PASSWORD}`);
+        const other = await upload('notes.md', 'The blue one.');
+        await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+        await ask('rag.rebuildAll');
 
-          expect(sent()).toContain('The blue one.');
-          expect(sent()).not.toContain(PASSWORD);
-          expect(passagesOf(fileId)).toEqual([]);
-          expect(repos.vaultRepo.getById(fileId)?.extractedText).toBeNull();
-        },
-      );
+        expect(sent()).toContain('The blue one.');
+        expect(sent()).not.toContain(PASSWORD);
+        expect(passagesOf(fileId)).toEqual([]);
+        expect(repos.vaultRepo.getById(fileId)?.extractedText).toBeNull();
+      });
 
       /** How its text can be in the index all the same. An old backup brings the first one back. */
       const inTheIndex = {

@@ -181,13 +181,15 @@ describe('files attached to a ticket', () => {
     'app.env.json',
     '.env_2.txt',
     '.env備份.txt',
+    'credentials.json',
+    'secrets.yaml',
   ])('names %s, and sends nothing of it', async (name) => {
-    const fileId = await attach(name, 'TOKEN=secret');
+    const fileId = await attach(name, 'TOKEN=hunter2');
     const loaded = vi.spyOn(repos.vaultRepo, 'getById');
     const text = await prompt();
-    expect(text).toContain(`- "${name}": its text is not sent, a .env file can hold passwords`);
+    expect(text).toContain(`- "${name}": its text is not sent, the file can hold passwords`);
     expect(text).toContain('You get nothing else of the files.');
-    expect(text).not.toContain('secret');
+    expect(text).not.toContain('hunter2');
     expect(loaded).not.toHaveBeenCalledWith(fileId);
   });
 
@@ -199,7 +201,13 @@ describe('files attached to a ticket', () => {
     expect(text).not.toContain('secret');
   });
 
-  it.each(['env.txt', 'environment.md', 'open.envelope.txt'])('takes %s for text', async (name) => {
+  it.each([
+    'env.txt',
+    'environment.md',
+    'open.envelope.txt',
+    'secretary.json',
+    'secrets-management.md',
+  ])('takes %s for text', async (name) => {
     await attach(name, 'The blue one.');
     expect(await prompt()).toContain('The blue one.');
   });

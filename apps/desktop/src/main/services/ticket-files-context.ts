@@ -2,8 +2,8 @@
  * What an employee gets of the files attached to a ticket: every name, and the
  * text of the last few. The text goes out with the turn, to whoever does the
  * work of that employee, so nothing gets in here but what is attached to this
- * ticket, belongs to its workspace, is still in the vault folder, and is no
- * `.env` file.
+ * ticket, belongs to its workspace, is still in the vault folder, and cannot
+ * hold passwords by its name.
  */
 import type { FileVaultRow } from '../db/repos/vault.js';
 
