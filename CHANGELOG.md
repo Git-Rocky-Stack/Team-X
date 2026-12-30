@@ -18,9 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Now every copy sends the same zeros, and no such file is made. One that v3.7.0 left is
   no longer read. It stays where it is, and you can delete it.
 - **The text of a file that can hold passwords goes to no model by itself.** That is every
-  file with `.env` in its name, also `.env.example`, and every data file named for
-  credentials, secrets, passwords, API keys, tokens or a service account, such as
-  `credentials.json`, `secrets.yaml.bak`, `passwords.txt` and `api-keys.txt`. The guide
+  file with `.env` in its name, also `.env.example`, and every data file with the
+  word credential, secret, password, token, API key or service account in its name, such as
+  `credentials.json`, `secrets.yaml.bak`, `DBpasswords.txt` and `api-keys.txt`. The guide
   [Using the Vault](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords)
   says which names count. With Retrieval set up, the text of such a file went to the
   embedding provider, and employees and the Copilot could get it. A ticket held back only

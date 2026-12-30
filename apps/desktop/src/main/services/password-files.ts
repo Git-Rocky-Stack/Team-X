@@ -5,12 +5,16 @@
  */
 import { withoutHidden } from './readable-text.js';
 
-/** `.env`, `production.env`, `.env.local.txt`. */
-const ENV_FILE = /\.env(?!\p{Script=Latin})/iu;
+/** `.env`, `production.env`, `.env.local.txt`, `.envrc`. An envelope is another word. */
+const ENV_FILE = /\.env(?!elope)/iu;
 
-/** What such a file is called: `credentials.json`, `api-keys.txt`. `secretary.json` is another word. */
+/**
+ * What such a file is called: `credentials.json`, `api-keys.txt`. Anywhere in the name, as in
+ * `DBpasswords.txt`, so that in doubt the text stays here. A secretary, a tokenizer, tokenomics,
+ * and what is passwordless are other words.
+ */
 const SECRET_WORD =
-  /(?<!\p{L})(?:credential|secret|password|token|api[\s._-]*key|service[\s._-]*account)s?(?!\p{L})/iu;
+  /credential|secret(?!ar(?:y|ies|iat))|password(?!less)|token(?!iz|omic)|api[\s._-]*key|service[\s._-]*account/iu;
 
 /** Data, or no ending at all, as AWS names its file. A document such as `secrets.md` is to be read. */
 const DATA_FILE =
@@ -23,11 +27,7 @@ const COPY_ENDING = /(?:\.(?:bak|old|orig|backup)|[~.\s])+$/iu;
 export function holdsPasswords(name: string): boolean {
   const seen = withoutHidden(name);
   if (ENV_FILE.test(seen)) return true;
-  // `clientSecret.json` and `secretsDB.json` have the word too, once they are taken apart.
-  const words = [seen, seen.replace(/(?<=\p{Ll})(?=\p{Lu})|(?=\p{Lu}\p{Ll})/gu, ' ')];
-  return (
-    words.some((text) => SECRET_WORD.test(text)) && DATA_FILE.test(seen.replace(COPY_ENDING, ''))
-  );
+  return SECRET_WORD.test(seen) && DATA_FILE.test(seen.replace(COPY_ENDING, ''));
 }
 
 /** What a model is told in place of the text. */
