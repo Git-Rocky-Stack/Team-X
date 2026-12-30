@@ -42,6 +42,12 @@ describe('a file that can hold passwords', () => {
     'secretKeys.json',
     'AWSCredentials.csv',
     'SECRETs.yaml',
+    // Numbered.
+    'secrets1.json',
+    'secrets2024.yaml',
+    '2secrets.toml',
+    'credentials_2.txt',
+    'clientSecret2.json',
     // A copy.
     'secrets.yaml.bak',
     'secrets.yaml.old',
@@ -70,6 +76,7 @@ describe('a file that can hold passwords', () => {
     'accredentials.csv',
     'secret\u00E9.json',
     'settings.json',
+    'secretary1.json',
     // Not a file of data.
     'secrets-management.md',
     'trade-secrets.pdf',

@@ -8,8 +8,8 @@ import { withoutHidden } from './readable-text.js';
 /** `.env`, `production.env`, `.env.local.txt`. */
 const ENV_FILE = /\.env(?!\p{Script=Latin})/iu;
 
-/** `credentials.json`, `client_secret_123.json`. A longer word, as in `secretary.json`, is another. */
-const SECRET_WORD = /(?<![\p{L}\p{N}])(?:credential|secret)s?(?![\p{L}\p{N}])/iu;
+/** `credentials.json`, `client_secret_123.json`, `secrets1.json`. In `secretary.json` it is another word. */
+const SECRET_WORD = /(?<!\p{L})(?:credential|secret)s?(?!\p{L})/iu;
 
 /** Data, or no ending at all, as AWS names its file. A document such as `secrets.md` is to be read. */
 const DATA_FILE =
