@@ -14,7 +14,7 @@ const ENV_FILE = /\.env(?!elope)/iu;
  * and what is passwordless are other words.
  */
 const SECRET_WORD =
-  /credential|secret(?!ar(?:y|ies|iat))|password(?!less)|token(?!iz|omic)|api[\s._-]*key|service[\s._-]*account/iu;
+  /credential|secret(?!ar(?:y|ies|iat))|password(?!less)|token(?!iz|omic)|api\P{L}*key|service\P{L}*account/iu;
 
 /** Data, or no ending at all, as AWS names its file. A document such as `secrets.md` is to be read. */
 const DATA_FILE =
