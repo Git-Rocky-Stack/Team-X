@@ -1724,7 +1724,7 @@ deliverables out. Pick a file from **Attach a file from the vault** to link it.
 
 The next time an employee works on the ticket, their provider or runtime gets the
 names and the text of the last four text files, about 1,200 tokens in all. PDF,
-Word, Excel and images cannot be read. Of a `.env` file only the name is sent, unless Retrieval is set up. See
+Word, Excel and images cannot be read. Of a `.env` file only the name is sent. See
 [What Employees Get of Them](./using-the-vault.md#what-employees-get-of-them).
 
 ### Discussion Thread
@@ -1968,7 +1968,7 @@ Press Ctrl+K → "Mark the auth bug as blocked"
 **From vault:**
 1. Open the ticket → **Files**
 2. Pick a file from **Attach a file from the vault**
-3. File appears in ticket. Employees get its name, and its text if it is one of the last four text files, the next time they work on the ticket. Of a `.env` file they get only the name, unless Retrieval is set up
+3. File appears in ticket. Employees get its name, and its text if it is one of the last four text files, the next time they work on the ticket. Of a `.env` file they get only the name
 
 **Agent-created files:**
 When an employee creates a deliverable (code, doc, design):
@@ -3918,7 +3918,7 @@ Open **Settings → App → Performance**:
 
 **RAG** (Retrieval-Augmented Generation) looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too.
 
-**It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not, and also of a `.env` file. Your privacy limit applies to the embedding provider too.
+**It does nothing until you set it up.** The switch is on in a new install, but nothing is looked up or sent until you choose an embedding provider and a model and restart Team-X. From then on, messages, meeting minutes, tickets, goals, projects and files, with their names and text, go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached to a ticket or not. Of a `.env` file, which can hold passwords, the text stays out, and they get only the name. Your privacy limit applies to the embedding provider too.
 
 **Restart Team-X after you choose another embedding provider or model, or change the key of the one you have.** The search index takes those when Team-X starts, and uses the old ones until then. When you switch that provider off or remove it, it gets no more texts from then on. Chats go on: tickets, goals, projects and file names are still matched by their words, but nothing is looked up by meaning. What is written in that time stays out of the index: once you use a provider again, press **Rebuild** in **Settings → Providers**, under **Search index**, to add it.
 

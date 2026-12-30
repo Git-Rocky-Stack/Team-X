@@ -288,7 +288,7 @@ function Attachments({ ticketId, companyId }: { ticketId: string; companyId: str
           <p id="ticket-files-hint" className="text-caption text-muted-foreground">
             The next time an employee works on this ticket, their provider or runtime gets these
             names and the text of the last four text files, as it was at the upload, long ones in
-            part. Of a .env file they get only the name, unless Retrieval is set up.
+            part. Of a .env file they get only the name.
           </p>
         ) : null}
         <FormError

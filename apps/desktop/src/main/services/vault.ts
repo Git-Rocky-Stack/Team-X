@@ -35,6 +35,7 @@ import type {
 import type { EventBus } from '../orchestrator/event-bus.js';
 
 import { hashFile } from './file-hash.js';
+import { holdsPasswords } from './password-files.js';
 
 export interface VaultServiceDeps {
   vaultRepo: {
@@ -518,7 +519,9 @@ export function createVaultService(deps: VaultServiceDeps) {
         sha256 = await hashFile(upload);
         sizeBytes = (await fs.stat(upload)).size;
         // For FTS5 indexing.
-        const extractedText = await extractText(upload, mimeType);
+        const extractedText = holdsPasswords(originalName)
+          ? null
+          : await extractText(upload, mimeType);
         id = await inTurn(companyId, sha256, async () => {
           const { filename, vaultPath } = await place(vaultDir, upload, sha256, originalName);
           return vaultRepo.create({

@@ -31,6 +31,7 @@ import { ChosenProviderUnusableError } from '../services/chosen-provider.js';
 import { createContextAssemblerService } from '../services/context-assembler-service.js';
 import { createContextPackerService } from '../services/context-packer-service.js';
 import { createEmbeddingFailureReporter } from '../services/embedding-failure-reporter.js';
+import { holdsPasswords } from '../services/password-files.js';
 import { buildEmbedAdapter, makeFakeEmbedAdapter } from '../services/provider-factory.js';
 import { createRagIndexer } from '../services/rag-indexer.js';
 import { rebuildCompanyRagSources } from '../services/rag-rebuild.js';
@@ -111,6 +112,25 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
    */
   let ragProblem: () => string | null = () => null;
 
+  const ragRepo: RagRepo = {
+    upsert: (input) => embeddingsRepo.upsert(input),
+    deleteBySource: (id) => embeddingsRepo.deleteBySource(id),
+    // Everything that is looked up comes from here, for an employee and for the Copilot. Up to
+    // v3.7.0 the text of a `.env` file was indexed too, an old backup brings it back, and a file can
+    // get such a name later. So the names are asked each time. Rebuild takes those passages out.
+    listByCompany: (cid) => {
+      const files = vaultRepo.listNames(cid).filter((file) => holdsPasswords(file.originalName));
+      const keptOut = new Set(files.map(({ id }) => id));
+      return (
+        embeddingsRepo
+          .listByCompany(cid)
+          .filter(({ sourceId }) => !keptOut.has(sourceId))
+          // A raw text column. Only `RagService.indexSource` writes it, with one of these types.
+          .map((r) => ({ ...r, sourceType: r.sourceType as EmbeddingSourceType }))
+      );
+    },
+  };
+
   // ---- RAG: optional, off-by-default, zero-regression when disabled ------
   //
   // Invariant #7 (zero phone-home) is preserved: if the user has not
@@ -136,14 +156,6 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
       const dimension = 64; // small, deterministic, fast to hash
       const adapter = makeFakeEmbedAdapter(dimension);
       const embedText = createEmbedText(adapter);
-      const ragRepo: RagRepo = {
-        upsert: (input) => embeddingsRepo.upsert(input),
-        deleteBySource: (id) => embeddingsRepo.deleteBySource(id),
-        listByCompany: (cid) =>
-          embeddingsRepo
-            .listByCompany(cid)
-            .map((r) => ({ ...r, sourceType: r.sourceType as EmbeddingSourceType })),
-      };
       console.log('[rag] test-mode fake embed adapter active (TEAM_X_RAG_TEST=1)');
       return createRagService({ embedText, dimension, repo: ragRepo });
     }
@@ -173,21 +185,6 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
     ragProblem = adapter.refusal;
 
     const embedText = createEmbedText(adapter);
-    // The drizzle row type surfaces `sourceType: string` because it
-    // is a raw text column, but every write into `embeddings` goes
-    // through `RagService.indexSource` which already constrains the
-    // input to `EmbeddingSourceType`. The narrowing is therefore
-    // correct at runtime — wrap the repo in a thin adapter that
-    // asserts the narrower type rather than widening the public
-    // `RagRepo` contract or relaxing the embeddings schema.
-    const ragRepo: RagRepo = {
-      upsert: (input) => embeddingsRepo.upsert(input),
-      deleteBySource: (id) => embeddingsRepo.deleteBySource(id),
-      listByCompany: (cid) =>
-        embeddingsRepo
-          .listByCompany(cid)
-          .map((r) => ({ ...r, sourceType: r.sourceType as EmbeddingSourceType })),
-    };
     return createRagService({
       embedText,
       dimension,

@@ -283,6 +283,96 @@ describe('what Search index says of a provider that is on', () => {
       expect(titles()).toEqual(['before', 'meanwhile', 'since']);
     });
 
+    describe('with a file that can hold passwords', () => {
+      const PASSWORD = 'hunter2';
+      const sent = () => fetched.mock.calls.map(([, init]) => String(init?.body)).join('\n');
+      const passagesOf = (fileId: string) =>
+        repos.embeddingsRepo.listBySource(fileId).map(({ contentText }) => contentText);
+
+      async function startIndexing() {
+        const context = await startOn(OLLAMA);
+        const db = ctx.db as unknown as TeamXDb;
+        startRagIndexer({ ...repos, ...context, ticketsRepo, bus, db });
+        return context;
+      }
+
+      it.each(['production.env', 'PRODUCTION.ENV', '.env.local.txt', 'app.env.json'])(
+        'sends nothing of %s when it is added, and nothing at Rebuild',
+        async (name) => {
+          await startIndexing();
+          const fileId = await upload(name, `TOKEN=${PASSWORD}`);
+          const other = await upload('notes.md', 'The blue one.');
+          await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+          await ask('rag.rebuildAll');
+
+          expect(sent()).toContain('The blue one.');
+          expect(sent()).not.toContain(PASSWORD);
+          expect(passagesOf(fileId)).toEqual([]);
+          expect(repos.vaultRepo.getById(fileId)?.extractedText).toBeNull();
+        },
+      );
+
+      /** How its text can be in the index all the same. An old backup brings the first one back. */
+      const inTheIndex = {
+        'v3.7.0 indexed it': async ({ ragService }: Awaited<ReturnType<typeof startIndexing>>) => {
+          const fileId = await upload('production.env', '');
+          const extractedText = `TOKEN=${PASSWORD}`;
+          repos.vaultRepo.update(fileId, { extractedText });
+          const source = { companyId, sourceType: 'vault_file', sourceId: fileId } as const;
+          await ragService?.indexSource({ ...source, content: `Vault file\n${extractedText}` });
+          return fileId;
+        },
+        'it got its name later': async () => {
+          const fileId = await upload('notes.txt', `TOKEN=${PASSWORD}`);
+          await vi.waitFor(() => expect(passagesOf(fileId)).toHaveLength(1));
+          vaultService.update(fileId, { originalName: 'production.env' });
+          return fileId;
+        },
+      };
+
+      it.each(Object.entries(inTheIndex))(
+        'gives a model its name alone when %s, and Rebuild takes the text out',
+        async (_, index) => {
+          const context = await startIndexing();
+          const fileId = await index(context);
+          expect(passagesOf(fileId).join()).toContain(PASSWORD);
+
+          async function read(content: string) {
+            const threadId = repos.threadsRepo.create({
+              companyId,
+              kind: 'dm',
+              createdBy: 'user',
+            });
+            repos.messagesRepo.append({ threadId, authorId: 'rocky', authorKind: 'user', content });
+            const { contextAssemblerService } = context;
+            const input = { companyId, threadId };
+            const { blocks } = await contextAssemblerService.assembleThreadContext(input);
+            return blocks.map(({ body }) => body).join('\n');
+          }
+          const byName = await read('production.env');
+          expect(byName).toContain('Name: production.env');
+          expect(byName).not.toContain(PASSWORD);
+          // To the stand-in every text means the same, so this finds all that is in the index.
+          expect(await read('Which one do we use?')).not.toContain(PASSWORD);
+
+          // The Copilot searches the index by itself.
+          const enhancedAi = bootEnhancedAi({
+            ...repos,
+            ...context,
+            db: ctx.db as unknown as TeamXDb,
+          } as unknown as EnhancedAiDeps);
+          repos.settingsRepo.set('query_expansion_enabled', false);
+          const found = await enhancedAi?.retrieveContext('production.env', { companyId });
+          expect(found?.passages).toEqual([]);
+
+          fetched.mockClear();
+          await ask('rag.rebuildAll');
+          expect(sent()).not.toContain(PASSWORD);
+          expect(passagesOf(fileId)).toEqual([]);
+        },
+      );
+    });
+
     it('stops no chat: the employee answers with what its words alone find', async () => {
       const logged = vi.spyOn(console, 'warn').mockReturnValue(undefined);
       const { contextAssemblerService, contextPackerService } = await startOn(OLLAMA);

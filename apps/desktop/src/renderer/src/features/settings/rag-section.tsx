@@ -38,7 +38,7 @@ export function RagSection() {
               <SelectSetting
                 id="rag-embedding-provider"
                 label="Embedding provider"
-                hint="Makes the index, so it gets the text of messages, meeting minutes, tickets, goals and projects, and the names and text of all files. Employees and the Copilot can then get passages of any file, attached or not. On Automatic, nothing is looked up."
+                hint="Makes the index, so it gets the text of messages, meeting minutes, tickets, goals and projects, and the names and text of all files except .env files. Employees and the Copilot can then get passages of any of them, attached or not. On Automatic, nothing is looked up."
                 value={config.embeddingProvider}
                 options={providerOptions}
                 disabled={off}
