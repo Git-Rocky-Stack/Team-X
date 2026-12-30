@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A check for updates no longer carries a number that belongs to one copy.** In v3.7.0,
+  the first version whose check works, the package that looks for updates made a number
+  at the first check, kept it in the file `.updaterId` in the user data folder, and sent it
+  to GitHub with every check. So GitHub could tell which checks came from the same copy.
+  Now every copy sends the same zeros, and no such file is made. One that v3.7.0 left is
+  no longer read. It stays where it is, and you can delete it.
+- **The text of a `.env` file stays out of Retrieval.** Such a file, `production.env` for
+  example, can hold passwords, so a ticket sent only its name. With Retrieval set up, its
+  text still went to the embedding provider, and employees and the Copilot could get it.
+  Now it goes neither there nor to a model, not when you add the file and not at
+  **Rebuild**, and also when a file gets such a name later. A model gets the name alone.
+  The text that an older version put into the search index is given to no model any more.
+  You do not have to do anything, and **Rebuild** takes it out. The search in the vault
+  finds a `.env` file that you add from now on by its name, not by its text. What was
+  already sent cannot be called back, so change a password if you do not trust the
+  provider that got it.
+
 ## [3.7.0] - 2026-12-29
 
 The limits you set hold: which provider gets the work, what may leave this
