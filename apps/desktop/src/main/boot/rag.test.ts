@@ -1,5 +1,5 @@
 /** What start-up wires for Retrieval and for the context of a turn. */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,6 +38,12 @@ vi.mock('electron', () => ({
       handlers.set(channel, handler),
   },
 }));
+
+// The real one. A test can look into the moment before a file is gone from the disk.
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return { ...real, unlink: vi.fn(real.unlink) };
+});
 
 let ctx: TestDbHandle;
 let root: string;
@@ -371,6 +377,56 @@ describe('what Search index says of a provider that is on', () => {
           expect(passagesOf(fileId)).toEqual([]);
         },
       );
+
+      /** Everything that a look-up finds in the index of a workspace. */
+      async function found({ ragService }: Awaited<ReturnType<typeof startIndexing>>, of: string) {
+        const input = { companyId: of, query: 'Which one do we use?', topK: 9, threshold: 0 };
+        return (await ragService?.retrieve(input))?.map(({ sourceId }) => sourceId);
+      }
+
+      it('finds nothing of it while it is being deleted', async () => {
+        const context = await startIndexing();
+        const fileId = await inTheIndex['v3.7.0 indexed it'](context);
+        const other = await upload('notes.md', 'The blue one.');
+        await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+        let meanwhile: string[] | undefined;
+        vi.mocked(unlink).mockImplementationOnce(async () => {
+          expect(passagesOf(fileId)).toHaveLength(1);
+          meanwhile = await found(context, companyId);
+        });
+        await vaultService.remove(fileId);
+        expect(meanwhile).toEqual([other]);
+        expect(passagesOf(fileId)).toEqual([]);
+      });
+
+      it('finds nothing of it when the index does not hear that it was deleted', async () => {
+        const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
+        const context = await startIndexing();
+        const fileId = await inTheIndex['v3.7.0 indexed it'](context);
+        const other = await upload('notes.md', 'The blue one.');
+        await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+        vi.spyOn(bus, 'emit').mockImplementationOnce(() => {
+          throw new Error('disk full');
+        });
+        await vaultService.remove(fileId);
+        expect(logged).toHaveBeenCalledOnce();
+        expect(passagesOf(fileId)).toHaveLength(1);
+        expect(await found(context, companyId)).toEqual([other]);
+      });
+
+      it('finds every other passage, each in its own workspace', async () => {
+        const context = await startIndexing();
+        const second = repos.companiesRepo.create({ name: 'Beta', slug: 'beta' });
+        const here = await upload('notes.md', 'The blue one.');
+        const there = await upload('notes.md', 'The red one.', second);
+        const goal = { companyId, sourceType: 'goal', sourceId: 'g-1', content: 'Ship.' } as const;
+        await context.ragService?.indexSource(goal);
+        // As soon as the index has a passage, a look-up finds it.
+        await vi.waitFor(() => expect(passagesOf(here)).toHaveLength(1));
+        expect((await found(context, companyId))?.sort()).toEqual([here, 'g-1'].sort());
+        await vi.waitFor(() => expect(passagesOf(there)).toHaveLength(1));
+        expect(await found(context, second)).toEqual([there]);
+      });
     });
 
     it('stops no chat: the employee answers with what its words alone find', async () => {

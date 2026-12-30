@@ -115,16 +115,17 @@ export async function bootRagAndContext(deps: RagAndContextDeps) {
   const ragRepo: RagRepo = {
     upsert: (input) => embeddingsRepo.upsert(input),
     deleteBySource: (id) => embeddingsRepo.deleteBySource(id),
-    // Everything that is looked up comes from here, for an employee and for the Copilot. Up to
-    // v3.7.0 the text of a `.env` file was indexed too, an old backup brings it back, and a file can
-    // get such a name later. So the names are asked each time. Rebuild takes those passages out.
+    // Everything that is looked up comes from here, for an employee and for the Copilot. A passage
+    // of a file passes only while the file is there and its name does not say that it can hold
+    // passwords. Older versions indexed the text of such a file too, and an old backup brings it
+    // back. Rebuild takes those passages out. Nothing gives a file a new name today.
     listByCompany: (cid) => {
-      const files = vaultRepo.listNames(cid).filter((file) => holdsPasswords(file.originalName));
-      const keptOut = new Set(files.map(({ id }) => id));
+      const files = vaultRepo.listNames(cid).filter((file) => !holdsPasswords(file.originalName));
+      const readable = new Set(files.map(({ id }) => id));
       return (
         embeddingsRepo
           .listByCompany(cid)
-          .filter(({ sourceId }) => !keptOut.has(sourceId))
+          .filter((row) => row.sourceType !== 'vault_file' || readable.has(row.sourceId))
           // A raw text column. Only `RagService.indexSource` writes it, with one of these types.
           .map((r) => ({ ...r, sourceType: r.sourceType as EmbeddingSourceType }))
       );
