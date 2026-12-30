@@ -8,12 +8,13 @@ import { withoutHidden } from './readable-text.js';
 /** `.env`, `production.env`, `.env.local.txt`. */
 const ENV_FILE = /\.env(?!\p{Script=Latin})/iu;
 
-/** `credentials.json`, `client_secret_123.json`, `secrets1.json`. In `secretary.json` it is another word. */
-const SECRET_WORD = /(?<!\p{L})(?:credential|secret)s?(?!\p{L})/iu;
+/** What such a file is called: `credentials.json`, `api-keys.txt`. `secretary.json` is another word. */
+const SECRET_WORD =
+  /(?<!\p{L})(?:credential|secret|password|token|api[\s._-]*key|service[\s._-]*account)s?(?!\p{L})/iu;
 
 /** Data, or no ending at all, as AWS names its file. A document such as `secrets.md` is to be read. */
 const DATA_FILE =
-  /^\.?[^.]*$|\.(?:json[5c]?|ya?ml|toml|ini|cfg|conf|config|properties|xml|[ct]sv|txt)$/iu;
+  /^\.?[^.]*$|\.(?:json[5c]?|ya?ml|toml|ini|cfg|conf|config|properties|xml|[ct]sv|txt|log)$/iu;
 
 /** What a copy has at its end, as in `secrets.yaml.bak`. */
 const COPY_ENDING = /(?:\.(?:bak|old|orig|backup)|[~.\s])+$/iu;
