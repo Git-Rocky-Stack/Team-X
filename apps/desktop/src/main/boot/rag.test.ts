@@ -388,11 +388,31 @@ describe('what Search index says of a provider that is on', () => {
         return (await ragService?.retrieve(input))?.map(({ sourceId }) => sourceId);
       }
 
-      it('finds nothing of it while it is being deleted', async () => {
+      /** A file to delete, and whether a look-up finds it until then. */
+      const toDelete = [
+        {
+          kind: 'an ordinary file',
+          readable: true,
+          index: async () => {
+            const fileId = await upload('old.md', 'The red one.');
+            await vi.waitFor(() => expect(passagesOf(fileId)).toHaveLength(1));
+            return fileId;
+          },
+        },
+        {
+          kind: 'a file that can hold passwords',
+          readable: false,
+          index: inTheIndex['v3.7.0 indexed it'],
+        },
+      ];
+
+      it.each(toDelete)('finds nothing of $kind while it is being deleted', async (file) => {
         const context = await startIndexing();
-        const fileId = await inTheIndex['v3.7.0 indexed it'](context);
+        const fileId = await file.index(context);
         const other = await upload('notes.md', 'The blue one.');
         await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+        const before = await found(context, companyId);
+        expect(before?.sort()).toEqual((file.readable ? [fileId, other] : [other]).sort());
         let meanwhile: string[] | undefined;
         vi.mocked(unlink).mockImplementationOnce(async () => {
           expect(passagesOf(fileId)).toHaveLength(1);
@@ -403,20 +423,25 @@ describe('what Search index says of a provider that is on', () => {
         expect(passagesOf(fileId)).toEqual([]);
       });
 
-      it('finds nothing of it when the index does not hear that it was deleted', async () => {
-        const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
-        const context = await startIndexing();
-        const fileId = await inTheIndex['v3.7.0 indexed it'](context);
-        const other = await upload('notes.md', 'The blue one.');
-        await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
-        vi.spyOn(bus, 'emit').mockImplementationOnce(() => {
-          throw new Error('disk full');
-        });
-        await vaultService.remove(fileId);
-        expect(logged).toHaveBeenCalledOnce();
-        expect(passagesOf(fileId)).toHaveLength(1);
-        expect(await found(context, companyId)).toEqual([other]);
-      });
+      it.each(toDelete)(
+        'finds nothing of $kind after a deletion that the index misses',
+        async (file) => {
+          const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
+          const context = await startIndexing();
+          const fileId = await file.index(context);
+          const other = await upload('notes.md', 'The blue one.');
+          await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+          const before = await found(context, companyId);
+          expect(before?.sort()).toEqual((file.readable ? [fileId, other] : [other]).sort());
+          vi.spyOn(bus, 'emit').mockImplementationOnce(() => {
+            throw new Error('disk full');
+          });
+          await vaultService.remove(fileId);
+          expect(logged).toHaveBeenCalledOnce();
+          expect(passagesOf(fileId)).toHaveLength(1);
+          expect(await found(context, companyId)).toEqual([other]);
+        },
+      );
 
       it('finds every other passage, each in its own workspace', async () => {
         const context = await startIndexing();
