@@ -8,7 +8,7 @@
 
 **Name:** Team-X
 **Type:** AI-powered workforce desktop application
-**Version:** 3.7.0 (released 2026-12-29)
+**Version:** 3.7.1 (released 2026-12-31)
 **Status:** Production
 **Repository:** https://github.com/Git-Rocky-Stack/Team-X
 **Documentation Root:** https://github.com/Git-Rocky-Stack/Team-X/tree/main/docs
@@ -703,14 +703,14 @@ Team-X is open-source and community-supported. There is no hosted support email,
 
 **Cite Team-X as:**
 ```
-Team-X. (2026). AI-Powered Workforce Desktop Application (Version 3.7.0).
+Team-X. (2026). AI-Powered Workforce Desktop Application (Version 3.7.1).
 Retrieved from https://github.com/Git-Rocky-Stack/Team-X
 ```
 
 **APA Citation:**
 ```
 Team-X. (2026). Team-X: AI-powered workforce desktop application
-(Version 3.7.0) [Computer software]. https://github.com/Git-Rocky-Stack/Team-X
+(Version 3.7.1) [Computer software]. https://github.com/Git-Rocky-Stack/Team-X
 ```
 
 **BibTeX:**
@@ -718,7 +718,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 @software{teamx_2026,
   author = {Team-X},
   title = {Team-X: AI-Powered Workforce Desktop Application},
-  version = {3.7.0},
+  version = {3.7.1},
   year = {2026},
   url = {https://github.com/Git-Rocky-Stack/Team-X}
 }
@@ -728,7 +728,15 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 
 ## Version History
 
-**v3.7.0** (2026-12-29), current release
+**v3.7.1** (2026-12-31), current release
+- A model gets only the name of a file whose name says that it can hold passwords, such as `.env`, `credentials.json` or `passwords.txt`, with a ticket and from the search index
+- A file deleted in Team-X is out of Retrieval at once
+- A check for updates carries no number that belongs to one copy
+- js-yaml 4.3.3 (GHSA-2xrw-5p2q-h55j)
+- From v3.7.0, "Check for updates" finds this version; v3.6.0 and older cannot fetch it
+- Release notes: docs/user-guide/whats-new.md
+
+**v3.7.0** (2026-12-29)
 - API keys can be saved again, and "Check for updates" works; older versions cannot fetch this one, so it is downloaded by hand once
 - macOS no longer calls the Apple Silicon app damaged; the first start is still stopped and can be allowed in System Settings
 - Work goes only to the chosen provider: one that is missing, off or without a key stops the work with a reason; where nobody chose one, Anthropic when it is set up, otherwise Ollama
@@ -799,6 +807,6 @@ For complete documentation, see: https://github.com/Git-Rocky-Stack/Team-X/tree/
 
 ---
 
-*Generated: 2026-12-29*
-*Version: 3.7.0*
+*Generated: 2026-12-31*
+*Version: 3.7.1*
 *Platform: Team-X Desktop Application*

@@ -8,7 +8,7 @@
 
 **Project:** Team-X
 **Description:** AI-powered workforce desktop application
-**Version:** 3.7.0 (released 2026-12-29)
+**Version:** 3.7.1 (released 2026-12-31)
 **Repository:** https://github.com/Git-Rocky-Stack/Team-X
 **Documentation:** https://github.com/Git-Rocky-Stack/Team-X/tree/main/docs
 
@@ -196,5 +196,5 @@ MIT License — See LICENSE file for details
 
 ## Version
 
-Documentation Version: 3.7.0
-Last Updated: 2026-12-29
+Documentation Version: 3.7.1
+Last Updated: 2026-12-31

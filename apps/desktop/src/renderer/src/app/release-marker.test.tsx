@@ -12,7 +12,7 @@ import { StatusStrip } from './status-strip';
 import { installBridge, renderView } from '@/test/harness';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..', '..', '..', '..');
-const RELEASE_VERSION = '3.7.0';
+const RELEASE_VERSION = '3.7.1';
 const VERSIONED = [
   '.',
   'apps/desktop',

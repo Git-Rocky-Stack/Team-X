@@ -1,6 +1,6 @@
 # Team-X Architecture
 
-**Version:** 3.7.0 (released 2026-12-29)  
+**Version:** 3.7.1 (released 2026-12-31)  
 **Description:** Run an AI company. Not a prompt.
 
 ## Overview
@@ -424,6 +424,14 @@ pnpm dist:linux  # Linux
 - **Paperclip Import** (`paperclip.*`) — preview an export folder and save it as a package that
   Portability's `companies.importPackage` commits
 
+**v3.7.1: files that can hold passwords are held back** (released 2026-12-31):
+- **The name decides** (`services/password-files.ts`): tickets, the search index, every look-up in it,
+  and the upload into the vault ask the same rule. Of such a file they give a model only the name.
+  The search in the vault still finds one that was added before by a word in its text, and shows its name
+- **A passage of a vault file counts only while the vault lists the file** (`boot/rag.ts`), so a deleted
+  file is out of Retrieval at once
+- **Every copy asks for updates with the same number, all zeros** (`services/updater.ts`)
+
 **v3.7.0: the limits you set hold** (released 2026-12-29):
 - **The chosen provider or none** (`services/chosen-provider.ts`): a provider that is missing,
   off or without a key stops the work with a reason. Only where nobody chose one does Team-X
@@ -494,4 +502,4 @@ pnpm dist:linux  # Linux
 
 ---
 
-*Last updated: 2026-12-29*
+*Last updated: 2026-12-31*
