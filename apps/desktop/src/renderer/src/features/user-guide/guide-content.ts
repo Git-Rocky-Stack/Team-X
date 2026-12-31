@@ -381,7 +381,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not, and also of a .env file. Restart Team-X also after you choose another one: until then the old one still gets them. When you switch that one off or remove it, it gets nothing more. Once you use one again, press Rebuild in Settings, Providers, under Search index: it adds what was written in between.',
+        text: 'Retrieval looks up related messages, meeting minutes, tickets, goals, projects and files for each run and adds the best matches to the prompt. The Copilot can search them too. It does nothing until you choose an embedding provider and a model in Settings, Providers and restart Team-X. From then on, all of these go to that provider, files with their names and text, and employees and the Copilot can get passages of any file, attached to a ticket or not. Of a file that can hold passwords, such as .env, credentials.json or secrets.yaml, the text stays out, and they get only the name. Restart Team-X also after you choose another one: until then the old one still gets them. When you switch that one off or remove it, it gets nothing more. Once you use one again, press Rebuild in Settings, Providers, under Search index: it adds what was written in between.',
       },
       {
         kind: 'paragraph',
@@ -655,7 +655,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: 'callout',
         title: 'Give them the material',
-        text: 'Attach files from the vault so employees work from the real text. Their provider or runtime gets the last four text files, about 1,200 tokens in all. They cannot read PDF, Word, Excel or images, and of a .env file they get only the name, unless Retrieval is set up. A model can be fooled by orders inside a file: keep files from strangers away from employees who may open web pages or run commands.',
+        text: 'Attach files from the vault so employees work from the real text. Their provider or runtime gets the last four text files, about 1,200 tokens in all. They cannot read PDF, Word, Excel or images, and of a file that can hold passwords they get only the name: every file with .env in its name, except .envelope, and data files with the word credential, secret, password, token, API key or service account in the name, such as credentials.json and passwords.txt. A model can be fooled by orders inside a file: keep files from strangers away from employees who may open web pages or run commands.',
       },
     ],
     taskIds: ['ticket-queue-reviewed'],
@@ -707,7 +707,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'The vault holds what you upload and what employees make. Search looks for whole words in names, contents and tags.',
+        text: 'The vault holds what you upload and what employees make. Search looks for whole words in names, tags and the contents of text files. It does not look into PDF, Word, Excel or images, nor into files that can hold passwords, such as .env, credentials.json and secrets.yaml, unless an older version added them.',
       },
       {
         kind: 'paragraph',

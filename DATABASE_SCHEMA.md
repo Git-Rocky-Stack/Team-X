@@ -895,7 +895,7 @@ File metadata (files stored on disk).
 | `size_bytes` | INTEGER | NOT NULL, DEFAULT 0 | |
 | `sha256` | TEXT | NOT NULL | Hex-encoded digest (verified on read) |
 | `vault_path` | TEXT | NOT NULL | Relative path under company vault dir |
-| `extracted_text` | TEXT | | Text content for FTS5 indexing |
+| `extracted_text` | TEXT | | Text content for FTS5 indexing. Empty when Team-X cannot read the file. Also empty for a file whose name says that it can hold passwords, such as `.env` and `credentials.json`, if it was added after v3.7.0 |
 | `tags_json` | TEXT | NOT NULL, DEFAULT '[]' | JSON array of user tags |
 | `uploaded_by` | TEXT | NOT NULL | User or employee id |
 | `created_at` | INTEGER | NOT NULL | UNIX ms |

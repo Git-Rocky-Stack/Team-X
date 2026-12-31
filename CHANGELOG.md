@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A check for updates no longer carries a number that belongs to one copy.** In v3.7.0,
+  the first version whose check works, the package that looks for updates made a number
+  at the first check, kept it in the file `.updaterId` in the user data folder, and sent it
+  to GitHub with every check. So GitHub could tell which checks came from the same copy.
+  Now every copy sends the same zeros, and no such file is made. One that v3.7.0 left is
+  no longer read. It stays where it is, and you can delete it.
+- **The text of a file that can hold passwords goes to no model by itself.** That is every
+  file with `.env` in its name, also `.env.example` but not `.envelope`, and every data file with the
+  word credential, secret, password, token, API key or service account in its name, such as
+  `credentials.json`, `secrets.yaml.bak`, `DBpasswords.txt` and `api-keys.txt`. The guide
+  [Using the Vault](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords)
+  says which names count. With Retrieval set up, the text of such a file went to the
+  embedding provider, and employees and the Copilot could get it. A ticket held back only
+  `.env` files. Now a model gets the name alone. The text that an older version put into
+  the search index is given to no model any more, and you do not have to do anything.
+  **Rebuild** takes it out while Retrieval is on, for the workspace you are in, and
+  **Delete** always works. The search in the vault finds such a file that you add from now
+  on by its name, not by its text. What was already sent cannot be called back. A
+  reply that already quotes such a file is a message, and stays one, and the Copilot can
+  have remembered it. So change a password if you do not trust the provider that got it.
+- **A file that you delete is out of Retrieval at once.** While it was being deleted, a
+  model could still get passages of it, and until the next start when the search index
+  did not hear of it.
+
+### Security
+
+- **js-yaml is 4.3.3**, for
+  [GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j): a crafted file
+  could fill the memory and end the app. Inside the app, only the check for updates uses
+  this library.
+
 ## [3.7.0] - 2026-12-29
 
 The limits you set hold: which provider gets the work, what may leave this

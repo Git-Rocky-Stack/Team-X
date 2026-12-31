@@ -2,13 +2,13 @@
  * What an employee gets of the files attached to a ticket: every name, and the
  * text of the last few. The text goes out with the turn, to whoever does the
  * work of that employee, so nothing gets in here but what is attached to this
- * ticket, belongs to its workspace, is still in the vault folder, and is no
- * `.env` file.
+ * ticket, belongs to its workspace, is still in the vault folder, and cannot
+ * hold passwords by its name.
  */
 import type { FileVaultRow } from '../db/repos/vault.js';
 
 import { cutText } from './context-blocks.js';
-import { withoutHidden } from './readable-text.js';
+import { TEXT_NOT_SENT, holdsPasswords } from './password-files.js';
 import { formatEvidenceLine } from './retrieval-orchestrator.js';
 
 /** All texts of a ticket together. About 1,200 tokens. */
@@ -58,12 +58,6 @@ function shareOut(lengths: number[]): number[] {
   }
   return shares;
 }
-
-/**
- * `.env`, `production.env`, `.env.local.txt`: a file that is there to hold passwords. It could be
- * attached before anything was sent, so nobody decided that its text goes out.
- */
-const holdsPasswords = (name: string) => /\.env(?!\p{Script=Latin})/iu.test(withoutHidden(name));
 
 const quote = (id: string, contentText: string): string =>
   formatEvidenceLine({ sourceType: 'vault_file', sourceId: id, contentText });
@@ -126,9 +120,8 @@ export function createTicketFilesReader(deps: TicketFilesReaderDeps) {
         const file = vaultRepo.getName(fileId);
         if (!file || file.companyId !== ticket.companyId) continue;
         const name = quoteName(file.originalName);
-        const told = holdsPasswords(file.originalName)
-          ? 'its text is not sent, a .env file can hold passwords'
-          : await look(fileId, name);
+        // It could be attached before anything was sent, so nobody decided that its text goes out.
+        const told = holdsPasswords(file.originalName) ? TEXT_NOT_SENT : await look(fileId, name);
         lines.push(`- ${name}: ${told}`);
       }
     } finally {

@@ -6,6 +6,7 @@ import type {
 } from '@team-x/intelligence';
 import type { EmbeddingSourceType } from '@team-x/shared-types';
 
+import { TEXT_NOT_SENT, holdsPasswords } from './password-files.js';
 import {
   type RagGoalSource,
   type RagProjectSource,
@@ -532,7 +533,9 @@ function buildVaultCandidates(
     .map((hit) => {
       const file = getVaultFile(hit.id);
       if (!file) return null;
-      const contentText = formatVaultFileEmbeddingContent(file);
+      const contentText = holdsPasswords(file.originalName)
+        ? `Vault file\nName: ${file.originalName}\nNote: ${TEXT_NOT_SENT}`
+        : formatVaultFileEmbeddingContent(file);
       const lexicalScore = Math.max(computeLexicalScore(query, contentText, file.id), 0.7);
       return {
         sourceType: 'vault_file' as const,

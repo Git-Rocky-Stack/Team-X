@@ -107,10 +107,15 @@ describe('VaultView: search', () => {
     expect(await screen.findByText('Forecast.xlsx')).toBeInTheDocument();
   });
 
-  it('says so when nothing matches', async () => {
+  it('says so when nothing matches, and what it did not look into', async () => {
     bridge.vault.search.mockResolvedValue([]);
     await searchFor('q4');
     expect(await screen.findByText('No files match')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /files that can hold passwords, such as \.env, credentials\.json and secrets\.yaml, if you added them after v3\.7\.0\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('reports a failed search as a failure, never as no matches', async () => {

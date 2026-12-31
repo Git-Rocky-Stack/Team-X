@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml/badge.svg)](https://github.com/Git-Rocky-Stack/Team-X/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-7%2C571%20passing-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-7%2C772-brightgreen.svg)](#testing)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
 
 Open-source, privacy-first, local-first desktop app for running AI-agent organizations. You don't manage prompts or pipelines; you run a **company**: hire employees from a curated role library, build an org chart with real hierarchy, set goals, break them into projects, file tickets, schedule future work, watch the team work in real-time, chat with anyone on demand, and pull everyone into an all-hands meeting with one click.
@@ -96,7 +96,7 @@ A full operator console for governed autonomous work (the **Autonomy** tab, 10 s
 
 ### Intelligence Layer
 
-- **RAG-grounded agent turns**: once you choose an embedding provider and model and restart Team-X, agent prompts are augmented with retrieved context from messages, meeting minutes, tickets, goals, projects and vault files via the `@team-x/intelligence` package. Until then nothing is looked up. From then on all of this goes to that provider, files with their names and text, and employees and the Copilot can get passages of any file in the workspace (embeddings stored as BLOBs in SQLite and ranked in-process by cosine similarity: an exact per-company scan, or an IVF approximate index once a company holds 4,096 or more vectors; token-aware chunking with overlap, cosine-threshold gating, SHA256-dedup attribution blocks)
+- **RAG-grounded agent turns**: once you choose an embedding provider and model and restart Team-X, agent prompts are augmented with retrieved context from messages, meeting minutes, tickets, goals, projects and vault files via the `@team-x/intelligence` package. Until then nothing is looked up. From then on all of this goes to that provider, files with their names and text, and employees and the Copilot can get passages of any file in the workspace. Only files that can hold passwords stay out, such as `.env`, `credentials.json` and `secrets.yaml` (embeddings stored as BLOBs in SQLite and ranked in-process by cosine similarity: an exact per-company scan, or an IVF approximate index once a company holds 4,096 or more vectors; token-aware chunking with overlap, cosine-threshold gating, SHA256-dedup attribution blocks)
 - **Enhanced AI subsystem**: semantic chunking for the RAG index (splits on headings, paragraphs and code fences instead of a blind character window), query expansion, long-term memory with LLM fact extraction and a cross-thread knowledge graph (both persisted in SQLite). It is active whenever RAG is enabled with an embedding provider, grounds Copilot answers through the `search_company_knowledge` tool, and remembers completed Copilot exchanges. Each is a toggle in Settings → Enhanced AI; the Copilot's own model writes the answer from that grounding and cites its sources
 - **Natural-language command palette** (`Cmd+K`): 14 structured intents (hire / fire / promote / assign / create / close / reopen / project / goal / meeting / status / navigation / vault search) plus a `complex_request` fallback that hands off to the agentic loop. LLM-backed classifier with JSON-output retry, fuzzy entity resolution, FTS5 ticket lookup, destructive-action confirmation gate, last-20 command history
 - **Agentic loop for complex questions**: ask free-form questions like *"why is the frontend team behind schedule?"* and get a grounded multi-paragraph answer citing specific tickets, employees, and events. Runs a ReAct-style loop on a hidden `system-agent` pseudo-employee, dispatches six read-only query tools, and terminates under hard step / token / wall-clock budgets (defaults 8 / 8000 / 120s, configurable in Settings → Agentic Loop)
@@ -239,7 +239,7 @@ Team-X/
 | Secrets | keytar (OS keychain) |
 | Package manager | pnpm workspaces |
 | Lint / format | Biome + ESLint |
-| Unit tests | Vitest (7,571 tests / 495 files) |
+| Unit tests | Vitest (7,772 tests / 498 files) |
 | E2E tests | Playwright (20 specs / 30 cases) |
 | CI | GitHub Actions (Ubuntu + macOS + Windows + Electron E2E smoke) |
 
@@ -336,7 +336,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ## Testing
 
-Team-X ships with **7,571 unit tests** across 495 files and **20 Playwright E2E specs** (30 cases):
+Team-X ships with **7,772 unit tests** across 498 files and **20 Playwright E2E specs** (30 cases):
 
 | Spec | Coverage |
 |------|----------|

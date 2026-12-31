@@ -91,7 +91,7 @@ function CompanyVault({ companyId }: { companyId: string }) {
         <SubviewState
           state="empty"
           title="No files match"
-          description="Search looks for whole words in names, contents and tags."
+          description="Search looks for whole words in names, tags and the contents of text files. It does not look into PDF, Word, Excel or images. Nor does it look into files that can hold passwords, such as .env, credentials.json and secrets.yaml, if you added them after v3.7.0."
         />
       );
     }

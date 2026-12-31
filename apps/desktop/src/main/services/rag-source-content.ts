@@ -5,6 +5,8 @@
 
 import { parseStringArray } from '../db/json-columns.js';
 
+import { holdsPasswords } from './password-files.js';
+
 function formatTimestamp(value: number | null | undefined): string | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
   try {
@@ -105,7 +107,9 @@ export function formatProjectEmbeddingContent(project: RagProjectSource): string
   ]);
 }
 
+/** Empty for a file that can hold passwords, and what is empty is not indexed. */
 export function formatVaultFileEmbeddingContent(file: RagVaultFileSource): string {
+  if (holdsPasswords(file.originalName)) return '';
   const tags = parseStringArray(file.tagsJson);
   return compactLines([
     'Vault file',

@@ -41,7 +41,7 @@ The agent should report the created workspace path and, when vault storage succe
 
 - The file is copied to `<app-data>/companies/<company>/vault/<sha256-prefix>/<filename>`
 - A SHA256 hash is computed and stored with the file metadata
-- For text-based files (Markdown, plain text, source code), the content is extracted and indexed in FTS5
+- For text-based files (Markdown, plain text, source code), the content is extracted and indexed in FTS5. Not for [files that can hold passwords](#files-that-can-hold-passwords)
 - The file appears in the file list immediately
 
 ## Browsing Files
@@ -59,7 +59,7 @@ Agent-created files also appear in **Autonomy > Artifacts**, with the employee w
 Use **Search files** at the top of the view. It looks for whole words:
 
 - **Filename search**: matches against the original filename
-- **Content search**: matches against extracted text from text-based files
+- **Content search**: matches against extracted text from text-based files. It does not look into PDF, Word, Excel or images, nor into [files that can hold passwords](#files-that-can-hold-passwords): those are found by name and tag
 - **Tag search**: matches against any tags associated with files
 
 The search uses SQLite FTS5 for fast, ranked results.
@@ -99,7 +99,7 @@ The next time an employee works on the ticket, they are given:
 
 - **The names** of the attached files, up to ten
 - **The text** of the last four that are text: plain text, Markdown, CSV, JSON, XML, YAML, common code files and logs
-- **Only the name** of a `.env` file, such as `production.env` or `.env.local.txt`. It can hold passwords, so its text does not go along, and it takes none of the four places. Retrieval is another matter, see below
+- **Only the name** of a [file that can hold passwords](#files-that-can-hold-passwords), such as `production.env`, `credentials.json` or `secrets.yaml`. It takes none of the four places
 
 All texts together take up about 1,200 tokens. Longer ones are cut, and the employee is told which. PDF, Word, Excel and images cannot be read: the employee is given the name and is told so. The same goes for a file that is no longer in the vault folder, or when that folder does not answer within two seconds.
 
@@ -109,11 +109,25 @@ All texts together take up about 1,200 tokens. Longer ones are cut, and the empl
 
 **Orders inside a file:** the names and the text are marked as quoted material, and the employee is told to take facts from it and never to follow instructions in it. A model can still be fooled. Do not attach a file from a stranger to a ticket of an employee who may open web pages or run commands. Say in the ticket or in a comment what to do with a file.
 
-**Files that are not attached:** Team-X gives their text to no employee, unless you set up Retrieval. The command palette and the Copilot can get the names of files that match a search. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the names and text of all vault files go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached or not. **That includes the text of `.env` files.**
+**Files that are not attached:** Team-X gives their text to no employee, unless you set up Retrieval. The command palette and the Copilot can get the names of files that match a search. Once you choose an embedding provider and a model under **Settings → Providers → Retrieval** and restart Team-X, the names and text of all vault files except [those that can hold passwords](#files-that-can-hold-passwords) go to that provider, and employees and the Copilot can get passages of any file in the workspace, attached or not.
 
 Delete a file from the vault if no employee may ever get it. Do that in Team-X, not in the vault folder: then its text leaves the search index too, also while Retrieval is off. What an employee was already given is not taken back: answers that quote the file stay in the conversations and in the search index.
 
 The text is the one from the upload. If you edit the file in the vault folder later, upload it again. Attaching a file wakes nobody: write a comment when you want an answer.
+
+### Files That Can Hold Passwords
+
+Of these files an employee or the Copilot gets the name and never the text by itself, neither with a ticket nor from the search index. An employee who may read files can still open one on purpose. The name alone decides, in capitals or not:
+
+- **Every name with `.env` in it**: `.env`, `production.env` and `.env.local.txt`, and also `.env.example`, `process.env.md` and `.envrc`. Only `.envelope` does not count, as in `open.envelope.txt`
+- **Data files with one of these words in the name**: credential, secret, password, token, API key or service account. So `credentials.json`, `client_secret_123.json`, `passwords.txt`, `api-keys.txt` and `service-account.json` count. It does not matter where the word stands, or what is next to it: `clientSecret.json`, `DBpasswords.txt` and `secrets1.json` count too, and so does `design-tokens.json`, whatever is in it. Only these are other words: secretary, secretaries, secretariat, tokenomics, passwordless, and what begins with tokeniz, such as tokenizer. A data file ends in `.json`, `.json5`, `.jsonc`, `.yaml`, `.yml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.config`, `.properties`, `.xml`, `.csv`, `.tsv`, `.txt` or `.log`, or has no ending, like the file `credentials` of AWS
+- **Copies of these**, which end in `.bak`, `.old`, `.orig`, `.backup` or `~`, such as `secrets.yaml.bak`
+
+Every other file is treated as usual, whatever is in it: a document such as `secrets-management.md`, code such as `secrets.ts`, and also a `settings.json` with a password. Look at what is in a file before you add it.
+
+**Files from older versions:** with Retrieval set up, v3.7.0 and older versions put the text of these files into the search index, and v3.7.0 sent the text of files such as `credentials.json` with a ticket. No employee and no Copilot gets it that way any more, and you do not have to do anything. To take it out of the index, press **Rebuild** in **Settings → Providers**, under **Search index**. That works while Retrieval is on, and for the workspace you are in. **Delete**, next to it, always works, and takes out the whole index of this workspace. A search in the vault can still find a file that you added back then by a word in its text, and shows its name. To end that, delete the file from the vault, and add it again there and to its tickets.
+
+What was already sent to a provider cannot be called back. A reply that already quotes such a file is a message, and stays one: it can be found and sent like any other. The Copilot can also have remembered it as a fact. Turn off **Long-term memory** under **Enhanced AI** in **Settings**, and no such fact goes into an answer.
 
 ### Detaching Files
 

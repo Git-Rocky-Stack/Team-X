@@ -1,5 +1,5 @@
 /** What start-up wires for Retrieval and for the context of a turn. */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,6 +38,12 @@ vi.mock('electron', () => ({
       handlers.set(channel, handler),
   },
 }));
+
+// The real one. A test can look into the moment before a file is gone from the disk.
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return { ...real, unlink: vi.fn(real.unlink) };
+});
 
 let ctx: TestDbHandle;
 let root: string;
@@ -281,6 +287,175 @@ describe('what Search index says of a provider that is on', () => {
 
       await ask('rag.rebuildAll');
       expect(titles()).toEqual(['before', 'meanwhile', 'since']);
+    });
+
+    describe('with a file that can hold passwords', () => {
+      const PASSWORD = 'hunter2';
+      const sent = () => fetched.mock.calls.map(([, init]) => String(init?.body)).join('\n');
+      const passagesOf = (fileId: string) =>
+        repos.embeddingsRepo.listBySource(fileId).map(({ contentText }) => contentText);
+
+      async function startIndexing() {
+        const context = await startOn(OLLAMA);
+        const db = ctx.db as unknown as TeamXDb;
+        startRagIndexer({ ...repos, ...context, ticketsRepo, bus, db });
+        return context;
+      }
+
+      it.each([
+        'production.env',
+        'PRODUCTION.ENV',
+        '.env.local.txt',
+        'app.env.json',
+        'credentials.json',
+        'secrets.yaml',
+      ])('sends nothing of %s when it is added, and nothing at Rebuild', async (name) => {
+        await startIndexing();
+        const fileId = await upload(name, `TOKEN=${PASSWORD}`);
+        const other = await upload('notes.md', 'The blue one.');
+        await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+        await ask('rag.rebuildAll');
+
+        expect(sent()).toContain('The blue one.');
+        expect(sent()).not.toContain(PASSWORD);
+        expect(passagesOf(fileId)).toEqual([]);
+        expect(repos.vaultRepo.getById(fileId)?.extractedText).toBeNull();
+      });
+
+      /** How its text can be in the index all the same. An old backup brings the first one back. */
+      const inTheIndex = {
+        'v3.7.0 indexed it': async ({ ragService }: Awaited<ReturnType<typeof startIndexing>>) => {
+          const fileId = await upload('production.env', '');
+          const extractedText = `TOKEN=${PASSWORD}`;
+          repos.vaultRepo.update(fileId, { extractedText });
+          const source = { companyId, sourceType: 'vault_file', sourceId: fileId } as const;
+          await ragService?.indexSource({ ...source, content: `Vault file\n${extractedText}` });
+          return fileId;
+        },
+        'it got its name later': async () => {
+          const fileId = await upload('notes.txt', `TOKEN=${PASSWORD}`);
+          await vi.waitFor(() => expect(passagesOf(fileId)).toHaveLength(1));
+          vaultService.update(fileId, { originalName: 'production.env' });
+          return fileId;
+        },
+      };
+
+      it.each(Object.entries(inTheIndex))(
+        'gives a model its name alone when %s, and Rebuild takes the text out',
+        async (_, index) => {
+          const context = await startIndexing();
+          const fileId = await index(context);
+          expect(passagesOf(fileId).join()).toContain(PASSWORD);
+
+          async function read(content: string) {
+            const threadId = repos.threadsRepo.create({
+              companyId,
+              kind: 'dm',
+              createdBy: 'user',
+            });
+            repos.messagesRepo.append({ threadId, authorId: 'rocky', authorKind: 'user', content });
+            const { contextAssemblerService } = context;
+            const input = { companyId, threadId };
+            const { blocks } = await contextAssemblerService.assembleThreadContext(input);
+            return blocks.map(({ body }) => body).join('\n');
+          }
+          const byName = await read('production.env');
+          expect(byName).toContain('Name: production.env');
+          expect(byName).not.toContain(PASSWORD);
+          // To the stand-in every text means the same, so this finds all that is in the index.
+          expect(await read('Which one do we use?')).not.toContain(PASSWORD);
+
+          // The Copilot searches the index by itself.
+          const enhancedAi = bootEnhancedAi({
+            ...repos,
+            ...context,
+            db: ctx.db as unknown as TeamXDb,
+          } as unknown as EnhancedAiDeps);
+          repos.settingsRepo.set('query_expansion_enabled', false);
+          const found = await enhancedAi?.retrieveContext('production.env', { companyId });
+          expect(found?.passages).toEqual([]);
+
+          fetched.mockClear();
+          await ask('rag.rebuildAll');
+          expect(sent()).not.toContain(PASSWORD);
+          expect(passagesOf(fileId)).toEqual([]);
+        },
+      );
+
+      /** Everything that a look-up finds in the index of a workspace. */
+      async function found({ ragService }: Awaited<ReturnType<typeof startIndexing>>, of: string) {
+        const input = { companyId: of, query: 'Which one do we use?', topK: 9, threshold: 0 };
+        return (await ragService?.retrieve(input))?.map(({ sourceId }) => sourceId);
+      }
+
+      /** A file to delete, and whether a look-up finds it until then. */
+      const toDelete = [
+        {
+          kind: 'an ordinary file',
+          readable: true,
+          index: async () => {
+            const fileId = await upload('old.md', 'The red one.');
+            await vi.waitFor(() => expect(passagesOf(fileId)).toHaveLength(1));
+            return fileId;
+          },
+        },
+        {
+          kind: 'a file that can hold passwords',
+          readable: false,
+          index: inTheIndex['v3.7.0 indexed it'],
+        },
+      ];
+
+      it.each(toDelete)('finds nothing of $kind while it is being deleted', async (file) => {
+        const context = await startIndexing();
+        const fileId = await file.index(context);
+        const other = await upload('notes.md', 'The blue one.');
+        await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+        const before = await found(context, companyId);
+        expect(before?.sort()).toEqual((file.readable ? [fileId, other] : [other]).sort());
+        let meanwhile: string[] | undefined;
+        vi.mocked(unlink).mockImplementationOnce(async () => {
+          expect(passagesOf(fileId)).toHaveLength(1);
+          meanwhile = await found(context, companyId);
+        });
+        await vaultService.remove(fileId);
+        expect(meanwhile).toEqual([other]);
+        expect(passagesOf(fileId)).toEqual([]);
+      });
+
+      it.each(toDelete)(
+        'finds nothing of $kind after a deletion that the index misses',
+        async (file) => {
+          const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
+          const context = await startIndexing();
+          const fileId = await file.index(context);
+          const other = await upload('notes.md', 'The blue one.');
+          await vi.waitFor(() => expect(passagesOf(other)).toHaveLength(1));
+          const before = await found(context, companyId);
+          expect(before?.sort()).toEqual((file.readable ? [fileId, other] : [other]).sort());
+          vi.spyOn(bus, 'emit').mockImplementationOnce(() => {
+            throw new Error('disk full');
+          });
+          await vaultService.remove(fileId);
+          expect(logged).toHaveBeenCalledOnce();
+          expect(passagesOf(fileId)).toHaveLength(1);
+          expect(await found(context, companyId)).toEqual([other]);
+        },
+      );
+
+      it('finds every other passage, each in its own workspace', async () => {
+        const context = await startIndexing();
+        const second = repos.companiesRepo.create({ name: 'Beta', slug: 'beta' });
+        const here = await upload('notes.md', 'The blue one.');
+        const there = await upload('notes.md', 'The red one.', second);
+        const goal = { companyId, sourceType: 'goal', sourceId: 'g-1', content: 'Ship.' } as const;
+        await context.ragService?.indexSource(goal);
+        // As soon as the index has a passage, a look-up finds it.
+        await vi.waitFor(() => expect(passagesOf(here)).toHaveLength(1));
+        expect((await found(context, companyId))?.sort()).toEqual([here, 'g-1'].sort());
+        await vi.waitFor(() => expect(passagesOf(there)).toHaveLength(1));
+        expect(await found(context, second)).toEqual([there]);
+      });
     });
 
     it('stops no chat: the employee answers with what its words alone find', async () => {

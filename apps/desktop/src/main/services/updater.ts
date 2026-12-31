@@ -65,6 +65,14 @@ async function loadAutoUpdater() {
 }
 
 /**
+ * Stands in for the number that electron-updater makes for each copy. The package keeps that
+ * number in `.updaterId` in the user data folder and sends it with every check, so that a release
+ * can go to a part of the copies first. Team-X has no such releases. All zeros is the same for
+ * every copy, and it is always in the first part.
+ */
+const SAME_FOR_EVERY_COPY = '00000000-0000-0000-0000-000000000000';
+
+/**
  * Create a stub updater for dev/test — never hits the network.
  */
 function createNoopUpdater(): UpdaterService {
@@ -97,6 +105,10 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       autoUpdater.autoDownload = false;
       autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowPrerelease = false;
+      // Protected, and in brackets so that the type check still sees it go. `requestHeaders` is
+      // public, but it only covers the number: the package would make it and write it all the same.
+      // biome-ignore lint/complexity/useLiteralKeys: a dot does not reach a protected member.
+      autoUpdater['stagingUserIdPromise'].value = Promise.resolve(SAME_FOR_EVERY_COPY);
       autoUpdaterReady = true;
     } catch (err) {
       console.error('[updater] failed to initialize electron-updater:', err);
