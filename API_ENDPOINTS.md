@@ -1,6 +1,6 @@
 # Team-X API Endpoints
 
-**Version:** 3.7.0 (released 2026-12-29)  
+**Version:** 3.7.1 (released 2026-12-31)  
 **Protocol:** Electron IPC (invoke/handle + event streaming)
 
 ## Overview

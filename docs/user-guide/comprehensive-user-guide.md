@@ -4552,6 +4552,6 @@ or with the deterministic slash commands:
 ---
 
 **Version**: 1.0
-**Last Updated**: 2026-12-29
+**Last Updated**: 2026-12-31
 **Product Phase**: Phase 6
-**Release**: Current as of v3.7.0 (2026-12)
+**Release**: Current as of v3.7.1 (2026-12)

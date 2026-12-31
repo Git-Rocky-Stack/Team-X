@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-31
+
+Files that can hold passwords are held back from every model, and a check for updates
+no longer tells one copy from another.
+
 ### Fixed
 
 - **A check for updates no longer carries a number that belongs to one copy.** In v3.7.0,

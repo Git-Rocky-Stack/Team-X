@@ -23,9 +23,14 @@ https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 
 ## What's new
 
+**v3.7.1** holds back files that can hold passwords.
+
+- **A model gets only the name of such a file**, for example `.env`, `credentials.json` or `passwords.txt`, with a ticket and from the search index. The name decides: [which names count](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords).
+- **A check for updates carries no number that belongs to your copy**, and a file you delete is out of Retrieval at once.
+
 **v3.7.0** makes the limits you set hold, and repairs API keys, updates, and the Mac app.
 
-- **API keys can be saved again, and "Check for updates" works.** Both failed in v3.6.0. Older versions cannot fetch this one: download it by hand once.
+- **API keys can be saved again, and "Check for updates" works.** Both failed in v3.6.0. That version and older ones cannot fetch an update: download the new one by hand once.
 - **macOS no longer calls the app damaged.** It still stops the first start, and you can allow it in System Settings.
 - **Work goes only to the provider you chose.** When it is missing, off or without a key, the work stops and the message says why. If you chose none, Team-X takes Anthropic when that is on and has a key, and otherwise Ollama.
 - **Local Only refuses the models that run on Ollama's servers**, and a lower limit stops a turn at its next request.
@@ -33,7 +38,7 @@ https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 - **Employees get the files attached to their ticket.** The names, and the text of the last four text files (about 1,200 tokens together), go to their provider or runtime.
 - **The command palette sends nothing while you type.** `Enter` sends the command to be read, and `Enter` again runs it.
 
-Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.7.0 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.7.0)**.
+Full release notes: **[What's New](docs/user-guide/whats-new.md)** · installers: **[v3.7.1 release](https://github.com/Git-Rocky-Stack/Team-X/releases/tag/v3.7.1)**.
 
 ---
 
