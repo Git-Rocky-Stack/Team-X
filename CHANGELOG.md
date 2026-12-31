@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model could still get passages of it, and until the next start when the search index
   did not hear of it.
 
+### Security
+
+- **js-yaml is 4.3.3**, for
+  [GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j): a crafted file
+  could fill the memory and end the app. Inside the app, only the check for updates uses
+  this library.
+
 ## [3.7.0] - 2026-12-29
 
 The limits you set hold: which provider gets the work, what may leave this
