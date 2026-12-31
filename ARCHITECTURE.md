@@ -426,8 +426,9 @@ pnpm dist:linux  # Linux
 
 **v3.7.1: files that can hold passwords are held back** (released 2026-12-31):
 - **The name decides** (`services/password-files.ts`): tickets, the search index, every look-up in it,
-  and the text search of the vault ask the same rule. A model gets the name of such a file alone
-- **A passage of a vault file counts only while the file is there** (`boot/rag.ts`), so a deleted
+  and the upload into the vault ask the same rule. Of such a file they give a model only the name.
+  The search in the vault still finds one that was added before by a word in its text, and shows its name
+- **A passage of a vault file counts only while the vault lists the file** (`boot/rag.ts`), so a deleted
   file is out of Retrieval at once
 - **Every copy asks for updates with the same number, all zeros** (`services/updater.ts`)
 

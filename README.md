@@ -25,8 +25,8 @@ https://github.com/user-attachments/assets/8c9cdd07-4133-4e2a-b0fa-56c28b7b433c
 
 **v3.7.1** holds back files that can hold passwords.
 
-- **A model gets only the name of such a file**, for example `.env`, `credentials.json` or `passwords.txt`, with a ticket and from the search index. The name decides: [which names count](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords).
-- **A check for updates carries no number that belongs to your copy**, and a file you delete is out of Retrieval at once.
+- **Of a file such as `.env`, `credentials.json` or `passwords.txt`, Team-X sends a model only the name**, with a ticket and from the search index. The name decides: [which names count](docs/user-guide/using-the-vault.md#files-that-can-hold-passwords).
+- **A check for updates carries no number that belongs to your copy**, and a file you delete in Team-X is out of Retrieval at once.
 
 **v3.7.0** makes the limits you set hold, and repairs API keys, updates, and the Mac app.
 

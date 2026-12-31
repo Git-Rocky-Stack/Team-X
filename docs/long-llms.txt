@@ -730,7 +730,7 @@ Team-X. (2026). Team-X: AI-powered workforce desktop application
 
 **v3.7.1** (2026-12-31), current release
 - A model gets only the name of a file whose name says that it can hold passwords, such as `.env`, `credentials.json` or `passwords.txt`, with a ticket and from the search index
-- A deleted file is out of Retrieval at once
+- A file deleted in Team-X is out of Retrieval at once
 - A check for updates carries no number that belongs to one copy
 - js-yaml 4.3.3 (GHSA-2xrw-5p2q-h55j)
 - From v3.7.0, "Check for updates" finds this version; v3.6.0 and older cannot fetch it
